@@ -4402,11 +4402,11 @@ local function rampBarrierLines(plan: any, bt: any)
 	for _, sideR in { 1, -1 } do
 		local off = sideR * (plan.rampW / 2 - bt.hi)
 		local poly, lift = offsetPath(plan.pd.path, plan.pd.segs, false, plan.roundAt, off, plan.rampW / 2, bt.width)
-		local pts, lifts = rampLine(plan, poly, lift, nil, function(e)
+		local pts, lifts = rampLine(plan, poly, lift, nil, function(e: any): any
 			local ctx, att = e.ctx, e.att
 			if att.side * att.tau * sideR < 0 then
 				return {
-					measure = function(p)
+					measure = function(p: any): number
 						return att.side * ctx.hp.project(p).lateral - bt.hi - ctx.W / 2
 					end,
 					limit = 0.25,
@@ -5009,7 +5009,7 @@ local function checkRamp(points: any, params: any, recs: any, ctxOf: any): (bool
 	local said = {}
 	local plural = if lanes > 1 then "s" else ""
 	for _, which in { "start", "finish" } do
-		local e = plan.ends[which]
+		local e: any = plan.ends[which]
 		if e then
 			-- which way it turns off (or comes in), as the driver on the ramp sees it
 			local side = if e.att.side * e.att.tau > 0 then "right" else "left"
@@ -5456,8 +5456,10 @@ end
 -- Builds a road from waypoints, or a ramp with rampParams = { lanes, taper, laneLength, start?, finish? } (start /
 -- finish = ids of the roads its first / last point joins; found from the points when missing). rebuild = lastBuild
 -- to replace. Everything is built first, so the undo step only swaps the new models in (and runs onBuilt, if given).
-local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?)
-	local recs = storedRoads()
+-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
+-- each time they're read).
+local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?)
+	recs = recs or storedRoads()
 	local id = if rebuild then rebuild.id else HttpService:GenerateGUID(false)
 	local target = { id = id, points = points, settings = settingsSnapshot(), model = rebuild and rebuild.model }
 	if rampParams then
@@ -5470,7 +5472,7 @@ local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?)
 		end
 		target.ramp = rampParams
 	end
-	local built = buildNetwork(target, recs)
+	local built: any = buildNetwork(target, recs)
 	record(if rampParams then "Build Ramp" else "Build Road", function()
 		local folder = workspace:FindFirstChild(ROADS_FOLDER)
 		if not folder then
@@ -5493,7 +5495,7 @@ local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?)
 	local main = built[1]
 	lastBuild = { id = id, points = points, model = main.model, ramp = rampParams }
 	Selection:Set({ main.model })
-	local st = main.stats
+	local st: any = main.stats
 	local what = if st.describe
 		then st.describe
 		else string.format("%d road, %d marking", st.surface, st.marking)
@@ -5912,15 +5914,16 @@ do
 	local placedButton = button("", function()
 		run(function()
 			local pts, folder = placedPoints()
-			local params = nil
+			local params, recs = nil, nil
 			if buildKind == "Ramp" then
-				local recs, ctxOf = storedRoadsAndContexts()
+				local ctxOf
+				recs, ctxOf = storedRoadsAndContexts()
 				params = placedRampParams(sortedParts(folder), recs, ctxOf)
 			end
 			-- these points have made their road: placing again starts afresh
 			build(pts, nil, params, function()
 				folder:SetAttribute("RoadPointsBuilt", true)
-			end)
+			end, recs)
 		end)
 	end)
 
@@ -5963,6 +5966,10 @@ do
 		selectionButton.Text = if ramp then "Build Ramp From Selection" else "Build Road From Selection"
 		placedButton.Text = if ramp then "Build Ramp From Placed Points" else "Build Road From Placed Points"
 		setPlacing(nil)
+		-- the ramp settings show while building a ramp (once the panel is laid out)
+		if updateStyle then
+			updateStyle()
+		end
 	end
 	local function switchKind()
 		buildKind = if buildKind == "Ramp" then "Road" else "Ramp"
