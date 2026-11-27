@@ -7547,15 +7547,25 @@ local function buildPanel()
 		}, "\n")
 
 		-- the gear: shows the Advanced Settings (the plugin's fine tuning) right under it
-		local gear = button("Advanced Settings", function() end)
-		gear.TextXAlignment = Enum.TextXAlignment.Left
+		local gear = button("", function() end)
 		local gearIcon = Instance.new("ImageLabel")
 		gearIcon.BackgroundTransparency = 1
 		gearIcon.Image = "rbxasset://textures/ui/Settings/MenuBarIcons/GameSettingsTab.png"
 		gearIcon.Size = UDim2.fromOffset(20, 20)
-		gearIcon.Position = UDim2.fromOffset(4, 4)
+		gearIcon.AnchorPoint = Vector2.new(0, 0.5)
+		gearIcon.Position = UDim2.new(0, 6, 0.5, 0)
 		theme(gearIcon, "ImageColor3", C.ButtonText)
 		gearIcon.Parent = gear
+		-- its own label, a fixed gap clear of the icon
+		local gearLabel = Instance.new("TextLabel")
+		gearLabel.BackgroundTransparency = 1
+		gearLabel.Font = gear.Font
+		gearLabel.TextSize = gear.TextSize
+		gearLabel.TextXAlignment = Enum.TextXAlignment.Left
+		gearLabel.Size = UDim2.new(1, -40, 1, 0)
+		gearLabel.Position = UDim2.fromOffset(34, 0)
+		theme(gearLabel, "TextColor3", C.ButtonText)
+		gearLabel.Parent = gear
 		local advanced = section("Advanced Settings")
 		note(
 			"Fine tuning, kept with each road like its other settings (a road rebuilds with its own). The defaults "
@@ -7625,7 +7635,7 @@ local function buildPanel()
 		advanced.Visible = false
 		local function showAdvanced(on: boolean)
 			advanced.Visible = on
-			gear.Text = if on then "        Hide Advanced Settings" else "        Advanced Settings"
+			gearLabel.Text = if on then "Hide Advanced Settings" else "Advanced Settings"
 		end
 		showAdvanced(false)
 		gear.MouseButton1Click:Connect(function()
