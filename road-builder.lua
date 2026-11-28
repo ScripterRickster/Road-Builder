@@ -8,7 +8,17 @@
 	    then press "Build Road From Selection".
 	  * Or press "Place Road Points", click in the viewport, then press "Build Road From Placed Points". Placed
 	    points show as bars as wide as the road, lying across it there ("Show Placed Points As": or spheres).
-	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the current settings.
+	  * To connect roads, place a road's first (or last) point on a built road. On its end the point snaps onto it and the
+	    new road carries that road on: with the same settings it becomes part of it (one seamless road, the fewest
+	    parts), otherwise the two are joined end to end, meeting straight on with nothing stopping short at the joint
+	    (and the one carried on from moves with it when rebuilt). Their heights run on smoothly through the joint, as on
+	    one road (the old road's end may level out into the new one), and a new road turning sharply right after the
+	    joint curves round wide enough not to fold (a next point placed back behind the end turns it back round; one so
+	    close beside the end that no curve could reach it without folding gets a straight piece out of the joint and a
+	    corner, as with Smooth Curves off). On its side the point snaps onto its middle and they meet at an intersection
+	    (Auto Intersections). Start on one road's end and finish on another's to link the two. Drag a placed point off
+	    the end to let go of it.
+	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the settings changed since.
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts (or MeshParts) using the panel settings.
@@ -32,6 +42,17 @@
 	Sidewalks (Generated): a raised slab outside the road's Width on either side, its top Curb Height above the road,
 	with an optional curb strip in its own material: one part per straight run (two with a curb). An edge barrier on
 	that side stands on the sidewalk's outer edge. Sidewalks open where a ramp leaves the road.
+
+	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
+	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
+	climbing bends, sharp corners and where it ends at an intersection the road's own pieces again, lowered (closed
+	underneath even where the road dips or folds). Intersection corners get one under their pavement and curb
+	sidewalks. A ramp with it on carries it on under its lanes beside the highway.
+
+	Custom materials: every Material setting (road, lines, barriers, sidewalks, curbs, emergency lanes, platform)
+	can also be one of your own MaterialVariants made in the Material Manager (kept in MaterialService); the lists
+	offer them after the built-in materials. A built-in material's name always means the built-in material, and a
+	custom material that has since been deleted or renamed builds as that setting's default (with a warning).
 
 	Intersections (Generated, part markings, "Auto Intersections" on): roads that cross with their surfaces within
 	"Join Within" studs of each other in height, or where one ends at (or reaches) another, join whenever either is
@@ -112,8 +133,8 @@ local LEVEL_GAP = 4 -- road surfaces further apart than this vertically are sepa
 local SMOOTH_STEP = 0.02
 -- most strips a piece laid as triangles is cut into across the road (see roadSurface; fewer at larger Max Bends)
 local MAX_STRIPS = 8
--- pieces climbing more than this (rise over run) are on an incline: where they overlap at a bend they don't take
--- turns in height (their surfaces cross instead of lying on each other, so they hardly flicker)
+-- pieces climbing more than this (rise over run) are on an incline: where they overlap at a bend they take turns in
+-- height only where their surfaces lie within a Level Step of each other (further apart they cross at a slant)
 local FLAT_GRADE = 0.01
 -- a line crossing the fold of a piece laid as two triangles bends with it where it would sit further off it than this
 local FOLD_GAP = 0.03
@@ -122,6 +143,9 @@ local SHOULDER_TOP = 0.06
 -- barrier joints on a slope: the widest hole allowed where boxes meet; and how far a barrier's line may be
 -- straightened (dropping points it passes within this of) to save parts (see emitBarrier)
 local JOINT_HOLE, STRAIGHTEN = 0.008, 0.05
+-- how far a barrier (and a guardrail's posts) reaches down into the road below its line, besides any step there: it
+-- stands in the road however the surface tilts under it, but never through it, where it would show underneath
+local BARRIER_SINK = 0.25
 -- roads meeting at a shallower angle than this (its sine) make no intersection; a curb return reaches at most this
 -- many corner radii along each edge (at sharp corners)
 local MIN_JOIN_SIN, CURB_CAP = math.sin(math.rad(25)), 2.5
@@ -233,6 +257,11 @@ local DEFAULTS = {
 	CurbWidth = 0,
 	CurbMaterial = "Concrete",
 	CurbColor = { 160, 160, 155 },
+	Platform = false,
+	PlatformDepth = 2,
+	PlatformOverhang = 0,
+	PlatformMaterial = "Concrete",
+	PlatformColor = { 150, 150, 145 },
 	AutoIntersections = true,
 	JoinDistance = 4,
 	StopLines = "All Approaches",
@@ -258,6 +287,7 @@ local DEFAULTS = {
 	FoldGap = 0.03,
 	JointHole = 0.008,
 	Straighten = 0.05,
+	BarrierSink = 0.25,
 	MinJoinAngle = 25,
 	CurbCap = 2.5,
 	PointBarHeight = 0.4,
@@ -291,6 +321,7 @@ local function applyTuning()
 	FOLD_GAP = math.max(S.FoldGap, 0.001)
 	JOINT_HOLE = math.max(S.JointHole, 0)
 	STRAIGHTEN = math.max(S.Straighten, 0)
+	BARRIER_SINK = math.max(S.BarrierSink, 0.01)
 	MIN_JOIN_SIN = math.sin(math.rad(math.clamp(S.MinJoinAngle, 1, 89)))
 	CURB_CAP = math.max(S.CurbCap, 0.1)
 	POINT_BAR_HEIGHT = math.max(S.PointBarHeight, 0.01)
@@ -306,6 +337,60 @@ end
 local function toColor(t: any): any
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
+
+-- Custom materials: any material setting can name a custom material (a MaterialVariant made in the Material Manager,
+-- kept in MaterialService) instead of a built-in one. A built-in material's name always means the built-in material.
+-- One table of functions (made in a function of its own: the script's main chunk has room for only so many locals):
+--   builtin(name) = the built-in material of that name, or nil
+--   custom() = every custom material in MaterialService (none named like a built-in one)
+--   forKey(key) = the built-in material and MaterialVariant name ("" for none) for material setting key; a custom
+--     material that can't be found falls back to the setting's default (with a warning, once)
+--   paint(p, key) = sets part p's material (and custom material) from material setting key
+local Materials: any = (function(): any
+		local MaterialService = game:GetService("MaterialService")
+		local function builtin(name: string): any
+		local ok, mat = pcall(function()
+			return (Enum.Material :: any)[name]
+		end)
+		return if ok then mat else nil
+	end
+	local function custom(): { any }
+		local found = {}
+		pcall(function()
+			for _, d in MaterialService:GetDescendants() do
+				if d:IsA("MaterialVariant") and not builtin(d.Name) then
+					table.insert(found, d)
+				end
+			end
+		end)
+		return found
+	end
+	local warned = {}
+	local function forKey(key: string): (any, string)
+		local name = S[key]
+		local mat = builtin(name)
+		if mat then
+			return mat, ""
+		end
+		for _, v in custom() do
+			if v.Name == name then
+				return v.BaseMaterial, v.Name
+			end
+		end
+		if not warned[name] then
+			warned[name] = true
+			warn(`Road Builder: no material or custom material (MaterialVariant in MaterialService) named '{name}', using {DEFAULTS[key]}.`)
+		end
+		return builtin(DEFAULTS[key]), ""
+	end
+	local function paint(p: any, key: string)
+		local mat, variant = forKey(key)
+		-- (the material first: a custom material only shows on a part in its base material)
+		p.Material = mat
+		p.MaterialVariant = variant
+	end
+	return { builtin = builtin, custom = custom, forKey = forKey, paint = paint }
+end)()
 
 --------------------------------------------------------------------------------
 -- Geometry
@@ -352,7 +437,9 @@ local function fitOptions(halfWidth: number): (number?, any)
 	return if bend then math.max(bend, turn / 2) else nil, { turn = turn, cap = halfWidth / 4 }
 end
 
-local function sampleSpline(pts: any, closed: boolean): (any, any)
+-- lead (optional, see computePath): lead.start / lead.finish = the way an open curve must leave its first point / arrive
+-- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly.
+local function sampleSpline(pts: any, closed: boolean, lead: any?): (any, any)
 	local n = #pts
 	local spans = if closed then n else n - 1
 	-- Open ends use p3 mirrored across the end span's bisector, so end spans curve like arcs without an S-wiggle.
@@ -364,11 +451,372 @@ local function sampleSpline(pts: any, closed: boolean): (any, any)
 		if closed then
 			return pts[(i - 1) % n + 1]
 		elseif i < 1 then
-			return mirror(pts[3], pts[1], pts[2])
+			return if n >= 3 then mirror(pts[3], pts[1], pts[2]) else pts[1]
 		elseif i > n then
-			return mirror(pts[n - 2], pts[n - 1], pts[n])
+			return if n >= 3 then mirror(pts[n - 2], pts[n - 1], pts[n]) else pts[n]
 		end
 		return pts[i]
+	end
+	-- the point a fraction u along span i (centripetal knots: no cusps or self-loops between unevenly spaced waypoints)
+	local function crPoint(i: number, u: number): any
+		local p0, p1, p2, p3 = P(i - 1), P(i), P(i + 1), P(i + 2)
+		local t1 = math.max((p1 - p0).Magnitude, 1e-4) ^ 0.5
+		local t2 = t1 + math.max((p2 - p1).Magnitude, 1e-4) ^ 0.5
+		local t3 = t2 + math.max((p3 - p2).Magnitude, 1e-4) ^ 0.5
+		local t = t1 + (t2 - t1) * u
+		local a1 = p0 * ((t1 - t) / t1) + p1 * (t / t1)
+		local a2 = p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
+		local a3 = p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
+		local b1 = a1 * ((t2 - t) / t2) + a2 * (t / t2)
+		local b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
+		return b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1))
+	end
+	-- (in plan, unit)
+	local function flatWay(v: any): any
+		local f = Vector3.new(v.X, 0, v.Z)
+		return if f.Magnitude > 1e-9 then f.Unit else Vector3.xAxis
+	end
+	-- the turn in plan from way a to way b (radians, signed: left > 0)
+	local function turnBetween(a: any, b: any): number
+		return math.atan2(a.Z * b.X - a.X * b.Z, a.X * b.X + a.Z * b.Z)
+	end
+	-- how tight a span may turn round where it must turn back (see spanAt)
+	local uTurn = if lead and lead.radius then 1.25 * lead.radius else 0
+	-- The circular arc leaving p along t (in plan, unit) to q: the point a fraction u along it, its length and radius
+	-- (math.huge where straight).
+	local function arcOf(p: any, q: any, t: any): ((number) -> any, number, number)
+		local c = Vector3.new(q.X - p.X, 0, q.Z - p.Z)
+		local half = if c.Magnitude > 1e-9 then turnBetween(t, c.Unit) else 0
+		if math.abs(half) < 1e-5 then
+			return function(u: number): any
+				return p + (q - p) * u
+			end, c.Magnitude, math.huge
+		end
+		local radius = c.Magnitude / (2 * math.sin(half))
+		local side = Vector3.new(t.Z, 0, -t.X)
+		return function(u: number): any
+			local angle = 2 * half * u
+			local at = p + t * (radius * math.sin(angle)) + side * (radius * (1 - math.cos(angle)))
+			return Vector3.new(at.X, p.Y + (q.Y - p.Y) * u, at.Z)
+		end, math.abs(2 * half * radius), math.abs(radius)
+	end
+	-- Two circular arcs from a (leaving along t0) to b (arriving along t1) meeting smoothly (a biarc: one arc where the
+	-- two ways allow), reaching out along t0 and t1 as far as keeps the tighter one widest: the point a fraction u along
+	-- them, that radius, and how far they turn in all (radians); nil where they would swing round further than such a
+	-- span should.
+	local function biarcOf(a: any, b: any, t0: any, t1: any): (((number) -> any)?, number, number)
+		local v = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+		local vt = v:Dot(t0 + t1)
+		local den = 2 * (1 - t0:Dot(t1))
+		-- (reaching out equally far, d, along both)
+		local d = if den < 1e-6
+			then v:Dot(v) / math.max(4 * v:Dot(t1), 1e-6)
+			else (-vt + math.sqrt(math.max(vt * vt + den * v:Dot(v), 0))) / den
+		if not (d > 1e-6 and d < 4 * v.Magnitude) then
+			return nil, 0, math.pi
+		end
+		local best: any, bestRadius = nil, -1
+		for _, ratio in { 1, 0.7, 1 / 0.7, 0.5, 2, 0.35, 1 / 0.35, 0.25, 4 } do
+			-- (out d0 along t0, then as far along t1 as the two arcs need to meet)
+			local d0 = d * ratio
+			local d1 = (v:Dot(v) - 2 * d0 * v:Dot(t0)) / (2 * v:Dot(t1) + 2 * d0 * (1 - t0:Dot(t1)))
+			if d1 > 1e-6 and d1 < 4 * v.Magnitude then
+				local q0, q1 = a + t0 * d0, b - t1 * d1
+				local m = q0 + (q1 - q0) * (d0 / (d0 + d1))
+				m = Vector3.new(m.X, (a.Y + b.Y) / 2, m.Z)
+				local tm = if Vector3.new(q1.X - q0.X, 0, q1.Z - q0.Z).Magnitude > 1e-9 then flatWay(q1 - q0) else t0
+				local first, l1, r1 = arcOf(a, m, t0)
+				local second, l2, r2 = arcOf(m, b, tm)
+				if math.min(r1, r2) > bestRadius * 1.02 then
+					best, bestRadius = { first, l1, second, l2, l1 / r1 + l2 / r2 }, math.min(r1, r2)
+				end
+			end
+		end
+		if not best then
+			return nil, 0, math.pi
+		end
+		local first, l1, second, l2 = best[1], best[2], best[3], best[4]
+		return function(u: number): any
+			local s = u * (l1 + l2)
+			local p = if s <= l1 and l1 > 1e-9 then first(s / l1) else second((s - l1) / math.max(l2, 1e-9))
+			return Vector3.new(p.X, a.Y + (b.Y - a.Y) * u, p.Z)
+		end, bestRadius, best[5]
+	end
+	-- A Hermite cubic from a (leaving along t0) to b (arriving along t1), its ends pulled as far as an arc's for the turn
+	-- it makes (else a big turn bunches up tight at its ends): the point a fraction u along it. One turning more than 120
+	-- degrees, more than a cubic can follow, is split at the middle of the arc leaving a along t0 through b (there it runs
+	-- along the chord).
+	local function hermiteOf(a: any, b: any, t0: any, t1: any, depth: number?): (number) -> any
+		local deep = depth or 0
+		local c = flatWay(b - a)
+		local into = turnBetween(t0, c)
+		local len = Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude
+		local turn = into + turnBetween(c, t1)
+		if math.abs(turn) > math.rad(120) and math.abs(into) > 1e-3 and deep < 5 then
+			local radius = len / (2 * math.max(math.abs(math.sin(into)), 0.05))
+			local side = t0 - c * t0:Dot(c)
+			local bulge = if side.Magnitude > 1e-9 then side.Unit else Vector3.zero
+			local m = (a + b) / 2 + bulge * (radius * (1 - math.cos(into)))
+			local first, second = hermiteOf(a, m, t0, c, deep + 1), hermiteOf(m, b, c, t1, deep + 1)
+			return function(u: number): any
+				if u < 0.5 then
+					return first(2 * u)
+				end
+				return second(2 * u - 1)
+			end
+		end
+		local theta = math.min(math.abs(turn), 2.6)
+		local pull = len * (if theta > 1e-3 then 2 * math.tan(theta / 4) / math.sin(theta / 2) else 1)
+		return function(u: number): any
+			local u2, u3 = u * u, u * u * u
+			return a * (2 * u3 - 3 * u2 + 1) + t0 * (pull * (u3 - 2 * u2 + u)) + b * (3 * u2 - 2 * u3)
+				+ t1 * (pull * (u3 - u2))
+		end
+	end
+	-- The span from a to b, leaving a along ta and arriving at b along tb (ways in plan; either may be nil, free: as an
+	-- arc would, or along a turn back's straight), as the point a fraction u along it: a Hermite cubic (see hermiteOf),
+	-- or a biarc where that runs clearly rounder (a cubic between ways far apart hooks tight at one end). Where b lies back past
+	-- a's side, an arc through it would swing far out, so the road turns back round a circle instead, then runs on to b:
+	-- a hairpin half as wide as b lies out to the side, or tighter (to uTurn) where that turns less in all (each stud
+	-- tighter counting as 4 degrees); where b must be reached so (arriving along tb, a lies back past its side), the span
+	-- is laid the same way from b.
+	local function shapeOf(a: any, b: any, ta: any?, tb: any?, depth: number?): (number) -> any
+		local deep = depth or 0
+		if not ta then
+			local from = shapeOf(b, a, -tb, nil, deep)
+			return function(u: number): any
+				return from(1 - u)
+			end
+		end
+		local c = flatWay(b - a)
+		local len = Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude
+		-- whether the span, leaving along t for a point len away along `way`, turns back (that point lying outside the
+		-- circle it turns round, the arc through it being wider; to a free end, only where that arc would be wider than
+		-- 0.6 len, else it is that arc), and round how wide a circle at most
+		local function turnsBack(t: any, way: any, free: boolean): (boolean, number, number)
+			local angle = turnBetween(t, way)
+			local across = math.abs(math.sin(angle))
+			local wide = math.max(uTurn, len * across / 2)
+			return math.abs(angle) > math.pi / 2 and uTurn > 0 and deep < 5 and len > 2 * wide * 1.01 * across
+				and not (free and across >= 1 / 1.2), angle, wide
+		end
+		local leaving, into, widest = turnsBack(ta, c, tb == nil)
+		if not leaving and tb and (turnsBack(-tb, -c, false)) then
+			local from = shapeOf(b, a, -tb, -ta, deep + 1)
+			return function(u: number): any
+				return from(1 - u)
+			end
+		end
+		local t0 = flatWay(ta)
+		if leaving then
+			local nrm = Vector3.new(t0.Z, 0, -t0.X) * (if into >= 0 then 1 else -1)
+			-- the circle `back` across: where it leaves for b, the way it leaves, how far round it turns, and how long the
+			-- straight on to b
+			local function circle(back: number): (any, any, number, number)
+				local o = a + nrm * back
+				local w = Vector3.new(b.X - o.X, 0, b.Z - o.Z)
+				local straight = math.sqrt(math.max(w.Magnitude ^ 2 - back * back, 0))
+				local theta = (math.atan2(w:Dot(nrm), w:Dot(t0)) + math.atan2(back, straight)) % (2 * math.pi)
+				local t = o + (t0 * math.sin(theta) - nrm * math.cos(theta)) * back
+				return t, t0 * math.cos(theta) + nrm * math.sin(theta), theta, straight
+			end
+			local back, best = widest, math.huge
+			for k = 4, 0, -1 do
+				local r = uTurn + (widest - uTurn) * k / 4
+				local t, way, theta = circle(r)
+				local least, turned = r, theta
+				if tb then
+					local _, rest, more = biarcOf(t, b, way, flatWay(tb))
+					least, turned = math.min(r, rest), theta + more
+				end
+				local cost = math.deg(turned) + 4 * math.max(widest - least, 0) + 20 * math.max(uTurn - least, 0)
+				if cost < best - 1e-6 then
+					back, best = r, cost
+				end
+			end
+			local t, way, theta, straight = circle(back)
+			local split = back * theta / math.max(back * theta + straight, 1e-6)
+			t = Vector3.new(t.X, a.Y + (b.Y - a.Y) * split, t.Z)
+			local o = a + nrm * back
+			local rest = shapeOf(t, b, way, tb or way, deep + 1)
+			return function(u: number): any
+				if u < split then
+					local angle = theta * u / split
+					local p = o + (t0 * math.sin(angle) - nrm * math.cos(angle)) * back
+					return Vector3.new(p.X, a.Y + (b.Y - a.Y) * u, p.Z)
+				end
+				return rest((u - split) / math.max(1 - split, 1e-6))
+			end
+		end
+		local arrive = flatWay(tb or (c * (2 * t0:Dot(c)) - t0))
+		local cubic = hermiteOf(a, b, t0, arrive)
+		local arcs, round = biarcOf(a, b, t0, arrive)
+		if arcs then
+			-- (the cubic's tightest radius, in plan)
+			local least, prev: any, way: any = math.huge, nil, nil
+			for k = 0, 32 do
+				local p = cubic(k / 32)
+				p = Vector3.new(p.X, 0, p.Z)
+				local step = if prev then p - prev else nil
+				if step and step.Magnitude > 1e-6 then
+					if way then
+						local bend = math.acos(math.clamp(way:Dot(step.Unit), -1, 1))
+						if bend > 1e-6 then
+							least = math.min(least, step.Magnitude / bend)
+						end
+					end
+					way = step.Unit
+				end
+				prev = p
+			end
+			if round > 1.05 * least then
+				return arcs
+			end
+		end
+		return cubic
+	end
+	-- span i leaving and arriving along ta and tb (see shapeOf, which lays a span out from its start: one ending on a
+	-- joint at its far end only is laid from there, so a road's two ends join alike)
+	local function spanOf(i: number, ta: any?, tb: any?): (number) -> any
+		local a, b = P(i), P(i + 1)
+		if lead and lead.finish and not closed and i == spans and tb and not (i == 1 and lead.start) then
+			local from = shapeOf(b, a, -tb, if ta then -ta else nil)
+			return function(u: number): any
+				return from(1 - u)
+			end
+		end
+		return shapeOf(a, b, ta, tb)
+	end
+	-- spans next to an end with a lead: { way out of their first point, way into their last } (in plan, see spanAt).
+	-- dirs[k] = the way the curve must run through waypoint k: the lead at an end; next to it, the way that keeps the
+	-- spans either side roundest where running along the curve there would turn them tighter than lead.radius (folding
+	-- the road over on itself). Elsewhere it runs along the curve (free ends: like an arc). Heights are laid after.
+	local hermite: { [number]: any } = {}
+	if lead and not closed and (lead.start or lead.finish) then
+		local function chord(a: any, b: any): any
+			return flatWay(b - a)
+		end
+		local function mirrored(t: any, a: any, b: any): any
+			local c = chord(a, b)
+			return c * (2 * t:Dot(c)) - t
+		end
+		-- the way the curve runs through waypoint k (between the end spans)
+		local function through(k: number): any
+			return chord(crPoint(k - 1, 1 - 1e-3), crPoint(k, 1e-3))
+		end
+		-- the tightest radius (in plan) of span i leaving along ta and arriving along tb, and how far it turns in all
+		-- (radians)
+		local function tightest(i: number, ta: any, tb: any): (number, number)
+			local prev: any, way: any, least, total = nil, nil, math.huge, 0
+			local at = spanOf(i, ta, tb)
+			for k = 0, 48 do
+				local p = at(k / 48)
+				p = Vector3.new(p.X, 0, p.Z)
+				local step = if prev then p - prev else nil
+				if step and step.Magnitude > 1e-6 then
+					if way then
+						local turn = math.acos(math.clamp(way:Dot(step.Unit), -1, 1))
+						total += turn
+						if turn > 1e-6 then
+							least = math.min(least, step.Magnitude / turn)
+						end
+					end
+					way = step.Unit
+				end
+				prev = p
+			end
+			return least, total
+		end
+		local dirs: { [number]: any } = {
+			[1] = if lead.start then flatWay(lead.start) else nil,
+			[n] = if lead.finish then flatWay(lead.finish) else nil,
+		}
+		-- An end span whose other waypoint lies so near beside the joint (or behind it) that the arc out of the joint
+		-- through it turns within 15% of as tight as folds the road over (lead.radius), as any curve reaching it would:
+		-- it runs straight instead, and computePath lays the end's straight piece out of the joint and the corner after
+		-- it, as without Smooth.
+		local straight: { [number]: boolean } = {}
+		for _, e in { { 1, 2, 1 }, { n, n - 1, spans } } do
+			local way = dirs[e[1]]
+			if way and lead.radius then
+				way = if e[1] == 1 then way else -way
+				local to = pts[e[2]] - pts[e[1]]
+				local len = Vector3.new(to.X, 0, to.Z).Magnitude
+				if len < 2 * 1.15 * lead.radius * math.abs(math.sin(turnBetween(way, flatWay(to)))) then
+					straight[e[3]] = true
+				end
+			end
+		end
+		-- the ways span i leaves pts[i] and arrives at pts[i + 1] (nil at a free end of the road: see spanAt)
+		local function ways(i: number): (any, any)
+			if straight[i] then
+				local c = chord(pts[i], pts[i + 1])
+				return c, c
+			end
+			local ta = dirs[i] or (if i > 1 then through(i) else nil)
+			local tb = dirs[i + 1] or (if i + 1 < n then through(i + 1) else nil)
+			return ta, tb
+		end
+		-- how the spans either side of waypoint k run with the curve going through it along t: as a cost, the degrees
+		-- they turn in all, more where they turn tighter than a little wider than lead.radius (up to 150), far more where
+		-- tighter than that (folding the road over on itself), the more the tighter; and whether they are round enough
+		local outer = lead.radius or 0
+		local wide = 1.25 * outer
+		local function roundness(k: number, t: any?): (number, boolean)
+			local kept = dirs[k]
+			dirs[k] = t
+			local least, total = math.huge, 0
+			for _, i in { k - 1, k } do
+				local ta, tb = ways(i)
+				local r, turned = tightest(i, ta, tb)
+				least, total = math.min(least, r), total + turned
+			end
+			dirs[k] = kept
+			local short = if least >= wide then 0
+				elseif least >= outer then 150 * (wide - least) / math.max(wide - outer, 1e-6)
+				else 1000 + 100 * (outer - least)
+			return math.deg(total) + short, least >= wide
+		end
+		-- waypoint k beside the end at waypoint e: the way along the curve, unless another costs less (by 45 degrees,
+		-- where that is round enough): one between it and the way an arc from e would take, or any way round (where the
+		-- end turns back, often the way back along the turn's straight)
+		local function choose(k: number, e: number)
+			if dirs[k] or k <= 1 or k >= n then
+				return
+			end
+			local natural = through(k)
+			local arc = if e < k then mirrored(dirs[e], pts[e], pts[k]) else mirrored(dirs[e], pts[k], pts[e])
+			local h0 = math.atan2(natural.Z, natural.X)
+			local dh = (math.atan2(arc.Z, arc.X) - h0 + math.pi) % (2 * math.pi) - math.pi
+			local headings = {}
+			for step = 1, 16 do
+				table.insert(headings, h0 + dh * step / 16)
+			end
+			for step = 1, 23 do
+				table.insert(headings, h0 + 2 * math.pi * step / 24)
+			end
+			local cost, round = roundness(k, nil)
+			local best, bestCost = nil, cost - (if round then 45 else 0)
+			for _, h in headings do
+				local t = Vector3.new(math.cos(h), 0, math.sin(h))
+				local c = roundness(k, t)
+				if c < bestCost - 1e-6 then
+					best, bestCost = t, c
+				end
+			end
+			dirs[k] = best
+		end
+		if lead.start then
+			choose(2, 1)
+		end
+		if lead.finish then
+			choose(n - 1, n)
+		end
+		for i = 1, spans do
+			if dirs[i] or dirs[i + 1] then
+				hermite[i] = table.pack(ways(i))
+			end
+		end
 	end
 
 	local total = 0
@@ -381,20 +829,28 @@ local function sampleSpline(pts: any, closed: boolean): (any, any)
 	local out, spanStart = {}, table.create(spans)
 	for i = 1, spans do
 		spanStart[i] = #out + 1
-		local p0, p1, p2, p3 = P(i - 1), P(i), P(i + 1), P(i + 2)
-		-- centripetal knots: no cusps or self-loops between unevenly spaced waypoints
-		local t1 = math.max((p1 - p0).Magnitude, 1e-4) ^ 0.5
-		local t2 = t1 + math.max((p2 - p1).Magnitude, 1e-4) ^ 0.5
-		local t3 = t2 + math.max((p3 - p2).Magnitude, 1e-4) ^ 0.5
-		local steps = math.max(1, math.ceil((p2 - p1).Magnitude / step))
+		local a, b = P(i), P(i + 1)
+		local len = (b - a).Magnitude
+		local h = hermite[i]
+		local at = if h then spanOf(i, h[1], h[2]) else nil
+		if at then
+			-- (as many samples as its length round the curve takes: a turn back runs far longer than its chord)
+			local prev, along = a, 0
+			for k = 1, 32 do
+				local q = at(k / 32)
+				along += (q - prev).Magnitude
+				prev = q
+			end
+			len = math.max(len, along)
+		end
+		local steps = math.max(1, math.ceil(len / step))
 		for k = 0, steps - 1 do
-			local t = t1 + (t2 - t1) * (k / steps)
-			local a1 = p0 * ((t1 - t) / t1) + p1 * (t / t1)
-			local a2 = p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
-			local a3 = p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
-			local b1 = a1 * ((t2 - t) / t2) + a2 * (t / t2)
-			local b2 = a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
-			table.insert(out, b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1)))
+			local u = k / steps
+			if at then
+				table.insert(out, at(u))
+			else
+				table.insert(out, crPoint(i, u))
+			end
 		end
 	end
 	if not closed then
@@ -453,6 +909,35 @@ local function sampleSpline(pts: any, closed: boolean): (any, any)
 				end
 			end
 			tangent[v] = m
+		end
+	end
+	if lead and not closed then
+		-- an end carrying on from another road leaves at its grade, as far as the heights stay between the waypoints
+		local function grade(d: any, secant: number): number
+			local flat = math.sqrt(d.X * d.X + d.Z * d.Z)
+			local g = if flat > 1e-3 then d.Y / flat else 0
+			return if g * secant <= 0 then 0 else math.sign(g) * math.min(math.abs(g), 3 * math.abs(secant))
+		end
+		if lead.start then
+			tangent[1] = grade(lead.start, slope[1])
+		end
+		if lead.finish then
+			tangent[n] = grade(lead.finish, slope[spans])
+		end
+		-- an end another road carries on from: its grade there as if the two were one road (levelling out between them
+		-- where one climbs and the other falls)
+		local beyond = lead.beyond or {}
+		local function onward(to: any, from: any): (number, number)
+			local h = math.max(math.sqrt((to.X - from.X) ^ 2 + (to.Z - from.Z) ^ 2), 1e-3)
+			return (to.Y - from.Y) / h, h
+		end
+		if beyond.start and not lead.start then
+			local s, h = onward(pts[1], beyond.start)
+			tangent[1] = pchip(s, slope[1], h, spanLen[1])
+		end
+		if beyond.finish and not lead.finish then
+			local s, h = onward(beyond.finish, pts[n])
+			tangent[n] = pchip(slope[spans], s, spanLen[spans], h)
 		end
 	end
 	for i = 1, spans do
@@ -1887,12 +2372,13 @@ local function gapJoins(gaps: any, from: number?, to: number?, closed: boolean, 
 	return joins
 end
 
--- A Solid or Dashed line along poly (see offsetPath), with the dash settings.
-local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any): number
+-- A Solid or Dashed line along poly (see offsetPath), with the dash settings. top (optional): how far a solid line's
+-- top sits above the line (default MARK_TOP).
+local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?): number
 	if style == "Dashed" then
 		return emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip)
 	end
-	return emitPolyline(parent, src, poly, closed, width, lift)
+	return emitPolyline(parent, src, poly, closed, width, lift, top)
 end
 
 -- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine).
@@ -1914,9 +2400,22 @@ end
 -- Sweeps barrier bt along poly, a line from offsetPath riding the road surface: each strip once per straight run
 -- (tiled every bt.length if it tiles), blocks reaching down by the lift where the road steps, and repeats (posts,
 -- nested models) every spacing along it, standing upright. bt is laid out with +x facing away from the road;
--- mirror turns it around for the left side. joins (optional) = { start, finish }: the heading of a barrier in
--- another model that an open end runs on into (a ramp's, where it leaves the road), so that joint is mitred too.
-local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: boolean, mirror: boolean, joins: any?): number
+-- mirror turns it around for the left side; it stands bt.inset (optional) in toward the road from where the line puts
+-- it (a barrier's outer side a level step in from the edge it lines up with, so the two never lie in one plane). Runs
+-- overlapping at a bend take levels a hair apart (bt.levelStep, default 0.005): up, and in toward the road unless
+-- bt.fixed (a strip spanning both sides of its line, or lined up with others' sides, keeps them where they are); and
+-- bt.overreach (optional) runs each one on past a joint, so its ends don't lie in those of another strip on its line.
+-- joins (optional) = { start, finish }: the heading of a barrier in
+-- another model that an open end runs on into (a ramp's, where it leaves the road), so that joint is mitred too;
+-- flushStart / flushFinish: that open end runs right to the end of the line, square (where the road carries on into
+-- another road, end to end, whose own strip starts there); and followStart / followFinish: this road carries on from
+-- that one there (see resolveLinks), so its runs nearer that end sit a fraction of a level step up and in, never in one
+-- plane with the other road's strip where they overlap round a bend by the joint (that road keeps its own levels).
+-- Its other open ends stop bt.pullBack short (a barrier's end doesn't lie in the end of what it stands on: lines stop
+-- a level step short of a road's open end, emergency lanes 2, sidewalks 1 and barriers 3). levelBase
+-- (optional): studs every run is raised and moved in toward the road by, so runs joining another strip built apart
+-- (whose runs mostly alternate by 0.005 from 0) never lie in one plane with it where they overlap at the joint.
+local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: boolean, mirror: boolean, joins: any?, levelBase: number?): number
 	-- The line without the points where it runs straight to within 0.05 (strip cuts, short connectors past a step),
 	-- and how far each of its runs must reach down: the lift at its ends, or more where it now passes above a point
 	-- it dropped.
@@ -1941,13 +2440,15 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		end
 		local n = #pts
 		line[1] = pts[1]
+		-- (a run no longer than a part may be, with room for its ends to reach past bends)
+		local longest: number = math.max(MAX_PART - 4 * bt.width, MAX_PART / 2)
 		local i = 1
 		while i < n do
 			local j: number, down: number = i + 1, math.max(lifts[i], lifts[i + 1])
 			while j < n do
 				local a: any, ab: any = pts[i], pts[j + 1] - pts[i]
 				local len2: number = ab:Dot(ab)
-				local reach: number, fits: boolean = math.max(lifts[i], lifts[j + 1]), len2 > 1e-8
+				local reach: number, fits: boolean = math.max(lifts[i], lifts[j + 1]), len2 > 1e-8 and len2 <= longest * longest
 				for k = i + 1, j do
 					local p: any = pts[k]
 					local q: any = a + ab * math.clamp((p - a):Dot(ab) / math.max(len2, 1e-8), 0, 1)
@@ -2025,6 +2526,95 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		local flat: number = math.max(flatOf(here).Magnitude, 0.2)
 		return (if atEnd then e + y * here.Y else e - y * here.Y) / flat
 	end
+	-- Heights a hair apart (in steps of 0.005) so overlapping runs never lie in one plane: alternating along the line
+	-- (as levelOf), unless a bend tighter than the strips are wide (a curb return) has runs further apart overlap
+	-- too, when a run takes the lowest level none of the runs it overlaps has.
+	local levels: { number } = table.create(runs, 0)
+	do
+		local lo: number, hi: number, top: number = math.huge, -math.huge, 0
+		for _, s: any in bt.strips do
+			local la: number, lb: number = sx * (s.lo or bt.lo), sx * (s.hi or bt.hi)
+			lo, hi = math.min(lo, la, lb), math.max(hi, la, lb)
+			local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
+			top = math.max(top, math.abs(s.y) + h / 2)
+		end
+		-- each run's footprint (plan corners), out to the furthest its strips' ends reach
+		local feet: { any } = table.create(runs, false)
+		for i = 1, runs do
+			local d: any = dirs[i]
+			if d and flatOf(d).Magnitude > 1e-4 then
+				local f: any = flatOf(d).Unit
+				local r: any = Vector3.new(-f.Z, 0, f.X)
+				local t0: number?, side0: number = turnAt(if i > 1 then dirs[i - 1] elseif closed then dirs[runs] else nil, d)
+				local t1: number?, side1: number = turnAt(d, if i < runs then dirs[i + 1] elseif closed then dirs[1] else nil)
+				local slack: number = math.abs(d.Y) * top
+				local a: any = flatOf(line[i]) - f * ((if t0 then miterOf(t0, side0, lo, hi) else 0) + slack)
+				local b: any = flatOf(line[i % m + 1]) + f * ((if t1 then miterOf(t1, side1, lo, hi) else 0) + slack)
+				feet[i] = { a + r * lo, b + r * lo, b + r * hi, a + r * hi }
+			end
+		end
+		-- whether two footprints overlap by more than a hair (no axis of either separates them)
+		local function overlap(A: any, B: any): boolean
+			for _, P in { A, B } do
+				for k = 1, 2 do
+					local e: any = P[k + 1] - P[k]
+					if e.Magnitude > 1e-6 then
+						local n: any = Vector3.new(-e.Z, 0, e.X).Unit
+						local a0: number, a1: number, b0: number, b1: number = math.huge, -math.huge, math.huge, -math.huge
+						for _, p in A do
+							a0, a1 = math.min(a0, p:Dot(n)), math.max(a1, p:Dot(n))
+						end
+						for _, p in B do
+							b0, b1 = math.min(b0, p:Dot(n)), math.max(b1, p:Dot(n))
+						end
+						if math.min(a1, b1) - math.max(a0, b0) < 0.01 then
+							return false
+						end
+					end
+				end
+			end
+			return true
+		end
+		local REACH = 8
+		for i = 1, runs do
+			local taken: { [number]: boolean } = {}
+			local function consider(j: number, next: boolean)
+				if next or (feet[i] and feet[j] and overlap(feet[i], feet[j])) then
+					taken[levels[j]] = true
+				end
+			end
+			-- the runs before it within reach, the one next to it always
+			for j = math.max(1, i - REACH), i - 1 do
+				consider(j, j == i - 1)
+			end
+			-- round a loop, the first ones within reach too (the first is next to the last)
+			if closed then
+				for j = 1, math.min(i - 1, i + REACH - runs) do
+					consider(j, i == runs and j == 1)
+				end
+			end
+			local want: number = i % 2
+			local level: number = if not taken[want] then want elseif not taken[1 - want] then 1 - want else 2
+			while taken[level] do
+				level += 1
+			end
+			levels[i] = level
+		end
+	end
+	-- (the runs nearer an end carrying on from another road: see joins)
+	local shift: { [number]: boolean } = {}
+	if joins and not closed and (joins.followStart or joins.followFinish) then
+		local along, total = table.create(m, 0), 0
+		for k = 2, m do
+			total += (line[k] - line[k - 1]).Magnitude
+			along[k] = total
+		end
+		for i = 1, runs do
+			local mid = (along[i] + along[i + 1]) / 2
+			shift[i] = (joins.followStart == true and (joins.followFinish == true or not joins.flushFinish or mid <= total / 2))
+				or (joins.followFinish == true and (not joins.flushStart or mid >= total / 2))
+		end
+	end
 	for i = 1, runs do
 		local d: any = dirs[i]
 		if d then
@@ -2035,25 +2625,49 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			local t1: number?, side1: number = turnAt(d, after)
 			local r: any, u: any = frameFor(d)
 			local down: number = downs[i]
-			-- overlapping runs at a bend alternate heights a hair apart so their tops never z-fight
-			local level = levelOf(i, runs, closed) * 0.005
+			-- overlapping runs sit a hair apart, up and in toward the road (bt.fixed: a hair wider each side instead), so
+			-- neither their tops nor (where they meet at a vertical bend) their sides ever z-fight; the whole barrier also
+			-- stands bt.inset in from its line
+			-- (a run nearer an end carrying on from another road: a fraction of a step more, at least 0.0025 studs, enough not
+			-- to flicker: off every level of that road's strips, and of a platform's edge strips, half a step off its own)
+			local step: number = bt.levelStep or 0.005
+			local level = levels[i] * step + (if shift[i] then math.max(0.3 * step, 0.0025) else 0) + (levelBase or 0)
+			local inward: number = (if bt.fixed then 0 else level) + (bt.inset or 0)
+			local grow: number = if bt.fixed then levels[i] * (bt.levelStep or 0.005) / 2 else 0
+			-- an open end (no join) stops short of the end of what it stands on
+			local pull: number = bt.pullBack or 0
 			for _, s: any in bt.strips do
 				-- the strip's span across the run, toward r
-				local la: number, lb: number = sx * (s.lo or bt.lo), sx * (s.hi or bt.hi)
+				local la: number = sx * ((s.lo or bt.lo) - inward - grow)
+				local lb: number = sx * ((s.hi or bt.hi) - inward + grow)
 				local e0: number? = if t0 then miterOf(t0, side0, la, lb) else nil
 				local e1: number? = if t1 then miterOf(t1, side1, la, lb) else nil
 				local extra: number = if s.thicken then down else 0
 				local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
-				-- both runs at a joint must aim at the same height: the strip's span above the line (not its reach down)
+				-- both runs at a joint must aim at the same height: the strip's span above the line (not its reach down),
+				-- or all of it for a strip lying wholly under the road (a platform: its bottom must close at a dip too)
 				local yHi: number = s.y + h / 2
-				local yLo: number = math.min(math.max(s.y - h / 2, 0), yHi)
-				local a: any = line[i] - d * (if e0 then reach(d, before, e0, yLo, yHi, false) else 0)
-				local b: any = line[i % m + 1] + d * (if e1 then reach(d, after, e1, yLo, yHi, true) else 0)
+				local yLo: number = if s.whole then s.y - h / 2 else math.min(math.max(s.y - h / 2, 0), yHi)
+				-- (bt.overreach: further on at a joint, hidden in the next run, so its end doesn't lie in another strip's
+				-- along the same line)
+				local over: number = bt.overreach or 0
+				local a: any = line[i] - d * (if e0 then reach(d, before, e0, yLo, yHi, false) + over else 0)
+				local b: any = line[i % m + 1] + d * (if e1 then reach(d, after, e1, yLo, yHi, true) + over else 0)
+				if before == nil and not (i == 1 and joins and joins.flushStart) then
+					a += d * pull
+				end
+				if after == nil and not (i == runs and joins and joins.flushFinish) then
+					b -= d * pull
+				end
 				local len: number = math.max((b - a):Dot(d), 0.05)
 				local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
 				local pieceLen: number = len / pieces
 				s.base.Size = withLength(if extra > 0 then withLength(s.size, s.yAxis, h + extra) else s.size, s.axis, pieceLen)
-				local side: any = r * (sx * s.x) + u * (s.y + level - extra / 2)
+				if grow > 0 then
+					-- (a fixed template's strips lie across x)
+					s.base.Size += Vector3.new(2 * grow, 0, 0)
+				end
+				local side: any = r * (sx * (s.x - inward)) + u * (s.y + level - extra / 2)
 				for k = 0, pieces - 1 do
 					local c: any = s.base:Clone()
 					c.CFrame = CFrame.fromMatrix(a + d * (pieceLen * (k + 0.5)) + side, r, u, -d) * turn * s.rot
@@ -2105,14 +2719,19 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				local span: number = csum[i + 1] - csum[i]
 				local p: any = pts[i]:Lerp(pts[i + 1], if span > 1e-9 then (s - csum[i]) / span else 0)
 				local f: any = heading(i)
+				-- a post reaches down by the step its run stands over, like a block
+				local extra: number = if rp.thicken then math.max(lift[i] or 0, lift[i % #poly + 1] or 0) else 0
 				local cf: any = CFrame.fromMatrix(p, f:Cross(Vector3.yAxis), Vector3.yAxis, -f)
-					* CFrame.new(sx * rp.x, rp.y, 0)
+					* CFrame.new(sx * (rp.x - (bt.inset or 0)), rp.y - extra / 2, 0)
 					* turn
 					* rp.rot
 				local c: any = rp.base:Clone()
 				if rp.isModel then
 					c:PivotTo(cf)
 				else
+					if extra > 0 then
+						c.Size += Vector3.new(0, extra, 0)
+					end
 					c.CFrame = cf
 				end
 				c.Parent = parent
@@ -2184,8 +2803,154 @@ local function pathData(path, closed, reach, filletRadius): any
 end
 
 -- Waypoints -> simplified centerline (see pathData). halfWidth bounds the edge step on climbing curves (unless
--- Smooth Slopes fills them with wedges, which needs no extra pieces).
-local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?): any
+-- Smooth Slopes fills them with wedges, which needs no extra pieces). lead (optional, an open road joined end to end
+-- with others, see resolveLinks): lead.start / lead.finish = the way it runs at its first / last point (unit, along
+-- it): the curve leaves (arrives) that way, its first (last) piece running exactly that way; lead.beyond.start /
+-- .finish = the next waypoint (lifted) of the road carrying on from that end: the heights run on into it as if the
+-- two were one road; lead.rise.start / .finish = studs the path is raised by at that end (to meet the other road's
+-- surface there), easing off to the other end.
+local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?, lead: any?): any
+	-- how far the road reaches out from its centerline (its sidewalks too): a bend tighter than that folds it over
+	local outer = halfWidth
+		+ math.max(if S.LeftSidewalk then S.SidewalkWidth else 0, if S.RightSidewalk then S.SidewalkWidth else 0)
+	-- The fitted open path with ends carrying on from other roads: its first (last) piece runs exactly the way such an
+	-- end must, so the two roads meet straight on. Where the fitted path doesn't already, the end is laid again: a
+	-- straight piece that way out to a point on it, then on to one of the next few vertices (those between go), as
+	-- keeps the road from folding, turning least, closest to the curve, its bends level and with the fewest pieces.
+	local function leadIn(path: { any }, ends: any): { any }
+		local function flat(v: any): any
+			return Vector3.new(v.X, 0, v.Z)
+		end
+		-- the turn in plan from way a to way b (left > 0)
+		local function turnOf(a: any, b: any): number
+			a, b = flat(a), flat(b)
+			if a.Magnitude < 1e-6 or b.Magnitude < 1e-6 then
+				return 0
+			end
+			a, b = a.Unit, b.Unit
+			local theta = math.acos(math.clamp(a:Dot(b), -1, 1))
+			return if a:Cross(b).Y > 0 then theta else -theta
+		end
+		-- distance in plan from p to the segment a-b
+		local function off(p: any, a: any, b: any): number
+			p, a, b = flat(p), flat(a), flat(b)
+			local ab = b - a
+			local t = math.clamp((p - a):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
+			return (a + ab * t - p).Magnitude
+		end
+		-- how far a bend's inside edge is cut back along each piece beside it, on side (1 = left): 0 on its outside
+		local function cut(turn: number, side: number): number
+			return if turn * side > 0 then outer * math.tan(math.min(math.abs(turn), 3) / 2) else 0
+		end
+		-- list[1] = the joint, d = the way the road must leave it; the last `keep` vertices before the end stay
+		local function fix(list: { any }, d: any, keep: number): { any }
+			local m = #list
+			local p0 = list[1]
+			local first = list[2] - p0
+			local plan = flat(d)
+			if plan.Magnitude < 1e-6 or (first.Magnitude > 1e-3 and first.Unit:Dot(d.Unit) >= 1 - 1e-9) then
+				return list
+			end
+			local way = plan.Unit
+			local tol = math.max(S.CurveTolerance, 0.05)
+			local bestCost, bestK, bestQ = math.huge, nil, nil
+			for k = 2, math.min(m - keep, 6) do
+				local target = list[k]
+				local ahead = flat(target - p0):Dot(way)
+				-- where the new point may go along the straight piece: short of the target where that lies ahead (pieces of 2
+				-- studs at least, where there's room: shorter ones leave too little for what runs along), or on past it to
+				-- where the road has room to turn back to it
+				local taus = {}
+				if ahead > 0.6 then
+					local margin = math.min(2, 0.3 * ahead)
+					for step = 0, 24 do
+						table.insert(taus, margin + (ahead - 2 * margin) * step / 24)
+					end
+				end
+				local from = math.max(ahead, 1)
+				for step = 0, 12 do
+					table.insert(taus, from + (2 * outer + 2) * step / 12)
+				end
+				do
+					local nextWay = if k < m then list[k + 1] - target else nil
+					local nextLen = if k < m then flat(list[k + 1] - target).Magnitude else math.huge
+					local nextTurn = if k + 1 < m then turnOf(list[k + 1] - target, list[k + 2] - list[k + 1]) else 0
+					for _, tau in taus do
+						local q = p0 + d * (tau / plan.Magnitude)
+						local leg = target - q
+						local legLen = flat(leg).Magnitude
+						local gamma = turnOf(way, leg)
+						local delta = if nextWay then turnOf(leg, nextWay) else 0
+						local fold = 0
+						for _, side in { 1, -1 } do
+							fold = math.max(fold, cut(gamma, side) / tau,
+								(cut(gamma, side) + cut(delta, side)) / math.max(legLen, 1e-6),
+								if nextWay then (cut(delta, side) + cut(nextTurn, side)) / math.max(nextLen, 1e-6) else 0)
+						end
+						-- (the grade changing at the new point)
+						local crease = math.abs(math.atan2(d.Y, plan.Magnitude) - math.atan2(leg.Y, math.max(legLen, 1e-6)))
+						-- how far it strays from the fitted curve: the new point, and the vertices left out
+						local dev = math.huge
+						for j = 1, k - 1 do
+							dev = math.min(dev, off(q, list[j], list[j + 1]))
+						end
+						for j = 2, k - 1 do
+							dev = math.max(dev, math.min(off(list[j], p0, q), off(list[j], q, target)))
+						end
+						-- bends too sharp for their pieces to be laid level (a hair step there, see roadSurface)
+						local steps = 0
+						if halfWidth * math.tan(math.min(math.abs(gamma), 2.8) / 2) > 0.45 * math.min(tau, legLen) then
+							steps += 1
+						end
+						if nextWay and halfWidth * math.tan(math.min(math.abs(delta), 2.8) / 2) > 0.45 * math.min(legLen, nextLen) then
+							steps += 1
+						end
+						local cost = 1000 * math.max(fold - 0.95, 0)
+							+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
+							+ 4 * math.max(dev - tol, 0) + 3 * steps + 2 * (3 - k)
+						if cost < bestCost then
+							bestCost, bestK, bestQ = cost, k, q
+						end
+					end
+				end
+			end
+			if not bestK then
+				-- (nothing to make for: a straight piece first all the same, as long as the corner at its end needs)
+				local tau = 1
+				for _ = 1, 4 do
+					local turn = math.abs(turnOf(way, list[2] - (p0 + d * (tau / plan.Magnitude))))
+					tau = math.max(outer * math.tan(math.min(turn, 2.8) / 2) + 0.5, 1)
+				end
+				bestK, bestQ = 2, p0 + d * (tau / plan.Magnitude)
+			end
+			local out = { p0, bestQ }
+			table.move(list, bestK, m, 3, out)
+			return out
+		end
+		local out = path
+		if ends.start then
+			out = fix(out, ends.start, 0)
+		end
+		if ends.finish then
+			local last = out[#out] - out[#out - 1]
+			if ends.start and #out == 2 and not (last.Magnitude > 1e-3 and last.Unit:Dot(ends.finish.Unit) >= 1 - 1e-9) then
+				-- (one straight piece, already the start's way: split, so the finish's straight piece leaves it be)
+				out = { out[1], (out[1] + out[2]) / 2, out[2] }
+			end
+			local rev = {}
+			for i = #out, 1, -1 do
+				table.insert(rev, out[i])
+			end
+			-- (the start's straight piece stays)
+			rev = fix(rev, -ends.finish, if ends.start then 1 else 0)
+			out = {}
+			for i = #rev, 1, -1 do
+				table.insert(out, rev[i])
+			end
+		end
+		return out
+	end
+
 	local pts = liftedPoints(rawPoints)
 	local closed = S.Closed
 	if #pts > 3 and (pts[1] - pts[#pts]).Magnitude <= 0.05 then
@@ -2196,13 +2961,46 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 		error("Need at least 2 distinct points.", 0)
 	end
 	closed = closed and #pts >= 3
+	if closed then
+		lead = nil
+	end
+	local leads = lead ~= nil and (lead.start ~= nil or lead.finish ~= nil)
 
 	local stepHalfWidth = if smoothSlopes() then nil else halfWidth
 	local bend, simple = fitOptions(halfWidth)
-	local path = if S.Smooth and #pts >= 3
-		then fitPath(sampleSpline(pts, closed), closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple)
+	local path = if S.Smooth and (#pts >= 3 or lead)
+		then fitPath(
+			sampleSpline(pts, closed, if lead
+				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond }
+				else nil),
+			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
+		)
 		else fitPath(pts, closed, 0.01, false)
-	return pathData(path, closed, reach, filletRadius)
+	if leads then
+		-- (exactly on the waypoints it carries on from)
+		path[1], path[#path] = pts[1], pts[#pts]
+		path = leadIn(path, lead)
+	end
+	if lead and lead.rise and #path >= 2 then
+		local along, total = { 0 }, 0
+		for i = 2, #path do
+			local v = path[i] - path[i - 1]
+			total += math.sqrt(v.X * v.X + v.Z * v.Z)
+			along[i] = total
+		end
+		local rs, rf = lead.rise.start or 0, lead.rise.finish or 0
+		for i = 1, #path do
+			local f = along[i] / math.max(total, 1e-3)
+			path[i] += Vector3.new(0, rs * (1 - f) + rf * f, 0)
+		end
+	end
+	local pd = pathData(path, closed, reach, filletRadius)
+	if lead and not closed then
+		-- (which ends meet another road's, carrying on from it or carried on from: see roadSurface)
+		local beyond = lead.beyond or {}
+		pd.joined = { start = lead.start ~= nil or beyond.start ~= nil, finish = lead.finish ~= nil or beyond.finish ~= nil }
+	end
+	return pd
 end
 
 --------------------------------------------------------------------------------
@@ -2301,22 +3099,33 @@ local function markingLines(bw: number?): (any, any)
 end
 
 -- The emergency lane on `side` (1 = right, -1 = left) as unsigned offsets of its inner edge (just outside the edge
--- line) and outer edge (the road edge; an edge barrier stands on its outer part), or nil if that side has none.
+-- line) and outer edge (two level steps in from the road edge, so its side doesn't lie in the road's or a barrier's;
+-- an edge barrier stands on its outer part), or nil if that side has none.
 local function shoulderSpan(layout: any, side: number): (number?, number?)
 	if not (if side > 0 then S.RightShoulder else S.LeftShoulder) then
 		return nil
 	end
 	local inner = edgeLineAt(layout, side) + (if S.EdgeLines then S.LineWidth / 2 else 0)
-	local outer = S.Width / 2
+	local outer = S.Width / 2 - 2 * LEVEL_STEP
 	if outer - inner < 0.05 then
 		return nil
 	end
 	return inner, outer
 end
 
+-- How far two straight pieces T thick meeting at a dip (s2 climbing more steeply than s1, straight on in plan) run on
+-- past their joint, each along its own slope, so their undersides meet there: with their ends square to their slopes
+-- they would part below the joint, opening a notch right through the road (their tops cross inside each other).
+local function dipReach(s1: any, s2: any, T: number): number
+	if s2.d.Y <= s1.d.Y + 1e-6 then
+		return 0
+	end
+	return T * math.tan(math.acos(math.clamp(s1.d:Dot(s2.d), -1, 1)) / 2)
+end
+
 -- Mitered joins: extending both pieces by halfW*tan(turn/2) makes their outer corners meet exactly (sets each
--- segment's e0/e1). Turns sharper than the Miter Limit are returned in roundAt (vertex -> signed turn) and, with
--- Fill Sharp Corners on, get a corner cylinder.
+-- segment's e0/e1); a dip straight on in plan gets its dipReach instead. Turns sharper than the Miter Limit are
+-- returned in roundAt (vertex -> signed turn) and, with Fill Sharp Corners on, get a corner cylinder.
 local function miterJoins(pd: any, halfW: number): (any, any)
 	local path, segs = pd.path, pd.segs
 	local segCount = #segs
@@ -2335,6 +3144,10 @@ local function miterJoins(pd: any, halfW: number): (any, any)
 					table.insert(corners, { pos = path[v], u = (s1.u + s2.u).Unit, r = s1.r, s1 = s1, s2 = s2, v = v })
 				end
 			end
+		elseif (v > 1 or pd.closed) and v <= segCount then
+			local s1, s2 = segs[if v > 1 then v - 1 else segCount], segs[v]
+			local e = dipReach(s1, s2, S.Thickness)
+			s1.e1, s2.e0 = e, e
 		end
 	end
 	return roundAt, corners
@@ -2347,10 +3160,13 @@ end
 -- stay boxes, mitered into each other; where one meets a triangulated piece it is cut back to the inside of the
 -- bend, and a wedge in its own plane fills out to the bisector. Boxes whose ends overlap on the flat (mitered
 -- joints, sharp corners) alternate height by LEVEL_STEP (upward, or downward with levelSign -1) so they don't
--- flicker; on an incline their surfaces cross rather than coincide, so they stay level, and no other pieces
--- overlap. bias = studs every piece is raised by.
--- Sets on each segment: raise (studs its top sits above its chord), and either tri (triangles to emit, 3 points
--- each) with faces (for height checks), folds (the plan diagonal each strip's two triangles share) and quad (its
+-- flicker, a third or fourth height where a tight curve has one overlap a box before the last too; at an end joined to
+-- another road's, downward from that end (see pd.joined). On an incline they do so only where their surfaces lie within
+-- a Level Step of each other (further apart they cross at a slant), and no other pieces overlap. bias = studs every
+-- piece is raised by.
+-- Sets on each segment: raise (studs its top sits above its chord), level (its height in LEVEL_STEPs, a box's), and
+-- either tri (triangles to emit, 3 points each) with faces (for height checks), folds (the plan diagonal each strip's
+-- two triangles share) and quad (its
 -- corners without raise: left and right at its start, right and left at its end), or fillers (right triangles to
 -- emit, right angle first) with extraFaces. follow (optional, path vertex -> function(plan point) -> height): joints
 -- whose cross-section lies on another surface instead (a ramp where it still overlaps the road it joins); the
@@ -2506,19 +3322,24 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 	local function sloped(sg)
 		return math.abs(sg.d.Y) > FLAT_GRADE * sg.flat
 	end
-	-- Boxes meeting at a bend on the flat are cut back to the inside corner, each with a wedge out to the bisector, so
-	-- the road stays level with nothing overlapping (Level Flat Bends). Textured or mesh pieces carry a look a plain
-	-- wedge can't continue, so they overlap at the bisector instead and take turns in height, as do sharp corners and
-	-- bends too tight for their pieces' length.
+	-- Boxes meeting at a bend are cut back to the inside corner, each with a wedge out to the bisector, so nothing
+	-- overlaps and on the flat the road stays level (Level Flat Bends; with Smooth Climbing Bends, on a grade too, where
+	-- the two wedges meet along the bisector with no more step than the boxes would). Textured or mesh pieces carry a
+	-- look a plain wedge can't continue, so they overlap at the bisector instead and take turns in height, as do sharp
+	-- corners, bends too tight for their pieces' length, and climbing bends of plain boxes.
 	local levelBends = S.LevelBends and S.MarkingStyle ~= "Texture" and not S.RoadMesh
+	local climbing = smoothSlopes()
 	local function flatBend(v: number): boolean
 		local a, b = joint(v)
 		if not (levelBends and a and b and not roundAt[v] and turns(v) and not tri[a] and not tri[b]) then
 			return false
 		end
 		local sa, sb = segs[a], segs[b]
+		if (sloped(sa) or sloped(sb)) and not (climbing and jointStep(sa.d, sb.d, halfW) <= SMOOTH_STEP) then
+			return false
+		end
 		local e = halfW * math.tan(math.abs(turn[v]) / 2)
-		return not (sloped(sa) or sloped(sb)) and e <= 0.45 * math.min(sa.len * sa.flat, sb.len * sb.flat)
+		return e <= 0.45 * math.min(sa.len * sa.flat, sb.len * sb.flat)
 	end
 	-- Likewise a sharp corner on the flat (past the Miter Limit, where a cylinder would fill the outside below the road):
 	-- both boxes are cut back to the inside corner, a wedge each fills out to where the round would start, and a
@@ -2538,31 +3359,444 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 		local grades = math.abs(sa.d.Y) / sa.flat + math.abs(sb.d.Y) / sb.flat
 		return grades * (e + 2 * halfW) <= 0.005 and e <= 0.45 * math.min(sa.len * sa.flat, sb.len * sb.flat)
 	end
+	local function plan(q: any): any
+		return Vector3.new(q.X, 0, q.Z)
+	end
+	-- The part of convex polygon `poly` (plan points) inside convex polygon `clip` (either winding): nil where they
+	-- overlap by less than a hair.
+	local function common(poly: { any }, clip: { any }): { any }?
+		local area = 0
+		for k = 1, #clip do
+			local p, q = clip[k], clip[k % #clip + 1]
+			area += p.X * q.Z - q.X * p.Z
+		end
+		local sense = if area >= 0 then 1 else -1
+		local out = poly
+		for k = 1, #clip do
+			local p, q = clip[k], clip[k % #clip + 1]
+			local kept = {}
+			for m = 1, #out do
+				local s, t = out[m], out[m % #out + 1]
+				local ss = sense * ((q.X - p.X) * (s.Z - p.Z) - (q.Z - p.Z) * (s.X - p.X))
+				local st = sense * ((q.X - p.X) * (t.Z - p.Z) - (q.Z - p.Z) * (t.X - p.X))
+				if ss >= 0 then
+					table.insert(kept, s)
+				end
+				if (ss >= 0) ~= (st >= 0) then
+					table.insert(kept, s + (t - s) * (ss / (ss - st)))
+				end
+			end
+			out = kept
+			if #out < 3 then
+				return nil
+			end
+		end
+		local left = 0
+		for k = 1, #out do
+			local p, q = out[k], out[k % #out + 1]
+			left += p.X * q.Z - q.X * p.Z
+		end
+		return if math.abs(left) / 2 > 0.01 then out else nil
+	end
+	-- the most the planes of boxes i and j (without raise) lie apart over polygon poly
+	local function apart(i: number, j: number, poly: { any }): number
+		local most = 0
+		for _, q in poly do
+			most = math.max(most, math.abs(heightOn(segs[i].a, segs[i].u, q) - heightOn(segs[j].a, segs[j].u, q)))
+		end
+		return most
+	end
+	-- Whether the boxes meeting at vertex v overlap there, needing different heights: on the flat, always; on a grade,
+	-- where their surfaces lie within a Level Step of each other over all their overlap, so that raising one clears it
+	-- (further apart, they cross at a slant, raised or not).
+	local overlapAt: { [number]: boolean } = {}
 	local function overlaps(v)
+		local got = overlapAt[v]
+		if got ~= nil then
+			return got
+		end
 		local a, b = joint(v)
-		return a ~= nil
+		got = a ~= nil
 			and not tri[a]
 			and not tri[b]
 			and (roundAt[v] ~= nil or turns(v))
-			and not (sloped(segs[a]) or sloped(segs[b]))
 			and not flatBend(v)
 			and not flatCorner(v)
+		if got and (sloped(segs[a]) or sloped(segs[b])) then
+			-- (as mitred, before any cut back)
+			local function rect(sg: any): { any }
+				local p0, p1 = sg.a - sg.d * sg.e0, sg.b + sg.d * sg.e1
+				return { plan(p0 - sg.r * halfW), plan(p0 + sg.r * halfW), plan(p1 + sg.r * halfW), plan(p1 - sg.r * halfW) }
+			end
+			local both = common(rect(segs[a]), rect(segs[b]))
+			got = both ~= nil and apart(a, b, both) <= LEVEL_STEP
+		end
+		overlapAt[v] = got
+		return got
 	end
-	for i = 2, segCount do
-		if not tri[i] and not tri[i - 1] then
-			level[i] = if overlaps(i) then 1 - level[i - 1] else level[i - 1]
+	-- Where box i lies in plan, as it will be laid (its corners in order): where it overlaps the next piece, square across
+	-- as far past the vertex as its mitre reaches; where it meets the next flush, out to the bisector (cut back to the
+	-- inside corner, its wedge filling out to there: see below), or at a sharp corner laid level to the bevel.
+	local foot: { [number]: any } = {}
+	local function footprint(i: number): any
+		local got = foot[i]
+		if got then
+			return got
+		end
+		local sg = segs[i]
+		local f = Vector3.new(sg.d.X, 0, sg.d.Z)
+		f = if f.Magnitude > 1e-6 then f.Unit else Vector3.xAxis
+		local function flat(q: any): any
+			return Vector3.new(q.X, 0, q.Z)
+		end
+		-- its cross-section at vertex v (dir: 1 its start, -1 its end), the -r side first
+		local function across(v: number, dir: number): (any, any)
+			if flatCorner(v) then
+				local phi, p = turn[v], path[v]
+				local outer = sg.r * (if phi > 0 then 1 else -1)
+				local inside = flat(p + f * (dir * halfW * math.tan(math.abs(phi) / 2)) - outer * halfW)
+				local tip = flat(p + outer * halfW - f * (dir * halfW * math.tan(math.abs(phi) / 4)))
+				if phi > 0 then
+					return inside, tip
+				end
+				return tip, inside
+			elseif overlaps(v) then
+				local p = if dir < 0 then sg.b + sg.d * sg.e1 else sg.a - sg.d * sg.e0
+				return flat(p - sg.r * halfW), flat(p + sg.r * halfW)
+			end
+			local l, r = untrimmed(v, i)
+			return flat(l), flat(r)
+		end
+		local sl, sr = across(i, 1)
+		local el, er = across(i % n + 1, -1)
+		got = { sl, sr, er, el }
+		foot[i] = got
+		return got
+	end
+	-- whether boxes i and j overlap in plan (round a curve tighter than about one and a half road widths, mitred corners
+	-- reach past the pieces between on the inside), needing different heights (on a grade, as overlaps)
+	local function crossing(i: number, j: number): boolean
+		local A, B = footprint(i), footprint(j)
+		if sloped(segs[i]) or sloped(segs[j]) then
+			local both = common(A, B)
+			return both ~= nil and apart(i, j, both) <= LEVEL_STEP
+		end
+		for _, poly in { A, B } do
+			for k = 1, 4 do
+				local edge = poly[k % 4 + 1] - poly[k]
+				local axis = Vector3.new(-edge.Z, 0, edge.X)
+				if axis.Magnitude > 1e-6 then
+					axis = axis.Unit
+					local a0, a1, b0, b1 = math.huge, -math.huge, math.huge, -math.huge
+					for _, q in A do
+						a0, a1 = math.min(a0, q:Dot(axis)), math.max(a1, q:Dot(axis))
+					end
+					for _, q in B do
+						b0, b1 = math.min(b0, q:Dot(axis)), math.max(b1, q:Dot(axis))
+					end
+					if math.min(a1, b1) - math.max(a0, b0) < 0.01 then
+						return false
+					end
+				end
+			end
+		end
+		return true
+	end
+	-- Heights (in LEVEL_STEPs) laid from piece `first` (at `base`) on along `step` (1 or -1) into into[], each `sign` (1:
+	-- up, -1: down) from it: a box overlapping the one before it at a bend takes the other height (1 or 0 away from the
+	-- base), and with it the boxes on from it meeting flush (they stay level); where one of those also overlaps a box
+	-- before that (round a tight curve, mitred corners reach past the pieces between) another (2, 3). So every box
+	-- overlapping the first lies to `sign` of it. A piece laid as triangles starts afresh (at 0 away from the base).
+	local function lay(into: { number }, first: number, step: number, sign: number, base: number)
+		local mag = { [first] = 0 }
+		into[first] = base
+		local i = first + step
+		while i >= 1 and i <= segCount do
+			local p = i - step
+			local v = if step > 0 then i else p
+			if tri[i] or tri[p] then
+				mag[i] = 0
+			elseif not overlaps(v) then
+				mag[i] = mag[p]
+			else
+				local run = { i }
+				while true do
+					local last = run[#run]
+					local nxt = last + step
+					if nxt < 1 or nxt > segCount or tri[nxt] or overlaps(if step > 0 then nxt else last) then
+						break
+					end
+					table.insert(run, nxt)
+				end
+				-- (how many pieces apart each height lies on one before overlapping one of those: the one before it, then
+				-- those up to 8 back that cross)
+				local near: { [number]: number } = { [mag[p]] = 1 }
+				for k, r in run do
+					for back = if k == 1 then 2 else 1, 8 do
+						local q = i - step * back
+						if mag[q] == nil or tri[q] then
+							break
+						end
+						local apart = back + k - 1
+						if (near[mag[q]] == nil or apart < near[mag[q]]) and crossing(q, r) then
+							near[mag[q]] = apart
+						end
+					end
+				end
+				local pick = -1
+				for _, candidate in if mag[p] <= 1 then { 1 - mag[p], 2, 3, 0, 1 } else { 0, 1, 2, 3 } do
+					if near[candidate] == nil then
+						pick = candidate
+						break
+					end
+				end
+				if pick < 0 then
+					-- (every height taken, round a curve about as tight as the road is wide: the one lying farthest back,
+					-- on the piece it overlaps least)
+					pick = 0
+					for candidate = 1, 3 do
+						if (near[candidate] or 0) > (near[pick] or 0) then
+							pick = candidate
+						end
+					end
+				end
+				mag[i] = pick
+			end
+			into[i] = base + sign * mag[i]
+			i += step
 		end
 	end
-	if closed and segCount > 2 and overlaps(1) and level[segCount] == level[1] then
-		-- an odd number of overlapping joints around the loop: the last piece takes a third height
-		for _, candidate in { 1, 2 } do
-			if not (overlaps(segCount) and candidate == level[segCount - 1]) then
-				level[segCount] = candidate
-				break
+	-- An end meeting another road's (pd.joined) is laid from there, down: its piece stays at the road's height, so it
+	-- meets the other road's flush, and the next ones, overlapping it at a bend, reach over it (past the end where it is
+	-- short) below it, and so below the other road too. A stretch of a road cut by junctions (joined.levels, see
+	-- buildJoined) is laid from its joined end, that piece at the height the road laid out whole gives it (the other road
+	-- was matched to that).
+	local joined = if closed then nil else pd.joined
+	local wanted = joined and joined.levels
+	if wanted and joined.finish and not joined.start then
+		lay(level, segCount, -1, -1, wanted.finish or 0)
+	elseif wanted and joined.start then
+		lay(level, 1, 1, -1, wanted.start or 0)
+	elseif joined and joined.finish and not joined.start then
+		lay(level, segCount, -1, -1, 0)
+	else
+		lay(level, 1, 1, if joined and joined.start then -1 else 1, 0)
+		if joined and joined.start and joined.finish and segCount >= 2 then
+			-- both: the finish's pieces as laid from there, the two ways meeting at a piece near the middle laid to suit
+			-- both sides (another height where they disagree); failing that, as laid from the start, with the finish's piece
+			-- raised over any it overlaps
+			local back = table.create(segCount, 0)
+			lay(back, segCount, -1, -1, 0)
+			-- the boxes on from piece i along step, meeting at overlapping bends (up to 4)
+			local function run(i: number, step: number): { number }
+				local out = {}
+				local q = i
+				for _ = 1, 4 do
+					local nxt = q + step
+					if nxt < 1 or nxt > segCount or tri[nxt] or not overlaps(if step > 0 then nxt else q) then
+						break
+					end
+					q = nxt
+					table.insert(out, q)
+				end
+				return out
+			end
+			-- piece m's height with pieces 1..m - 1 as laid from the start and m + 1.. from the finish, or nil if none suits
+			local function seam(m: number): number?
+				if tri[m] then
+					return 0
+				end
+				local avoid: { [number]: boolean } = {}
+				local need: number? = nil
+				local clash = false
+				for _, side in { { m - 1, level, -1 }, { m + 1, back, 1 } } do
+					local nb: number, from: { number }, step: number = side[1], side[2], side[3]
+					if not tri[nb] then
+						if not overlaps(if step > 0 then nb else m) then
+							-- (flush: the same height)
+							clash = clash or (need ~= nil and need ~= from[nb])
+							need = from[nb]
+						else
+							avoid[from[nb]] = true
+							for _, q in run(nb, step) do
+								if crossing(m, q) then
+									avoid[from[q]] = true
+								end
+							end
+						end
+					end
+				end
+				-- (pieces either side of it that overlap each other must differ already)
+				if not tri[m - 1] and not tri[m + 1] and overlaps(m) and overlaps(m + 1) then
+					local left, right = run(m - 1, -1), run(m + 1, 1)
+					table.insert(left, 1, m - 1)
+					table.insert(right, 1, m + 1)
+					for _, a in left do
+						for _, b in right do
+							if b - a <= 4 and crossing(a, b) and level[a] == back[b] then
+								clash = true
+							end
+						end
+					end
+				end
+				if clash then
+					return nil
+				elseif need ~= nil then
+					return if avoid[need] then nil else need
+				end
+				for _, mag in { 0, 1, 2, 3 } do
+					if not avoid[-mag] then
+						return -mag
+					end
+				end
+				return nil
+			end
+			local found = false
+			if segCount >= 3 then
+				local mid = math.clamp(segCount // 2, 2, segCount - 1)
+				for d = 0, segCount do
+					for _, m in { mid + d, mid - d } do
+						if not found and m >= 2 and m <= segCount - 1 then
+							local height = seam(m)
+							if height ~= nil then
+								found = true
+								level[m] = height
+								for i = m + 1, segCount do
+									level[i] = back[i]
+								end
+							end
+						end
+					end
+					if found then
+						break
+					end
+				end
+			end
+			if not found and not tri[segCount] then
+				local top = nil
+				local others = run(segCount, -1)
+				for k, q in others do
+					if k == 1 or crossing(q, segCount) then
+						top = math.max(top or -math.huge, level[q])
+					end
+				end
+				if top and level[segCount] <= top then
+					level[segCount] = top + 1
+				end
+			end
+		end
+	end
+	if closed and segCount > 2 then
+		-- Round a loop the last pieces meet the first again (an odd number of overlapping joints, or a tight curve's
+		-- pieces crossing those past the first): where they clash, the few either side of where it closes are laid
+		-- again, the way clashing least, then changing least. Where every height is taken (a curve tighter still), the
+		-- clash goes two pieces apart, under a higher one between hiding where they overlap, not next to each other.
+		local function wrap(i: number): number
+			return (i - 1) % segCount + 1
+		end
+		-- the pieces piece i must lie apart from (false: overlapping it, as lay keeps them) or level with (true: meeting
+		-- it flush), as { piece, flush, way round (1 on, -1 back), how many pieces apart }: each the shorter way round
+		local function ties(i: number): { any }
+			local out = {}
+			if tri[i] then
+				return out
+			end
+			for _, step in { 1, -1 } do
+				local q = i
+				for k = 1, math.min(8, if step > 0 then segCount // 2 else (segCount - 1) // 2) do
+					local nxt = wrap(q + step)
+					if tri[nxt] then
+						break
+					end
+					if k == 1 then
+						table.insert(out, { nxt, not overlaps(if step > 0 then nxt else q), step, 1 })
+					elseif crossing(nxt, i) then
+						table.insert(out, { nxt, false, step, k })
+					end
+					q = nxt
+				end
+			end
+			return out
+		end
+		local order: { number } = {}
+		for _, i in (if segCount <= 6 then { 1, 2, 3, 4, 5, 6 } else { segCount - 2, segCount - 1, segCount, 1, 2, 3 }) do
+			if i <= segCount and not tri[i] then
+				table.insert(order, i)
+			end
+		end
+		local tied, at = {}, {}
+		for k, i in order do
+			tied[k], at[i] = ties(i), k
+		end
+		local trial = table.clone(level)
+		-- what piece i and tie t clashing at height h costs: next to each other, the most; further apart less, and least
+		-- where every piece between lies higher
+		local function clash(i: number, t: any, h: number): number
+			local apart = t[4]
+			if apart <= 1 then
+				return 1000
+			end
+			for k = 1, apart - 1 do
+				if levelSign * trial[wrap(i + t[3] * k)] <= levelSign * h then
+					return 1000 / apart
+				end
+			end
+			return 20
+		end
+		-- what the heights in trial of the first upTo pieces laid again cost: their clashes and differences with the
+		-- pieces they're tied to before them in order or not laid again, and each one changed. Not exact (each clash
+		-- apart taken as hidden): at least that.
+		local function cost(upTo: number, exact: boolean): number
+			local sum = 0
+			for k = 1, upTo do
+				local i = order[k]
+				if trial[i] ~= level[i] then
+					sum += 1
+				end
+				for _, t in tied[k] do
+					local j = t[1]
+					if at[j] == nil or at[j] < k then
+						if t[2] then
+							sum += 10 * math.abs(trial[i] - trial[j])
+						elseif trial[i] == trial[j] then
+							sum += if exact then clash(i, t, trial[i]) elseif t[4] <= 1 then 1000 else 20
+						end
+					end
+				end
+			end
+			return sum
+		end
+		local best = cost(#order, true)
+		if best > 0 then
+			local bestSet = nil
+			local function search(k: number)
+				if cost(k - 1, false) >= best then
+					return
+				end
+				if k > #order then
+					local exact = cost(#order, true)
+					if exact < best then
+						best, bestSet = exact, table.clone(trial)
+					end
+					return
+				end
+				local i = order[k]
+				for h = 0, 3 do
+					trial[i] = h
+					search(k + 1)
+				end
+				trial[i] = level[i]
+			end
+			search(1)
+			if bestSet then
+				for _, i in order do
+					level[i] = bestSet[i]
+				end
 			end
 		end
 	end
 	for i, sg in segs do
+		sg.level = if tri[i] then nil else level[i]
 		-- a trimmed piece too short for triangles stays a box, a level under the road it overlaps
 		local under = if clipped[i] and not tri[i] then LEVEL_STEP else 0
 		sg.raise = bias + levelSign * (if tri[i] then 0 else level[i]) * LEVEL_STEP - under
@@ -2632,6 +3866,19 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 				local corner = p + f * keep + box.r * (if farRight then halfW else -halfW)
 				box.fillers = box.fillers or {}
 				table.insert(box.fillers, { corner, if farRight then l else r, if farRight then r else l })
+			end
+		end
+	end
+	-- a box meeting triangles at a dip straight on in plan: their ends can't run on past the joint as a box's do (see
+	-- dipReach), so the box alone reaches on far enough to close the notch under it
+	for v = 1, n do
+		local a, b = joint(v)
+		if a and b and not turns(v) and tri[a] ~= tri[b] and segs[b].d.Y > segs[a].d.Y + 1e-6 then
+			local on = 1.1 * S.Thickness * math.sin(math.acos(math.clamp(segs[a].d:Dot(segs[b].d), -1, 1)))
+			if tri[a] then
+				segs[b].e0 = math.max(segs[b].e0, on)
+			else
+				segs[a].e1 = math.max(segs[a].e1, on)
 			end
 		end
 	end
@@ -2999,14 +4246,329 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 			end
 		end
 	end
-	-- sharp corners laid level (see flatCorner) take no cylinder
+	-- Sharp corners laid level (see flatCorner) take no cylinder. The others' tops (c.top, along c.u from c.pos) lie a
+	-- level under every box reaching over them (not only the two they join: round a short piece, one past those, at
+	-- another height, can), and apart from any other cylinder they overlap, so no faces lie in one plane.
 	local kept = {}
 	for _, c in corners do
 		if not flatCorner(c.v) then
+			local top = math.min(c.s1.raise, c.s2.raise)
+			local at = Vector3.new(c.pos.X, 0, c.pos.Z)
+			for k = -6, 5 do
+				local j = if closed then (c.v + k - 1) % segCount + 1 else c.v + k
+				local sg = segs[j]
+				if sg and not tri[j] then
+					local f = Vector3.new(sg.d.X, 0, sg.d.Z)
+					f = if f.Magnitude > 1e-6 then f.Unit else Vector3.xAxis
+					local p0, p1 = sg.a - sg.d * sg.e0, sg.b + sg.d * sg.e1
+					local off = at - Vector3.new((p0.X + p1.X) / 2, 0, (p0.Z + p1.Z) / 2)
+					local along = math.max(math.abs(off:Dot(f)) - Vector3.new(p1.X - p0.X, 0, p1.Z - p0.Z).Magnitude / 2, 0)
+					local across = math.max(math.abs(off:Dot(Vector3.new(-f.Z, 0, f.X))) - halfW, 0)
+					if along * along + across * across < (halfW - 0.01) ^ 2 then
+						top = math.min(top, sg.raise)
+					end
+				end
+			end
+			top -= LEVEL_STEP
+			local moved = true
+			while moved do
+				moved = false
+				for _, o in kept do
+					local gap = Vector3.new(o.pos.X - c.pos.X, 0, o.pos.Z - c.pos.Z).Magnitude
+					if gap < 2 * halfW - 0.01 and math.abs((o.pos + o.u * o.top).Y - (c.pos + c.u * top).Y) < 1e-3 then
+						top -= LEVEL_STEP
+						moved = true
+					end
+				end
+			end
+			c.top = top
 			table.insert(kept, c)
 		end
 	end
 	return roundAt, kept
+end
+
+-- Triangle t (3 points) moved `by` along its normal, downward: a road piece's top on its bottom face.
+local function lowerTriangle(t: any, by: number): (any, any, any)
+	local n = (t[2] - t[1]):Cross(t[3] - t[1])
+	if n.Magnitude < 1e-9 then
+		return t[1], t[2], t[3]
+	end
+	n = n.Unit * (if n.Y > 0 then -by else by)
+	return t[1] + n, t[2] + n, t[3] + n
+end
+
+-- How far a platform's top reaches up into the road's slab when its bottom is raised by base: less than
+-- platformOverlap() on a thin road, so it stays under the road's surface (with the levels overlapping runs take).
+local function platformRise(pf: any, base: number): number
+	return math.min(pf.overlap(), S.Thickness - base - LEVEL_STEP - 0.03)
+end
+
+-- The Platform under a Generated road (pd laid out by roadSurface, with its roundAt and corner cylinders): a slab from
+-- the outer edge of the road (or its sidewalk, where walkOn(side)) on one side to the other's, past them by the
+-- Overhang, its bottom Platform Depth below the road's. pf = its makers (see prepareSources). opts.platformBase =
+-- studs its bottom is raised by (a ramp's, where it starts over its road's; a road's ending on another's: their
+-- bottoms never lie in one plane); opts.platformMouths[side] = centerline ranges where another road with a platform
+-- meets that edge (see below).
+-- On a road of boxes it is one box per straight run of road (see platformTemplate), under the road's own and
+-- overlapping at bends as they do, its top up into the road's slab (flush with the road's edges, a hair in, so its
+-- sides don't lie in theirs; where another road meets that edge, a strip along it bridges that hair to the other
+-- road's platform, which ends on the edge). Boxes can't follow a road twisting through climbing bends, though (its
+-- cross-section level along the bisector at each joint, twisting between: a level box strays from it, mitred to meet
+-- the next one round the outside of a turn it overshoots on the inside over road a joint lower, and the bottoms of two
+-- that overlap there cross at a slant, flickering along the line where they meet), nor its sharp corners (cut square,
+-- round or bevelled, where a mitred box pokes out past them) or an end cut along another road's edge. So on such a
+-- road the platform is the road's own pieces again, each lowered by its thickness (its top on the road's bottom,
+-- exactly), with a strip along each edge out under a sidewalk and the overhang. Returns the part count.
+local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf: any, walkOn: any, opts: any): number
+	local path, segs, closed = pd.path, pd.segs, pd.closed
+	local T, halfW = S.Thickness, S.Width / 2
+	local depth = math.max(S.PlatformDepth, 0.05)
+	local base = opts.platformBase or 0
+	local rise = platformRise(pf, base)
+	-- (where the road carries on into another, end to end: running right to that end, to meet its platform)
+	local flush: any = if opts.linkStart or opts.linkFinish
+		then {
+			flushStart = opts.linkStart,
+			flushFinish = opts.linkFinish,
+			followStart = opts.followStart,
+			followFinish = opts.followFinish,
+		}
+		else nil
+	-- how far past the road's edge on side it reaches: out under a sidewalk and the overhang (flush with the outer
+	-- edge: a hair in from it, so their sides don't lie in one plane)
+	local function band(side: number): number
+		local walk = if walkOn(side) then S.SidewalkWidth else 0
+		return walk + (if math.abs(S.PlatformOverhang) < 0.05 then -0.05 else S.PlatformOverhang)
+	end
+	local follow = next(roundAt) ~= nil or next(if closed then {} else pd.ends or {}) ~= nil
+	for _, sg in segs do
+		if sg.faces then
+			follow = true
+			break
+		end
+	end
+	if not follow then
+		local lo, hi = -math.max(halfW + band(-1), 0.25), math.max(halfW + band(1), 0.25)
+		local mid = (lo + hi) / 2
+		-- along the centerline, or set out to its middle
+		local line: { any } = if math.abs(mid) > 1e-6
+			then (offsetPath(path, segs, closed, roundAt, mid, halfW, hi - lo))
+			else table.clone(path)
+		local made = emitBarrier(parent, pf.template(lo - mid, hi - mid, rise), line, table.create(#line, 0), closed, false, flush, base)
+		-- where another road ends on an edge it stands in from, a strip along that edge reaches from inside it to a hair
+		-- past the edge, under that road's end (and its corners), bridging to its platform; its bottom between theirs
+		local total = 0
+		for _, sg in segs do
+			total += sg.len
+		end
+		for _, side in { 1, -1 } do
+			local mouths: any = opts.platformMouths and opts.platformMouths[side]
+			local b = band(side)
+			if mouths and #mouths > 0 and b < 0.02 then
+				local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, side * halfW, halfW, 0.05)
+				local ranges = {}
+				for _, r in mouths do
+					table.insert(ranges, { r[1], r[2], "Solid" })
+				end
+				local strip = pf.template(b - 0.1, 0.06, platformRise(pf, base + 0.025))
+				for _, pc in splitLine(poly, lift, at, closed, total, "Gap", ranges) or {} do
+					made += emitBarrier(parent, strip, pc.poly, table.create(#pc.poly, 0), false, side < 0, nil, base + 0.025)
+				end
+			end
+		end
+		return made
+	end
+
+	-- the road's own pieces again, lowered by their thickness along their own up (each top on the road's bottom), and
+	-- their bottoms Platform Depth further down (less the base)
+	local height = math.max(depth - base, 0.05)
+	local flatSrc = { base = pf.part(), tile = 0 }
+	local wedge = pf.part("Wedge")
+	local function lowered(t: any): (any, any, any)
+		return lowerTriangle(t, T)
+	end
+	-- Copies lowered along their own up part under a fold that rises into the next piece (a valley), opening a slot
+	-- that widens all the way down; so each triangle's copy grows across such an edge, to where the fold's bisector
+	-- crosses its bottom (D under the road's top), meeting the next copy grown likewise, or (next to a piece whose copy
+	-- doesn't grow: a box) on far enough to close the slot by itself. The road's tops in
+	-- plan, to look across an edge for the next piece:
+	local D = T + height + 0.01
+	local tops: { any } = {}
+	local function addTop(sg: any, pts: any, normal: any?, grows: boolean)
+		local n = normal or (pts[2] - pts[1]):Cross(pts[3] - pts[1])
+		if n.Magnitude > 1e-9 then
+			local f = makeFace(sg, pts, pts[1], if n.Y < 0 then -n.Unit else n.Unit)
+			if f then
+				f.grows = grows
+				table.insert(tops, f)
+			end
+		end
+	end
+	for _, sg in segs do
+		if sg.tri then
+			for _, t in sg.tri do
+				addTop(sg, t, nil, true)
+			end
+		else
+			local up, half = sg.u * sg.raise, sg.r * halfW
+			local a, b = sg.a - sg.d * sg.e0 + up, sg.b + sg.d * sg.e1 + up
+			addTop(sg, { a - half, b - half, b + half, a + half }, sg.u, false)
+			-- (the wedges filling out a bend, and their copies, grow like triangles')
+			for _, t in sg.fillers or {} do
+				addTop(sg, t, nil, true)
+			end
+			for _, t in sg.fans or {} do
+				addTop(sg, t, nil, true)
+			end
+		end
+	end
+	-- the highest top over plan point q within 0.5 of height y, and whether its copy grows
+	local function topNear(q: any, y: number): (number?, boolean)
+		local best: number?, grows = nil, false
+		for _, f in tops do
+			if q.X >= f.x0 - 1e-6 and q.X <= f.x1 + 1e-6 and q.Z >= f.z0 - 1e-6 and q.Z <= f.z1 + 1e-6
+				and faceOutside(f, q.X, q.Z) <= 1e-6
+			then
+				local h = faceY(f, q.X, q.Z)
+				if math.abs(h - y) <= 0.5 and (best == nil or h > best) then
+					best, grows = h, f.grows
+				end
+			end
+		end
+		return best, grows
+	end
+	local function grown(t: any): any
+		local n = (t[2] - t[1]):Cross(t[3] - t[1])
+		if n.Magnitude < 1e-9 then
+			return t
+		end
+		n = n.Unit
+		-- edge k runs between the corners other than k; out[k] points across it, away from corner k
+		local by, out, dirs = { 0, 0, 0 }, {}, {}
+		local grows = false
+		for k = 1, 3 do
+			local p, q = t[k % 3 + 1], t[(k + 1) % 3 + 1]
+			local dir = q - p
+			dirs[k] = if dir.Magnitude > 1e-9 then dir.Unit else Vector3.zero
+			local o = dirs[k]:Cross(n)
+			out[k] = if o:Dot(t[k] - p) > 0 then -o else o
+			if dir.Magnitude > 1e-4 then
+				local mid = (p + q) / 2
+				local slope, nextGrows = 0, false
+				for _, step in { 0.05, 0.3 } do
+					local x = mid + out[k] * step
+					local h, g = topNear(x, x.Y)
+					if not h then
+						-- (right across it: the road's edge)
+						break
+					end
+					if step == 0.05 then
+						nextGrows = g
+					end
+					slope = math.max(slope, (h - x.Y) / step)
+				end
+				if slope > 1e-4 then
+					local bend = math.atan(slope)
+					by[k] = math.min(if nextGrows then D * math.tan(bend / 2) else 1.1 * D * math.sin(bend), D) + 0.005
+					grows = true
+				end
+			end
+		end
+		if not grows then
+			return t
+		end
+		-- each corner where the lines of its two edges, moved out, meet (a very sharp one kept near)
+		local cap = 4 * math.max(by[1], by[2], by[3])
+		local res = table.create(3)
+		for k = 1, 3 do
+			local i, j = k % 3 + 1, (k + 1) % 3 + 1
+			local pi, pj = t[(i % 3) + 1] + out[i] * by[i], t[(j % 3) + 1] + out[j] * by[j]
+			local c = dirs[i]:Cross(dirs[j])
+			local den = c:Dot(c)
+			local v = t[k]
+			if den > 1e-10 then
+				v = pi + dirs[i] * ((pj - pi):Cross(dirs[j]):Dot(c) / den)
+			end
+			local move = v - t[k]
+			res[k] = if move.Magnitude > cap then t[k] + move.Unit * cap else v
+		end
+		return res
+	end
+	local made = 0
+	-- (neighbouring triangles' bottoms overlap a little under a fold that rises: every other one reaches a hair
+	-- deeper, so they cross clear of where they overlap instead of flickering there)
+	local odd = false
+	local function deep(): number
+		odd = not odd
+		return height + (if odd then 0.01 else 0)
+	end
+	-- How far box piece i's copy runs on past its end (atEnd) or start: as the road's own, except at a dip straight on in
+	-- plan, where those only close the road's own thickness under the joint (see dipReach). Its copy reaches T + height
+	-- under the road's top, and closes all of that: with the next piece's copy, both running on, where that is a box
+	-- too; by itself where the next is triangles (which can't run on).
+	local segCount, nPath = #segs, #path
+	local function onward(i: number, atEnd: boolean): number
+		local sg = segs[i]
+		local own: number = if atEnd then sg.e1 else sg.e0
+		local j: number? = if atEnd
+			then (if i < segCount then i + 1 elseif closed then 1 else nil)
+			else (if i > 1 then i - 1 elseif closed then segCount else nil)
+		if not j or math.abs(pd.turn[if atEnd then i % nPath + 1 else i] or 0) >= 1e-3 then
+			return own
+		end
+		local s1: any, s2: any = if atEnd then sg else segs[j], if atEnd then segs[j] else sg
+		if s2.d.Y <= s1.d.Y + 1e-6 then
+			return own
+		end
+		local bend = math.acos(math.clamp(s1.d:Dot(s2.d), -1, 1))
+		local D = T + height + 0.01
+		return math.max(own, if segs[j].tri then 1.1 * D * math.sin(bend) else D * math.tan(bend / 2))
+	end
+	for i, sg in segs do
+		if sg.tri then
+			for _, t in sg.tri do
+				local a, b, c = lowered(grown(t))
+				made += emitTriangle(parent, wedge, a, b, c, deep(), "Platform")
+			end
+		else
+			made += emitStrip(parent, flatSrc, sg.a - sg.d * onward(i, false), sg.b + sg.d * onward(i, true), S.Width, height,
+				sg.raise - T, "Platform")
+			for _, t in sg.fillers or {} do
+				local a, b, c = lowered(grown(t))
+				made += emitRightWedge(parent, wedge, a, b, c, deep(), "Platform")
+			end
+			for _, t in sg.fans or {} do
+				local a, b, c = lowered(grown(t))
+				made += emitTriangle(parent, wedge, a, b, c, deep(), "Platform")
+			end
+		end
+	end
+	for _, c in corners do
+		local p = pf.part("Cylinder")
+		p.Size = Vector3.new(height, S.Width, S.Width)
+		local side = (c.r - c.u * c.r:Dot(c.u)).Unit
+		-- (right under the road's corner cylinder)
+		local top = c.top - T
+		p.CFrame = CFrame.fromMatrix(c.pos + c.u * (top - height / 2), c.u, side)
+		p.Parent = parent
+		made += 1
+	end
+	-- out under a sidewalk and the overhang: a strip along each edge (flush with a sidewalk's outer side, a hair in from
+	-- it, so the two don't lie in one plane), reaching in under the road a little too (where the road's pieces lean
+	-- across on a climbing bend, its edge leans with them, off the strip's straight side), its bottom a hair over the
+	-- copies' so they never lie in one plane
+	for _, side in { 1, -1 } do
+		local walk = if walkOn(side) then S.SidewalkWidth else 0
+		local w = walk + (if walk > 0 and math.abs(S.PlatformOverhang) < 0.05 then -0.05 else S.PlatformOverhang)
+		if w > 0.05 then
+			local edge = (offsetPath(path, segs, closed, roundAt, side * halfW, halfW, 0.05))
+			local under = math.min(1, halfW / 2)
+			made += emitBarrier(parent, pf.edge(w, platformRise(pf, base + 0.005), under), edge, table.create(#edge, 0), closed,
+				side < 0, flush, base + 0.005)
+		end
+	end
+	return made
 end
 
 -- opts (all optional): levelBias = whole LEVEL_STEPs to raise every piece by and levelSign = which way overlapping
@@ -3015,7 +4577,11 @@ end
 -- lineRanges[side] / barrierGaps[side] / shoulderGaps[side] / sidewalkGaps[side] = ranges (see splitLine) restyling
 -- the edge line / leaving out the edge barrier / emergency lane / sidewalk on that side (1 = right, -1 = left) for
 -- ramp openings and intersections, coreRanges / medianGaps = ranges for the other lines / the median barrier (across
--- an intersection), noMarkings / noBarriers / noShoulders / noSidewalks to leave those out.
+-- an intersection), noMarkings / noBarriers / noShoulders / noSidewalks / noPlatform to leave those out, platformBase /
+-- platformMouths = where the platform rises and bridges to another road's (see emitPlatform), linkStart / linkFinish =
+-- that open end carries on into another road, end to end (see resolveLinks): everything along the road runs right to it
+-- (linkLevels = the heights of the pieces there when the road is laid out whole, for a stretch of it: see roadSurface;
+-- followStart / followFinish = this road carries on from that one there, see emitBarrier).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	opts = opts or {}
@@ -3023,11 +4589,16 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	local halfW = W / 2
 	local path, closed, segs = pd.path, pd.closed, pd.segs
 	local bias = (opts.levelBias or 0) * LEVEL_STEP
+	if opts.linkStart or opts.linkFinish then
+		-- (a stretch ending where the road meets another end to end, its piece there at the height the road laid out whole
+		-- gives it: see roadSurface)
+		pd.joined = { start = opts.linkStart == true, finish = opts.linkFinish == true, levels = opts.linkLevels }
+	end
 	local roundAt, corners = roadSurface(pd, halfW, bias, opts.levelSign, opts.follow, opts.clip)
 
 	local model = Instance.new("Model")
 	model.Name = "Road"
-	local stats = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0 }
+	local stats = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0 }
 
 	for _, sg in segs do
 		if sg.tri then
@@ -3049,8 +4620,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local p = src.corner:Clone()
 		p.Size = Vector3.new(T, W, W)
 		local side = (c.r - c.u * c.r:Dot(c.u)).Unit
-		-- just under the lower of the two pieces it joins
-		local top = math.min(c.s1.raise, c.s2.raise) - LEVEL_STEP
+		-- (a level under the pieces reaching over it, see roadSurface)
+		local top = c.top
 		p.CFrame = CFrame.fromMatrix(c.pos + c.u * (top - T / 2), c.u, side)
 		p.Parent = model
 		stats.corner += 1
@@ -3062,9 +4633,32 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 	local bt = src.barrier
 	local lines, layout = markingLines(bt and bt.width)
+	-- Strips lying on the road stop `by` short of its open ends (not one cut along another road's edge), so their end
+	-- faces don't lie in the road's own, where they would flicker. One raised `raise` over the road (on a sidewalk)
+	-- ends on a face leaning with the slope as much further out, so it moves by that lean too.
+	local function shortOfEnds(poly: any, by: number, raise: number?)
+		if closed or #poly < 2 then
+			return
+		end
+		local function pull(k: number, toward: number)
+			local v = poly[toward] - poly[k]
+			local len = v.Magnitude
+			local move = if len > 1e-9 then by - (raise or 0) * v.Y / len else 0
+			if math.abs(move) > 1e-6 and len > 4 * math.abs(move) then
+				poly[k] += v * (move / len)
+			end
+		end
+		if not (segs[1].startCut or opts.linkStart) then
+			pull(1, 2)
+		end
+		if not (segs[#segs].endCut or opts.linkFinish) then
+			pull(#poly, #poly - 1)
+		end
+	end
 	if not (src.textured or opts.noMarkings) then
 		for _, line in lines do
 			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lw)
+			shortOfEnds(poly, LEVEL_STEP)
 			local lineSrc = if line[3] then src.center else src.white
 			local ranges = if line[4] then opts.lineRanges and opts.lineRanges[line[4]] else opts.coreRanges
 			stats.marking +=
@@ -3072,10 +4666,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
-	-- a strip along the road, left out over the ranges `gaps` (see splitLine), raised by `raise` (on a sidewalk); emit
-	-- gets each piece's centerline range
-	local function along(off: number, width: number, gaps: any, emit: any, raise: number?): number
+	-- a strip along the road, left out over the ranges `gaps` (see splitLine), raised by `raise` (on a sidewalk) and
+	-- stopping `short` of the road's open ends; emit gets each piece's centerline range and whether it starts / ends
+	-- where the whole strip does
+	local function along(off: number, width: number, gaps: any, emit: any, raise: number?, short: number?): number
 		local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, off, halfW, width)
+		shortOfEnds(poly, short or 0, raise)
 		if raise and raise ~= 0 then
 			local up = Vector3.new(0, raise, 0)
 			for k, p in poly do
@@ -3084,13 +4680,30 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		local pieces = gaps and splitLine(poly, lift, at, closed, total, "Solid", gaps)
 		if not pieces then
-			return emit(poly, lift, closed)
+			return emit(poly, lift, closed, nil, nil, true, true)
+		end
+		-- (as splitLine measures them: from the first point's distance to the furthest any reaches)
+		local lo, hi = at[1], at[1]
+		for k = 2, #at do
+			hi = math.max(hi, at[k])
 		end
 		local made = 0
 		for _, pc in pieces do
-			made += emit(pc.poly, pc.lift, false, pc.from, pc.to)
+			made += emit(pc.poly, pc.lift, false, pc.from, pc.to, pc.from <= lo + 1e-6, pc.to >= hi - 1e-6)
 		end
 		return made
+	end
+	-- The joins for a strip's piece from..to (see gapJoins), and the ends of it carrying on into another road's, end to
+	-- end (atStart / atFinish: the piece starts / ends where the strip does), running right to them.
+	local function endJoins(gaps: any, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): any
+		local joins: any = gapJoins(gaps, from, to, closed, total)
+		local flushStart, flushFinish = opts.linkStart and atStart, opts.linkFinish and atFinish
+		if flushStart or flushFinish then
+			joins = joins or {}
+			joins.flushStart, joins.flushFinish = flushStart, flushFinish
+			joins.followStart, joins.followFinish = opts.followStart and atStart, opts.followFinish and atFinish
+		end
+		return joins
 	end
 
 	if src.shoulder and not opts.noShoulders then
@@ -3101,7 +4714,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				stats.shoulder += along(side * (inner + outer) / 2, width, opts.shoulderGaps and opts.shoulderGaps[side],
 					function(poly, lift, isClosed)
 						return emitPolyline(model, src.shoulder, poly, isClosed, width, lift, SHOULDER_TOP, "Shoulder")
-					end)
+					end, nil, 2 * LEVEL_STEP)
 			end
 		end
 	end
@@ -3112,8 +4725,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		for _, side in { 1, -1 } do
 			if sidewalkOn(side) then
 				local gaps: any = opts.sidewalkGaps and opts.sidewalkGaps[side]
-				stats.sidewalk += along(side * halfW, 0.05, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?): number
-					return emitBarrier(model, walk, poly, lift, isClosed, side < 0, gapJoins(gaps, from, to, closed, total))
+				stats.sidewalk += along(side * halfW, 0.05, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+					return emitBarrier(model, walk, poly, lift, isClosed, side < 0, endJoins(gaps, from, to, atStart, atFinish))
 				end)
 			end
 		end
@@ -3122,11 +4735,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	if bt and not opts.noBarriers then
 		local function barrier(off: number, mirror: boolean, side: number?, raise: number?)
 			local gaps: any = if side then opts.barrierGaps and opts.barrierGaps[side] else opts.medianGaps
-			stats.barrier += along(off, bt.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?): number
-				return emitBarrier(model, bt, poly, lift, isClosed, mirror, gapJoins(gaps, from, to, closed, total))
+			stats.barrier += along(off, bt.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+				return emitBarrier(model, bt, poly, lift, isClosed, mirror, endJoins(gaps, from, to, atStart, atFinish))
 			end, raise)
 		end
-		-- the outer side of an edge barrier lines up with the road edge, or stands on the sidewalk's outer edge
+		-- the outer side of an edge barrier lines up with the road edge, or stands on the sidewalk's outer edge (and
+		-- emitBarrier sets it bt.inset in from there, so its side doesn't lie in the side of what it stands on)
 		for _, side in { 1, -1 } do
 			if if side > 0 then S.RightBarrier else S.LeftBarrier then
 				local onWalk = walk ~= nil and sidewalkOn(side)
@@ -3135,11 +4749,19 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 		end
 		if S.MedianBarrier and S.TwoWay then
-			barrier(layout.center - (bt.lo + bt.hi) / 2, false, nil)
+			-- (centred: its line set out by the inset emitBarrier takes it back in by)
+			barrier(layout.center - (bt.lo + bt.hi) / 2 + (bt.inset or 0), false, nil)
 		end
 	end
 
-	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk
+	-- the platform under it all (see emitPlatform)
+	if src.platform and not opts.noPlatform then
+		stats.platform += emitPlatform(model, pd, roundAt, corners, src.platform, function(side: number): boolean
+			return walk ~= nil and sidewalkOn(side)
+		end, opts)
+	end
+
+	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
 	return model, stats, { roundAt = roundAt, total = total, layout = layout }
 end
 
@@ -3696,11 +5318,15 @@ local function analyzeBarrier(inst: any): any
 			end
 		end
 	end
-	return { strips = tpl.strips, repeats = tpl.repeats, lo = x0, hi = x1, width = x1 - x0, length = tpl.length }
+	return {
+		strips = tpl.strips, repeats = tpl.repeats, lo = x0, hi = x1, width = x1 - x0, length = tpl.length,
+		pullBack = 3 * LEVEL_STEP, inset = LEVEL_STEP,
+	}
 end
 
 -- The barrier settings as a template for emitBarrier: strips stretched along each run, repeats (posts) spaced along
--- it; x across the barrier (+ = away from the road), y up from the road surface. Blocks reach down through the road.
+-- it; x across the barrier (+ = away from the road), y up from the road surface. Blocks and posts reach down into the
+-- road by BARRIER_SINK (no further than a level step above its bottom), and by the lift where it steps.
 local function barrierTemplate(): any
 	if S.BarrierType == "Custom" then
 		local inst: any = getTemplate("Barrier")
@@ -3711,6 +5337,7 @@ local function barrierTemplate(): any
 		return analyzeBarrier(inst)
 	end
 	local T, h = S.Thickness, S.BarrierHeight
+	local sink = math.max(math.min(BARRIER_SINK, T - LEVEL_STEP), 0.01)
 	local function part(name: string, size: any): any
 		local p: any = Instance.new("Part")
 		p.Name = name
@@ -3718,7 +5345,7 @@ local function barrierTemplate(): any
 		p.CanTouch = false
 		p.TopSurface = Enum.SurfaceType.Smooth
 		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Material = Enum.Material[S.BarrierMaterial]
+		Materials.paint(p, "BarrierMaterial")
 		p.Color = toColor(S.BarrierColor)
 		p.Size = size
 		return p
@@ -3737,32 +5364,38 @@ local function barrierTemplate(): any
 		if S.PostSpacing > 0 then
 			local top = h - 0.15
 			table.insert(repeats, {
-				base = part("Post", Vector3.new(0.45, top + T, 0.45)), isModel = false, partCount = 1,
-				x = 0.125, y = (top - T) / 2, rot = CFrame.identity,
+				base = part("Post", Vector3.new(0.45, top + sink, 0.45)), isModel = false, partCount = 1,
+				x = 0.125, y = (top - sink) / 2, rot = CFrame.identity, thicken = true,
 				spacing = S.PostSpacing, phase = S.PostSpacing / 2, back = 0.225, front = 0.225,
 			})
 		end
 		return {
 			strips = { strip("Guardrail", -0.275, 0.35, h, rail, false) },
-			repeats = repeats, lo = -0.45, hi = 0.35, width = 0.8, length = 1,
+			repeats = repeats, lo = -0.45, hi = 0.35, width = 0.8, length = 1, pullBack = 3 * LEVEL_STEP, inset = LEVEL_STEP,
 		}
 	end
 	local w = S.BarrierWidth
 	return {
-		strips = { strip("Barrier", 0, w, h, h + T, true) },
-		repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1,
+		strips = { strip("Barrier", 0, w, h, h + sink, true) },
+		repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1, pullBack = 3 * LEVEL_STEP, inset = LEVEL_STEP,
 	}
 end
 
 -- The sidewalk settings as a template for emitBarrier, laid along the road's edge: a slab from there out to the
--- Sidewalk Width, its top Curb Height above the road and reaching down through it (its side facing the road is the
+-- Sidewalk Width, its top Curb Height above the road and reaching down through it to a level step above its bottom
+-- (so the two bottoms never lie in one plane where the road's edge leans out under it; its side facing the road is the
 -- curb), plus a curb strip of its own along the road when Curb Width is set. x across (+ = away from the road), y up
 -- from the road surface. One part (two with a curb) per straight run.
 local function sidewalkTemplate(): any
 	local T, h, w = S.Thickness, S.CurbHeight, S.SidewalkWidth
+	local depth = h + math.max(T - LEVEL_STEP, 0.01)
 	local cw = math.clamp(S.CurbWidth, 0, w)
+	if S.CurbMaterial == S.SidewalkMaterial and toColor(S.CurbColor) == toColor(S.SidewalkColor) then
+		-- a curb looking just like the sidewalk is part of its slab (one part per run, no seam)
+		cw = 0
+	end
 	local strips = {}
-	local function slab(name: string, x0: number, x1: number, material: string, color: any)
+	local function slab(name: string, x0: number, x1: number, materialKey: string, color: any)
 		if x1 - x0 < 0.05 then
 			return
 		end
@@ -3772,18 +5405,85 @@ local function sidewalkTemplate(): any
 		p.CanTouch = false
 		p.TopSurface = Enum.SurfaceType.Smooth
 		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Material = Enum.Material[material]
+		Materials.paint(p, materialKey)
 		p.Color = toColor(color)
-		local size = Vector3.new(x1 - x0, h + T, 1)
+		local size = Vector3.new(x1 - x0, depth, 1)
 		p.Size = size
 		table.insert(strips, {
-			base = p, x = (x0 + x1) / 2, y = h - (h + T) / 2, rot = CFrame.identity, size = size,
+			base = p, x = (x0 + x1) / 2, y = h - depth / 2, rot = CFrame.identity, size = size,
 			axis = 3, yAxis = 2, thicken = true, tile = false, lo = x0, hi = x1,
 		})
 	end
-	slab("Sidewalk", cw, w, S.SidewalkMaterial, S.SidewalkColor)
-	slab("Curb", 0, cw, S.CurbMaterial, S.CurbColor)
-	return { strips = strips, repeats = {}, lo = 0, hi = w, width = w, length = 1 }
+	slab("Sidewalk", cw, w, "SidewalkMaterial", S.SidewalkColor)
+	slab("Curb", 0, cw, "CurbMaterial", S.CurbColor)
+	return { strips = strips, repeats = {}, lo = 0, hi = w, width = w, length = 1, pullBack = LEVEL_STEP }
+end
+
+-- A platform part (Platform Material and Color, casting shadows like the road): a block, or shape "Wedge" or
+-- "Cylinder", its size set where it is placed.
+local function platformPart(shape: string?): any
+	local p: any = Instance.new(if shape == "Wedge" then "WedgePart" else "Part")
+	p.Name = "Platform"
+	p.Anchored = true
+	p.CanTouch = false
+	p.CastShadow = S.RoadShadows
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	Materials.paint(p, "PlatformMaterial")
+	p.Color = toColor(S.PlatformColor)
+	if shape == "Cylinder" then
+		p.Shape = Enum.PartType.Cylinder
+	end
+	return p
+end
+
+-- How far a platform's top reaches up into the road's slab, from its bottom (enough to stay in it where the road's own
+-- pieces and the platform's meet a little differently).
+local function platformOverlap(): number
+	return math.min(0.25, S.Thickness / 2)
+end
+
+-- The Platform under a road as a template for emitBarrier along a line: one slab spanning lo..hi across it (+ = its
+-- right), its top rise (default platformOverlap()) up into the road's slab, down to Platform Depth below the road's
+-- bottom.
+local function platformTemplate(lo: number, hi: number, rise: number?): any
+	local T, k = S.Thickness, rise or platformOverlap()
+	local height = math.max(k + math.max(S.PlatformDepth, 0.05), 0.05)
+	local size = Vector3.new(hi - lo, height, 1)
+	local p = platformPart()
+	p.Size = size
+	return {
+		strips = {
+			{
+				base = p, x = (lo + hi) / 2, y = -(T - k) - height / 2, rot = CFrame.identity, size = size,
+				axis = 3, yAxis = 2, thicken = false, tile = false, lo = lo, hi = hi, whole = true,
+			},
+		},
+		repeats = {}, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 2 * LEVEL_STEP, levelStep = 0.01, fixed = true,
+		overreach = 2 * LEVEL_STEP,
+	}
+end
+
+-- A platform's strip along a road's edge, out w from it under a sidewalk and the overhang (as a template for
+-- emitBarrier along the edge, + = away from the road), its top and bottom as platformTemplate's.
+local function platformEdgeTemplate(w: number, rise: number?, under: number?): any
+	local T, k = S.Thickness, rise or platformOverlap()
+	local height = math.max(k + math.max(S.PlatformDepth, 0.05), 0.05)
+	-- (under: how far it reaches in under the road from its edge too)
+	local lo = -(under or 0)
+	local size = Vector3.new(w - lo, height, 1)
+	local p = platformPart()
+	p.Size = size
+	return {
+		strips = {
+			{
+				base = p, x = (lo + w) / 2, y = -(T - k) - height / 2, rot = CFrame.identity, size = size,
+				axis = 3, yAxis = 2, thicken = false, tile = false, lo = lo, hi = w, whole = true,
+			},
+		},
+		repeats = {}, lo = lo, hi = w, width = w - lo, length = 1, pullBack = 2 * LEVEL_STEP, levelStep = 0.01, fixed = true,
+		overreach = 2 * LEVEL_STEP,
+	}
 end
 
 local function barriersOn()
@@ -4005,21 +5705,31 @@ local function finishBase(base: any, marking: boolean): any
 	return base
 end
 
-local function partBase(color: any, material: any, marking: boolean, shape: any?): any
+-- variant: the MaterialVariant (custom material) name, if any
+local function partBase(color: any, material: any, marking: boolean, shape: any?, variant: string?): any
 	local p = Instance.new("Part")
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Color = color
 	p.Material = material
+	p.MaterialVariant = variant or ""
 	if shape then
 		p.Shape = shape
 	end
 	return finishBase(p, marking)
 end
 
-local function makeSource(useMesh: boolean, template: any, meshId: string, marking: boolean, color: any, material: any): any
+local function makeSource(
+	useMesh: boolean,
+	template: any,
+	meshId: string,
+	marking: boolean,
+	color: any,
+	material: any,
+	variant: string?
+): any
 	if not useMesh then
-		return { base = partBase(color, material, marking), tile = 0 }
+		return { base = partBase(color, material, marking, nil, variant), tile = 0 }
 	end
 	local base
 	if template and template.Parent then
@@ -4034,6 +5744,7 @@ local function makeSource(useMesh: boolean, template: any, meshId: string, marki
 		base = loadMesh(meshId):Clone()
 		base.Color = color
 		base.Material = material
+		base.MaterialVariant = variant or ""
 	else
 		error((if marking then "Marking" else "Road") .. " MeshPart is on, but no template or mesh ID is set.", 0)
 	end
@@ -4122,9 +5833,11 @@ local function prepareSources(): any
 		error("Texture markings need a regular-part road: turn off Road Uses MeshPart.", 0)
 	end
 	local barrier: any = if barriersOn() then barrierTemplate() else nil
-	local markMat = Enum.Material[S.MarkingMaterial]
+	local markMat, markVariant = Materials.forKey("MarkingMaterial")
 	local markTemplate: any = getTemplate("Marking")
-	local road: any = makeSource(S.RoadMesh, getTemplate("Road"), S.RoadMeshId, false, toColor(S.RoadColor), Enum.Material[S.RoadMaterial])
+	local roadMat, roadVariant = Materials.forKey("RoadMaterial")
+	local road: any =
+		makeSource(S.RoadMesh, getTemplate("Road"), S.RoadMeshId, false, toColor(S.RoadColor), roadMat, roadVariant)
 	if textured then
 		local uri: string? = if S.MarkingTextureId ~= ""
 			then assetUri(S.MarkingTextureId)
@@ -4148,9 +5861,13 @@ local function prepareSources(): any
 	local sources: any = {
 		road = road,
 		textured = textured,
-		corner = partBase(road.base.Color, road.base.Material, false, Enum.PartType.Cylinder),
+		corner = partBase(road.base.Color, road.base.Material, false, Enum.PartType.Cylinder, road.base.MaterialVariant),
 		barrier = barrier,
 		sidewalk = if S.LeftSidewalk or S.RightSidewalk then sidewalkTemplate() else nil,
+		-- (functions: emitPlatform works out the platform's span across the road)
+		platform = if S.Platform
+			then { template = platformTemplate, edge = platformEdgeTemplate, part = platformPart, overlap = platformOverlap }
+			else nil,
 	}
 	-- climbing bends are filled with wedges in the road's look (see roadSurface)
 	local wedge: any = Instance.new("WedgePart")
@@ -4158,10 +5875,12 @@ local function prepareSources(): any
 	wedge.BottomSurface = Enum.SurfaceType.Smooth
 	wedge.Color = road.base.Color
 	wedge.Material = road.base.Material
+	wedge.MaterialVariant = road.base.MaterialVariant
 	sources.wedge = finishBase(wedge, false)
 	if (S.LeftShoulder or S.RightShoulder) and S.ShoulderLook == "Custom" then
 		-- the emergency lane's own surface, laid on the road like a wide marking
-		local base = partBase(toColor(S.ShoulderColor), Enum.Material[S.ShoulderMaterial], true)
+		local shoulderMat, shoulderVariant = Materials.forKey("ShoulderMaterial")
+		local base = partBase(toColor(S.ShoulderColor), shoulderMat, true, nil, shoulderVariant)
 		if S.ShoulderTextureId ~= "" then
 			local tex = Instance.new("Texture")
 			tex.Name = "Surface"
@@ -4179,8 +5898,8 @@ local function prepareSources(): any
 		sources.shoulder = { base = base, tile = 0 }
 	end
 	if not textured then
-		sources.center = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.CenterColor), markMat)
-		sources.white = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.MarkingColor), markMat)
+		sources.center = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.CenterColor), markMat, markVariant)
+		sources.white = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.MarkingColor), markMat, markVariant)
 	end
 	return sources
 end
@@ -4254,6 +5973,7 @@ local function readRoad(model)
 		settings = if type(data.settings) == "table" then data.settings else {},
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		joins = if type(data.joins) == "table" then data.joins else nil,
+		links = if type(data.links) == "table" then data.links else nil,
 	}
 end
 
@@ -4272,6 +5992,7 @@ local function writeRoad(model, rec)
 		settings = rec.settings,
 		ramp = rec.ramp,
 		joins = rec.joins,
+		links = rec.links,
 	}))
 end
 
@@ -4377,7 +6098,7 @@ local function roadContext(rec: any): any
 			return nil
 		end
 		local halfW = S.Width / 2
-		local pd = computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW)
+		local pd = computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
 		-- how its pieces are laid (triangulated bends, heights), for following its surface
 		roadSurface(pd, halfW)
 		local bt = if barriersOn() then barrierTemplate() else nil
@@ -4638,17 +6359,26 @@ end
 -- (mitered like template strips, on the road piece's plane), plus a flat wedge where a lane tapers; beside a piece
 -- laid as triangles, triangles from its edge. Each sits level with the road piece beside it (whose height takes
 -- turns where boxes overlap at a bend on the flat, as these strips do too), so the road's edge shows no step; the
--- ramp's own road starts square at the junction, flush with them.
-local function emitRegionSurface(parent, rg: any, flatBase, wedgeBase)
+-- ramp's own road starts square at the junction, flush with them. top and thick (optional): the pieces' top this far
+-- above the pavement's (0) and their thickness (the road's Thickness): the same layout further down, as a platform.
+local function emitRegionSurface(parent, rg: any, flatBase, wedgeBase, top: number?, thick: number?)
 	local ctx, hp = rg.ctx, rg.ctx.hp
 	local pd, segs = ctx.pd, ctx.pd.segs
-	local count, T = #segs, ctx.T
+	local count = #segs
+	local drop: number, T: number = top or 0, thick or ctx.T
+	local name: string = flatBase.Name
 	local halfW, side = ctx.W / 2, rg.side
 	local sA, sB = rg.sAt(0), rg.sAt(rg.Lr)
 	local lo, hi = math.min(sA, sB), math.max(sA, sB)
 	local made = 0
 	local function miter(v, x0, x1, flat)
-		local t = math.clamp(math.tan((pd.turn[v] or 0) / 2), -1, 1)
+		local phi = pd.turn[v] or 0
+		if math.abs(phi) < 1e-3 then
+			-- straight on in plan: at a dip, on past the joint so the undersides meet, as the road's own pieces (from
+			-- the pavement's top, so a platform's meet too)
+			return dipReach(segs[if v > 1 then v - 1 else count], segs[v], T - drop)
+		end
+		local t = math.clamp(math.tan(phi / 2), -1, 1)
 		return math.max(x0 * t, x1 * t) / flat
 	end
 	local function place(base, size, cf)
@@ -4693,7 +6423,7 @@ local function emitRegionSurface(parent, rg: any, flatBase, wedgeBase)
 			local e0 = if pend.tp < 1e-4 and interiorStart and not pend.atJunction0 then miter(startV, x0, x1, sg.flat) else 0
 			local e1 = if pend.tq > sg.len - 1e-4 and interiorEnd and not atJunction1 then miter(endV, x0, x1, sg.flat) else 0
 			local len = pend.tq + e1 - pend.tp + e0
-			local center = sg.a + sg.d * ((pend.tp - e0 + pend.tq + e1) / 2) + sg.r * ((x0 + x1) / 2) + sg.u * (raise - T / 2)
+			local center = sg.a + sg.d * ((pend.tp - e0 + pend.tq + e1) / 2) + sg.r * ((x0 + x1) / 2) + sg.u * (raise + drop - T / 2)
 			place(flatBase, Vector3.new(pend.w, T, len), CFrame.fromMatrix(center, sg.r, sg.u, -sg.d))
 			pend = nil
 		end
@@ -4726,20 +6456,20 @@ local function emitRegionSurface(parent, rg: any, flatBase, wedgeBase)
 				local secEnd = if tq > sg.len - 1e-4 and interiorEnd and not atJunction1
 					then (if side > 0 then { 3, 4 } else { 4, 3 })
 					else nil
-				local up = Vector3.new(0, raise, 0)
+				local up = Vector3.new(0, raise + drop, 0)
 				local ip, xp = cut(tp, op, secStart)
 				local iq, xq = cut(tq, oq, secEnd)
 				ip, xp, iq, xq = ip + up, xp + up, iq + up, xq + up
 				if op < 0.01 then
-					made += emitTriangle(parent, wedgeBase, ip, xq, iq, T, "Road")
+					made += emitTriangle(parent, wedgeBase, ip, xq, iq, T, name)
 				elseif oq < 0.01 then
-					made += emitTriangle(parent, wedgeBase, ip, xp, iq, T, "Road")
+					made += emitTriangle(parent, wedgeBase, ip, xp, iq, T, name)
 				elseif ip.Y + xq.Y <= xp.Y + iq.Y then
-					made += emitTriangle(parent, wedgeBase, ip, xp, xq, T, "Road")
-					made += emitTriangle(parent, wedgeBase, ip, xq, iq, T, "Road")
+					made += emitTriangle(parent, wedgeBase, ip, xp, xq, T, name)
+					made += emitTriangle(parent, wedgeBase, ip, xq, iq, T, name)
 				else
-					made += emitTriangle(parent, wedgeBase, ip, xp, iq, T, "Road")
-					made += emitTriangle(parent, wedgeBase, xp, xq, iq, T, "Road")
+					made += emitTriangle(parent, wedgeBase, ip, xp, iq, T, name)
+					made += emitTriangle(parent, wedgeBase, xp, xq, iq, T, name)
 				end
 				continue
 			end
@@ -4759,7 +6489,7 @@ local function emitRegionSurface(parent, rg: any, flatBase, wedgeBase)
 				local e0 = if tp < 1e-4 and interiorStart and not atJunction0 then miter(startV, x0, x1, sg.flat) else 0
 				local e1 = if tq > sg.len - 1e-4 and interiorEnd and not atJunction1 then miter(endV, x0, x1, sg.flat) else 0
 				local len = tq + e1 - tp + e0
-				local center = sg.a + sg.d * ((tp - e0 + tq + e1) / 2) + sg.r * ((x0 + x1) / 2) + sg.u * (raise - T / 2)
+				local center = sg.a + sg.d * ((tp - e0 + tq + e1) / 2) + sg.r * ((x0 + x1) / 2) + sg.u * (raise + drop - T / 2)
 				-- a WedgePart's triangle spans its Y (across, outward) and Z (along, toward the wide end)
 				local across = sg.r * side
 				local toWide = if oq > op then sg.d else -sg.d
@@ -5089,6 +6819,7 @@ end
 local function rampBarrierLines(plan: any, bt: any)
 	local lines = {}
 	for _, sideR in { 1, -1 } do
+		-- (lined up with the edge: emitBarrier sets it bt.inset in, see buildGenerated)
 		local off = sideR * (plan.rampW / 2 - bt.hi)
 		local poly, lift = offsetPath(plan.pd.path, plan.pd.segs, false, plan.roundAt, off, plan.rampW / 2, bt.width)
 		local joints: { any } = {}
@@ -5162,7 +6893,8 @@ local function rampShoulderLines(plan: any): any
 					}
 				elseif ctx.shoulder[att.side] then
 					local from = edgeLineAt(ctx.layout, att.side) + (if ctx.edgeLines then ctx.lw / 2 else 0)
-					local mid = (from + ctx.W / 2) / 2
+					-- (centred on the road's own emergency lane, see shoulderSpan)
+					local mid = (from + ctx.W / 2 - 2 * LEVEL_STEP) / 2
 					local rp, rl = regionLine(e.rg, 0, e.rg.Lr, function(w)
 						return mid + e.rg.outer(w)
 					end, width)
@@ -5495,9 +7227,11 @@ local function emitRamp(plan: any)
 			noBarriers = true,
 			noShoulders = true,
 			noSidewalks = true,
+			-- (its bottom clear of the road's platform where it starts over it, so their faces never lie in one plane)
+			platformBase = 0.1,
 		})
 		model.Name = "Ramp"
-		local flatBase = partBase(src.road.base.Color, src.road.base.Material, false)
+		local flatBase = partBase(src.road.base.Color, src.road.base.Material, false, nil, src.road.base.MaterialVariant)
 		flatBase.Name = "Road"
 		local wedgeBase = Instance.new("WedgePart")
 		wedgeBase.Name = "RoadTaper"
@@ -5505,12 +7239,42 @@ local function emitRamp(plan: any)
 		wedgeBase.BottomSurface = Enum.SurfaceType.Smooth
 		wedgeBase.Color = src.road.base.Color
 		wedgeBase.Material = src.road.base.Material
+		wedgeBase.MaterialVariant = src.road.base.MaterialVariant
 		finishBase(wedgeBase, false)
 		for _, e in plan.ends do
 			stats.surface += emitRegionSurface(model, e.rg, flatBase, wedgeBase)
 		end
+		if src.platform then
+			-- the platform carries on under the ramp's lanes beside the road, piece for piece, from their bottom down to
+			-- clear of the bottoms of the road's own platform (reaching out under their start) and the ramp's (0.1 up), so
+			-- none of them lie in one plane
+			local platformFlat = finishBase(platformPart(), false)
+			local platformWedge = finishBase(platformPart("Wedge"), false)
+			for _, e in plan.ends do
+				stats.platform += emitRegionSurface(model, e.rg, platformFlat, platformWedge, -e.rg.ctx.T,
+					math.max(S.PlatformDepth - 0.05, 0.05))
+			end
+		end
 
 		local lw: number, lanes: number, laneW: number = S.LineWidth, plan.lanes, plan.laneW
+		-- strips on the ramp stop short of its free ends (joined to no road), so their end faces don't lie in the
+		-- pavement's (as shortOfEnds in buildGenerated: lines a level step, emergency lanes 2)
+		local function shortOfFree(pts: any, by: number)
+			local function pull(k: number, toward: number)
+				local v = pts[toward] - pts[k]
+				if v.Magnitude > 4 * by then
+					pts[k] += v * (by / v.Magnitude)
+				end
+			end
+			if #pts >= 2 then
+				if not plan.ends.start then
+					pull(1, 2)
+				end
+				if not plan.ends.finish then
+					pull(#pts, #pts - 1)
+				end
+			end
+		end
 		local lines: any = markingLines()
 		for _, line in lines do
 			local off: number = line[1]
@@ -5541,18 +7305,21 @@ local function emitRamp(plan: any)
 				return { pts = rp, lifts = rl }
 			end)
 			if pts then
+				shortOfFree(pts, LEVEL_STEP)
 				-- the ramp's boxes overlapping at a sharp bend sit a level step apart (downward): its lines reach that far
 				for k, l in lifts do
 					lifts[k] = l + LEVEL_STEP
 				end
 				local lineSrc = if line[3] then src.center else src.white
-				stats.marking += emitLine(model, lineSrc, pts, false, lw, line[2], lifts, dip)
+				-- (raised a hair over the road's lines it carries on from, so their joint never lies in one plane)
+				stats.marking += emitLine(model, lineSrc, pts, false, lw, line[2], lifts, dip, MARK_TOP + 0.01)
 			end
 		end
 
 		if plan.bt then
 			for _, bl in plan.barrierLines do
-				stats.barrier += emitBarrier(model, plan.bt, bl.pts, bl.lifts, false, bl.mirror, bl.joins)
+				-- raised a hair over the road's barrier it runs on from, so their joint never lies in one plane
+				stats.barrier += emitBarrier(model, plan.bt, bl.pts, bl.lifts, false, bl.mirror, bl.joins, 0.01)
 			end
 		end
 		if src.shoulder then
@@ -5561,10 +7328,12 @@ local function emitRamp(plan: any)
 				for k, l in sl.lifts do
 					lifts[k] = l + LEVEL_STEP
 				end
-				stats.shoulder += emitPolyline(model, src.shoulder, sl.pts, false, sl.width, lifts, SHOULDER_TOP, "Shoulder")
+				local pts = table.clone(sl.pts)
+				shortOfFree(pts, 2 * LEVEL_STEP)
+				stats.shoulder += emitPolyline(model, src.shoulder, pts, false, sl.width, lifts, SHOULDER_TOP, "Shoulder")
 			end
 		end
-		stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk
+		stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
 		return model, stats
 	end)
 end
@@ -5954,13 +7723,29 @@ local function stretchPath(ctx: any, st: any): ({ any }?, { any })
 	local lo, hi = st.s0 + roomA + math.max(kA, 0) * piece, st.s1 - roomB - math.max(kB, 0) * piece
 	local total = ctx.hp.total
 	local span = math.max(30, 4 * ctx.W)
+	-- (an end of the road joined to another's stays as the road laid out whole has it, the other road having been matched
+	-- to that: eased off before its last few pieces, where there's room)
+	local joined = if ctx.hp.closed then {} else ctx.pd.joined or {}
+	local cum, nv = ctx.hp.cum, #ctx.pd.path
+	local keepStart = if joined.start then cum[math.min(4, nv)] else 0
+	local keepFinish = if joined.finish then total - cum[math.max(nv - 3, 1)] else 0
 	local function eased(s: number, p: any): any
 		local y = p.Y
-		for _, info in { { st.start, st.s0 }, { st.finish, st.s1 } } do
-			local ap, sEnd = info[1], info[2]
-			local d = math.abs(s - sEnd)
-			if ap and d < span then
-				y += (ap.e.Y - (roadPoint(ctx, sEnd)).Y) * 0.5 * (1 + math.cos(math.pi * d / span))
+		for _, info in { { st.start, st.s0, 1 }, { st.finish, st.s1, -1 } } do
+			local ap, sEnd, dir = info[1], info[2], info[3]
+			if ap then
+				local reach = span
+				if dir > 0 and joined.finish and not st.finish then
+					local room = (st.s1 or total) - sEnd
+					reach = math.min(reach, if room - keepFinish > 2 then room - keepFinish else room)
+				elseif dir < 0 and joined.start and not st.start then
+					local room = sEnd - st.s0
+					reach = math.min(reach, if room - keepStart > 2 then room - keepStart else room)
+				end
+				local d = math.abs(s - sEnd)
+				if d < reach then
+					y += (ap.e.Y - (roadPoint(ctx, sEnd)).Y) * 0.5 * (1 + math.cos(math.pi * d / reach))
+				end
 			end
 		end
 		return Vector3.new(p.X, y, p.Z)
@@ -6049,7 +7834,41 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 			local on = c.tJ + c.dirJ
 			joins.finish = (Vector3.new(on.X, surfaceHeight(J, on), on.Z) - line[#line]).Unit
 		end
-		made += emitBarrier(parent, tpl, line, table.create(#line, 0), false, mirror, joins)
+		-- raised a hair over the sidewalks it carries on from, so their joints never lie in one plane
+		made += emitBarrier(parent, tpl, line, table.create(#line, 0), false, mirror, joins, 0.01)
+	end
+	return made
+end
+
+-- The Platform under corner c of approach ap (the minor road's, pf = its makers, see prepareSources): the corner's
+-- pavement again, lowered by its thickness (as emitPlatform lays it under the road's own pieces), and a strip out from
+-- the curb under the sidewalk round it and the overhang (a hair in from the sidewalks' platforms beside it, which it
+-- runs into, so their sides don't lie in one plane). Their bottoms clear the roads' (the major's at 0, the minor's
+-- 0.05 up): the pavement's 0.1 up, the strip's 0.15. Returns the part count.
+local function emitCornerPlatform(parent: any, pf: any, ap: any, c: any, thickness: number): number
+	local line = curbLine(ap, c)
+	if not line then
+		return 0
+	end
+	local J = ap.major
+	local depth = math.max(S.PlatformDepth, 0.05)
+	local corner = Vector3.new(c.c.X, surfaceHeight(J, c.c), c.c.Z)
+	local wedge = pf.part("Wedge")
+	local made = 0
+	for i = 1, #line - 1 do
+		local a, b, d = lowerTriangle({ corner, line[i], line[i + 1] }, thickness)
+		made += emitTriangle(parent, wedge, a, b, d, math.max(depth - 0.1, 0.05), "Platform")
+	end
+	local walk = 0
+	if cornerWalk(ap, c) then
+		local own = ap.minor.sidewalk[c.mSide * ap.dirIn]
+		walk = tonumber(((if own then ap.minor else J).rec.settings :: any).SidewalkWidth) or 0
+	end
+	local w = walk + (if math.abs(S.PlatformOverhang) < 0.05 then -0.05 else S.PlatformOverhang) - 0.02
+	if w > 0.05 then
+		local d = line[2] - line[1]
+		local mirror = (c.o - line[1]):Dot(Vector3.new(-d.Z, 0, d.X)) < 0
+		made += emitBarrier(parent, pf.edge(w, platformRise(pf, 0.15)), line, table.create(#line, 0), false, mirror, nil, 0.15)
 	end
 	return made
 end
@@ -6062,7 +7881,7 @@ end
 local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any, any)
 	local model = Instance.new("Model")
 	model.Name = "Road"
-	local stats: any = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, junction = 0 }
+	local stats: any = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, junction = 0 }
 	local total, closed = ctx.hp.total, ctx.hp.closed
 	local cwDepth, stopDepth = S.CrosswalkWidth, S.StopLineGap + S.StopLineWidth
 	local function wantCrosswalk(other: any): boolean
@@ -6074,7 +7893,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		return (ctx.sidewalk[1] or ctx.sidewalk[-1] or other.sidewalk[1] or other.sidewalk[-1]) == true
 	end
 	-- every range in the road's own distances (see buildGenerated): its ramp openings, then its junctions'
-	local all: any = { lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {} }
+	local all: any = {
+		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
+	}
 	local function add(field: string, side: number?, range: any)
 		local list = all[field]
 		if side then
@@ -6112,7 +7933,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				return x.s < y.s
 			end)
 			local mouth = { ends[1].s, ends[#ends].s, "Gap" }
-			add("lineRanges", ap.side, mouth)
+			-- (its edge line opens a level step wider, so its ends don't lie in the crosswalks')
+			add("lineRanges", ap.side, { mouth[1] - LEVEL_STEP, mouth[2] + LEVEL_STEP, "Gap" })
 			add("barrierGaps", ap.side, mouth)
 			add("shoulderGaps", ap.side, mouth)
 			-- the sidewalk runs on into each corner's curb return
@@ -6129,6 +7951,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 			end
 			add("sidewalkGaps", ap.side, walkGap)
+			-- (the minor road's platform ends on this edge: this one's reaches over to it, see emitPlatform)
+			if (ap.minor.rec.settings :: any).Platform then
+				add("platformMouths", ap.side, mouth)
+			end
 			lo, hi, other = math.min(lo, mouth[1]), math.max(hi, mouth[2]), ap.minor
 		end
 		local cw, stop = wantCrosswalk(other), S.StopLines == "All Approaches"
@@ -6206,7 +8032,24 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local hp2 = if st.whole then ctx.hp else pathHelper(spd)
 		local len, shiftBy = hp2.total, if st.whole then 0 else st.s0
 		local loops = if closed and not st.whole then { -total, 0, total } else { 0 }
-		local opts: any = { lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, follow = {} }
+		local opts: any = {
+			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
+			platformMouths = {}, follow = {},
+		}
+		-- an open end of the road's carrying on into another road, end to end (see resolveLinks): a stretch cut short by a
+		-- junction lays its piece there as the road laid out whole does (the other road was matched to that)
+		if openings and not closed then
+			if not st.start and st.s0 <= 1e-6 then
+				opts.linkStart, opts.followStart = openings.linkStart, openings.followStart
+			end
+			if not st.finish and (st.s1 or total) >= total - 1e-6 then
+				opts.linkFinish, opts.followFinish = openings.linkFinish, openings.followFinish
+			end
+			if not st.whole and (opts.linkStart or opts.linkFinish) then
+				local segs = ctx.pd.segs
+				opts.linkLevels = { start = segs[1].level, finish = segs[#segs].level }
+			end
+		end
 		-- the joints twisting the road into a major road's fall across a junction end (see stretchPath): each
 		-- cross-section takes its share of that fall
 		for _, tw in twisting do
@@ -6267,9 +8110,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local sT = alongEnd(c.tM, dir > 0)
 						near = if dir > 0 then math.min(near, sT) else math.max(near, sT)
 						local gap: any = if dir > 0 then { sT, 1e9, "Gap" } else { -1e9, sT, "Gap" }
-						for _, field in { "lineRanges", "barrierGaps", "shoulderGaps" } do
+						-- (its edge line stops a level step sooner, so its end doesn't lie in the crosswalk's)
+						local lineGap: any = if dir > 0 then { sT - LEVEL_STEP, 1e9, "Gap" } else { -1e9, sT + LEVEL_STEP, "Gap" }
+						for field, g in { lineRanges = lineGap, barrierGaps = gap, shoulderGaps = gap } do
 							opts[field][side] = opts[field][side] or {}
-							table.insert(opts[field][side], gap)
+							table.insert(opts[field][side], g)
 						end
 						local walkGap: any = table.clone(gap)
 						local line = if cornerWalk(ap, c) then curbLine(ap, c) else nil
@@ -6293,6 +8138,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						return surfaceHeight(J, q)
 					end
 					spd.ends[if dir > 0 then nP else 1] = { along = ap.along, follow = onMajor }
+					-- its platform's bottom a hair over the major road's, so the two never lie in one plane where its end
+					-- runs over that road's platform reaching out past its edge
+					opts.platformBase = 0.05
 					-- (and the lines along it run on to that edge, see offsetPath)
 					if dir > 0 then
 						spd.segs[#spd.segs].endCut = ap.along
@@ -6335,6 +8183,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		for _, en in ends do
 			for _, c in en.ap.corners do
 				stats.junction += emitCorner(model, src, en.ap, c, S.Thickness)
+				if src.platform then
+					stats.platform += emitCornerPlatform(model, src.platform, en.ap, c, S.Thickness)
+				end
 			end
 			marks(en.near, en.dir, en.cw, en.stop)
 		end
@@ -6352,7 +8203,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 	end
-	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.junction
+	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
+		+ stats.junction
 	return model, stats
 end
 
@@ -6368,7 +8220,9 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 		end
 		local src: any = prepareSources()
 		local halfW = S.Width / 2
-		local pd: any = if ctx then ctx.pd else computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW)
+		local pd: any = if ctx
+			then ctx.pd
+			else computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
 		local model: any, stats: any
 		if ctx and joins and (#joins.cuts > 0 or #joins.mouths > 0) then
 			model, stats = buildJoined(ctx, src, openings, joins)
@@ -6380,18 +8234,550 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if stats.barrier > 0 then string.format(", %d barrier", stats.barrier) else "")
 			.. (if stats.shoulder > 0 then string.format(", %d emergency lane", stats.shoulder) else "")
 			.. (if stats.sidewalk > 0 then string.format(", %d sidewalk", stats.sidewalk) else "")
+			.. (if (stats.platform or 0) > 0 then string.format(", %d platform", stats.platform) else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 		return model, stats
 	end)
 end
 
--- Builds target (a road or ramp record: id, points, settings, ramp params, model it replaces) and rebuilds what it
--- connects to: a road's ramps follow it, the roads a ramp joins get their openings, and the roads a road meets (or
--- met before) rebuild their intersections. recs = every stored road by id. Returns { { rec, model, stats } } for each
--- new model (target first), not yet parented.
+--------------------------------------------------------------------------------
+-- Roads joined end to end
+--------------------------------------------------------------------------------
+
+-- The joining of roads end to end, as functions of one table (made in a function of its own: the script's main chunk
+-- has room for only so many locals): same, sameLook, symmetricLook, linkPath, pathEnd, endFree, endAt, key (linkKey),
+-- resolve (resolveLinks), snap (roadSnap), plan (planConnections).
+local Connect: any = (function(): any
+	-- Settings that don't change how a built road looks (where its points sit, how they show, a ramp's own).
+	local LOOK_FREE = {
+		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true,
+		RampLanes = true, TaperLength = true, RampLaneLength = true,
+	}
+
+	-- Whether two stored setting values are the same (colours as lists).
+	local function same(x: any, y: any): boolean
+		if type(x) == "table" and type(y) == "table" then
+			for i = 1, math.max(#x, #y) do
+				if x[i] ~= y[i] then
+					return false
+				end
+			end
+			return true
+		end
+		return x == y or (type(x) == "number" and type(y) == "number" and math.abs(x - y) < 1e-9)
+	end
+
+	-- Whether roads built with settings a and b (stored settings: missing ones are the defaults) look the same.
+	local function sameLook(a: any, b: any): boolean
+		for k, default in DEFAULTS do
+			if not LOOK_FREE[k] then
+				local x, y = a[k], b[k]
+				if x == nil then
+					x = default
+				end
+				if y == nil then
+					y = default
+				end
+				if not same(x, y) then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
+	-- Whether a road with settings s looks the same run either way (nothing only on one side, two-way).
+	local function symmetricLook(s: any): boolean
+		local function get(k: string): any
+			local v = s[k]
+			if v == nil then
+				return DEFAULTS[k]
+			end
+			return v
+		end
+		return get("TwoWay") == true and get("LeftSidewalk") == get("RightSidewalk") and get("LeftBarrier") == get("RightBarrier")
+			and get("LeftShoulder") == get("RightShoulder")
+	end
+
+	-- Road rec's centerline as built (its stored settings in force, its lead and raise from resolveLinks), its pieces laid
+	-- out (see roadSurface); nil unless it is a Generated road. Only open ones (not pd.closed) join end to end; a point
+	-- can snap onto the side of any.
+	local function linkPath(rec: any): any
+		if rec.ramp or #rec.points < 2 then
+			return nil
+		end
+		return withSettings(rec.settings, function(): any
+			if S.Style ~= "Generated" then
+				return nil
+			end
+			local halfW = S.Width / 2
+			local ok, pd = pcall(computePath, rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+			if not ok then
+				return nil
+			end
+			roadSurface(pd, halfW)
+			return pd
+		end)
+	end
+	-- (an open road's)
+	local function openPath(rec: any): any
+		local pd = linkPath(rec)
+		return if pd and not pd.closed then pd else nil
+	end
+
+	-- End `at` ("start" / "finish") of centerline pd: the point on it there, the way out of the road there (unit), and
+	-- how far the end piece is raised over it.
+	local function pathEnd(pd: any, at: string): (any, any, number)
+		local segs = pd.segs
+		if at == "start" then
+			return pd.path[1], -segs[1].d, segs[1].raise or 0
+		end
+		return pd.path[#pd.path], segs[#segs].d, segs[#segs].raise or 0
+	end
+
+	-- Whether end `at` of road id (among the stored roads recs) is free for a new road to carry on from: an end of a
+	-- Generated road no road carries on from yet, that doesn't carry on from one itself.
+	local function endFree(recs: any, id: string, at: string): boolean
+		local rec = recs[id]
+		if not rec or rec.ramp or (rec.links and rec.links[at]) then
+			return false
+		end
+		local style = rec.settings.Style
+		if style ~= nil and style ~= "Generated" then
+			return false
+		end
+		for otherId, other in recs do
+			if otherId ~= id and other.links then
+				for _, e in { "start", "finish" } do
+					local link = other.links[e]
+					if type(link) == "table" and link.id == id and link.at == at then
+						return false
+					end
+				end
+			end
+		end
+		return true
+	end
+
+	-- Where a road point at q, placed on end `at` of road id (among the stored roads recs, see resolveLinks), lies: on
+	-- that end's surface (and the road's way there, in plan) while q is still on or beside it and it's free to carry
+	-- on from; else nil (dragged away, or the end is gone or taken: an ordinary point).
+	local function endAt(recs: any, id: any, at: any, q: any): (any, any)
+		local rec = recs[id]
+		if not rec or not (at == "start" or at == "finish") or not endFree(recs, id, at) then
+			return nil, nil
+		end
+		local pd = openPath(rec)
+		if not pd then
+			return nil, nil
+		end
+		local e, _, raise = pathEnd(pd, at)
+		local sg = if at == "start" then pd.segs[1] else pd.segs[#pd.segs]
+		local point = e + sg.u * raise
+		local W = tonumber(rec.settings.Width) or DEFAULTS.Width
+		if Vector3.new(q.X - point.X, 0, q.Z - point.Z).Magnitude > W / 2 + 2 or math.abs(q.Y - point.Y) >= 3 then
+			return nil, nil
+		end
+		local flat = Vector3.new(sg.d.X, 0, sg.d.Z)
+		return point, if flat.Magnitude > 1e-6 then flat.Unit else nil
+	end
+
+	-- Everything resolveLinks gave road rec that shapes its centerline, as a string (to tell when a layout kept is stale).
+	local function linkKey(rec: any): string
+		local lead = rec.lead or {}
+		local beyond = lead.beyond or {}
+		local rise = lead.rise or {}
+		return table.concat({
+			tostring(lead.start), tostring(lead.finish), tostring(beyond.start), tostring(beyond.finish), tostring(rise.start),
+			tostring(rise.finish), tostring(rec.points[1]), tostring(rec.points[#rec.points]),
+		}, "|")
+	end
+
+	-- Puts the roads joined end to end among the stored roads recs in place. A road whose end carries on from another's
+	-- (rec.links[start / finish] = { id, at = that road's end }) gets its waypoint there moved onto that end (rec.points),
+	-- leaves (arrives) the way that road runs there (rec.lead, see computePath) and meets its surface there: its path is
+	-- raised or lowered at that end by what its end piece lacks, easing off along it (rec.lead.rise), so nothing builds up
+	-- along a chain of roads. The road carried on from runs its heights on into the next waypoint (rec.lead.beyond), as
+	-- if the two were one road. Both ends are marked joined (rec.linked[end] = the other road's id), so everything along
+	-- the roads runs right to them. Links to a road that's gone or isn't a Generated road, or to an end another road
+	-- already carries on from, are dropped (first come by id).
+	local function resolveLinks(recs: any)
+		local ids = {}
+		for id, rec in recs do
+			table.insert(ids, id)
+			rec.lead, rec.linked = nil, nil
+		end
+		table.sort(ids)
+		local function generated(rec: any): boolean
+			local style = rec.settings.Style
+			return (style == nil or style == "Generated") and not rec.ramp
+		end
+		-- (a Generated road that isn't a loop: see computePath)
+		local function open(rec: any): boolean
+			if not generated(rec) then
+				return false
+			end
+			local pts = {}
+			for _, p in rec.points do
+				if #pts == 0 or (p - pts[#pts]).Magnitude > 0.05 then
+					table.insert(pts, p)
+				end
+			end
+			local closed = rec.settings.Closed
+			if closed == nil then
+				closed = DEFAULTS.Closed
+			end
+			closed = closed == true or (#pts > 3 and (pts[1] - pts[#pts]).Magnitude <= 0.05)
+			return #pts >= 2 and not (closed and #pts >= 3)
+		end
+		-- which links hold (won[id][end] = the other road and its end): ends taken first come, the roads carried on from
+		-- settled before those carrying on from them, by id
+		local won, taken = {}, {}
+		do
+			local done, active = {}, {}
+			local function claim(rec: any)
+				if done[rec.id] or active[rec.id] then
+					return
+				end
+				active[rec.id] = true
+				for _, mine in { "start", "finish" } do
+					local link = rec.links and rec.links[mine]
+					local other = type(link) == "table" and recs[link.id] or nil
+					local at = type(link) == "table" and link.at or nil
+					if other and other ~= rec and generated(rec) and (at == "start" or at == "finish") then
+						claim(other)
+						if not taken[other.id .. "|" .. at] and not (won[other.id] and won[other.id][at]) and open(other) then
+							taken[other.id .. "|" .. at] = rec.id
+							won[rec.id] = won[rec.id] or {}
+							won[rec.id][mine] = { other = other, at = at }
+						end
+					end
+				end
+				active[rec.id] = nil
+				done[rec.id] = true
+			end
+			for _, id in ids do
+				claim(recs[id])
+			end
+		end
+		-- the road carried on from runs its heights into the next waypoint of the road carrying on (lifted as built)
+		for _, id in ids do
+			local rec = recs[id]
+			for mine, w in won[id] or {} do
+				local pts = rec.points
+				local from, step = if mine == "start" then 1 else #pts, if mine == "start" then 1 else -1
+				local nextPoint = pts[from + step]
+				for k = from + step, if mine == "start" then #pts else 1, step do
+					nextPoint = pts[k]
+					if (pts[k] - pts[from]).Magnitude > 0.05 then
+						break
+					end
+				end
+				local ho = tonumber(rec.settings.HeightOffset) or DEFAULTS.HeightOffset
+				local other = w.other
+				other.lead = other.lead or {}
+				other.lead.beyond = other.lead.beyond or {}
+				other.lead.beyond[w.at] = nextPoint + Vector3.new(0, ho, 0)
+			end
+		end
+		local done, active = {}, {}
+		local function resolve(rec: any)
+			if done[rec.id] or active[rec.id] then
+				return
+			end
+			active[rec.id] = true
+			local targets = {}
+			for _, mine in { "start", "finish" } do
+				local w = won[rec.id] and won[rec.id][mine]
+				local pd = nil
+				if w then
+					resolve(w.other)
+					pd = openPath(w.other)
+				end
+				if pd then
+					local other, at = w.other, w.at
+					local p, out, raise = pathEnd(pd, at)
+					local ho = tonumber(rec.settings.HeightOffset) or DEFAULTS.HeightOffset
+					local points = table.clone(rec.points)
+					points[if mine == "start" then 1 else #points] = p - Vector3.new(0, ho, 0)
+					rec.points = points
+					rec.lead = rec.lead or {}
+					rec.lead[mine] = if mine == "start" then out else -out
+					targets[mine] = raise
+					rec.linked = rec.linked or {}
+					rec.linked[mine] = other.id
+					other.linked = other.linked or {}
+					other.linked[at] = rec.id
+				elseif rec.links and rec.links[mine] ~= nil then
+					local links = table.clone(rec.links)
+					links[mine] = nil
+					rec.links = if next(links) then links else nil
+				end
+			end
+			-- each joined end on the other road's surface: the path raised or lowered there by what its end piece lacks (one
+			-- end joined: the whole road alike, its grades unchanged), measured again with that (a slope can change how its
+			-- pieces are laid)
+			if next(targets) then
+				local rise, best, miss = { start = 0, finish = 0 }, nil, math.huge
+				for _ = 1, 4 do
+					rec.lead.rise = table.clone(rise)
+					local own = openPath(rec)
+					if not own then
+						break
+					end
+					local worst = 0
+					for e, target in targets do
+						local _, _, raise = pathEnd(own, e)
+						local off = target - (rise[e] + raise)
+						worst = math.max(worst, math.abs(off))
+						rise[e] += off
+					end
+					if worst < miss then
+						best, miss = rec.lead.rise, worst
+					end
+					if miss <= 1e-6 then
+						break
+					end
+					if not (targets.start and targets.finish) then
+						local e = if targets.start then "start" else "finish"
+						rise.start, rise.finish = rise[e], rise[e]
+					end
+				end
+				rec.lead.rise = best
+			end
+			active[rec.id] = nil
+			done[rec.id] = true
+		end
+		for _, id in ids do
+			resolve(recs[id])
+		end
+	end
+
+	-- Where a road point placed at q (a click in the viewport) lands on a stored road (recs), if on one: on an open end
+	-- free to carry on from (within its half-width of the end, or just past it) { id, at = "start" / "finish", point (the
+	-- end, on its surface), heading (the road's way there, in plan) }; else along one, on its surface (where the new road
+	-- meets it at a junction) { id, point (on its centerline there), heading }. pathOf(rec) = its centerline (linkPath).
+	local function roadSnap(q: any, recs: any, pathOf: any): any
+		local best: any, bestDist = nil, math.huge
+		for id, rec in recs do
+			-- (only roads whose waypoints come near enough to be worth laying out)
+			local near = false
+			if not rec.ramp then
+				local pad = (tonumber(rec.settings.Width) or DEFAULTS.Width) / 2 + 12
+				local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+				for _, p in rec.points do
+					x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+				end
+				near = q.X >= x0 - pad and q.X <= x1 + pad and q.Z >= z0 - pad and q.Z <= z1 + pad
+			end
+			local pd = if near then pathOf(rec) else nil
+			if pd then
+				local W = tonumber(rec.settings.Width) or DEFAULTS.Width
+				local hp = pathHelper(pd)
+				local pr = hp.project(q)
+				if pr.seg then
+					local p, sg = hp.point(pr.s)
+					local up = q.Y - p.Y
+					-- (across it: on the road or just beside it; along it: up to 2 studs past an end)
+					local across = math.abs(pr.lateral)
+					local past = math.sqrt(math.max(pr.dist * pr.dist - across * across, 0))
+					if across <= W / 2 + 1 and past <= 2 and math.abs(up) < 3 and pr.dist < bestDist then
+						-- (by an end: onto the nearer one free to carry on from; on a short road that may be either)
+						local nearStart = not pd.closed and pr.s <= W / 2 + 1
+						local nearFinish = not pd.closed and hp.total - pr.s <= W / 2 + 1
+						local at = nil
+						for _, e in if pr.s <= hp.total - pr.s then { "start", "finish" } else { "finish", "start" } do
+							if at == nil and (if e == "start" then nearStart else nearFinish) and endFree(recs, id, e) then
+								at = e
+							end
+						end
+						local flat = Vector3.new(sg.d.X, 0, sg.d.Z)
+						local heading = if flat.Magnitude > 1e-6 then flat.Unit else Vector3.zAxis
+						if at then
+							local e, _, raise = pathEnd(pd, at)
+							local endSeg = if at == "start" then pd.segs[1] else pd.segs[#pd.segs]
+							best, bestDist = { id = id, at = at, point = e + endSeg.u * raise, heading = heading }, pr.dist
+						elseif not (nearStart or nearFinish) and pr.dist <= W / 2 then
+							best, bestDist = { id = id, point = p + sg.u * (sg.raise or 0), heading = heading }, pr.dist
+						end
+					end
+				end
+			end
+		end
+		return best
+	end
+
+	-- How a road placed through points (raw waypoints, for settings `wanted`) joins the stored roads recs where its first / last
+	-- point was snapped onto a free end of one (ends.start / ends.finish = { id, at }, see roadSnap). The road it starts
+	-- from, if it looks the same, takes it in: its waypoints carry on along the new ones (one road: seamless, the fewest
+	-- parts); failing that, the road it finishes on does. A road at the other end that looks the same (and would run the
+	-- same way, or looks the same either way) is taken in too; any other is joined end to end (rec.links, see
+	-- resolveLinks). Roads taken in are removed from recs, their ramps and the roads carrying on from them moved over to
+	-- the road that took them in. Returns the record to build ({ id, points, settings, model, links }: newId for a new
+	-- road) and the records taken in (their models to remove).
+	local function planConnections(points: { any }, ends: any, wanted: any, recs: any, newId: string): (any, { any })
+		local function road(e: any): any
+			local rec = e and recs[e.id]
+			if rec and not rec.ramp and #rec.points >= 2 and (e.at == "start" or e.at == "finish") and endFree(recs, e.id, e.at)
+				and openPath(rec) then
+				return rec
+			end
+			return nil
+		end
+		local A, C = road(ends.start), road(ends.finish)
+		if A and C and A == C and ends.start.at == ends.finish.at then
+			C = nil
+		end
+		-- raw waypoints for settings `from`, moved for settings `to` (their surfaces stay where they are)
+		local function moved(list: { any }, from: any, to: any): { any }
+			local dy = (tonumber(from.HeightOffset) or DEFAULTS.HeightOffset) - (tonumber(to.HeightOffset) or DEFAULTS.HeightOffset)
+			local out = table.create(#list)
+			for i, p in list do
+				out[i] = p + Vector3.new(0, dy, 0)
+			end
+			return out
+		end
+		local function reversed(list: { any }): { any }
+			local out = table.create(#list)
+			for i = #list, 1, -1 do
+				table.insert(out, list[i])
+			end
+			return out
+		end
+		-- base's points carried on at its end `at` by section (running away from that end; its first point, on the end, is
+		-- the base's own): the points, and the merged road's end where the section finishes
+		local function extend(base: { any }, at: string, section: { any }): ({ any }, string)
+			if at == "finish" then
+				local out = table.clone(base)
+				table.move(section, 2, #section, #out + 1, out)
+				return out, "finish"
+			end
+			local out = reversed(section)
+			table.remove(out)
+			table.move(base, 1, #base, #out + 1, out)
+			return out, "start"
+		end
+		local other = { start = "finish", finish = "start" }
+		local taken: { any } = {}
+		-- road X taken into the road being built (id), its end xAt where that road's end `far` is: its ramps and the roads
+		-- carrying on from its other end move over
+		local function takeIn(X: any, xAt: string, id: string, far: string)
+			table.insert(taken, X)
+			recs[X.id] = nil
+			for _, r in recs do
+				if r.ramp then
+					for _, which in { "start", "finish" } do
+						if r.ramp[which] == X.id then
+							r.ramp = table.clone(r.ramp)
+							r.ramp[which] = id
+						end
+					end
+				end
+				if r.links then
+					for _, e in { "start", "finish" } do
+						local link = r.links[e]
+						if type(link) == "table" and link.id == X.id then
+							r.links = table.clone(r.links)
+							r.links[e] = if link.at == other[xAt] then { id = id, at = far } else nil
+						end
+					end
+				end
+			end
+		end
+		-- the road's other end, at C: C taken in when it looks the same as `look`, else joined end to end
+		local function finishAt(rec: any, far: string, look: any)
+			if not C then
+				return
+			end
+			local cAt = ends.finish.at
+			if C.id == rec.id then
+				-- back onto the road it started from: a loop, closed on its own first point
+				if far == "finish" and cAt == "start" then
+					rec.points[#rec.points] = rec.points[1]
+				elseif far == "start" and cAt == "finish" then
+					rec.points[1] = rec.points[#rec.points]
+				end
+				return
+			end
+			local sameWay = far ~= cAt
+			if sameLook(C.settings, look) and (sameWay or symmetricLook(C.settings)) then
+				-- C's points running away from its end (its own end point, not the one placed on it, joins them)
+				local section = moved(if cAt == "start" then C.points else reversed(C.points), C.settings, look)
+				local base = table.clone(rec.points)
+				table.remove(base, if far == "finish" then #base else 1)
+				if far == "finish" then
+					table.move(section, 1, #section, #base + 1, base)
+					rec.points = base
+				else
+					local out = reversed(section)
+					table.move(base, 1, #base, #out + 1, out)
+					rec.points = out
+				end
+				rec.links = rec.links or {}
+				rec.links[far] = if C.links then C.links[other[cAt]] else nil
+				takeIn(C, cAt, rec.id, far)
+			else
+				rec.links = rec.links or {}
+				rec.links[far] = { id = C.id, at = cAt }
+			end
+		end
+		local rec: any
+		if A and sameLook(A.settings, wanted) then
+			local section = moved(points, wanted, A.settings)
+			local merged, far = extend(A.points, ends.start.at, section)
+			rec = { id = A.id, points = merged, settings = A.settings, model = A.model, links = A.links and table.clone(A.links) }
+			finishAt(rec, far, A.settings)
+		elseif C and sameLook(C.settings, wanted) then
+			-- the road it finishes on takes it in, carried on back along the new points from its end
+			local section = moved(reversed(points), wanted, C.settings)
+			local merged, far = extend(C.points, ends.finish.at, section)
+			rec = { id = C.id, points = merged, settings = C.settings, model = C.model, links = C.links and table.clone(C.links) }
+			if A then
+				rec.links = rec.links or {}
+				rec.links[far] = { id = A.id, at = ends.start.at }
+			end
+		else
+			rec = { id = newId, points = table.clone(points), settings = wanted, links = {} }
+			if A then
+				rec.links.start = { id = A.id, at = ends.start.at }
+			end
+			finishAt(rec, "finish", wanted)
+		end
+		if rec.links and next(rec.links) == nil then
+			rec.links = nil
+		end
+		return rec, taken
+	end
+
+	return {
+		same = same, sameLook = sameLook, symmetricLook = symmetricLook, linkPath = linkPath, pathEnd = pathEnd,
+		endFree = endFree, endAt = endAt, key = linkKey, resolve = resolveLinks, snap = roadSnap, plan = planConnections,
+	}
+end)()
+
+-- Builds target (a road or ramp record: id, points, settings, ramp params, model it replaces, links) and rebuilds what
+-- it connects to: a road's ramps follow it, the roads a ramp joins get their openings, the roads a road meets (or met
+-- before) rebuild their intersections, and the roads it carries on from or into end to end (see resolveLinks) meet it
+-- there, those carrying on from it moving with it. recs = every stored road by id. Returns { { rec, model, stats } }
+-- for each new model (target first), not yet parented.
 local function buildNetwork(target: any, recs: any)
 	local before = recs[target.id]
+	-- how each road is laid out before (see Connect.key; worked out on copies, leaving the records as they are), to tell
+	-- which change with the target: those it carries on from (their heights run on into it), those carrying on from it,
+	-- and so on
+	local laidOut = {}
+	do
+		local copies = {}
+		for id, rec in recs do
+			copies[id] = table.clone(rec)
+		end
+		Connect.resolve(copies)
+		for id, rec in copies do
+			laidOut[id] = Connect.key(rec)
+		end
+	end
 	recs[target.id] = target
+	Connect.resolve(recs)
 	local contexts = {}
 	local function ctxOf(id)
 		if contexts[id] == nil then
@@ -6439,6 +8825,69 @@ local function buildNetwork(target: any, recs: any)
 				roads[other] = true
 			end
 		end
+		-- the roads it carries on from or into end to end, now or before (their ends change), and the roads carrying on
+		-- from it (and from those, and so on), which move with it
+		for _, e in { "start", "finish" } do
+			local partner = target.linked and target.linked[e]
+			if partner and recs[partner] then
+				roads[partner] = true
+			end
+			local link = before and before.links and before.links[e]
+			if type(link) == "table" and recs[link.id] and not recs[link.id].ramp then
+				roads[link.id] = true
+			end
+		end
+		local moving = { [target.id] = true }
+		for id, rec in recs do
+			if laidOut[id] ~= nil and laidOut[id] ~= Connect.key(rec) and not rec.ramp then
+				moving[id], roads[id] = true, true
+			end
+		end
+		local grew = true
+		while grew do
+			grew = false
+			for id, rec in recs do
+				if not moving[id] and rec.linked and rec.links then
+					for _, e in { "start", "finish" } do
+						local link = rec.links[e]
+						if type(link) == "table" and moving[link.id] and rec.linked[e] then
+							moving[id], roads[id], grew = true, true, true
+						end
+					end
+				end
+			end
+		end
+		-- and what those meet: the roads they meet (or met), their ramps (and the roads those join), the roads they carry
+		-- on from or into
+		for id in moving do
+			local rec = recs[id]
+			if id ~= target.id and rec then
+				for other in joinsFor(id).partners do
+					roads[other] = true
+				end
+				for _, other in rec.joins or {} do
+					if recs[other] and not recs[other].ramp then
+						roads[other] = true
+					end
+				end
+				for _, partner in rec.linked or {} do
+					if recs[partner] then
+						roads[partner] = true
+					end
+				end
+				for rampId, ramp in recs do
+					if ramp.ramp and (ramp.ramp.start == id or ramp.ramp.finish == id) then
+						ramps[rampId] = true
+						for _, which in { "start", "finish" } do
+							local other = ramp.ramp[which]
+							if other and ctxOf(other) then
+								roads[other] = true
+							end
+						end
+					end
+				end
+			end
+		end
 	end
 	-- every ramp on a road being rebuilt shapes that road's openings, rebuilt itself or not
 	local all = {}
@@ -6463,7 +8912,13 @@ local function buildNetwork(target: any, recs: any)
 		end
 	end
 	local function emitRoad(id)
-		local opts = { lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {} }
+		local rec = recs[id]
+		local linked = rec.linked or {}
+		local opts = {
+			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {},
+			linkStart = linked.start ~= nil, linkFinish = linked.finish ~= nil,
+			followStart = rec.lead ~= nil and rec.lead.start ~= nil, followFinish = rec.lead ~= nil and rec.lead.finish ~= nil,
+		}
 		for _, plan in plans do
 			local o = plan.openings[id]
 			if o then
@@ -6752,7 +9207,8 @@ local function pointHeadings(pts: { any }, closed: boolean, fixed: any?): { any 
 end
 
 -- What lining up the placed points in `folder` takes, as a list of changes (functions) to make: a ramp's end beside
--- a road (RoadPointJoins) back onto its junction there, and every point shaped as a sphere or (PointMarker Road
+-- a road (RoadPointJoins) back onto its junction there, a road's point on another road's end (RoadPointLinkId /
+-- RoadPointLinkEnd) back onto that end, and every point shaped as a sphere or (PointMarker Road
 -- Width) as a bar lying across the road there, as wide as the road or ramp it will make. roads() = the stored roads
 -- and their contexts (recs, ctxOf), only asked for when a point joins a road. width = the road's width as the panel
 -- would build it; rampWidth = a ramp's, for when no point joins a road to tell. Nothing that already fits changes.
@@ -6782,6 +9238,23 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 				-- moved away from the road since: an ordinary point now
 				table.insert(changes, function()
 					p:SetAttribute("RoadPointJoins", nil)
+				end)
+			end
+		end
+		-- a road point on another road's end (see Connect.snap): lying across that end while it's on or by it and the end is
+		-- free to carry on from (dragged away, an ordinary point)
+		local linkId, linkEnd = p:GetAttribute("RoadPointLinkId"), p:GetAttribute("RoadPointLinkEnd")
+		if linkId then
+			if not recs then
+				recs, ctxOf = roads()
+			end
+			local point, heading = Connect.endAt(recs, linkId, linkEnd, at)
+			if point then
+				pos[k], fixed[k] = point, heading
+			else
+				table.insert(changes, function()
+					p:SetAttribute("RoadPointLinkId", nil)
+					p:SetAttribute("RoadPointLinkEnd", nil)
 				end)
 			end
 		end
@@ -7013,18 +9486,26 @@ local function buildPanel()
 		end)
 	end
 
-	-- Left click cycles forward, right click backward.
+	-- Left click cycles forward, right click backward. options: the list, or a function giving it (asked on each click,
+	-- for lists that change; a value missing from such a list is kept and shown as missing).
 	local function choiceField(text, key, options, onChange)
-		if not table.find(options, S[key]) then
+		local live = type(options) == "function"
+		local function list()
+			return if live then options() else options
+		end
+		if not live and not table.find(options, S[key]) then
 			S[key] = DEFAULTS[key]
 		end
 		local b = control(row(text), "TextButton")
 		refreshField[key] = function()
-			b.Text = "< " .. S[key] .. " >"
+			local missing = live and not table.find(list(), S[key])
+			b.Text = "< " .. S[key] .. (if missing then " (not found)" else "") .. " >"
 		end
 		refreshField[key]()
 		local function step(dir)
-			S[key] = options[(table.find(options, S[key]) + dir - 1) % #options + 1]
+			local opts = list()
+			local at = table.find(opts, S[key]) or (if dir > 0 then 0 else 1)
+			S[key] = opts[(at + dir - 1) % #opts + 1]
 			save()
 			refreshField[key]()
 			if onChange then
@@ -7036,6 +9517,25 @@ local function buildPanel()
 		end)
 		b.MouseButton2Click:Connect(function()
 			step(-1)
+		end)
+	end
+
+	-- A material setting: the built-in materials listed, then every custom material (MaterialVariant) in MaterialService.
+	local function materialField(text, key, builtin)
+		choiceField(text, key, function()
+			local names = table.clone(builtin)
+			if Materials.builtin(S[key]) and not table.find(names, S[key]) then
+				table.insert(names, S[key])
+			end
+			local custom = {}
+			for _, v in Materials.custom() do
+				if not table.find(custom, v.Name) then
+					table.insert(custom, v.Name)
+				end
+			end
+			table.sort(custom)
+			table.move(custom, 1, #custom, #names + 1, names)
+			return names
 		end)
 	end
 
@@ -7105,7 +9605,8 @@ local function buildPanel()
 		end
 	end
 
-	-- lastBuild = { id, points, model, ramp = params or nil }, for Rebuild Last Road
+	-- lastBuild = { id, points, model, ramp = params or nil, settings = what it was built with, panel = the panel's
+	-- settings then }, for Rebuild Last Road
 	local lastBuild: any
 
 	-- Road contexts (see roadContext) of the stored roads recs, by id, for snapping and checking ramps: each is kept
@@ -7125,7 +9626,9 @@ local function buildPanel()
 					return nil
 				end
 				local model = rec.model
-				local key = if model then tostring(model:GetAttribute(DATA_ATTR)) .. tostring(model:GetPivot()) else nil
+				local key = if model
+					then tostring(model:GetAttribute(DATA_ATTR)) .. tostring(model:GetPivot()) .. Connect.key(rec)
+					else nil
 				local kept = contextCache[id]
 				if key and kept and kept.key == key and kept.model == model then
 					return kept.ctx or nil
@@ -7143,11 +9646,48 @@ local function buildPanel()
 	-- finish = ids of the roads its first / last point joins; found from the points when missing). rebuild = lastBuild
 	-- to replace. Everything is built first, so the undo step only swaps the new models in (and runs onBuilt, if given).
 	-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
-	-- each time they're read).
-	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?)
+	-- each time they're read). ends (optional, a road) = the built roads' ends its first / last point was snapped onto
+	-- ({ start, finish } = { id, at }, see Connect.plan).
+	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?)
 		recs = recs or storedRoads()
+		Connect.resolve(recs)
 		local id = if rebuild then rebuild.id else HttpService:GenerateGUID(false)
-		local target: any = { id = id, points = points, settings = settingsSnapshot(), model = rebuild and rebuild.model }
+		local panel = settingsSnapshot()
+		local using = panel
+		if rebuild and rebuild.settings and rebuild.panel then
+			-- (only what has changed on the panel since it was built: the rest as built, which may be the look of a road
+			-- it carried on and took in, at that road's Height Offset; a setting it has no record of was the default)
+			using = table.clone(panel)
+			for k, default in DEFAULTS do
+				if Connect.same(panel[k], rebuild.panel[k]) then
+					local v = rebuild.settings[k]
+					if v == nil then
+						v = default
+					end
+					using[k] = if type(v) == "table" then table.clone(v) else v
+				end
+			end
+		end
+		local model = rebuild and rebuild.model
+		if rebuild and not (model and model.Parent) and recs[id] then
+			-- (undone since: the road back in its place under that id is the one replaced)
+			model = recs[id].model
+		end
+		local target: any = { id = id, points = points, settings = using, model = model }
+		if model and model.Parent then
+			-- (still joined end to end where it was)
+			local stored = readRoad(model)
+			target.links = stored and stored.links
+		end
+		local taken: { any } = {}
+		if ends and not rampParams and (ends.start or ends.finish) then
+			target, taken = Connect.plan(points, ends, target.settings, recs, id)
+		end
+		if target.links and next(target.links) and target.settings.Closed then
+			-- (a road joined end to end runs on from those ends: not a loop of its own)
+			target.settings = table.clone(target.settings)
+			target.settings.Closed = false
+		end
 		if rampParams then
 			if not (rampParams.start or rampParams.finish) then
 				local ctxOf: any = contextsFor(recs)
@@ -7174,12 +9714,20 @@ local function buildPanel()
 				end
 				b.model.Parent = parent
 			end
+			-- roads taken into the one built (see Connect.plan)
+			for _, rec in taken do
+				if rec.model then
+					rec.model.Parent = nil
+				end
+			end
 			if onBuilt then
 				onBuilt()
 			end
 		end)
 		local main = built[1]
-		lastBuild = { id = id, points = points, model = main.model, ramp = rampParams }
+		lastBuild = {
+			id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings, panel = panel,
+		}
 		Selection:Set({ main.model })
 		local st: any = main.stats
 		local what = if st.describe
@@ -7188,7 +9736,18 @@ local function buildPanel()
 				.. (if st.barrier > 0 then string.format(", %d barrier", st.barrier) else "")
 				.. (if (st.shoulder or 0) > 0 then string.format(", %d emergency lane", st.shoulder) else "")
 		local others = if #built > 1 then string.format(" Updated %d connected road(s)/ramp(s).", #built - 1) else ""
-		setStatus(string.format("Built %s%d parts: %s.%s", if rampParams then "ramp, " else "", st.total, what, others))
+		local joined = ""
+		if target.id ~= id then
+			joined = " It carries on the road it starts (or ends) on: one road now" .. (if #taken > 0
+				then string.format(", taking in %d more at its other end.", #taken)
+				else ".")
+		elseif #taken > 0 then
+			joined = string.format(" It took in %d road(s) it runs into: one road now.", #taken)
+		end
+		if target.links and next(target.links) then
+			joined ..= " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
+		end
+		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams then "ramp, " else "", st.total, what, others, joined))
 	end
 
 	local function currentRampParams(): any
@@ -7227,6 +9786,7 @@ local function buildPanel()
 
 		function storedRoadsAndContexts(): (any, any)
 			local recs = storedRoads()
+			Connect.resolve(recs)
 			return recs, contextsFor(recs)
 		end
 
@@ -7408,13 +9968,52 @@ local function buildPanel()
 			end)
 		end
 
+		-- a stored road's centerline (see Connect.linkPath), kept until the road changes or moves
+		local pathCache = setmetatable({}, { __mode = "k" })
+		local function cachedPath(rec: any): any
+			local model = rec.model
+			if not model then
+				return Connect.linkPath(rec)
+			end
+			local key = tostring(model:GetAttribute(DATA_ATTR)) .. tostring(model:GetPivot()) .. Connect.key(rec)
+			local kept = pathCache[model]
+			if kept and kept.key == key then
+				return kept.pd or nil
+			end
+			local pd = Connect.linkPath(rec)
+			pathCache[model] = { key = key, pd = pd or false }
+			return pd
+		end
+
+		-- Places a road point where the viewport was clicked: onto a built road's free end when clicked on or just past it
+		-- (the new road carries on from it there), onto its centerline when clicked on its side (they meet at a junction),
+		-- else where clicked.
 		local function placeRoadPoint(hit: any)
+			local recs = storedRoads()
+			-- (laid out as built: joined roads meet where resolveLinks puts them)
+			Connect.resolve(recs)
+			local snap: any = Connect.snap(hit.Position, recs, cachedPath)
 			local index
 			record("Add Road Point", function()
-				index = addPoint(hit.Position, nil)
+				index = addPoint(
+					if snap then snap.point else hit.Position,
+					if snap and snap.at then { RoadPointLinkId = snap.id, RoadPointLinkEnd = snap.at } else nil
+				)
 				linePointsUp()
 			end)
-			setStatus("Placed point " .. index .. ".")
+			if snap and snap.at then
+				setStatus(string.format("Point %d is on the %s of a road: the new road carries on from it there (or, as its last "
+					.. "point, runs into it). Built with the same settings it becomes part of that road (seamless, the fewest parts); "
+					.. "otherwise the two are joined end to end.", index, if snap.at == "start" then "start" else "end"))
+			elseif snap then
+				local other = recs[snap.id].settings.AutoIntersections
+				setStatus(string.format("Point %d is on a road (snapped onto its middle)%s", index,
+					if S.AutoIntersections and other ~= false
+						then ": the new road meets it at an intersection (a T where it ends on it)."
+						else ". Turn on Auto Intersections (for both roads) to join them there."))
+			else
+				setStatus("Placed point " .. index .. ".")
+			end
 		end
 
 		-- The road model (built by this plugin) an instance belongs to, if any.
@@ -7534,7 +10133,8 @@ local function buildPanel()
 		--------------------------------------------------------------------------------
 
 		local ROAD_HELP = "Select waypoint parts in order (Ctrl+Click), or one Model/Folder of numbered parts, or place points "
-			.. "by clicking. Then build. Ctrl+Z undoes."
+			.. "by clicking. Then build. Ctrl+Z undoes. To connect to a built road, start (or finish) on its end, to carry it "
+			.. "on, or on its side, to branch off: the point snaps onto it."
 		local RAMP_HELP = table.concat({
 			"A ramp joins a highway built with this plugin (Road Style: Generated, Markings As: Parts).",
 			"1. Set Ramp Lanes below: 1 for a single-lane ramp, 2 or more for a multi-lane exit or entrance.",
@@ -7573,15 +10173,17 @@ local function buildPanel()
 		)
 		local ADVANCED_KEYS = {
 			"LevelBends", "MarkThickness", "MarkLift", "ShoulderLift", "LevelStep", "LevelGap", "SmoothStep",
-			"MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "MinJoinAngle", "CurbCap",
+			"MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "BarrierSink", "MinJoinAngle", "CurbCap",
 			"PointBarHeight", "PointBarLength",
 		}
 		toggleField("Level Flat Bends", "LevelBends")
 		note(
-			"On: where the road bends on the flat, its pieces are cut back to the inside of the bend and a wedge fills "
-				.. "each side out to the corner, so the surface stays perfectly level (2 parts more per bend; a sharp "
+			"On: where the road bends (on the flat, or climbing with Smooth Climbing Bends), its pieces are cut back to "
+				.. "the inside of the bend and a wedge fills each side out to the corner, so nothing overlaps and on the "
+				.. "flat the surface stays perfectly level (2 parts more per bend; a sharp "
 				.. "corner past the Miter Limit takes 4 wedges instead of its cylinder). Off: the pieces overlap there "
-				.. "instead, every other one a Level Step higher so they don't flicker (fewer parts)."
+				.. "instead, every other one a Level Step higher so they don't flicker (fewer parts; round a tight curve, "
+				.. "where a piece's corner reaches past the next, a third or fourth height too)."
 		)
 		numberField("Level Step (overlapping pieces)", "LevelStep", 0.001, 0.5)
 		numberField("Smooth Step (climbing bends)", "SmoothStep", 0.001, 1)
@@ -7607,10 +10209,13 @@ local function buildPanel()
 		)
 		numberField("Barrier Joint Hole", "JointHole", 0, 0.2)
 		numberField("Barrier Line Straightening", "Straighten", 0, 1)
+		numberField("Barrier Depth Into Road", "BarrierSink", 0.01, 10)
 		note(
 			"Barrier Joint Hole: on slopes, barrier boxes can only meet exactly at one height; this is the widest slit "
 				.. "allowed at a joint before they meet higher or lower instead. Barrier Line Straightening: a barrier "
-				.. "(or sidewalk) skips bends in its line smaller than this, for fewer parts."
+				.. "(or sidewalk) skips bends in its line smaller than this, for fewer parts. Barrier Depth Into Road: how "
+				.. "far concrete barriers and guardrail posts reach down into the road under them (more where it steps), "
+				.. "never further than a hair above its bottom, so they never show underneath it."
 		)
 		numberField("Min Intersection Angle (degrees)", "MinJoinAngle", 5, 85)
 		numberField("Max Curb Return (corner radii)", "CurbCap", 0.5, 10)
@@ -7711,16 +10316,36 @@ local function buildPanel()
 		local placedButton = button("", function()
 			run(function()
 				local pts, folder = placedPoints()
-				local params, recs = nil, nil
+				local params, recs, ends = nil, nil, nil
 				if buildKind == "Ramp" then
 					local ctxOf
 					recs, ctxOf = storedRoadsAndContexts()
 					params = placedRampParams(sortedParts(folder), recs, ctxOf)
+				else
+					-- points snapped onto built roads' ends (the first and last carry the road on from / into them) while
+					-- still on them; they sit on those ends, so as waypoints they are the Height Offset under them
+					local parts = sortedParts(folder)
+					for k, p in parts do
+						local linkId, linkEnd = p:GetAttribute("RoadPointLinkId"), p:GetAttribute("RoadPointLinkEnd")
+						if linkId then
+							if not recs then
+								recs = storedRoads()
+								Connect.resolve(recs)
+							end
+							if Connect.endAt(recs, linkId, linkEnd, p.Position) then
+								pts[k] -= Vector3.new(0, S.HeightOffset, 0)
+								if k == 1 or k == #parts then
+									ends = ends or {}
+									ends[if k == 1 then "start" else "finish"] = { id = linkId, at = linkEnd }
+								end
+							end
+						end
+					end
 				end
 				-- these points have made their road: placing again starts afresh
 				build(pts, nil, params, function()
 					folder:SetAttribute("RoadPointsBuilt", true)
-				end, recs)
+				end, recs, ends)
 			end)
 		end)
 
@@ -7906,11 +10531,15 @@ local function buildPanel()
 	table.insert(generatedSections, section("Road"))
 	numberField("Width", "Width", 1, 2048, nil, updatePoints)
 	numberField("Thickness", "Thickness", 0.05, 100)
-	choiceField("Material", "RoadMaterial", MATERIALS)
+	materialField("Material", "RoadMaterial", MATERIALS)
 	colorField("Color (R, G, B)", "RoadColor")
 	numberField("Miter Limit (degrees)", "MiterLimit", 0, 80)
 	toggleField("Fill Sharp Corners", "CornerFill")
 	toggleField("Cast Shadows (bridges)", "RoadShadows")
+	note(
+		"Every Material list here also offers your custom materials (MaterialVariants made in the Material Manager, "
+			.. "kept in MaterialService), after the built-in ones. Click to cycle forward, right-click to go back."
+	)
 
 	table.insert(generatedSections, section("Markings"))
 	choiceField("Markings As", "MarkingStyle", MARKING_STYLES)
@@ -7925,7 +10554,7 @@ local function buildPanel()
 	numberField("Dash Length", "DashLength", 0.5, 500)
 	numberField("Gap Length", "GapLength", 0.5, 500)
 	colorField("Line Color", "MarkingColor")
-	choiceField("Line Material", "MarkingMaterial", MARK_MATERIALS)
+	materialField("Line Material", "MarkingMaterial", MARK_MATERIALS)
 	textField("Marking Texture ID (optional)", "MarkingTextureId", "auto")
 	button("Create Marking Texture (uploads image)", function()
 		run(function()
@@ -7963,7 +10592,7 @@ local function buildPanel()
 	end)
 	numberField("Barrier Height", "BarrierHeight", 0.2, 100)
 	numberField("Barrier Width (concrete)", "BarrierWidth", 0.1, 50)
-	choiceField("Barrier Material", "BarrierMaterial", BARRIER_MATERIALS)
+	materialField("Barrier Material", "BarrierMaterial", BARRIER_MATERIALS)
 	colorField("Barrier Color", "BarrierColor")
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
 	numberField("Median Width (between its lines)", "MedianWidth", 0, 1000)
@@ -7990,10 +10619,10 @@ local function buildPanel()
 	toggleField("Right Sidewalk", "RightSidewalk")
 	numberField("Sidewalk Width", "SidewalkWidth", 0.5, 200)
 	numberField("Curb Height", "CurbHeight", 0, 20)
-	choiceField("Sidewalk Material", "SidewalkMaterial", MATERIALS)
+	materialField("Sidewalk Material", "SidewalkMaterial", MATERIALS)
 	colorField("Sidewalk Color", "SidewalkColor")
 	numberField("Curb Width (0 = none)", "CurbWidth", 0, 20)
-	choiceField("Curb Material", "CurbMaterial", MATERIALS)
+	materialField("Curb Material", "CurbMaterial", MATERIALS)
 	colorField("Curb Color", "CurbColor")
 	note(
 		"A sidewalk runs outside the road's Width on each side that has one, its top Curb Height above the road: one "
@@ -8033,7 +10662,7 @@ local function buildPanel()
 	toggleField("Right Emergency Lane", "RightShoulder")
 	numberField("Emergency Lane Width", "ShoulderWidth", 0.5, 1000)
 	choiceField("Emergency Lane Surface", "ShoulderLook", SHOULDER_LOOKS)
-	choiceField("Emergency Lane Material", "ShoulderMaterial", MATERIALS)
+	materialField("Emergency Lane Material", "ShoulderMaterial", MATERIALS)
 	colorField("Emergency Lane Color", "ShoulderColor")
 	textField("Emergency Lane Texture ID (optional)", "ShoulderTextureId", "rbxassetid://...")
 	numberField("Texture Tile Size (studs)", "ShoulderTileSize", 0.1, 1000)
@@ -8044,6 +10673,23 @@ local function buildPanel()
 			.. "in the material and color here, and an optional Texture ID (hatching, rumble strips, ...) repeats every "
 			.. "Tile Size studs. An edge barrier stands on its outer edge. A ramp gets the emergency lanes of the side it "
 			.. "joins, and beside the ramp the road's emergency lane gives way to the ramp's lanes."
+	)
+
+	table.insert(generatedSections, section("Platform"))
+	toggleField("Platform Under Road", "Platform")
+	numberField("Platform Depth (below the road)", "PlatformDepth", 0.1, 500)
+	numberField("Platform Overhang (each side)", "PlatformOverhang", -100, 100)
+	materialField("Platform Material", "PlatformMaterial", MATERIALS)
+	colorField("Platform Color", "PlatformColor")
+	note(
+		"A platform is a slab under the road, for bridges, ramps and other raised or climbing roads, so they don't look "
+			.. "like a thin sheet from below. It runs Platform Depth below the road's bottom, out under the sidewalks, and "
+			.. "Overhang past the outer edge on each side. On straights, flat bends and bridges it is one part per straight "
+			.. "run of road. Where the road climbs through bends, turns a sharp corner or ends at an intersection, it "
+			.. "follows the road's own pieces instead (about as many parts as the road surface, plus a strip along each "
+			.. "edge for sidewalks or overhang, and never narrower than the road), so it never shows through, sticks out "
+			.. "or leaves a gap; intersection corners get one under them too. A ramp with it on gets one, carried "
+			.. "on under its lanes beside the highway. Leave it off for roads on the ground."
 	)
 
 	-- shown while the road style is Generated and not building a ramp (then they show at the top)
