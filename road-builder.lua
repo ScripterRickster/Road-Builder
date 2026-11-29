@@ -12,7 +12,7 @@
 	    new road carries that road on: with the same settings it becomes part of it (one seamless road, the fewest
 	    parts), otherwise the two are joined end to end, meeting straight on with nothing stopping short at the joint
 	    (and the one carried on from moves with it when rebuilt). Joined to a wider road (more lanes into fewer), the
-	    narrower one widens at the joint to meet it, its lanes merging over the Lane Merge Taper (Road section). Their
+	    narrower one widens at the joint to meet it, its lanes merging over the Lane Merge Taper (Road tab). Their
 	    heights run on smoothly through the joint, as on
 	    one road (the old road's end may level out into the new one), and a new road turning sharply right after the
 	    joint curves round wide enough not to fold (a next point placed back behind the end turns it back round; one so
@@ -21,6 +21,10 @@
 	    (Auto Intersections). Start on one road's end and finish on another's to link the two. Drag a placed point off
 	    the end to let go of it.
 	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the settings changed since.
+	  * The panel's settings come in tabs (Build, Path, Road, Markings, Median, Barriers, Sidewalks, Intersections,
+	    Emergency, Platform, Ramps, MeshParts, Advanced): the buttons along its top show one at a time, and the status
+	    along its bottom shows whichever is open. The build buttons are on the Build tab and Road Style on the Road tab
+	    (with Model Template, the tabs only generated roads use are hidden).
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts (or MeshParts) using the panel settings.
@@ -64,7 +68,10 @@
 	junction; edge lines, barriers, emergency lanes and sidewalks open over its mouth; the corners round off (Corner
 	Radius, in Corner Segments wedge pairs) with the sidewalks following them; stop lines and crosswalks (Zebra or two
 	Lines) mark the approaches, lying on the road even where it slopes across. Roads further apart in height pass
-	over one another. Building or moving a road rebuilds the roads it meets (or met).
+	over one another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
+	can have its own left and right turn lanes (Intersections tab, Pick Approach): marked on its own lanes, or added
+	(the road widens before the stop line, the road that stops there and the one running through alike; at a T, the
+	road running through only on the side the other leaves from).
 
 	Highway ramps (Generated, part markings): build the highway, set "Build" to Highway Ramp and press "Place Ramp
 	Points". For an exit, click the highway near its edge where the ramp leaves it (the point snaps beside the edge),
@@ -78,7 +85,7 @@
 	attributes (RoadBuilderId, RoadBuilderData), so ramps can find and follow the highway, and rebuilding a highway
 	rebuilds its ramps.
 
-	Advanced Settings (the gear button at the top of the panel): the fine tuning behind every build - marking
+	Advanced Settings (the Advanced tab): the fine tuning behind every build - marking
 	thickness and lift, the height steps between overlapping pieces, how climbing bends are cut, barrier joints,
 	intersection angles, placed-point bar size and more, with a reset. Like every setting they are kept with each
 	road, so a road always rebuilds with its own.
@@ -210,6 +217,9 @@ local DEFAULTS = {
 	CenterColor = { 245, 195, 30 },
 	LaneLines = "Dashed",
 	EdgeLines = true,
+	-- a one-way road's left edge line: in the Center Color (as on a divided road, carrying on a two-way road's center
+	-- line where it splits in two) or the Line Color
+	OneWayLeftEdge = "Center Color",
 	EdgeInset = 1,
 	LineWidth = 0.5,
 	DashLength = 8,
@@ -235,6 +245,11 @@ local DEFAULTS = {
 	BarrierColor = { 190, 190, 185 },
 	PostSpacing = 10,
 	MedianWidth = 6,
+	-- a two-way road's median: "None" (just the center line), "Painted" (two lines Median Width apart), "Raised" /
+	-- "Grass" (an island between them), "Turn Lane" (a two-way left-turn lane); a Median Barrier stands in any but that
+	MedianType = "None",
+	MedianMaterial = "Concrete",
+	MedianColor = { 170, 170, 165 },
 	BarrierFit = "Stretch",
 	RampLanes = 1,
 	TaperLength = 60,
@@ -290,7 +305,7 @@ local DEFAULTS = {
 	ShoulderLift = 0.06,
 	LevelStep = 0.02,
 	LevelGap = 4,
-	SmoothStep = 0.02,
+	SmoothStep = 0.004,
 	MaxStrips = 8,
 	FlatGrade = 0.01,
 	FoldGap = 0.03,
@@ -301,6 +316,8 @@ local DEFAULTS = {
 	CurbCap = 2.5,
 	PointBarHeight = 0.4,
 	PointBarLength = 2,
+	-- (which defaults the tuning above was stored under: see readRoad)
+	TuningVersion = 2,
 }
 
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
@@ -312,6 +329,10 @@ do
 			if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
 				S[k] = v
 			end
+		end
+		-- (Smooth Step's old default, 0.02, left steps a climbing bend's edges show: the new one replaces it)
+		if saved.TuningVersion == nil and saved.SmoothStep == 0.02 then
+			S.SmoothStep = DEFAULTS.SmoothStep
 		end
 	end
 end
@@ -3072,9 +3093,22 @@ local function laneLayout(bw: number?): any
 	end
 	local innerL, innerR = math.max(S.Width / 2 - insetL, lw), math.max(S.Width / 2 - insetR, lw)
 	local half = (innerL + innerR) / 2
+	-- the median (half its width, between its lines' middles), no narrower than its kind needs: lines clear of each other,
+	-- an island at least a stud wide, a turn lane's two lines each side clear, a barrier clear of the lines
 	local median = 0
-	if bw and S.TwoWay and S.MedianBarrier then
-		median = math.max(math.min(math.max(S.MedianWidth / 2, bw / 2 + lw / 2 + 0.25), half - lw), 0)
+	local kind = if S.TwoWay then S.MedianType else "None"
+	local barrier = bw ~= nil and S.TwoWay and S.MedianBarrier and kind ~= "Turn Lane"
+	if kind ~= "None" or barrier then
+		local least = lw
+		if kind == "Raised" or kind == "Grass" then
+			least = lw / 2 + 0.75
+		elseif kind == "Turn Lane" then
+			least = 2.75 * lw
+		end
+		if barrier then
+			least = math.max(least, bw / 2 + lw / 2 + 0.25 + (if kind == "Raised" or kind == "Grass" then 0.25 else 0))
+		end
+		median = math.max(math.min(math.max(S.MedianWidth / 2, least), half - lw), 0)
 	end
 	local lanes = if S.TwoWay then S.LanesPerDirection * 2 else S.LanesPerDirection
 	local laneW = if median > 0 then (half - median) / S.LanesPerDirection else 2 * half / lanes
@@ -3102,10 +3136,17 @@ local function markingLines(bw: number?): (any, any)
 	local lines = {}
 	if S.EdgeLines then
 		table.insert(lines, { layout.innerR, "Solid", false, 1 })
-		table.insert(lines, { -layout.innerL, "Solid", false, -1 })
+		-- (a one-way road's left edge line in the Center Color, if so set)
+		table.insert(lines, { -layout.innerL, "Solid", not S.TwoWay and S.OneWayLeftEdge == "Center Color", -1 })
 	end
 	if layout.median > 0 then
-		if S.CenterLine ~= "None" then
+		if S.MedianType == "Turn Lane" then
+			-- a two-way left-turn lane: each side a solid line, and inside it a dashed one
+			for _, side in { 1, -1 } do
+				table.insert(lines, { c + side * layout.median, "Solid", true })
+				table.insert(lines, { c + side * (layout.median - lw * 1.75), "Dashed", true })
+			end
+		elseif S.CenterLine ~= "None" then
 			table.insert(lines, { c + layout.median, "Solid", true })
 			table.insert(lines, { c - layout.median, "Solid", true })
 		end
@@ -4386,6 +4427,10 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 			break
 		end
 	end
+	-- (and where it widens into added turn lanes: under their pavement too, see buildGenerated)
+	for _, fl in (if flare then flare.flares else {}) do
+		follow = follow or fl.bay ~= nil
+	end
 	if not follow then
 		local lo, hi = -math.max(halfW + band(-1), 0.25), math.max(halfW + band(1), 0.25)
 		local mid = (lo + hi) / 2
@@ -4400,7 +4445,7 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 			local wedge = pf.part("Wedge")
 			for _, fl in flare.flares do
 				local sg = fl.sg
-				for _, side in (if fl.delta then { 1, -1 } else {}) do
+				for _, side in (if fl.delta and fl.delta > 0 then { 1, -1 } else {}) do
 					local f = fl.at + sg.r * (side * (halfW + band(side))) + sg.u * (rise - T + base)
 					made += emitRightWedge(parent, wedge, f, f + sg.r * (side * fl.delta), f + fl.into * fl.len,
 						rise + depth + 0.01, "Platform")
@@ -4651,7 +4696,8 @@ end
 -- platformMouths = where the platform rises and bridges to another road's (see emitPlatform), linkStart / linkFinish =
 -- that open end carries on into another road, end to end (see resolveLinks): everything along the road runs right to it
 -- (linkLevels = the heights of the pieces there when the road is laid out whole, for a stretch of it: see roadSurface;
--- followStart / followFinish = this road carries on from that one there, see emitBarrier).
+-- followStart / followFinish = this road carries on from that one there, see emitBarrier), bays / midBays = added turn
+-- lanes at an end / before a junction it runs through, bayLines / turnRanges = their lines (see buildJoined).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	opts = opts or {}
@@ -4738,6 +4784,23 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			cut = if first then sg.startCut else sg.endCut,
 		}
 	end
+	-- and before a junction it runs through (opts.midBays, see buildJoined): the same, from s (the bay's end each side
+	-- along the other road's edge, bay.cuts[side] back from there), running back toward `toward` (1: along the road) on the
+	-- straight, level piece it lies on (flareKeys: every flare's key, in order)
+	local flareKeys = { "start", "finish" }
+	for k, mb in opts.midBays or {} do
+		local i, from = 1, 0
+		while i < #segs and from + segs[i].len <= mb.s + mb.toward * 0.01 do
+			from += segs[i].len
+			i += 1
+		end
+		local sg = segs[i]
+		if sg and not (sg.tri or sg.faces) then
+			local key = "mid" .. k
+			flares[key] = { bay = mb.bay, sg = sg, at = sg.a + sg.d * (mb.s - from), into = sg.d * mb.toward, toward = mb.toward }
+			table.insert(flareKeys, key)
+		end
+	end
 	for _, fl in flares do
 		local sg = fl.sg
 		if fl.bay then
@@ -4760,6 +4823,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				if w > 0.05 then
 					local l1, l2 = side * halfW, side * (halfW + w)
 					local t1, t2 = tEnd(l1), tEnd(l2)
+					if fl.bay.cuts then
+						-- (before a junction it runs through: from where its end meets the road's edge, l1, to the widened one)
+						t1, t2 = fl.bay.cuts[side][1], fl.bay.cuts[side][2]
+					end
 					local tm = math.max(t1, t2)
 					local mid = sg.r * ((l1 + l2) / 2)
 					stats.surface += emitStrip(model, src.road, fl.at + fl.into * tm + mid, fl.at + fl.into * hold + mid, w, T, sg.raise,
@@ -4795,6 +4862,36 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- it is pulled back clear of it (clear of the other road's line), or with the other road's same strip there, run on
 	-- to close it (the strip's then raised a hair over that one). Returns the chordDip for the new points and those
 	-- headings.
+	-- Moves point k of a line (s along the centerline) sideways by d studs: along the road's right there (the bisector at
+	-- a joint, as offsetPath sets a line's points), as far above the surface as before.
+	local cumLen: { number } = table.create(#segs + 1, 0)
+	for i, sg in segs do
+		cumLen[i + 1] = cumLen[i] + sg.len
+	end
+	local function nudge(poly: any, k: number, s: number, d: number)
+		local n = #segs
+		if closed then
+			s %= total
+		end
+		local i = 1
+		while i < n and cumLen[i + 1] <= s - 1e-6 do
+			i += 1
+		end
+		local sg = segs[i]
+		local r = sg.r
+		local other = if math.abs(s - cumLen[i]) < 1e-3 and (i > 1 or closed) then segs[if i > 1 then i - 1 else n]
+			elseif math.abs(s - cumLen[i + 1]) < 1e-3 and (i < n or closed) then segs[if i < n then i + 1 else 1]
+			else nil
+		if other then
+			local mid = sg.r + other.r
+			if mid:Dot(sg.r) > 0.25 then
+				r = mid / mid:Dot(sg.r)
+			end
+		end
+		local q = poly[k]
+		local to = q + Vector3.new(r.X, 0, r.Z) * d
+		poly[k] = Vector3.new(to.X, q.Y + pieceHeight(sg, to) - pieceHeight(sg, q), to.Z)
+	end
 	local function taper(poly: any, lift: any, at: any, chordDip: any, shift: any, half: number?): (any, any)
 		local heads: any = {}
 		if next(flares) == nil or #poly < 2 then
@@ -4806,7 +4903,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			lo[k], hi[k] = k, k
 		end
 		local added = false
-		for _, e in { "start", "finish" } do
+		for _, e in flareKeys do
 			local fl = flares[e]
 			local by: number?, cut: boolean? = nil, nil
 			if fl then
@@ -4814,7 +4911,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 			local side = if by and by > 0 then 1 else -1
 			if fl and by and math.abs(by) > 1e-3 and (not fl.bay or fl.bay.lens[side] > 1e-3) then
-				local first = e == "start"
+				-- (a bay before a junction the road runs through: from a tip within the line, back toward fl.toward)
+				local mid = fl.toward ~= nil
+				local first = if mid then fl.toward > 0 else e == "start"
 				local runs = at.runs
 				-- where point k lies along the road: measured on the piece its run toward the tip lies beside (a point at the
 				-- inside corner of a bend would sit off by its setback on the other)
@@ -4831,23 +4930,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local len = if fl.bay then fl.bay.lens[side] else fl.len
 				-- (measured from the road's end on its centerline for a bay, its end being cut at a slant)
 				local from = if fl.bay then fl.bay.endS else pos(if first then 1 else #poly)
-				-- the run crossing s (from the last point before it) gets a point there
-				local function cutAt(s: number)
-					local m = #poly
-					local tip = if first then 1 else m
-					local function before(k: number): boolean
-						return if first then pos(k) < s - 0.05 else pos(k) > s + 0.05
-					end
-					local last = tip
-					while last + step >= 1 and last + step <= m and before(last + step) do
-						last += step
-					end
-					local nextK = last + step
-					if not (nextK >= 1 and nextK <= m and math.abs(pos(nextK) - s) > 0.05) then
-						return
-					end
-					-- (run r, from point r to r + 1, crosses it)
-					local r = math.min(last, nextK)
+				-- run r (from point r to r + 1) gets a point at s; returns its index (a mid-road bay's tip, tipAt, moving
+				-- along with what is put in before it)
+				local tipAt = math.huge
+				local function insert(r: number, s: number): number
 					local r0 = if runs and runs.from[r] then runs.from[r] else at[r]
 					local r1 = if runs and runs.to[r] then runs.to[r] else at[r + 1]
 					local t = if math.abs(r1 - r0) > 1e-6 then math.clamp((s - r0) / (r1 - r0), 0, 1) else 0.5
@@ -4864,17 +4950,62 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						table.insert(runs.hi, i, runs.hi[i - 1])
 					end
 					added = true
+					if i <= tipAt then
+						tipAt += 1
+					end
+					return i
+				end
+				-- the run crossing s (from the last point before it) gets a point there
+				local function cutAt(s: number)
+					local m = #poly
+					local tip = if mid then tipAt elseif first then 1 else m
+					local function before(k: number): boolean
+						return if first then pos(k) < s - 0.05 else pos(k) > s + 0.05
+					end
+					local last = tip
+					while last + step >= 1 and last + step <= m and before(last + step) do
+						last += step
+					end
+					local nextK = last + step
+					if not (nextK >= 1 and nextK <= m and math.abs(pos(nextK) - s) > 0.05) then
+						return
+					end
+					-- (run r, from point r to r + 1, crosses it)
+					insert(math.min(last, nextK), s)
+				end
+				if mid then
+					-- a point at its tip, and one just past it the other way, which stays where it is: the line there lies in
+					-- the junction's gaps (see buildJoined)
+					local function pointAt(s: number): number?
+						for r = 1, #poly - 1 do
+							if math.abs(at[r] - s) <= 0.05 then
+								return r
+							elseif (at[r] - s) * (at[r + 1] - s) < 0 and math.abs(at[r + 1] - s) > 0.05 then
+								return insert(r, s)
+							end
+						end
+						return if math.abs(at[#poly] - s) <= 0.05 then #poly else nil
+					end
+					pointAt(from - step * 0.1)
+					local i = pointAt(from)
+					if not i then
+						continue
+					end
+					tipAt = i
 				end
 				for _, d in (if hold > 0.05 then { hold, hold + len } else { len }) do
 					cutAt(if first then from + d else from - d)
 				end
-				-- the points it moves: from its end to the last before the taper's
+				-- the points it moves: from its end (tip) to the last before the taper's
 				local m = #poly
-				local tip = if first then 1 else m
+				local tip = if mid then tipAt elseif first then 1 else m
 				local k = tip
 				while k >= 1 and k <= m and math.abs(pos(k) - from) < hold + len - 0.05 do
-					poly[k] += fl.sg.r * (by * math.clamp(1 - (math.abs(pos(k) - from) - hold) / len, 0, 1))
+					nudge(poly, k, pos(k), by * math.clamp(1 - (math.abs(pos(k) - from) - hold) / len, 0, 1))
 					k += step
+				end
+				if mid then
+					continue
 				end
 				if fl.bay and fl.cut then
 					-- (its end, on the road's end cut along the other road's edge at a slant, slides along that instead, as
@@ -4919,8 +5050,46 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 	local bt = src.barrier
 	local lines, layout = markingLines(bt and bt.width)
-	-- where line (see markingLines) lies at the joint across the wider road a flare meets (fl.m), less where it lies here:
-	-- edge lines on its edge lines, the others in the same lane from the middle (the lanes this road lacks end there)
+	-- this road's center lines (not a one-way road's left edge line in that color), as offsets from the middle of its lanes
+	local ownCenters: { number } = {}
+	for _, line in lines do
+		if line[3] and not line[4] then
+			table.insert(ownCenters, line[1] - layout.center)
+		end
+	end
+	table.sort(ownCenters)
+	-- Where its lines meet those of the road it carries on into end to end (m, as seen from this one: see buildNetwork),
+	-- as offsets across it ({ edge = [side], center, median, centers (offsets from center), laneW? }): that road's, where
+	-- it's wider (this one widens to meet it) or where it is the joint's own (m.fixed: half of a two-way road's end and
+	-- the one-way roads carrying its halves on, see buildNetwork); else, the two as wide, the layout both bend their
+	-- lines toward (each working it out the same): each edge line where the road whose edge line stands further in has
+	-- it (clear of its barrier or emergency lane), the median and its lines where the road with the wider one has them.
+	local function meeting(m: any): any
+		local theirs: { number } = m.centers or {}
+		if m.fixed or m.W / 2 - halfW > 0.05 then
+			return { edge = m.edge, center = m.center, median = m.median, centers = theirs, laneW = m.laneW }
+		end
+		local J: any = { edge = { [1] = math.min(layout.innerR, m.edge[1]), [-1] = math.min(layout.innerL, m.edge[-1]) } }
+		if math.abs(m.median - layout.median) <= 1e-3 then
+			J.median = layout.median
+			J.center = if layout.median > 1e-3 then (layout.center + m.center) / 2 else (J.edge[1] - J.edge[-1]) / 2
+			J.centers = if #theirs > #ownCenters then theirs else ownCenters
+		elseif m.median > layout.median then
+			J.median, J.center, J.centers = m.median, m.center, theirs
+		else
+			J.median, J.center, J.centers = layout.median, layout.center, ownCenters
+		end
+		return J
+	end
+	for _, fl in flares do
+		if fl.m and not fl.bay then
+			fl.J = meeting(fl.m)
+		end
+	end
+	-- Where line (see markingLines) lies at the joint a flare meets (fl.J, see meeting), less where it lies here: edge
+	-- lines on its edge lines, center lines on its center lines (the outermost: a median's; a single one on the right
+	-- one, a second line parting from it for the left: line.split), the others in the same lane from the middle (the
+	-- lanes this road lacks end there).
 	local function lineShift(line: any, fl: any): number
 		local bay = fl.bay
 		if bay then
@@ -4937,24 +5106,74 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 			return 0
 		end
-		local m = fl.m
+		local J = fl.J
+		if not J then
+			return 0
+		end
+		if line.split then
+			return if fl == flares[line.split] then J.center + J.centers[1] - line[1] else 0
+		end
 		if line[4] then
-			return line[4] * m.edge[line[4]] - line[1]
+			return line[4] * J.edge[line[4]] - line[1]
 		end
 		local a = line[1] - layout.center
-		local side = if a >= 0 then 1 else -1
-		local target = m.center
-		if math.abs(a) < 1e-6 then
-			target = m.center
-		elseif line[3] or math.abs(a) <= layout.median + 1e-6 then
-			target = m.center + a + side * (m.median - layout.median)
+		local target
+		if line[3] then
+			local lo, hi = J.centers[1], J.centers[#J.centers]
+			if not lo then
+				target = J.center + a
+			elseif layout.median > 1e-3 and J.median > 1e-3 then
+				target = J.center + a * J.median / layout.median
+			elseif #ownCenters == 1 then
+				target = J.center + hi
+			else
+				target = J.center + (if a < 0 then lo else hi)
+			end
+		elseif math.abs(a) < 1e-6 then
+			target = J.center
 		else
-			target = m.center + side * (m.median + (math.abs(a) - layout.median) / layout.laneW * m.laneW)
+			local side = if a >= 0 then 1 else -1
+			-- (the lanes either side of its median, or all of them on a one-way road)
+			local laneW = J.laneW
+				or (if S.TwoWay
+					then (J.edge[side] - side * J.center - J.median) / S.LanesPerDirection
+					else (J.edge[1] + J.edge[-1]) / layout.lanes)
+			target = J.center + side * (J.median + (math.abs(a) - layout.median) / layout.laneW * laneW)
 		end
-		if target > m.edge[1] - lw or target < lw - m.edge[-1] then
+		if target > J.edge[1] - lw or target < lw - J.edge[-1] then
 			return 0
 		end
 		return target - line[1]
+	end
+	-- Joined end to end to a road as wide whose lines lie elsewhere (barriers, emergency lanes, a median, another kind of
+	-- center line: see meeting), its lines bend over to meet theirs, Merge Taper studs along per stud the furthest moves
+	-- (no further than half its length): a flare of its lines alone (fl.joint).
+	if opts.merge and not closed and S.MergeTaper > 0 then
+		for _, e in { "start", "finish" } do
+			local first = e == "start"
+			local m: any = opts.merge[e]
+			if m and not flares[e] and (if first then opts.linkStart else opts.linkFinish) and m.twoWay == S.TwoWay
+				and (math.abs(m.W / 2 - halfW) <= 0.05 or (m.fixed and m.W / 2 < halfW))
+			then
+				local sg = if first then segs[1] else segs[#segs]
+				local fl: any = {
+					delta = 0, joint = true, sg = sg, m = m, at = if first then sg.a else sg.b, into = if first then sg.d else -sg.d,
+				}
+				fl.J = meeting(m)
+				local most = 0
+				for _, line in lines do
+					most = math.max(most, math.abs(lineShift(line, fl)))
+				end
+				if #ownCenters == 1 and #fl.J.centers >= 2 then
+					most = math.max(most, math.abs(fl.J.center + fl.J.centers[1] - layout.center - ownCenters[1]))
+				end
+				-- (a joint's own layout: its lines parting over 4 studs at least)
+				fl.len = math.min(if m.fixed then math.max(S.MergeTaper * most, 4) else S.MergeTaper * most, total / 2 - 1)
+				if most > 1e-3 and fl.len >= 2 then
+					flares[e] = fl
+				end
+			end
+		end
 	end
 	-- Strips lying on the road stop `by` short of its open ends (not one cut along another road's edge), so their end
 	-- faces don't lie in the road's own, where they would flicker. One raised `raise` over the road (on a sidewalk)
@@ -4979,7 +5198,22 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 	if not (src.textured or opts.noMarkings) then
-		for _, line in lines do
+		-- (where a single center line meets two, a second one parts from it over the taper: see lineShift)
+		local laid = lines
+		for e, fl in flares do
+			local J = fl.J
+			if J and #ownCenters == 1 and #J.centers >= 2 and J.centers[#J.centers] - J.centers[1] > 1e-3 then
+				laid = if laid == lines then table.clone(lines) else laid
+				for _, line in lines do
+					if line[3] and not line[4] then
+						local copy = table.clone(line)
+						copy.split = e
+						table.insert(laid, copy)
+					end
+				end
+			end
+		end
+		for _, line in laid do
 			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lw)
 			chordDip = taper(poly, lift, along, chordDip, function(fl: any): number
 				return lineShift(line, fl)
@@ -4987,6 +5221,15 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			shortOfEnds(poly, LEVEL_STEP)
 			local lineSrc = if line[3] then src.center else src.white
 			local ranges = if line[4] then opts.lineRanges and opts.lineRanges[line[4]] else opts.coreRanges
+			if line.split then
+				-- (over its taper alone, a hair over the line it parts from, so the two never lie in one plane: clear of both
+				-- heights a line's runs take, see emitLine)
+				local fl = flares[line.split]
+				ranges = if line.split == "start" then { { fl.len, 1e9, "Gap" } } else { { -1e9, total - fl.len, "Gap" } }
+				for k, q in poly do
+					poly[k] = q + Vector3.new(0, 0.01, 0)
+				end
+			end
 			if ranges and not line[4] then
 				-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right,
 				-- and wider by spread, what the marks along that edge reach past it across the line's width)
@@ -5119,6 +5362,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
+	-- a raised median's island (see prepareSources), open over junctions as the median barrier is, moving with the
+	-- middle of the lanes where they move (a bay; a road it widens to meet)
+	if src.median and not opts.noMedian then
+		stats.sidewalk += along(layout.center, src.median.width, opts.medianGaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+			return emitBarrier(model, src.median, poly, lift, isClosed, false, endJoins(opts.medianGaps, from, to, atStart, atFinish))
+		end, nil, nil, function(fl: any): (number, boolean)
+			if fl.bay then
+				return fl.bay.centerBy, false
+			elseif fl.joint then
+				return 0, false
+			end
+			return fl.m.center - layout.center, false
+		end)
+	end
+
 	if bt and not opts.noBarriers then
 		local function barrier(off: number, mirror: boolean, side: number?, raise: number?)
 			local gaps: any = if side then opts.barrierGaps and opts.barrierGaps[side] else opts.medianGaps
@@ -5129,6 +5387,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end, raise, nil, function(fl: any): (number, boolean)
 				if fl.bay then
 					return if side then side * fl.bay.w[side] else fl.bay.centerBy, false
+				end
+				if fl.joint then
+					return 0, false
 				end
 				if not side then
 					return fl.m.center - layout.center, false
@@ -5145,9 +5406,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				barrier(side * (edge - bt.hi), side < 0, side, if onWalk then S.CurbHeight else 0)
 			end
 		end
-		if S.MedianBarrier and S.TwoWay then
-			-- (centred: its line set out by the inset emitBarrier takes it back in by)
-			barrier(layout.center - (bt.lo + bt.hi) / 2 + (bt.inset or 0), false, nil)
+		if S.MedianBarrier and S.TwoWay and S.MedianType ~= "Turn Lane" then
+			-- (centred: its line set out by the inset emitBarrier takes it back in by; on a raised median, on its island)
+			barrier(layout.center - (bt.lo + bt.hi) / 2 + (bt.inset or 0), false, nil, if src.median then S.CurbHeight else nil)
 		end
 	end
 
@@ -6160,7 +6421,13 @@ local function markingTextureKey(bw: number?): string
 		S.Width, S.LineWidth, S.EdgeInset, tostring(S.TwoWay), S.LanesPerDirection, S.CenterLine, S.LaneLines,
 		tostring(S.EdgeLines), S.DashLength, S.GapLength, table.concat(S.CenterColor, ","), table.concat(S.MarkingColor, ","),
 	}, "|")
-	-- barriers and emergency lanes can move the lines (see laneLayout)
+	-- barriers, emergency lanes and a median can move the lines (see laneLayout)
+	if S.TwoWay and S.MedianType ~= "None" then
+		key ..= "|" .. S.MedianType .. "|" .. S.MedianWidth
+	end
+	if not S.TwoWay and S.OneWayLeftEdge == "Center Color" then
+		key ..= "|left edge in center color"
+	end
 	if (bw and barriersOn()) or S.LeftShoulder or S.RightShoulder then
 		local layout: any = laneLayout(if barriersOn() then bw else nil)
 		key ..= string.format("|%.4f|%.4f", layout.innerR :: number, layout.median :: number)
@@ -6255,12 +6522,57 @@ local function prepareSources(): any
 		tex.Parent = road.base
 		road.faceUp, road.period = true, S.DashLength + S.GapLength
 	end
+	-- A raised median (Raised, Grass): an island between its lines, a hair inside them, Curb Height tall and reaching
+	-- down into the road as a barrier does (clear of the road's bottom), as a template for emitBarrier along the middle of
+	-- the lanes (x across it from its middle); with Curb Width, curbs of their own along its sides. One part (three with
+	-- curbs) per run, overlapping runs a level step apart (wide as it is, where they tilt apart on a climbing bend their
+	-- tops cross further from the joint than they overlap).
+	local median: any = nil
+	if S.TwoWay and (S.MedianType == "Raised" or S.MedianType == "Grass") then
+		local half = laneLayout(barrier and barrier.width).median - S.LineWidth / 2 - 0.25
+		if half >= 0.25 then
+			local h = S.CurbHeight
+			local depth = h + math.min(BARRIER_SINK, math.max(S.Thickness - LEVEL_STEP, 0.01))
+			local cw = math.clamp(S.CurbWidth, 0, half / 2)
+			if S.CurbMaterial == S.MedianMaterial and toColor(S.CurbColor) == toColor(S.MedianColor) then
+				cw = 0
+			end
+			local strips = {}
+			for _, slab in {
+				{ "Median", -half + cw, half - cw, "MedianMaterial", S.MedianColor },
+				{ "Curb", -half, -half + cw, "CurbMaterial", S.CurbColor },
+				{ "Curb", half - cw, half, "CurbMaterial", S.CurbColor },
+			} do
+				if slab[3] - slab[2] >= 0.05 then
+					local part: any = Instance.new("Part")
+					part.Name = slab[1]
+					part.Anchored = true
+					part.CanTouch = false
+					part.TopSurface = Enum.SurfaceType.Smooth
+					part.BottomSurface = Enum.SurfaceType.Smooth
+					Materials.paint(part, slab[4])
+					part.Color = toColor(slab[5])
+					local size = Vector3.new(slab[3] - slab[2], depth, 1)
+					part.Size = size
+					table.insert(strips, {
+						base = part, x = (slab[2] + slab[3]) / 2, y = h - depth / 2, rot = CFrame.identity, size = size,
+						axis = 3, yAxis = 2, thicken = true, tile = false, lo = slab[2], hi = slab[3],
+					})
+				end
+			end
+			median = {
+				strips = strips, repeats = {}, lo = -half, hi = half, width = 2 * half, length = 1, pullBack = LEVEL_STEP,
+				levelStep = LEVEL_STEP,
+			}
+		end
+	end
 	local sources: any = {
 		road = road,
 		textured = textured,
 		corner = partBase(road.base.Color, road.base.Material, false, Enum.PartType.Cylinder, road.base.MaterialVariant),
 		barrier = barrier,
 		sidewalk = if S.LeftSidewalk or S.RightSidewalk then sidewalkTemplate() else nil,
+		median = median,
 		-- (functions: emitPlatform works out the platform's span across the road)
 		platform = if S.Platform
 			then { template = platformTemplate, edge = platformEdgeTemplate, part = platformPart, overlap = platformOverlap }
@@ -6363,11 +6675,20 @@ local function readRoad(model)
 			table.insert(points, moved * Vector3.new(p[1], p[2], p[3]))
 		end
 	end
+	local kept = if type(data.settings) == "table" then data.settings else {}
+	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show)
+	if kept.TuningVersion == nil and kept.SmoothStep == 0.02 then
+		kept.SmoothStep = DEFAULTS.SmoothStep
+	end
+	-- (a one-way road built before its left edge line could take the Center Color: in the Line Color, as built)
+	if kept.TwoWay == false and kept.OneWayLeftEdge == nil then
+		kept.OneWayLeftEdge = "Line Color"
+	end
 	return {
 		id = id,
 		model = model,
 		points = points,
-		settings = if type(data.settings) == "table" then data.settings else {},
+		settings = kept,
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		joins = if type(data.joins) == "table" then data.joins else nil,
 		links = if type(data.links) == "table" then data.links else nil,
@@ -6501,13 +6822,24 @@ local function roadContext(rec: any): any
 		-- how its pieces are laid (triangulated bends, heights), for following its surface
 		roadSurface(pd, halfW)
 		local bt = if barriersOn() then barrierTemplate() else nil
-		local _, layout = markingLines(bt and bt.width)
+		local lines, layout = markingLines(bt and bt.width)
 		local shoulderSurface = S.ShoulderLook == "Custom"
+		-- (its center lines, as offsets from the middle of its lanes)
+		local centers = {}
+		for _, line in lines do
+			if line[3] and not line[4] then
+				table.insert(centers, line[1] - layout.center)
+			end
+		end
+		table.sort(centers)
 		return {
 			rec = rec,
 			pd = pd,
 			hp = pathHelper(pd),
 			layout = layout,
+			centers = centers,
+			perDir = S.LanesPerDirection,
+			twoWay = S.TwoWay,
 			W = S.Width,
 			T = S.Thickness,
 			lw = S.LineWidth,
@@ -7903,7 +8235,9 @@ local function rampPlan(rec: any, getCtx): any
 	SR.EdgeInset = inset
 	SR.LanesPerDirection = lanes
 	SR.TwoWay, SR.Closed, SR.Smooth = false, false, true
-	SR.LeftBarrier, SR.RightBarrier, SR.MedianBarrier = false, false, false
+	-- (its left edge line in the Line Color, as a ramp's always was)
+	SR.OneWayLeftEdge = "Line Color"
+	SR.LeftBarrier, SR.RightBarrier, SR.MedianBarrier, SR.MedianType = false, false, false, "None"
 	SR.LeftShoulder, SR.RightShoulder = look.shoulder[lookSide], look.shoulder[lookSide]
 	-- (and the sidewalks of that side, drawn by rampSidewalkLines, its barriers standing on them)
 	SR.LeftSidewalk, SR.RightSidewalk = look.sidewalk[lookSide] == true, look.sidewalk[lookSide] == true
@@ -8232,7 +8566,6 @@ end
 local function junctionApproaches(j: any): { any }
 	local m, J = j.minor, j.major
 	local cross2, lineMeet, triangulate = Plan2.cross, Plan2.meet, Plan2.triangulate
-	local out: { any } = {}
 	local ahead = J.W / 2 / MIN_JOIN_SIN + J.reach + 2
 	local function lateral(s: number): number
 		return J.hp.project((roadPoint(m, s))).lateral
@@ -8284,7 +8617,11 @@ local function junctionApproaches(j: any): { any }
 	-- pavement inside it) }, the minor's Corner Radius and Corner Segments shaping them. ap.bay (optional) = { [mSide] =
 	-- studs } that side of the minor widens by into an added turn bay. Round a curving major road (ap.edge) the return
 	-- meets its edge where that runs, the corner it rounds off moved to where the line the edge runs along there meets the
-	-- minor's.
+	-- minor's. ap.jBay (optional) = { [sgn] = studs } the major's edge stands further out by on that side of the corner
+	-- (sgn: 1 its far side along the major, -1 its near), where the major widens into an added turn bay (see majorBays): the
+	-- curb return meets that edge where the minor's edge does (corner.x, corner.back studs back along it from c), the bay
+	-- reaching right up to the minor's edge (its end runs along it, see buildJoined) and the pavement inside the return
+	-- just that beyond the widened edge.
 	local function approachCorners(ap: any): { any }
 		local right = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)
 		local corners: { any } = {}
@@ -8295,10 +8632,19 @@ local function junctionApproaches(j: any): { any }
 			local dirM = -ap.dIn
 			local radius = m.corner.radius
 			local x, dirJ, t, beta = c, ap.along * sgn, 0, 0
+			local back = 0
+			local wJ = if ap.jBay then ap.jBay[sgn] or 0 else 0
+			if wJ > 0.05 then
+				local lean = math.abs(Vector3.new(-ap.along.Z, 0, ap.along.X):Dot(dirM))
+				if lean > 0.05 then
+					back = wJ / lean
+					x = c + dirM * back
+				end
+			end
 			for pass = 1, 4 do
 				beta = math.acos(math.clamp(dirM:Dot(dirJ), -1, 1))
 				t = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(radius / math.tan(beta / 2), CURB_CAP * radius) else 0
-				local near = if ap.edge and pass < 4 and t > 0.05 then nearEdge(ap.edge, x + dirJ * t) else nil
+				local near = if ap.edge and pass < 4 and t > 0.05 and back == 0 then nearEdge(ap.edge, x + dirJ * t) else nil
 				if not near then
 					break
 				end
@@ -8310,7 +8656,7 @@ local function junctionApproaches(j: any): { any }
 				x, dirJ = hit, way
 			end
 			local corner: any = {
-				c = c, x = x, mSide = mSide, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
+				c = c, x = x, mSide = mSide, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t, back = back,
 				meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil,
 			}
 			if t > 0.05 then
@@ -8336,7 +8682,9 @@ local function junctionApproaches(j: any): { any }
 				-- back along the minor's edge (by c, where its end starts)
 				local poly = {}
 				local meet = corner.meet
-				if meet and onEdge then
+				if back > 0 then
+					table.insert(poly, x)
+				elseif meet and onEdge then
 					table.insert(poly, meet.p)
 					local between = {}
 					for _, q in ap.edge do
@@ -8354,185 +8702,340 @@ local function junctionApproaches(j: any): { any }
 				for k = #arc, 1, -1 do
 					table.insert(poly, arc[k])
 				end
-				table.insert(poly, c)
+				if back == 0 then
+					table.insert(poly, c)
+				end
 				corner.fill = triangulate(poly)
 			end
 			table.insert(corners, corner)
 		end
 		return corners
 	end
-	for _, dirIn in (if j.kind == "X" then { 1, -1 } else { j.dirIn }) do
-		local back = j.s - dirIn * ahead
-		local side = if lateral(back) >= 0 then 1 else -1
-		local function past(s: number): number
-			return side * lateral(s) - J.W / 2
+	-- Turn lanes added on the major road's approaches (see roadJoins): it widens into bays before the junction as the
+	-- minor does (right turns on the right of the way in, left turns in the middle, the lanes coming the other way moved
+	-- out), over their length back from the junction's marks and a taper before that, its corners' curb returns meeting the
+	-- widened edge (see approachCorners); only on a side the minor road meets it on (where there's a road to turn into:
+	-- aps, its approaches laid out without them), and where it runs straight and level from the middle of the junction back
+	-- that far (shortened to fit, as the minor's are). Returns them ({ [dir] = { w = { [side] = studs }, length, ratio } },
+	-- dir the way along the major traffic arrives moving, side the major's own) and notes on each way ({ noRoad (a side
+	-- left out), run, wanted, least (studs it runs straight and level past the junction, would take, takes at the least),
+	-- short (shortened) }).
+	local function majorBays(aps: { any }): (any, any)
+		local bays, notes = {}, {}
+		local turns = j.turn and j.turn[J.rec.id]
+		if not turns or #aps == 0 then
+			return bays, notes
 		end
-		-- between a point well back (outside) and the crossing or the end (inside, or carried on until it is)
-		local lo, hi = back, if j.kind == "X" or past(j.s) <= 0 then j.s else j.s + dirIn * ahead
-		if past(lo) > 0 and past(hi) < 0 then
-			for _ = 1, 40 do
-				local mid = (lo + hi) / 2
-				if past(mid) > 0 then
-					lo = mid
-				else
-					hi = mid
+		local sides, lo, hi = {}, math.huge, -math.huge
+		for _, ap in aps do
+			sides[ap.side] = true
+			for _, c in ap.corners do
+				local s = J.hp.project(c.tJ).s
+				if J.hp.closed then
+					s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
 				end
+				lo, hi = math.min(lo, s), math.max(hi, s)
 			end
-			local cut = (lo + hi) / 2
-			local p, sg = roadPoint(m, cut)
-			local pr = J.hp.project(p)
-			local along = flatUnit(J.pd.segs[pr.seg].d)
-			local dIn = flatUnit(sg.d) * dirIn
-			local sinA = math.abs(dIn:Cross(along).Y)
-			local roomy = J.hp.closed or (pr.s > m.W and J.hp.total - pr.s > m.W)
-			if sinA >= MIN_JOIN_SIN and roomy then
-				local ap: any = {
-					j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut,
-					e = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along = along, dIn = dIn, sinA = sinA, sJ = pr.s,
-				}
-				-- turn lanes added on this approach (see roadJoins): the minor widens into a bay each side by them (right
-				-- turns on the right of the way in), over their length before its stop line and a taper before that
-				local turn = j.turn and j.turn[m.rec.id] and j.turn[m.rec.id][dirIn]
-				if turn and turn.added and not (m.rec.settings.TwoWay == false and dirIn < 0) then
-					local w = m.layout.laneW
-					ap.bay = { [1] = turn.right * w, [-1] = turn.left * w }
-					ap.taper = math.max(tonumber(m.rec.settings.MergeTaper) or DEFAULTS.MergeTaper, 2)
-						* math.max(ap.bay[1], ap.bay[-1])
+		end
+		if lo > hi then
+			return bays, notes
+		end
+		local mid = (lo + hi) / 2
+		local p0, sg0 = roadPoint(J, mid)
+		local h0 = surfaceHeight(J, p0)
+		local acrossJ = Vector3.new(-sg0.d.Z, 0, sg0.d.X)
+		acrossJ = if acrossJ.Magnitude > 1e-6 then acrossJ.Unit else Vector3.xAxis
+		local set: any = J.rec.settings
+		local function num(key: string): number
+			return tonumber(set[key]) or DEFAULTS[key]
+		end
+		local zone = num("CrosswalkWidth") + num("StopLineGap") + num("StopLineWidth") + 1
+		for _, dir in { 1, -1 } do
+			local turn = turns[dir]
+			if turn and turn.added and not (set.TwoWay == false and dir < 0) then
+				local w = { [dir] = turn.right * J.layout.laneW, [-dir] = turn.left * J.layout.laneW }
+				local note: any = {}
+				for _, side in { 1, -1 } do
+					if w[side] > 0.05 and not sides[side] then
+						w[side], note.noRoad = 0, true
+					end
 				end
-				local widest = m.W / 2
-				-- The line the minor's end lies along: the chord between where its edges (along dIn through p) meet the
-				-- major's edge, moved out from the major until all of that edge between them lies on the far side.
-				local base = flat(p)
-				local function settle()
-					local edge = ap.edge
-					if not edge then
-						return
-					end
-					local rightIn = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)
-					local meets = {}
-					for _, mSide in { 1, -1 } do
-						local w = m.W / 2 + (if ap.bay then ap.bay[mSide] or 0 else 0)
-						meets[mSide] = crossEdge(edge, base + rightIn * (mSide * w), ap.dIn)
-					end
-					if not (meets[1] and meets[-1]) then
-						return
-					end
-					local u = flatUnit(meets[1].p - meets[-1].p)
-					if u.Magnitude < 0.5 then
-						return
-					end
-					u = if u:Dot(along) < 0 then -u else u
-					local toward = Vector3.new(-u.Z, 0, u.X)
-					toward = if toward:Dot(ap.dIn) > 0 then -toward else toward
-					local s0, s1 = math.min(meets[1].s, meets[-1].s), math.max(meets[1].s, meets[-1].s)
-					local h = 0
-					for _, q in edge do
-						if q.s > s0 and q.s < s1 then
-							h = math.max(h, (q.p - meets[-1].p):Dot(toward))
-						end
-					end
-					local e2 = lineMeet(base, ap.dIn, meets[-1].p + toward * h, u)
-					if not e2 or (e2 - base).Magnitude > widest then
-						return
-					end
-					ap.e = Vector3.new(e2.X, surfaceHeight(J, e2), e2.Z)
-					ap.along, ap.sinA = u, math.abs(ap.dIn:Cross(u).Y)
-				end
-				-- (laid out again without the bays where they don't fit)
-				local function layOut()
-					ap.e, ap.along, ap.dIn, ap.sinA = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along, dIn, sinA
-					widest = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
-					ap.edge = edgeNear(side, pr.s, widest / MIN_JOIN_SIN + CURB_CAP * m.corner.radius * 2 + 12)
-					settle()
-					ap.corners = approachCorners(ap)
-					-- The minor road runs straight into the junction over its last ap.room (see stretchPath): back past the
-					-- corner furthest along it (at a slant, its edge meets the major's a way back) and that corner's curb
-					-- return. The run lies along the chord from where it leaves the road's own curve, so the corners are
-					-- laid out along that (a few times over, as the room they need settles).
-					for _ = 1, 3 do
-						local t = 0
-						for _, c in ap.corners do
-							t = math.max(t, c.t)
-						end
-						local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
-						ap.room = math.max(m.W / 2 * cot + t + 2, 4)
-						if ap.bay then
-							-- (the bay and its taper on the straight run in too: past the junction's marks, see buildJoined)
-							local marks = (tonumber(m.rec.settings.CrosswalkWidth) or DEFAULTS.CrosswalkWidth)
-								+ (tonumber(m.rec.settings.StopLineGap) or DEFAULTS.StopLineGap)
-								+ (tonumber(m.rec.settings.StopLineWidth) or DEFAULTS.StopLineWidth) + 1
-							ap.room = math.max(ap.room, widest * cot + marks + turn.length + ap.taper + 2)
-						end
-						local chord = flatUnit(p - (roadPoint(m, cut - dirIn * ap.room)))
-						if chord.Magnitude < 0.5 or chord:Dot(ap.dIn) > 1 - 1e-7 then
+				local most = math.max(w[1], w[-1])
+				if most > 0.05 then
+					local ratio = math.max(num("MergeTaper"), 2)
+					local length = turn.length
+					-- (from the middle of the junction past its corners on the way in, then the marks, the bays and their
+					-- taper, with room for their ends to settle)
+					local into = if dir > 0 then mid - lo else hi - mid
+					local wanted = zone + length + ratio * most + 2 * most + 2
+					local limit = if J.hp.closed then into + wanted elseif dir > 0 then mid - 0.5 else J.hp.total - 0.5 - mid
+					local d = 0
+					while d < math.min(into + wanted, limit) - 1e-6 do
+						local nxt = math.min(d + 2, into + wanted, limit)
+						local q = roadPoint(J, mid - dir * nxt)
+						if math.abs((flat(q) - flat(p0)):Dot(acrossJ)) > 0.25 or math.abs(surfaceHeight(J, q) - h0) > 1e-4 then
 							break
 						end
-						ap.dIn, ap.sinA = chord, math.abs(chord:Cross(ap.along).Y)
-						settle()
-						ap.corners = approachCorners(ap)
+						d = nxt
 					end
-				end
-				-- Bays need the run in straight and on the road, and both roads level where they meet (the minor's end
-				-- piece then stays a box in their plane, see roadSurface): else the turn lanes are the lanes it has.
-				local function bayFits(): boolean
-					local from = cut - dirIn * ap.room
-					if not m.hp.closed and (from < 0.5 or from > m.hp.total - 0.5) then
-						return false
-					end
-					local h0 = ap.e.Y
-					local p0 = flat((roadPoint(m, from)))
-					local way = flatUnit(base - p0)
-					local across = Vector3.new(-way.Z, 0, way.X)
-					local n = math.max(2, math.ceil(ap.room / 4))
-					for k = 0, n do
-						local q = roadPoint(m, cut - dirIn * ap.room * k / n)
-						if math.abs((flat(q) - p0):Dot(across)) > 0.25 or math.abs(surfaceHeight(m, q) - h0) > 1e-4 then
-							return false
+					local run = d - into
+					if run >= wanted - 1e-3 then
+						bays[dir] = { w = w, length = length, ratio = ratio }
+					else
+						local spare = run - (zone + 2 * most + 2)
+						local r2 = math.clamp((spare - length) / most, 2, ratio)
+						local l2 = math.min(length, spare - r2 * most)
+						note.run, note.wanted, note.least = math.max(run, 0), wanted, zone + 4 * most + 10
+						if l2 >= 8 then
+							bays[dir] = { w = w, length = l2, ratio = r2 }
+							note.short = true
 						end
 					end
-					for _, c in ap.corners do
-						for _, q in { c.c, c.tM, c.tJ } do
-							if math.abs(surfaceHeight(J, q) - h0) > 1e-4 then
+				end
+				notes[dir] = note
+			end
+		end
+		return bays, notes
+	end
+	-- The approaches, with the major's bays jBays (see majorBays) each side of the junction, if any.
+	local function lay(jBays: any?): { any }
+		local out: { any } = {}
+		for _, dirIn in (if j.kind == "X" then { 1, -1 } else { j.dirIn }) do
+			local back = j.s - dirIn * ahead
+			local side = if lateral(back) >= 0 then 1 else -1
+			local function past(s: number): number
+				return side * lateral(s) - J.W / 2
+			end
+			-- between a point well back (outside) and the crossing or the end (inside, or carried on until it is)
+			local lo, hi = back, if j.kind == "X" or past(j.s) <= 0 then j.s else j.s + dirIn * ahead
+			if past(lo) > 0 and past(hi) < 0 then
+				for _ = 1, 40 do
+					local mid = (lo + hi) / 2
+					if past(mid) > 0 then
+						lo = mid
+					else
+						hi = mid
+					end
+				end
+				local cut = (lo + hi) / 2
+				local p, sg = roadPoint(m, cut)
+				local pr = J.hp.project(p)
+				local along = flatUnit(J.pd.segs[pr.seg].d)
+				local dIn = flatUnit(sg.d) * dirIn
+				local sinA = math.abs(dIn:Cross(along).Y)
+				local roomy = J.hp.closed or (pr.s > m.W and J.hp.total - pr.s > m.W)
+				if sinA >= MIN_JOIN_SIN and roomy then
+					local ap: any = {
+						j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut,
+						e = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along = along, dIn = dIn, sinA = sinA, sJ = pr.s,
+					}
+					-- (the major's bays on this side: before the junction, toward its corner nearer its start, and after it)
+					if jBays then
+						local function on(dir: number): number
+							local b = jBays[dir]
+							return if b then b.w[side] or 0 else 0
+						end
+						ap.jBay = { [-1] = on(1), [1] = on(-1) }
+					end
+					-- turn lanes added on this approach (see roadJoins): the minor widens into a bay each side by them (right
+					-- turns on the right of the way in), over their length before its stop line and a taper before that
+					local turn = j.turn and j.turn[m.rec.id] and j.turn[m.rec.id][dirIn]
+					if turn and turn.added and not (m.rec.settings.TwoWay == false and dirIn < 0) then
+						local w = m.layout.laneW
+						ap.bay = { [1] = turn.right * w, [-1] = turn.left * w }
+						-- (bayLength: how far they run at full width; bayRatio: their taper, studs along per stud wider)
+						ap.bayLength = turn.length
+						ap.bayRatio = math.max(tonumber(m.rec.settings.MergeTaper) or DEFAULTS.MergeTaper, 2)
+						ap.taper = ap.bayRatio * math.max(ap.bay[1], ap.bay[-1])
+					end
+					local widest = m.W / 2
+					-- The line the minor's end lies along: the chord between where its edges (along dIn through p) meet the
+					-- major's edge, moved out from the major until all of that edge between them lies on the far side.
+					local base = flat(p)
+					local function settle()
+						local edge = ap.edge
+						if not edge then
+							return
+						end
+						local rightIn = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)
+						local meets = {}
+						for _, mSide in { 1, -1 } do
+							local w = m.W / 2 + (if ap.bay then ap.bay[mSide] or 0 else 0)
+							meets[mSide] = crossEdge(edge, base + rightIn * (mSide * w), ap.dIn)
+						end
+						if not (meets[1] and meets[-1]) then
+							return
+						end
+						local u = flatUnit(meets[1].p - meets[-1].p)
+						if u.Magnitude < 0.5 then
+							return
+						end
+						u = if u:Dot(along) < 0 then -u else u
+						local toward = Vector3.new(-u.Z, 0, u.X)
+						toward = if toward:Dot(ap.dIn) > 0 then -toward else toward
+						local s0, s1 = math.min(meets[1].s, meets[-1].s), math.max(meets[1].s, meets[-1].s)
+						local h = 0
+						for _, q in edge do
+							if q.s > s0 and q.s < s1 then
+								h = math.max(h, (q.p - meets[-1].p):Dot(toward))
+							end
+						end
+						local e2 = lineMeet(base, ap.dIn, meets[-1].p + toward * h, u)
+						if not e2 or (e2 - base).Magnitude > widest then
+							return
+						end
+						ap.e = Vector3.new(e2.X, surfaceHeight(J, e2), e2.Z)
+						ap.along, ap.sinA = u, math.abs(ap.dIn:Cross(u).Y)
+					end
+					-- (laid out again without the bays where they don't fit)
+					local function layOut()
+						ap.e, ap.along, ap.dIn, ap.sinA = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along, dIn, sinA
+						widest = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
+						ap.edge = edgeNear(side, pr.s, widest / MIN_JOIN_SIN + CURB_CAP * m.corner.radius * 2 + 12)
+						settle()
+						ap.corners = approachCorners(ap)
+						-- The minor road runs straight into the junction over its last ap.room (see stretchPath): back past the
+						-- corner furthest along it (at a slant, its edge meets the major's a way back) and that corner's curb
+						-- return. The run lies along the chord from where it leaves the road's own curve, so the corners are
+						-- laid out along that (a few times over, as the room they need settles).
+						for _ = 1, 3 do
+							local t = 0
+							for _, c in ap.corners do
+								t = math.max(t, c.t + c.back)
+							end
+							local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
+							ap.room = math.max(m.W / 2 * cot + t + 2, 4)
+							if ap.bay then
+								-- (the bay and its taper on the straight run in too: past the junction's marks, see buildJoined)
+								local marks = (tonumber(m.rec.settings.CrosswalkWidth) or DEFAULTS.CrosswalkWidth)
+									+ (tonumber(m.rec.settings.StopLineGap) or DEFAULTS.StopLineGap)
+									+ (tonumber(m.rec.settings.StopLineWidth) or DEFAULTS.StopLineWidth) + 1
+								ap.room = math.max(ap.room, widest * cot + marks + ap.bayLength + ap.taper + 2)
+							end
+							local chord = flatUnit(p - (roadPoint(m, cut - dirIn * ap.room)))
+							if chord.Magnitude < 0.5 or chord:Dot(ap.dIn) > 1 - 1e-7 then
+								break
+							end
+							ap.dIn, ap.sinA = chord, math.abs(chord:Cross(ap.along).Y)
+							settle()
+							ap.corners = approachCorners(ap)
+						end
+					end
+					-- Bays need the run in straight and on the road, and both roads level where they meet (the minor's end
+					-- piece then stays a box in their plane, see roadSurface): else the turn lanes are the lanes it has.
+					local function bayFits(): boolean
+						local from = cut - dirIn * ap.room
+						if not m.hp.closed and (from < 0.5 or from > m.hp.total - 0.5) then
+							return false
+						end
+						local h0 = ap.e.Y
+						local p0 = flat((roadPoint(m, from)))
+						local way = flatUnit(base - p0)
+						local across = Vector3.new(-way.Z, 0, way.X)
+						local n = math.max(2, math.ceil(ap.room / 4))
+						for k = 0, n do
+							local q = roadPoint(m, cut - dirIn * ap.room * k / n)
+							if math.abs((flat(q) - p0):Dot(across)) > 0.25 or math.abs(surfaceHeight(m, q) - h0) > 1e-4 then
 								return false
 							end
 						end
+						for _, c in ap.corners do
+							for _, q in { c.c, c.tM, c.tJ } do
+								if math.abs(surfaceHeight(J, q) - h0) > 1e-4 then
+									return false
+								end
+							end
+						end
+						return true
 					end
-					return true
-				end
-				layOut()
-				if ap.bay and not bayFits() then
-					ap.bay, ap.taper = nil, nil
 					layOut()
-				end
-				-- between the minor's end and the major's edge, where that curves away from it: each piece of the edge
-				-- with the end beside it (along dIn)
-				ap.mouth = {}
-				local c1, c2 = ap.corners[1], ap.corners[2]
-				if ap.edge and c1.meet and c2.meet then
-					local function onEnd(q: any): any
-						return lineMeet(q, ap.dIn, flat(ap.e), ap.along) or q
+					if ap.bay and not bayFits() then
+						-- Shorter, to fit what runs straight and level into the junction: the taper down to 2 studs along per
+						-- stud wider, then the length down to 8 studs; else (ap.bayNote says why) its own lanes turn.
+						local most = math.max(ap.bay[1], ap.bay[-1])
+						local fixed = ap.room - ap.bayLength - ap.taper
+						local rightIn = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)
+						local limit = if m.hp.closed then ap.room elseif dirIn > 0 then cut - 0.5 else m.hp.total - 0.5 - cut
+						local run = 0
+						while run < math.min(ap.room, limit) do
+							local d = math.min(run + 2, limit)
+							local q = roadPoint(m, cut - dirIn * d)
+							if math.abs((flat(q) - base):Dot(rightIn)) > 0.25 or math.abs(surfaceHeight(m, q) - ap.e.Y) > 1e-4 then
+								break
+							end
+							run = d
+						end
+						local spare = run - fixed
+						local ratio = math.clamp((spare - ap.bayLength) / most, 2, ap.bayRatio)
+						local length = math.min(ap.bayLength, spare - ratio * most)
+						local wanted = ap.bayLength + ap.taper + fixed
+						if length >= 8 then
+							ap.bayLength, ap.bayRatio, ap.taper = length, ratio, ratio * most
+							layOut()
+						end
+						local note = { run = run, wanted = wanted, least = fixed + 8 + 2 * most }
+						if length < 8 or not bayFits() then
+							ap.bay, ap.taper, ap.bayLength, ap.bayRatio = nil, nil, nil, nil
+							layOut()
+						end
+						ap.bayNote = note
 					end
-					local chain = { c1.meet }
-					for _, q in ap.edge do
-						if (q.s - c1.meet.s) * (q.s - c2.meet.s) < 0 then
-							table.insert(chain, q)
+					-- between the minor's end and the major's edge, where that curves away from it: each piece of the edge
+					-- with the end beside it (along dIn)
+					ap.mouth = {}
+					local c1, c2 = ap.corners[1], ap.corners[2]
+					if ap.edge and c1.meet and c2.meet then
+						local function onEnd(q: any): any
+							return lineMeet(q, ap.dIn, flat(ap.e), ap.along) or q
+						end
+						local chain = { c1.meet }
+						for _, q in ap.edge do
+							if (q.s - c1.meet.s) * (q.s - c2.meet.s) < 0 then
+								table.insert(chain, q)
+							end
+						end
+						table.insert(chain, c2.meet)
+						table.sort(chain, function(u: any, v: any): boolean
+							return u.s < v.s
+						end)
+						for i = 1, #chain - 1 do
+							local a, b = chain[i].p, chain[i + 1].p
+							for _, tri in triangulate({ a, b, onEnd(b), onEnd(a) }) do
+								table.insert(ap.mouth, tri)
+							end
 						end
 					end
-					table.insert(chain, c2.meet)
-					table.sort(chain, function(u: any, v: any): boolean
-						return u.s < v.s
-					end)
-					for i = 1, #chain - 1 do
-						local a, b = chain[i].p, chain[i + 1].p
-						for _, tri in triangulate({ a, b, onEnd(b), onEnd(a) }) do
-							table.insert(ap.mouth, tri)
-						end
+					if ap.sinA >= MIN_JOIN_SIN then
+						table.insert(out, ap)
 					end
-				end
-				if ap.sinA >= MIN_JOIN_SIN then
-					table.insert(out, ap)
 				end
 			end
+		end
+		return out
+	end
+	local out = lay(nil)
+	local bays, notes = majorBays(out)
+	j.majorBay, j.majorNote = {}, notes
+	if next(bays) then
+		local again = lay(bays)
+		-- (met on the same sides as before: a bay with no corner at its end would end bare)
+		local before, after = {}, {}
+		for _, ap in out do
+			before[ap.side] = true
+		end
+		for _, ap in again do
+			after[ap.side] = true
+		end
+		local same = true
+		for side in before do
+			same = same and after[side] == true
+		end
+		for side in after do
+			same = same and before[side] == true
+		end
+		if same then
+			j.majorBay = bays
+			return again
 		end
 	end
 	return out
@@ -8672,7 +9175,7 @@ local function stretchPath(ctx: any, st: any): ({ any }?, { any })
 		end
 		local t = 0
 		for _, c in ap.corners do
-			t = math.max(t, c.t)
+			t = math.max(t, c.t + (c.back or 0))
 		end
 		local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
 		return ap.room or math.max(ctx.W / 2 * cot + t + 2, 4)
@@ -8684,7 +9187,7 @@ local function stretchPath(ctx: any, st: any): ({ any }?, { any })
 		end
 		local t = 0
 		for _, c in ap.corners do
-			t = math.max(t, c.t)
+			t = math.max(t, c.t + (c.back or 0))
 		end
 		local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
 		return math.max(ctx.W / 2 * cot + 1, t + 2, 4)
@@ -8976,6 +9479,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	end
 	for _, aps in byJunction do
 		local lo, hi, other = math.huge, -math.huge, nil
+		-- (each side's corners nearest the start and the end of the road: where the minor's edge meets the major's and its
+		-- edge widened into a bay, if any, see approachCorners)
+		local cutLo, cutHi = {}, {}
 		for _, ap in aps do
 			local ends = {}
 			for _, c in ap.corners do
@@ -8985,6 +9491,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				return x.s < y.s
 			end)
 			local mouth = { ends[1].s, ends[#ends].s, "Gap" }
+			for i, cut in { cutLo, cutHi } do
+				local c = ends[if i == 1 then 1 else #ends].c
+				cut[ap.side] = { unwrap(ctx.hp.project(c.c).s, ap.sJ), unwrap(ctx.hp.project(c.x).s, ap.sJ) }
+			end
 			-- (its edge line opens a level step wider, so its ends don't lie in the crosswalks')
 			add("lineRanges", ap.side, { mouth[1] - LEVEL_STEP, mouth[2] + LEVEL_STEP, "Gap" })
 			add("barrierGaps", ap.side, mouth)
@@ -9025,7 +9535,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			add("coreRanges", nil, core)
 		end
 		local j = aps[1].j
-		table.insert(legs, { lo = lo, hi = hi, cw = cw, stop = stop, turn = j.turn and j.turn[ctx.rec.id] or {} })
+		table.insert(legs, {
+			lo = lo, hi = hi, cw = cw, stop = stop, turn = j.turn and j.turn[ctx.rec.id] or {}, bays = j.majorBay or {},
+			cutLo = cutLo, cutHi = cutHi,
+		})
 	end
 
 	-- marks on a stretch geo ({ pd, hp, W, across? }) at distance s along it (carried on straight past an open end: a
@@ -9382,6 +9895,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local turnMine = ap.j.turn and ap.j.turn[ctx.rec.id]
 					local turnHere = turnMine and turnMine[ap.dirIn]
 					local spans = if widen then bayTurns(turnHere, dir, widen) else turnSpans(turnHere, dir)
+					if spans and widen then
+						-- (as long as it had room for, see junctionApproaches)
+						spans.length = ap.bayLength or spans.length
+					end
 					if spans and not widen then
 						local near, far = base - dir * zone, base - dir * (zone + spans.length)
 						for _, off in turnLines(spans) do
@@ -9406,7 +9923,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								for _, l in { side * ctx.W / 2, side * (ctx.W / 2 + w) } do
 									h = math.max(h, -dir * skew * l + zone + 2)
 								end
-								bay.hold[side], bay.lens[side] = h, math.max(S.MergeTaper, 2) * w
+								bay.hold[side], bay.lens[side] = h, (ap.bayRatio or math.max(S.MergeTaper, 2)) * w
 								for k = 0, math.round(w / endLayout.laneW) - 1 do
 									local off = at + side * k * endLayout.laneW
 									-- (clear of the marks at a slant across its width, as the lines ending there are)
@@ -9428,19 +9945,72 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 			end
 		end
-		-- the legs' turn lanes (as marks below: each side of the junctions where this is the major road)
+		-- the legs' turn lanes (as marks below: each side of the junctions where this is the major road): the lines
+		-- parting them from the lanes going on solid back from the junction's marks, or added lanes (leg.bays, see
+		-- majorBays): bays from the minor road's edge at each side's corner back over the junction's marks and their
+		-- length, narrowing over a taper before that (see buildGenerated), the lines between them solid and those among
+		-- them lane lines (legWiden[leg][k .. dir] = how far it widens each side there, for the marks across it)
 		local legTurns: { any } = {}
+		local legWiden: any = {}
 		for _, leg in legs do
 			for _, k in loops do
 				local lo, hi = leg.lo - shiftBy + k, leg.hi - shiftBy + k
 				local zone = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
 				for _, side in { { lo, 1 }, { hi, -1 } } do
 					local edge, dir = side[1], side[2]
-					local spans = turnSpans(leg.turn[dir], dir)
+					local mb = leg.bays[dir]
+					local cuts = if dir > 0 then leg.cutLo else leg.cutHi
+					-- (its end measured from the furthest in its ends reach on its widened sides)
+					local endS: number? = nil
+					for s2, w in (if mb then mb.w else {}) do
+						for _, sAt in (if w > 0.05 then cuts[s2] else nil) or {} do
+							local here = sAt - shiftBy + k
+							endS = if not endS then here elseif dir > 0 then math.max(endS, here) else math.min(endS, here)
+						end
+					end
+					local spans = if mb and endS then bayTurns(leg.turn[dir], dir, mb.w) else turnSpans(leg.turn[dir], dir)
 					if spans and edge - dir * zone >= 0 and edge - dir * zone <= len then
-						local near, far = edge - dir * zone, edge - dir * (zone + spans.length)
-						for _, off in turnLines(spans) do
-							table.insert(opts.turnRanges, { off = off, lo = math.min(near, far), hi = math.max(near, far) })
+						if mb and endS then
+							spans.length = mb.length
+							local a, b = arriving(endLayout, dir)
+							local bay: any = {
+								w = mb.w, hold = { [1] = 0, [-1] = 0 }, lens = { [1] = 0, [-1] = 0 }, cuts = {},
+								lo = a, hi = b, endS = endS, centerBy = if S.TwoWay then (if dir > 0 then -mb.w[-1] else mb.w[1]) else 0,
+							}
+							-- (no further than the stretch reaches: shorter there, its taper first)
+							local room = (if dir > 0 then endS else len - endS) - 1
+							for _, s2 in { 1, -1 } do
+								local w = mb.w[s2]
+								if w > 0.05 then
+									local least = math.abs(endS - edge) + zone + 1
+									local h, l = least + mb.length, mb.ratio * w
+									if h + l > room then
+										l = math.max(room - h, 2 * w)
+										h = math.max(room - l, least)
+									end
+									bay.hold[s2], bay.lens[s2] = h, l
+									-- (back from endS to where its end meets the road's edge and its own: along the minor's edge)
+									local cut = cuts[s2]
+									bay.cuts[s2] = { (endS - (cut[1] - shiftBy + k)) * dir, (endS - (cut[2] - shiftBy + k)) * dir }
+									local at = if s2 > 0 then b else a
+									local stopAt, startAt = edge - dir * zone, endS - dir * h
+									for n = 0, math.round(w / endLayout.laneW) - 1 do
+										table.insert(opts.bayLines, {
+											off = at + s2 * n * endLayout.laneW, lo = math.min(stopAt, startAt), hi = math.max(stopAt, startAt),
+											style = if n == 0 then "Solid" else S.LaneLines,
+										})
+									end
+								end
+							end
+							opts.midBays = opts.midBays or {}
+							table.insert(opts.midBays, { s = endS, toward = -dir, bay = bay })
+							legWiden[leg] = legWiden[leg] or {}
+							legWiden[leg][tostring(k) .. dir] = mb.w
+						else
+							local near, far = edge - dir * zone, edge - dir * (zone + spans.length)
+							for _, off in turnLines(spans) do
+								table.insert(opts.turnRanges, { off = off, lo = math.min(near, far), hi = math.max(near, far) })
+							end
 						end
 						table.insert(legTurns, { spans = spans, back = edge - dir * (if leg.cw then cwDepth else 0), dir = dir, at = edge })
 					end
@@ -9500,16 +10070,17 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		for _, lt in legTurns do
 			stats.junction += turnArrows(acrossAt(geo, lt.at), lt.spans, lt.back, lt.dir)
 		end
-		-- the legs either side of junctions where this road is the major one
+		-- the legs either side of junctions where this road is the major one (across its bays, where it widens)
 		for _, leg in legs do
 			for _, k in loops do
 				local lo, hi = leg.lo - shiftBy + k, leg.hi - shiftBy + k
 				local reachOut = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
+				local widen = legWiden[leg]
 				if lo - reachOut >= 0 and lo <= len then
-					marks(lo, 1, leg.cw, leg.stop, nil, nil, acrossAt(geo, lo))
+					marks(lo, 1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "1"], acrossAt(geo, lo))
 				end
 				if hi >= 0 and hi + reachOut <= len then
-					marks(hi, -1, leg.cw, leg.stop, nil, nil, acrossAt(geo, hi))
+					marks(hi, -1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "-1"], acrossAt(geo, hi))
 				end
 			end
 		end
@@ -9581,8 +10152,10 @@ local Connect: any = (function(): any
 
 	-- Whether roads built with settings a and b (stored settings: missing ones are the defaults) look the same.
 	local function sameLook(a: any, b: any): boolean
+		-- (two-way roads have no left edge line of a one-way road's)
+		local twoWay = a.TwoWay ~= false and b.TwoWay ~= false
 		for k, default in DEFAULTS do
-			if not LOOK_FREE[k] then
+			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") then
 				local x, y = a[k], b[k]
 				if x == nil then
 					x = default
@@ -9609,6 +10182,20 @@ local Connect: any = (function(): any
 		end
 		return get("TwoWay") == true and get("LeftSidewalk") == get("RightSidewalk") and get("LeftBarrier") == get("RightBarrier")
 			and get("LeftShoulder") == get("RightShoulder")
+	end
+
+	-- Two-way road rec's halves: where the middle of its lanes lies (studs right of its centerline) and its width. A
+	-- one-way road can carry on from either half of an end (or into it): from there to the edge on that side.
+	local function halves(rec: any): (number, number)
+		return withSettings(rec.settings, function(): (number, number)
+			local bt = if barriersOn() then barrierTemplate() else nil
+			return laneLayout(bt and bt.width).center, S.Width
+		end)
+	end
+	-- (half `side` (1 = right, -1 = left) of a road whose lanes' middle is c, W wide: its middle, studs right of the
+	-- centerline, and its width)
+	local function halfSpan(c: number, W: number, side: number): (number, number)
+		return (c + side * W / 2) / 2, W / 2 - side * c
 	end
 
 	-- Road rec's centerline as built (its stored settings in force, its lead and raise from resolveLinks), its pieces laid
@@ -9648,10 +10235,12 @@ local Connect: any = (function(): any
 	end
 
 	-- Whether end `at` of road id (among the stored roads recs) is free for a new road to carry on from: an end of a
-	-- Generated road no road carries on from yet, that doesn't carry on from one itself.
-	local function endFree(recs: any, id: string, at: string): boolean
+	-- Generated road no road carries on from yet, that doesn't carry on from one itself. With half (1 = right, -1 =
+	-- left): that half of a two-way road's end, for a one-way road (see halves), free unless one carries on from it or
+	-- a road from the whole end.
+	local function endFree(recs: any, id: string, at: string, half: number?): boolean
 		local rec = recs[id]
-		if not rec or rec.ramp or (rec.links and rec.links[at]) then
+		if not rec or rec.ramp or (rec.links and rec.links[at]) or (half and rec.settings.TwoWay == false) then
 			return false
 		end
 		local style = rec.settings.Style
@@ -9662,7 +10251,9 @@ local Connect: any = (function(): any
 			if otherId ~= id and other.links then
 				for _, e in { "start", "finish" } do
 					local link = other.links[e]
-					if type(link) == "table" and link.id == id and link.at == at then
+					if type(link) == "table" and link.id == id and link.at == at
+						and (half == nil or link.half == nil or link.half == half)
+					then
 						return false
 					end
 				end
@@ -9671,12 +10262,13 @@ local Connect: any = (function(): any
 		return true
 	end
 
-	-- Where a road point at q, placed on end `at` of road id (among the stored roads recs, see resolveLinks), lies: on
-	-- that end's surface (and the road's way there, in plan) while q is still on or beside it and it's free to carry
-	-- on from; else nil (dragged away, or the end is gone or taken: an ordinary point).
-	local function endAt(recs: any, id: any, at: any, q: any): (any, any)
+	-- Where a road point at q, placed on end `at` of road id (among the stored roads recs, see resolveLinks) or on its
+	-- half `half` (see halves), lies: on that end's surface (the middle of that half; and the road's way there, in plan)
+	-- while q is still on or beside it and it's free to carry on from; else nil (dragged away, or the end is gone or
+	-- taken: an ordinary point).
+	local function endAt(recs: any, id: any, at: any, q: any, half: number?): (any, any)
 		local rec = recs[id]
-		if not rec or not (at == "start" or at == "finish") or not endFree(recs, id, at) then
+		if not rec or not (at == "start" or at == "finish") or not endFree(recs, id, at, half) then
 			return nil, nil
 		end
 		local pd = openPath(rec)
@@ -9686,6 +10278,10 @@ local Connect: any = (function(): any
 		local e, _, raise = pathEnd(pd, at)
 		local sg = if at == "start" then pd.segs[1] else pd.segs[#pd.segs]
 		local point = e + sg.u * raise
+		if half then
+			local c, W = halves(rec)
+			point += Vector3.new(sg.r.X, 0, sg.r.Z).Unit * (halfSpan(c, W, half))
+		end
 		local W = tonumber(rec.settings.Width) or DEFAULTS.Width
 		if Vector3.new(q.X - point.X, 0, q.Z - point.Z).Magnitude > W / 2 + 2 or math.abs(q.Y - point.Y) >= 3 then
 			return nil, nil
@@ -9714,12 +10310,14 @@ local Connect: any = (function(): any
 	-- along a chain of roads. The road carried on from runs its heights on into the next waypoint (rec.lead.beyond), as
 	-- if the two were one road. Both ends are marked joined (rec.linked[end] = the other road's id), so everything along
 	-- the roads runs right to them. Links to a road that's gone or isn't a Generated road, or to an end another road
-	-- already carries on from, are dropped (first come by id).
+	-- already carries on from, are dropped (first come by id). A one-way road can carry on from either half of a
+	-- two-way road's end instead (link.half = 1, its right, or -1, its left: see halves), from the middle of that half,
+	-- two of them from one end (rec.halves[end][half] = the one-way road's id).
 	local function resolveLinks(recs: any)
 		local ids = {}
 		for id, rec in recs do
 			table.insert(ids, id)
-			rec.lead, rec.linked = nil, nil
+			rec.lead, rec.linked, rec.halves = nil, nil, nil
 		end
 		table.sort(ids)
 		local function generated(rec: any): boolean
@@ -9760,10 +10358,18 @@ local Connect: any = (function(): any
 					local at = type(link) == "table" and link.at or nil
 					if other and other ~= rec and generated(rec) and (at == "start" or at == "finish") then
 						claim(other)
-						if not taken[other.id .. "|" .. at] and not (won[other.id] and won[other.id][at]) and open(other) then
-							taken[other.id .. "|" .. at] = rec.id
+						local half = if link.half == 1 or link.half == -1 then link.half else nil
+						local key = other.id .. "|" .. at
+						local free = not taken[key] and not (won[other.id] and won[other.id][at]) and open(other)
+						if half then
+							free = free and not taken[key .. half] and other.settings.TwoWay ~= false and rec.settings.TwoWay == false
+						else
+							free = free and not taken[key .. "1"] and not taken[key .. "-1"]
+						end
+						if free then
+							taken[if half then key .. half else key] = rec.id
 							won[rec.id] = won[rec.id] or {}
-							won[rec.id][mine] = { other = other, at = at }
+							won[rec.id][mine] = { other = other, at = at, half = half }
 						end
 					end
 				end
@@ -9774,7 +10380,9 @@ local Connect: any = (function(): any
 				claim(recs[id])
 			end
 		end
-		-- the road carried on from runs its heights into the next waypoint of the road carrying on (lifted as built)
+		-- the road carried on from runs its heights into the next waypoint of the road carrying on (lifted as built; of
+		-- those carrying on its halves, half way between theirs)
+		local onward = {}
 		for _, id in ids do
 			local rec = recs[id]
 			for mine, w in won[id] or {} do
@@ -9788,11 +10396,17 @@ local Connect: any = (function(): any
 					end
 				end
 				local ho = tonumber(rec.settings.HeightOffset) or DEFAULTS.HeightOffset
-				local other = w.other
-				other.lead = other.lead or {}
-				other.lead.beyond = other.lead.beyond or {}
-				other.lead.beyond[w.at] = nextPoint + Vector3.new(0, ho, 0)
+				local key = w.other.id .. "|" .. w.at
+				local o = onward[key] or { other = w.other, at = w.at, sum = Vector3.zero, count = 0 }
+				o.sum += nextPoint + Vector3.new(0, ho, 0)
+				o.count += 1
+				onward[key] = o
 			end
+		end
+		for _, o in onward do
+			o.other.lead = o.other.lead or {}
+			o.other.lead.beyond = o.other.lead.beyond or {}
+			o.other.lead.beyond[o.at] = o.sum / o.count
 		end
 		local done, active = {}, {}
 		local function resolve(rec: any)
@@ -9811,6 +10425,15 @@ local Connect: any = (function(): any
 				if pd then
 					local other, at = w.other, w.at
 					local p, out, raise = pathEnd(pd, at)
+					-- (as wide as the road it carries on from there: as the half it carries on, from its middle)
+					local wide = tonumber(other.settings.Width) or DEFAULTS.Width
+					if w.half then
+						local sg = if at == "start" then pd.segs[1] else pd.segs[#pd.segs]
+						local c, W = halves(other)
+						local mid, span = halfSpan(c, W, w.half)
+						p += Vector3.new(sg.r.X, 0, sg.r.Z).Unit * mid
+						wide = span
+					end
 					local ho = tonumber(rec.settings.HeightOffset) or DEFAULTS.HeightOffset
 					local points = table.clone(rec.points)
 					points[if mine == "start" then 1 else #points] = p - Vector3.new(0, ho, 0)
@@ -9825,14 +10448,21 @@ local Connect: any = (function(): any
 					end
 					local taper = tonumber(rec.settings.MergeTaper) or DEFAULTS.MergeTaper
 					local marks = other.settings.MarkingStyle
-					if width(other) > width(rec) + 0.1 and taper > 0 and (marks == nil or marks == "Parts") then
+					if wide > width(rec) + 0.1 and taper > 0 and (marks == nil or marks == "Parts") then
 						rec.lead.straight = rec.lead.straight or {}
-						rec.lead.straight[mine] = taper * (width(other) - width(rec)) / 2 + 3
+						rec.lead.straight[mine] = taper * (wide - width(rec)) / 2 + 3
 					end
 					rec.linked = rec.linked or {}
 					rec.linked[mine] = other.id
 					other.linked = other.linked or {}
-					other.linked[at] = rec.id
+					if w.half then
+						other.halves = other.halves or {}
+						other.halves[at] = other.halves[at] or {}
+						other.halves[at][w.half] = rec.id
+						other.linked[at] = other.linked[at] or rec.id
+					else
+						other.linked[at] = rec.id
+					end
 				elseif rec.links and rec.links[mine] ~= nil then
 					local links = table.clone(rec.links)
 					links[mine] = nil
@@ -9882,7 +10512,9 @@ local Connect: any = (function(): any
 	-- free to carry on from (within its half-width of the end, or just past it) { id, at = "start" / "finish", point (the
 	-- end, on its surface), heading (the road's way there, in plan) }; else along one, on its surface (where the new road
 	-- meets it at a junction) { id, point (on its centerline there), heading }. pathOf(rec) = its centerline (linkPath).
-	local function roadSnap(q: any, recs: any, pathOf: any): any
+	-- oneWay: the road placed is one-way: on a two-way road's end, onto the middle of the half clicked on, if free
+	-- (half = 1, its right, or -1, its left: see halves).
+	local function roadSnap(q: any, recs: any, pathOf: any, oneWay: boolean?): any
 		local best: any, bestDist = nil, math.huge
 		for id, rec in recs do
 			-- (only roads whose waypoints come near enough to be worth laying out)
@@ -9914,9 +10546,14 @@ local Connect: any = (function(): any
 						-- (by an end: onto the nearer one free to carry on from; on a short road that may be either)
 						local nearStart = not pd.closed and pr.s <= W / 2 + 1
 						local nearFinish = not pd.closed and hp.total - pr.s <= W / 2 + 1
+						local half: number?, c: number = nil, 0
+						if oneWay and rec.settings.TwoWay ~= false and (nearStart or nearFinish) then
+							c = halves(rec)
+							half = if pr.lateral >= c then 1 else -1
+						end
 						local at = nil
 						for _, e in if pr.s <= hp.total - pr.s then { "start", "finish" } else { "finish", "start" } do
-							if at == nil and (if e == "start" then nearStart else nearFinish) and endFree(recs, id, e) then
+							if at == nil and (if e == "start" then nearStart else nearFinish) and endFree(recs, id, e, half) then
 								at = e
 							end
 						end
@@ -9925,7 +10562,11 @@ local Connect: any = (function(): any
 						if at then
 							local e, _, raise = pathEnd(pd, at)
 							local endSeg = if at == "start" then pd.segs[1] else pd.segs[#pd.segs]
-							best, bestDist = { id = id, at = at, point = e + endSeg.u * raise, heading = heading }, pr.dist
+							local point = e + endSeg.u * raise
+							if half then
+								point += Vector3.new(endSeg.r.X, 0, endSeg.r.Z).Unit * (halfSpan(c, W, half))
+							end
+							best, bestDist = { id = id, at = at, half = half, point = point, heading = heading }, pr.dist
 						elseif not (nearStart or nearFinish) and pr.dist <= W / 2 + walk then
 							best, bestDist = { id = id, point = p + sg.u * (sg.raise or 0), heading = heading }, pr.dist
 						end
@@ -9936,6 +10577,43 @@ local Connect: any = (function(): any
 		return best
 	end
 
+	-- Settings for a road joined (links) to halves of two-way roads among recs (see resolveLinks): no wider than the
+	-- narrowest of those halves, and no sidewalk on its side toward such a road's middle (where the other half carries
+	-- on beside it): a copy, changed, where it differs.
+	local function fitHalves(settings: any, links: any, recs: any): any
+		if settings.TwoWay ~= false then
+			-- (only a one-way road carries a half on: see resolveLinks)
+			return settings
+		end
+		local W = tonumber(settings.Width) or DEFAULTS.Width
+		local most, walks = W, {}
+		for mine, link in links or {} do
+			local other = type(link) == "table" and (link.half == 1 or link.half == -1) and recs[link.id]
+			if other then
+				local c, full = halves(other)
+				local _, span = halfSpan(c, full, link.half)
+				most = math.min(most, span)
+				-- (running the way that half's lanes do, that side is its left)
+				local along = ((link.half == 1) == (link.at == "finish")) == (mine == "start")
+				walks[if along then "LeftSidewalk" else "RightSidewalk"] = true
+			end
+		end
+		local changed = most < W - 0.05
+		for key in walks do
+			changed = changed or settings[key] == true
+		end
+		if changed then
+			settings = table.clone(settings)
+			if most < W - 0.05 then
+				settings.Width = most
+			end
+			for key in walks do
+				settings[key] = false
+			end
+		end
+		return settings
+	end
+
 	-- How a road placed through points (raw waypoints, for settings `wanted`) joins the stored roads recs where its first / last
 	-- point was snapped onto a free end of one (ends.start / ends.finish = { id, at }, see roadSnap). The road it starts
 	-- from, if it looks the same, takes it in: its waypoints carry on along the new ones (one road: seamless, the fewest
@@ -9944,17 +10622,42 @@ local Connect: any = (function(): any
 	-- resolveLinks). Roads taken in are removed from recs, their ramps and the roads carrying on from them moved over to
 	-- the road that took them in. Returns the record to build ({ id, points, settings, model, links }: newId for a new
 	-- road) and the records taken in (their models to remove).
+	-- A one-way road placed on half of a two-way road's end (ends.start / .finish.half, see roadSnap) is joined to that
+	-- half, running the way its lanes do (turned round if placed the other way: rec.turned) and no wider there (see
+	-- fitHalves: rec.narrowed).
 	local function planConnections(points: { any }, ends: any, wanted: any, recs: any, newId: string): (any, { any })
 		local function road(e: any): any
 			local rec = e and recs[e.id]
-			if rec and not rec.ramp and #rec.points >= 2 and (e.at == "start" or e.at == "finish") and endFree(recs, e.id, e.at)
-				and openPath(rec) then
+			if rec and not rec.ramp and #rec.points >= 2 and (e.at == "start" or e.at == "finish")
+				and endFree(recs, e.id, e.at, e.half) and openPath(rec) then
 				return rec
 			end
 			return nil
 		end
+		local turned = false
+		do
+			-- (away from the end where that half's lanes leave the road, toward it where they enter)
+			local right, wrong = 0, 0
+			for e, leaving in { start = true, finish = false } do
+				local x = ends[e]
+				if x and x.half then
+					if ((x.half == 1) == (x.at == "finish")) == leaving then
+						right += 1
+					else
+						wrong += 1
+					end
+				end
+			end
+			if wrong > 0 and right == 0 then
+				local flipped = table.create(#points)
+				for i = #points, 1, -1 do
+					table.insert(flipped, points[i])
+				end
+				points, ends, turned = flipped, { start = ends.finish, finish = ends.start }, true
+			end
+		end
 		local A, C = road(ends.start), road(ends.finish)
-		if A and C and A == C and ends.start.at == ends.finish.at then
+		if A and C and A == C and ends.start.at == ends.finish.at and ends.start.half == ends.finish.half then
 			C = nil
 		end
 		-- raw waypoints for settings `from`, moved for settings `to` (their surfaces stay where they are)
@@ -10047,7 +10750,7 @@ local Connect: any = (function(): any
 				takeIn(C, cAt, rec.id, far)
 			else
 				rec.links = rec.links or {}
-				rec.links[far] = { id = C.id, at = cAt }
+				rec.links[far] = { id = C.id, at = cAt, half = ends.finish.half }
 			end
 		end
 		local rec: any
@@ -10063,26 +10766,44 @@ local Connect: any = (function(): any
 			rec = { id = C.id, points = merged, settings = C.settings, model = C.model, links = C.links and table.clone(C.links) }
 			if A then
 				rec.links = rec.links or {}
-				rec.links[far] = { id = A.id, at = ends.start.at }
+				rec.links[far] = { id = A.id, at = ends.start.at, half = ends.start.half }
 			end
 		else
 			rec = { id = newId, points = table.clone(points), settings = wanted, links = {} }
 			if A then
-				rec.links.start = { id = A.id, at = ends.start.at }
+				rec.links.start = { id = A.id, at = ends.start.at, half = ends.start.half }
 			end
 			finishAt(rec, "finish", wanted)
 		end
 		if rec.links and next(rec.links) == nil then
 			rec.links = nil
 		end
+		rec.turned = turned or nil
+		local was = tonumber(rec.settings.Width) or DEFAULTS.Width
+		rec.settings = fitHalves(rec.settings, rec.links, recs)
+		rec.narrowed = (tonumber(rec.settings.Width) or DEFAULTS.Width) < was - 0.05 or nil
 		return rec, taken
 	end
 
 	return {
 		same = same, sameLook = sameLook, symmetricLook = symmetricLook, linkPath = linkPath, pathEnd = pathEnd,
 		endFree = endFree, endAt = endAt, key = linkKey, resolve = resolveLinks, snap = roadSnap, plan = planConnections,
+		halves = halves, halfSpan = halfSpan, fit = fitHalves,
 	}
 end)()
+
+-- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
+-- it as a script running too long: only between roads, every setting as the panel has it.
+local breathe: () -> ()
+do
+	local last = os.clock()
+	function breathe()
+		if task and os.clock() - last > 1 then
+			task.wait()
+			last = os.clock()
+		end
+	end
+end
 
 -- Builds target (a road or ramp record: id, points, settings, ramp params, model it replaces, links) and rebuilds what
 -- it connects to: a road's ramps follow it, the roads a ramp joins get their openings, the roads a road meets (or met
@@ -10105,8 +10826,10 @@ local function buildNetwork(target: any, recs: any)
 			laidOut[id] = Connect.key(rec)
 		end
 	end
+	breathe()
 	recs[target.id] = target
 	Connect.resolve(recs)
+	breathe()
 	local contexts = {}
 	local function ctxOf(id)
 		if contexts[id] == nil then
@@ -10161,6 +10884,12 @@ local function buildNetwork(target: any, recs: any)
 			if partner and recs[partner] then
 				roads[partner] = true
 			end
+			-- (and both one-way roads carrying its halves on there)
+			for _, id in (target.halves and target.halves[e]) or {} do
+				if recs[id] then
+					roads[id] = true
+				end
+			end
 			local link = before and before.links and before.links[e]
 			if type(link) == "table" and recs[link.id] and not recs[link.id].ramp then
 				roads[link.id] = true
@@ -10202,6 +10931,13 @@ local function buildNetwork(target: any, recs: any)
 				for _, partner in rec.linked or {} do
 					if recs[partner] then
 						roads[partner] = true
+					end
+				end
+				for _, ids in rec.halves or {} do
+					for _, partner in ids do
+						if recs[partner] then
+							roads[partner] = true
+						end
 					end
 				end
 				for rampId, ramp in recs do
@@ -10252,7 +10988,66 @@ local function buildNetwork(target: any, recs: any)
 		-- a wider one (see buildGenerated)
 		for _, e in { "start", "finish" } do
 			local other = if linked[e] and recs[linked[e]] then ctxOf(linked[e]) else nil
-			if other then
+			local link = rec.links and rec.links[e]
+			local half = if type(link) == "table" and link.id == linked[e] then link.half else nil
+			local ownCtx = if rec.halves and rec.halves[e] then ctxOf(id) else nil
+			if ownCtx then
+				-- one-way roads carry its halves on there: center lines without a median between them part (or move) to
+				-- meet their left edge lines, where those lie (with a median, those meet its lines instead: see below)
+				local L, cs = ownCtx.layout, ownCtx.centers
+				if #cs >= 1 and L.median <= 1e-3 then
+					local function meets(side: number): number
+						-- (the partner's edge line toward this road's middle, from the middle of its lanes, at least half a
+						-- line's width out; this road's own line there without one)
+						local pc = rec.halves[e][side] and ctxOf(rec.halves[e][side])
+						for pe, l in (pc and pc.rec.links) or {} do
+							if type(l) == "table" and l.id == id and l.at == e and l.half == side then
+								local sp = if (pe == "start") == (e == "finish") then 1 else -1
+								local _, Wh = Connect.halfSpan(L.center, ownCtx.W, side)
+								return math.max(Wh / 2 - edgeLineAt(pc.layout, -sp * side), ownCtx.lw / 2)
+							end
+						end
+						return if #cs >= 2 then (if side > 0 then cs[#cs] else -cs[1]) else 0
+					end
+					opts.merge = opts.merge or {}
+					opts.merge[e] = {
+						W = ownCtx.W, edge = { [1] = L.innerR, [-1] = L.innerL }, center = L.center, median = 0, laneW = L.laneW,
+						centers = { -meets(-1), meets(1) }, perDir = ownCtx.perDir, twoWay = true, fixed = true,
+						sidewalk = ownCtx.sidewalk, barrier = ownCtx.barrier, shoulder = ownCtx.shoulderParts,
+						platform = ownCtx.platform,
+					}
+				end
+			elseif other and half and other.twoWay and ctxOf(id) then
+				-- this one-way road carries on half `half` of a two-way road there (from the middle of it, see
+				-- Connect.halves): that half, as a one-way road seen from this one: its edge line on the outside, and on the
+				-- side toward that road's middle its median's line (without one, its center line parts to meet this one's
+				-- own edge line there, see above); its lanes theirs
+				local own0, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
+				local function apart(q: any): number
+					return Vector3.new(q.X - own0.X, 0, q.Z - own0.Z).Magnitude
+				end
+				local s = if (e == "start") == (apart(path[#path]) <= apart(path[1])) then 1 else -1
+				local L = other.layout
+				local c, inner = L.center, edgeLineAt(L, half)
+				local mid = (c + half * other.W / 2) / 2
+				local P = s * (half * inner - mid)
+				-- (k: the side its edge line lies on, as seen from this one)
+				local k = if P > 0 then 1 else -1
+				local edge = { [k] = math.abs(P) }
+				edge[-k] = if L.median > 1e-3
+					then math.abs(s * (c + half * L.median - mid))
+					else edgeLineAt(ctxOf(id).layout, -k)
+				local function outer(t: any): any
+					return { [k] = t[half] == true, [-k] = false }
+				end
+				opts.merge = opts.merge or {}
+				opts.merge[e] = {
+					W = other.W / 2 - half * c, edge = edge, center = s * ((c + half * (L.median + inner)) / 2 - mid), median = 0,
+					laneW = L.laneW, centers = {}, perDir = other.perDir, twoWay = false, fixed = true,
+					sidewalk = outer(other.sidewalk), barrier = outer(other.barrier), shoulder = outer(other.shoulderParts),
+					platform = other.platform,
+				}
+			elseif other then
 				local own, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
 				local function apart(q: any): number
 					return Vector3.new(q.X - own.X, 0, q.Z - own.Z).Magnitude
@@ -10267,6 +11062,16 @@ local function buildNetwork(target: any, recs: any)
 					center = s * L.center,
 					median = L.median,
 					laneW = L.laneW,
+					centers = (function(): { number }
+						local list = {}
+						for _, c in other.centers do
+							table.insert(list, s * c)
+						end
+						table.sort(list)
+						return list
+					end)(),
+					perDir = other.perDir,
+					twoWay = other.twoWay,
 					sidewalk = { [1] = other.sidewalk[s], [-1] = other.sidewalk[-s] },
 					barrier = { [1] = other.barrier[s], [-1] = other.barrier[-s] },
 					shoulder = { [1] = other.shoulderParts[s], [-1] = other.shoulderParts[-s] },
@@ -10294,11 +11099,13 @@ local function buildNetwork(target: any, recs: any)
 	end
 	for id in roads do
 		if id ~= target.id then
+			breathe()
 			emitRoad(id)
 		end
 	end
 	for id in ramps do
 		if id ~= target.id and plans[id] then
+			breathe()
 			local model, stats = emitRamp(plans[id])
 			table.insert(all, { rec = recs[id], model = model, stats = stats })
 		end
@@ -10603,13 +11410,15 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 			if not recs then
 				recs, ctxOf = roads()
 			end
-			local point, heading = Connect.endAt(recs, linkId, linkEnd, at)
+			-- (on half of a two-way road's end: RoadPointLinkHalf)
+			local point, heading = Connect.endAt(recs, linkId, linkEnd, at, p:GetAttribute("RoadPointLinkHalf"))
 			if point then
 				pos[k], fixed[k] = point, heading
 			else
 				table.insert(changes, function()
 					p:SetAttribute("RoadPointLinkId", nil)
 					p:SetAttribute("RoadPointLinkEnd", nil)
+					p:SetAttribute("RoadPointLinkHalf", nil)
 				end)
 			end
 		end
@@ -10717,6 +11526,169 @@ local function buildPanel()
 		return inst
 	end
 
+	-- The settings come in tabs: the buttons along the top (in as many rows as the panel's width needs) each show one
+	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
+	local tabs: any = {
+		names = { "Build", "Path", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Intersections", "Emergency",
+			"Platform", "Ramps", "MeshParts", "Advanced" },
+		buttons = {},
+		pages = {},
+		widths = {},
+		bar = Instance.new("Frame"),
+		footer = Instance.new("Frame"),
+	}
+	do
+		local bar, footer = tabs.bar, tabs.footer
+		local PAD, GAP, HEIGHT = 6, 4, 24
+		-- (each with a border, drawn outside it, so only the line toward the page shows)
+		bar.BorderSizePixel = 1
+		bar.Size = UDim2.new(1, 0, 0, HEIGHT + 2 * PAD)
+		theme(bar, "BackgroundColor3", C.MainBackground)
+		theme(bar, "BorderColor3", C.Border)
+		bar.Parent = widget
+		footer.BorderSizePixel = 1
+		footer.AnchorPoint = Vector2.new(0, 1)
+		footer.Position = UDim2.fromScale(0, 1)
+		footer.Size = UDim2.fromScale(1, 0)
+		footer.AutomaticSize = Enum.AutomaticSize.Y
+		theme(footer, "BackgroundColor3", C.MainBackground)
+		theme(footer, "BorderColor3", C.Border)
+		footer.Parent = widget
+		local inset = Instance.new("UIPadding")
+		inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+		inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 5), UDim.new(0, 5)
+		inset.Parent = footer
+		local TextService = game:GetService("TextService")
+		for i, name in tabs.names do
+			local b = Instance.new("TextButton")
+			b.Name = name
+			b.Text = name
+			b.Font = Enum.Font.SourceSansSemibold
+			b.TextSize = 14
+			b.BorderSizePixel = 1
+			b.Parent = bar
+			b.MouseButton1Click:Connect(function()
+				tabs.show(name)
+			end)
+			tabs.buttons[name] = b
+			tabs.widths[name] = math.ceil(
+				TextService:GetTextSize(name, 14, Enum.Font.SourceSansSemibold, Vector2.new(1000, 100)).X
+			) + 10
+			local page = Instance.new("Frame")
+			page.Name = name
+			page.BackgroundTransparency = 1
+			page.Size = UDim2.fromScale(1, 0)
+			page.AutomaticSize = Enum.AutomaticSize.Y
+			page.LayoutOrder = i
+			page.Visible = false
+			local layout = Instance.new("UIListLayout")
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Padding = UDim.new(0, 4)
+			layout.Parent = page
+			page.Parent = scroll
+			tabs.pages[name] = page
+		end
+		-- The shown buttons (each as wide as its name) in as few rows as fit them, in order, shared out as evenly as
+		-- can be (no lone button on a row of its own), each row's spare width shared among its buttons; the page fills
+		-- what's left between the bar and the status.
+		function tabs.lay()
+			-- (whole pixels, so the buttons' edges stay sharp)
+			local width = math.floor(bar.AbsoluteSize.X) - 2 * PAD
+			local list, rows = {}, {}
+			for _, name in tabs.names do
+				if tabs.buttons[name].Visible then
+					table.insert(list, name)
+				end
+			end
+			local count, used = 0, math.huge
+			for _, name in list do
+				if used + GAP + tabs.widths[name] > width then
+					count, used = count + 1, tabs.widths[name]
+				else
+					used += GAP + tabs.widths[name]
+				end
+			end
+			if width > 0 and count > 0 then
+				-- cost[r][i]: the least sum of squared spare widths laying the first i buttons in r rows (a row too
+				-- wide only for a button wider than the bar on its own); from[r][i]: where its last row starts
+				local cost, from = { [0] = { [0] = 0 } }, {}
+				for r = 1, count do
+					cost[r], from[r] = {}, {}
+					for i = r, #list do
+						local span = -GAP
+						for j = i - 1, r - 1, -1 do
+							span += GAP + tabs.widths[list[j + 1]]
+							if span > width and j < i - 1 then
+								break
+							end
+							local c = cost[r - 1][j] and cost[r - 1][j] + (width - span) ^ 2
+							if c and (not cost[r][i] or c < cost[r][i]) then
+								cost[r][i], from[r][i] = c, j
+							end
+						end
+					end
+				end
+				local i = #list
+				for r = count, 1, -1 do
+					rows[r] = table.move(list, from[r][i] + 1, i, 1, {})
+					i = from[r][i]
+				end
+			end
+			for r, row in rows do
+				local spare = width - GAP * (#row - 1)
+				for _, name in row do
+					spare -= tabs.widths[name]
+				end
+				local x = PAD
+				for k, name in row do
+					local w = tabs.widths[name] + math.floor(spare * k / #row) - math.floor(spare * (k - 1) / #row)
+					tabs.buttons[name].Position = UDim2.fromOffset(x, PAD + (r - 1) * (HEIGHT + GAP))
+					tabs.buttons[name].Size = UDim2.fromOffset(w, HEIGHT)
+					x += w + GAP
+				end
+			end
+			local h = 2 * PAD + math.max(#rows, 1) * (HEIGHT + GAP) - GAP
+			bar.Size = UDim2.new(1, 0, 0, h)
+			-- (clear of the bar's border and the status's)
+			scroll.Position = UDim2.fromOffset(0, h + 1)
+			scroll.Size = UDim2.new(1, 0, 1, -h - 2 - math.ceil(footer.AbsoluteSize.Y))
+		end
+		bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(tabs.lay)
+		footer:GetPropertyChangedSignal("AbsoluteSize"):Connect(tabs.lay)
+		-- the open tab's button stands out, in the theme's colors (again when it changes)
+		function tabs.paint()
+			local th = settings().Studio.Theme
+			for name, b in tabs.buttons do
+				local on = name == tabs.current
+				b.BackgroundColor3 = th:GetColor(if on then C.DialogMainButton else C.Button)
+				b.TextColor3 = th:GetColor(if on then C.DialogMainButtonText else C.ButtonText)
+				b.BorderColor3 = th:GetColor(if on then C.DialogMainButton else C.ButtonBorder)
+			end
+		end
+		settings().Studio.ThemeChanged:Connect(tabs.paint)
+		-- Shows a tab's page from its top (the first tab's if that tab is hidden or unknown), and remembers it for
+		-- next time.
+		function tabs.show(name)
+			local b = tabs.buttons[name]
+			if not (b and b.Visible) then
+				name = tabs.names[1]
+			end
+			tabs.current = name
+			for n, page in tabs.pages do
+				page.Visible = n == name
+			end
+			scroll.CanvasPosition = Vector2.new(0, 0)
+			tabs.paint()
+			plugin:SetSetting("RoadBuilder_PanelTab", name)
+		end
+		-- what's laid out next goes on this tab's page
+		function tabs.open(name)
+			tabs.at = tabs.pages[name]
+			container = tabs.at
+		end
+		tabs.open(tabs.names[1])
+	end
+
 	local function newLabel(text, bold, color)
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
@@ -10736,7 +11708,7 @@ local function buildPanel()
 		add(l)
 	end
 
-	-- Starts a group of rows that can be shown or hidden together.
+	-- Starts a group of rows that can be shown or hidden together, on the tab being laid out (see tabs.open).
 	local function section(title)
 		local f = Instance.new("Frame")
 		f.BackgroundTransparency = 1
@@ -10746,7 +11718,7 @@ local function buildPanel()
 		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.Padding = UDim.new(0, 4)
 		layout.Parent = f
-		container = scroll
+		container = tabs.at
 		add(f)
 		container = f
 		header(title)
@@ -10946,17 +11918,22 @@ local function buildPanel()
 	-- Actions
 	--------------------------------------------------------------------------------
 
-	local busy = false
+	-- (the thread running an action: another waits its turn; one that died without finishing, as when Studio stops a
+	-- script that ran too long, frees it, so the panel never stays stuck; an error shows here and in the Output, with
+	-- where it happened)
+	local busy: thread? = nil
 	local function run(fn)
-		if busy then
+		if busy and coroutine.status(busy) ~= "dead" then
 			return
 		end
-		busy = true
-		local ok, err = pcall(fn)
-		busy = false
+		busy = coroutine.running()
+		local ok, err = xpcall(fn, function(e: any): any
+			return { e, debug.traceback(tostring(e), 2) }
+		end)
+		busy = nil
 		if not ok then
-			setStatus("Error: " .. tostring(err))
-			warn("[Road Builder] " .. tostring(err))
+			setStatus("Error: " .. tostring(err[1]))
+			warn("[Road Builder] " .. tostring(err[2]))
 		end
 	end
 
@@ -11006,6 +11983,7 @@ local function buildPanel()
 	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?)
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
+		breathe()
 		local id = if rebuild then rebuild.id else HttpService:GenerateGUID(false)
 		local panel = settingsSnapshot()
 		local using = panel
@@ -11042,6 +12020,12 @@ local function buildPanel()
 		if ends and not rampParams and (ends.start or ends.finish) then
 			target, taken = Connect.plan(points, ends, target.settings, recs, id)
 		end
+		-- (no wider where it carries on half of a two-way road than that half)
+		local wide = tonumber(target.settings.Width) or DEFAULTS.Width
+		if not rampParams then
+			target.settings = Connect.fit(target.settings, target.links, recs)
+		end
+		local narrowed = target.narrowed or (tonumber(target.settings.Width) or DEFAULTS.Width) < wide - 0.05
 		if target.links and next(target.links) and target.settings.Closed then
 			-- (a road joined end to end runs on from those ends: not a loop of its own)
 			target.settings = table.clone(target.settings)
@@ -11104,7 +12088,16 @@ local function buildPanel()
 			joined = string.format(" It took in %d road(s) it runs into: one road now.", #taken)
 		end
 		if target.links and next(target.links) then
-			joined ..= " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
+			local half = false
+			for _, link in target.links do
+				half = half or (type(link) == "table" and link.half ~= nil)
+			end
+			joined ..= if half
+				then " It carries on the lanes of half of the two-way road it starts or ends on, the way they run there"
+					.. (if target.turned then " (turned round to)" else "")
+					.. (if narrowed then string.format(", narrowed to %.4g studs (that half's width)", target.settings.Width) else "")
+					.. ": its lines bend over to meet that road's, whose center line parts in two."
+				else " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
 		end
 		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams then "ramp, " else "", st.total, what, others, joined))
 	end
@@ -11295,7 +12288,7 @@ local function buildPanel()
 		end
 	end)
 
-	-- placing points by clicking, and the panel's top: what to build, how, and the buttons for it
+	-- placing points by clicking, and the Build tab: what to build, how, and the buttons for it
 	do
 		-- Ramp params for the placed points, with the roads its ends join as they were placed (an end beside a road
 		-- joins it, any other end doesn't) when every point was placed for the ramp and one of its ends joins a road;
@@ -11386,16 +12379,23 @@ local function buildPanel()
 			local recs = storedRoads()
 			-- (laid out as built: joined roads meet where resolveLinks puts them)
 			Connect.resolve(recs)
-			local snap: any = Connect.snap(hit.Position, recs, cachedPath)
+			-- (a one-way road: onto half of a two-way road's end)
+			local snap: any = Connect.snap(hit.Position, recs, cachedPath, not S.TwoWay)
 			local index
 			record("Add Road Point", function()
 				index = addPoint(
 					if snap then snap.point else hit.Position,
-					if snap and snap.at then { RoadPointLinkId = snap.id, RoadPointLinkEnd = snap.at } else nil
+					if snap and snap.at
+						then { RoadPointLinkId = snap.id, RoadPointLinkEnd = snap.at, RoadPointLinkHalf = snap.half }
+						else nil
 				)
 				linePointsUp()
 			end)
-			if snap and snap.at then
+			if snap and snap.half then
+				setStatus(string.format("Point %d is on the %s half of a two-way road's %s: this one-way road carries its lanes on "
+					.. "from there (or, as its last point, into them), running the way they do, its lines meeting theirs.", index,
+					if snap.half > 0 then "right" else "left", if snap.at == "start" then "start" else "end"))
+			elseif snap and snap.at then
 				setStatus(string.format("Point %d is on the %s of a road: the new road carries on from it there (or, as its last "
 					.. "point, runs into it). Built with the same settings it becomes part of that road (seamless, the fewest parts); "
 					.. "otherwise the two are joined end to end.", index, if snap.at == "start" then "start" else "end"))
@@ -11543,27 +12543,9 @@ local function buildPanel()
 			"4. Press Build Ramp From Placed Points. Ctrl+Z undoes.",
 		}, "\n")
 
-		-- the gear: shows the Advanced Settings (the plugin's fine tuning) right under it
-		local gear = button("", function() end)
-		local gearIcon = Instance.new("ImageLabel")
-		gearIcon.BackgroundTransparency = 1
-		gearIcon.Image = "rbxasset://textures/ui/Settings/MenuBarIcons/GameSettingsTab.png"
-		gearIcon.Size = UDim2.fromOffset(20, 20)
-		gearIcon.AnchorPoint = Vector2.new(0, 0.5)
-		gearIcon.Position = UDim2.new(0, 6, 0.5, 0)
-		theme(gearIcon, "ImageColor3", C.ButtonText)
-		gearIcon.Parent = gear
-		-- its own label, a fixed gap clear of the icon
-		local gearLabel = Instance.new("TextLabel")
-		gearLabel.BackgroundTransparency = 1
-		gearLabel.Font = gear.Font
-		gearLabel.TextSize = gear.TextSize
-		gearLabel.TextXAlignment = Enum.TextXAlignment.Left
-		gearLabel.Size = UDim2.new(1, -40, 1, 0)
-		gearLabel.Position = UDim2.fromOffset(34, 0)
-		theme(gearLabel, "TextColor3", C.ButtonText)
-		gearLabel.Parent = gear
-		local advanced = section("Advanced Settings")
+		-- the plugin's fine tuning
+		tabs.open("Advanced")
+		section("Advanced Settings")
 		note(
 			"Fine tuning, kept with each road like its other settings (a road rebuilds with its own). The defaults "
 				.. "suit nearly every road."
@@ -11633,24 +12615,15 @@ local function buildPanel()
 			updatePoints()
 			setStatus("Advanced settings back to their defaults.")
 		end)
-		container = scroll
-		advanced.Visible = false
-		local function showAdvanced(on: boolean)
-			advanced.Visible = on
-			gearLabel.Text = if on then "Hide Advanced Settings" else "Advanced Settings"
-		end
-		showAdvanced(false)
-		gear.MouseButton1Click:Connect(function()
-			showAdvanced(not advanced.Visible)
-		end)
 
+		tabs.open("Build")
 		local kindButton = control(row("Build"), "TextButton")
 		local help = newLabel("", false, C.DimmedText)
 		help.Size = UDim2.new(1, 0, 0, 0)
 		help.AutomaticSize = Enum.AutomaticSize.Y
 		add(help)
 
-		-- a ramp's lanes, right under its steps while building one (the same settings as under Highway Ramps)
+		-- a ramp's lanes, right under its steps while building one (the same settings as on the Ramps tab)
 		local rampFields = section("Ramp Lanes")
 		numberField("Ramp Lanes", "RampLanes", 1, 6, true, updatePoints)
 		numberField("Taper Length (per lane)", "TaperLength", 5, 2000)
@@ -11662,7 +12635,7 @@ local function buildPanel()
 				.. "(Taper + Lane Length) x Ramp Lanes of highway before its first point; an entrance as much after its last. "
 				.. "To lengthen or shorten a built ramp's lanes, set these, select the ramp and press Apply."
 		)
-		container = scroll
+		container = tabs.at
 
 		local function selectedPoints(): { any }
 			local sel: { any } = Selection:Get()
@@ -11731,11 +12704,12 @@ local function buildPanel()
 								recs = storedRoads()
 								Connect.resolve(recs)
 							end
-							if Connect.endAt(recs, linkId, linkEnd, p.Position) then
+							local half = p:GetAttribute("RoadPointLinkHalf")
+							if Connect.endAt(recs, linkId, linkEnd, p.Position, half) then
 								pts[k] -= Vector3.new(0, S.HeightOffset, 0)
 								if k == 1 or k == #parts then
 									ends = ends or {}
-									ends[if k == 1 then "start" else "finish"] = { id = linkId, at = linkEnd }
+									ends[if k == 1 then "start" else "finish"] = { id = linkId, at = linkEnd, half = half }
 								end
 							end
 						end
@@ -11788,10 +12762,6 @@ local function buildPanel()
 			placedButton.Text = if ramp then "Build Ramp From Placed Points" else "Build Road From Placed Points"
 			rampFields.Visible = ramp
 			setPlacing(nil)
-			-- the ramp settings show while building a ramp (once the panel is laid out)
-			if updateStyle then
-				updateStyle()
-			end
 		end
 		local function switchKind()
 			buildKind = if buildKind == "Ramp" then "Road" else "Ramp"
@@ -11802,7 +12772,7 @@ local function buildPanel()
 		kindButton.MouseButton2Click:Connect(switchKind)
 		refreshKind()
 	end
-	add(statusLabel)
+	statusLabel.Parent = tabs.footer
 
 	local function describeTemplate()
 		setStatus(analyzeTemplate(currentTemplate()).info)
@@ -11846,11 +12816,8 @@ local function buildPanel()
 		return inst:IsA("BasePart")
 	end
 
+	tabs.open("Path")
 	section("Path")
-	choiceField("Road Style", "Style", STYLES, function()
-		updateStyle()
-		updatePoints()
-	end)
 	numberField("Height Offset", "HeightOffset", -100, 100)
 	toggleField("Smooth Curves", "Smooth")
 	numberField("Curve Tolerance (studs)", "CurveTolerance", 0.01, 10)
@@ -11878,6 +12845,15 @@ local function buildPanel()
 			.. "rounder (10 is close to realistic on tight curves), a larger one saves more parts."
 	)
 
+	tabs.open("Road")
+	choiceField("Road Style", "Style", STYLES, function()
+		updateStyle()
+		updatePoints()
+	end)
+	note(
+		"Generated: built from parts, with the settings on these tabs. Model Template: a template model swept along "
+			.. "the path (the tabs only generated roads use are hidden then)."
+	)
 	local templateSection = section("Model Template")
 	choiceField("Template", "Template", TEMPLATE_CHOICES, function()
 		run(describeTemplate)
@@ -11948,6 +12924,7 @@ local function buildPanel()
 			.. "about two parts for the road plus one per line and strip at each such joint. 0 leaves a step instead."
 	)
 
+	tabs.open("Markings")
 	table.insert(generatedSections, section("Markings"))
 	choiceField("Markings As", "MarkingStyle", MARKING_STYLES)
 	toggleField("Two-Way", "TwoWay")
@@ -11956,6 +12933,7 @@ local function buildPanel()
 	colorField("Center Color", "CenterColor")
 	choiceField("Lane Lines", "LaneLines", LANE_STYLES)
 	toggleField("Edge Lines", "EdgeLines")
+	choiceField("Left Edge Line (one-way)", "OneWayLeftEdge", { "Center Color", "Line Color" })
 	numberField("Edge Line Inset", "EdgeInset", 0, 1024)
 	numberField("Line Width", "LineWidth", 0.05, 10)
 	numberField("Dash Length", "DashLength", 0.5, 500)
@@ -11971,11 +12949,52 @@ local function buildPanel()
 		end)
 	end)
 	note(
+		"One-way roads (Two-Way off): every lane runs the way the road was placed, the left edge line in Left Edge Line's "
+			.. "color (the Center Color: yellow, as on a divided road). To split a two-way road into two one-way roads, "
+			.. "build each one from its end: a first (or last) point placed on one half of that end snaps onto it, and the "
+			.. "road carries that half's lanes on (or into them), running the way they do (turned round if placed the "
+			.. "other way), no wider there than that half and with no sidewalk on the side toward the other half. Its lines "
+			.. "bend over to meet the two-way road's, whose center line parts in two for their left edge lines. Build the "
+			.. "two-way road first."
+	)
+	note(
 		"Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
 			.. "and uploaded to your Roblox account once per combination (reused after that). Your own image also works: "
 			.. "one tile = full road width x one Dash + Gap length, centered and symmetric."
 	)
 
+	tabs.open("Median")
+	table.insert(generatedSections, section("Median"))
+	choiceField("Median Type (two-way)", "MedianType", { "None", "Painted", "Raised", "Grass", "Turn Lane" }, function()
+		-- (switching between a raised median and a grass one swaps their stock look, never one you picked)
+		local looks = { Raised = { "Concrete", { 170, 170, 165 } }, Grass = { "Grass", { 86, 125, 70 } } }
+		local mine = looks[S.MedianType]
+		for _, look in looks do
+			if mine and S.MedianMaterial == look[1] and table.concat(S.MedianColor, ",") == table.concat(look[2], ",") then
+				S.MedianMaterial, S.MedianColor = mine[1], table.clone(mine[2])
+				save()
+				refreshField.MedianMaterial()
+				refreshField.MedianColor()
+				break
+			end
+		end
+	end)
+	numberField("Median Width (between its lines)", "MedianWidth", 0, 1000)
+	materialField("Median Material (raised, grass)", "MedianMaterial", { "Concrete", "Grass", "Pavement", "Brick", "Slate",
+		"Cobblestone", "Ground", "Sand", "Rock", "LeafyGrass", "SmoothPlastic", "Plastic" })
+	colorField("Median Color", "MedianColor")
+	note(
+		"What separates the two directions of a two-way road, Median Width apart between the middles of its lines (the "
+			.. "lanes share what's left): None, just the Center Line; Painted, two solid lines (Center Color); Raised, a "
+			.. "curbed island between them, Curb Height tall, in the Median Material (curbs of Curb Width along it in the "
+			.. "Curb Material); Grass, the same in grass; Turn Lane, a lane both ways turn left from, a solid line and a "
+			.. "dashed one each side (about a lane wide, 10 studs or so). A Median Barrier (Barriers) stands in the "
+			.. "middle of any but a turn lane, on the island of a raised one. Medians open across intersections, and "
+			.. "where a road with one carries on into one without, its lines bend over to meet. An island costs one part "
+			.. "per bend (three with curbs)."
+	)
+
+	tabs.open("Barriers")
 	table.insert(generatedSections, section("Barriers"))
 	toggleField("Median Barrier (two-way)", "MedianBarrier")
 	toggleField("Left Edge Barrier", "LeftBarrier")
@@ -12002,7 +13021,6 @@ local function buildPanel()
 	materialField("Barrier Material", "BarrierMaterial", BARRIER_MATERIALS)
 	colorField("Barrier Color", "BarrierColor")
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
-	numberField("Median Width (between its lines)", "MedianWidth", 0, 1000)
 	templateButton("Barrier", "Custom Barrier", function(inst)
 		return inst:IsA("BasePart") or inst:IsA("Model")
 	end, function()
@@ -12014,13 +13032,15 @@ local function buildPanel()
 	note(
 		"Barriers are stretched along each straight run of the road: one part per bend (guardrail posts add one each). "
 			.. "Edge barriers stand at the road edge, and the shoulder widens to keep them off the edge lines. A median "
-			.. "barrier sits between two solid lines (Center Color) at least Median Width apart. Custom: select any part, "
+			.. "barrier sits between two solid lines (Center Color) at least Median Width apart (see Median). Custom: "
+			.. "select any part, "
 			.. "MeshPart, union or Model and press 'Use Selected As Custom Barrier'. It stands on its lowest point and runs "
 			.. "along its longer side; parts spanning its whole length stretch along the road (or repeat at their own "
 			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "
 			.. "(RoadSpacing attribute to change). Turn the model around to face it the other way."
 	)
 
+	tabs.open("Sidewalks")
 	table.insert(generatedSections, section("Sidewalks"))
 	toggleField("Left Sidewalk", "LeftSidewalk")
 	toggleField("Right Sidewalk", "RightSidewalk")
@@ -12039,6 +13059,7 @@ local function buildPanel()
 			.. "other road (see Intersections)."
 	)
 
+	tabs.open("Intersections")
 	table.insert(generatedSections, section("Intersections"))
 	toggleField("Auto Intersections", "AutoIntersections")
 	numberField("Join Within (studs)", "JoinDistance", 0, 100)
@@ -12140,10 +13161,69 @@ local function buildPanel()
 				end
 				build(rec.points, { id = rec.id, model = picked.model, settings = rec.settings, panel = settingsSnapshot(), turns = turns })
 				picked.model = lastBuild and lastBuild.model or picked.model
-				setStatus(if S.TurnLeft + S.TurnRight > 0
+				local msg = if S.TurnLeft + S.TurnRight > 0
 					then string.format("Turn lanes set: %d left, %d right (%s) over %g studs before the stop line.", S.TurnLeft,
 						S.TurnRight, string.lower(S.TurnStyle), S.TurnLength)
-					else "Turn lanes removed from that approach.")
+					else "Turn lanes removed from that approach."
+				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
+					-- (how the added lanes came out: see junctionApproaches)
+					local recs = storedRoads()
+					Connect.resolve(recs)
+					local ctxOf: any = contextsFor(recs)
+					local found, through = nil, nil
+					local joins: any = if recs[picked.id] then roadJoins(picked.id, recs, ctxOf, {}) else { cuts = {}, mouths = {} }
+					for _, ap in joins.cuts do
+						local k = ap.j.keys and ap.j.keys[picked.id]
+						if k and k .. (if ap.dirIn > 0 then "+" else "-") == picked.key then
+							found = ap
+						end
+					end
+					-- (on the road running through the intersection: see majorBays)
+					for _, ap in joins.mouths do
+						local k = ap.j.keys and ap.j.keys[picked.id]
+						for _, dir in { 1, -1 } do
+							if k and k .. (if dir > 0 then "+" else "-") == picked.key then
+								through = { bay = ap.j.majorBay and ap.j.majorBay[dir], note = ap.j.majorNote and ap.j.majorNote[dir] or {} }
+							end
+						end
+					end
+					if through then
+						local note = through.note
+						if through.bay then
+							if note.short then
+								msg ..= string.format(" Shortened to fit the %.0f studs it runs straight and level before the "
+									.. "intersection: %.0f studs long, tapering over %.1f studs per stud wider.", note.run,
+									through.bay.length, through.bay.ratio)
+							end
+							if note.noRoad then
+								msg ..= " Only on the side a road leaves from: there's no road on the other side to turn into."
+							end
+						elseif note.run then
+							msg ..= string.format(" No room to add lanes: it runs straight and level before the intersection for "
+								.. "only %.0f studs (they need about %.0f, %.0f at the shortest), so its own lanes turn there. "
+								.. "Lengthen that straight run, or lower Turn Lane Length / Lane Merge Taper.", note.run, note.wanted,
+								note.least)
+						elseif note.noRoad then
+							msg ..= " No lanes added: there's no road on that side to turn into, so its own lanes turn there."
+						else
+							msg ..= " No lanes added: the road must run straight and level into the intersection, so its own "
+								.. "lanes turn there."
+						end
+					elseif not found then
+						msg ..= " That approach isn't at an intersection any more: pick it again."
+					elseif not found.bay then
+						local note = found.bayNote
+						msg ..= if note and note.run < note.least
+							then string.format(" No room to add lanes: it runs straight and level into the intersection for only "
+								.. "%.0f studs (they need about %.0f, %.0f at the shortest), so its own lanes turn there. Lengthen "
+								.. "that straight run, or lower Turn Lane Length / Lane Merge Taper.", note.run, note.wanted, note.least)
+							else " No lanes added: both roads must be level where they meet, so its own lanes turn there."
+					elseif found.bayNote then
+						msg ..= string.format(" Shortened to fit the %.0f studs it runs straight into the intersection: %.0f studs "
+							.. "long, tapering over %.1f studs per stud wider.", found.bayNote.run, found.bayLength, found.bayRatio)
+					end
+				end
+				setStatus(msg)
 			end)
 		end)
 		note(
@@ -12153,9 +13233,10 @@ local function buildPanel()
 				.. "the right, turn, the lines parting them from the lanes going straight on solid over the Turn Lane Length "
 				.. "before the stop line. Added Lanes: the road widens by that many lanes each side over the Turn Lane Length "
 				.. "(right turns on its right, left turns in the middle, the lanes coming the other way moved out), narrowing "
-				.. "back over a taper of Lane Merge Taper studs per stud before that. Added lanes go on the road that stops at "
-				.. "the intersection, where both roads are level and it runs straight in for their length and taper; "
-				.. "elsewhere its own lanes turn. Turn Arrows: an arrow in each turning lane (4 parts each)."
+				.. "back over a taper of Lane Merge Taper studs per stud before that. Either road can have them, where both "
+				.. "roads are level and it runs straight in for their length and taper (shortened to fit where it runs "
+				.. "straight in less far); on a road running through, only on a side another road leaves from. Elsewhere its "
+				.. "own lanes turn. Turn Arrows: an arrow in each turning lane (4 parts each)."
 		)
 	end
 	note(
@@ -12170,6 +13251,7 @@ local function buildPanel()
 			.. "Building or moving a road rebuilds the roads it meets (or met)."
 	)
 
+	tabs.open("Emergency")
 	table.insert(generatedSections, section("Emergency Lanes"))
 	toggleField("Left Emergency Lane", "LeftShoulder")
 	toggleField("Right Emergency Lane", "RightShoulder")
@@ -12188,6 +13270,7 @@ local function buildPanel()
 			.. "joins, and beside the ramp the road's emergency lane gives way to the ramp's lanes."
 	)
 
+	tabs.open("Platform")
 	table.insert(generatedSections, section("Platform"))
 	toggleField("Platform Under Road", "Platform")
 	numberField("Platform Depth (below the road)", "PlatformDepth", 0.1, 500)
@@ -12205,14 +13288,14 @@ local function buildPanel()
 			.. "on under its lanes beside the highway. Leave it off for roads on the ground."
 	)
 
-	-- shown while the road style is Generated and not building a ramp (then they show at the top)
-	local rampSection = section("Highway Ramps")
+	tabs.open("Ramps")
+	section("Highway Ramps")
 	numberField("Ramp Lanes", "RampLanes", 1, 6, true, updatePoints)
 	numberField("Taper Length (per lane)", "TaperLength", 5, 2000)
 	numberField("Merge / Exit Lane Length (per lane)", "RampLaneLength", 0, 5000)
 	button("Apply Lengths To Selected Ramps", applyRampLengths)
 	note(
-		"To build a ramp, set Build (top of the panel) to Highway Ramp and follow the steps there. A ramp's points go in "
+		"To build a ramp, set Build (Build tab) to Highway Ramp and follow the steps there. A ramp's points go in "
 			.. "driving order: an exit's first point is beside the highway, an entrance's last. Beside the highway the "
 			.. "ramp's lanes open one at a time (an entrance's merge, outermost first): each widens over the Taper Length, "
 			.. "then runs alongside for the Merge / Exit Lane Length, so an exit takes (Taper + Lane Length) x Ramp Lanes of highway "
@@ -12221,6 +13304,7 @@ local function buildPanel()
 			.. "and lane width; rebuilding the highway rebuilds its ramps."
 	)
 
+	tabs.open("MeshParts")
 	table.insert(generatedSections, section("MeshParts"))
 	toggleField("Road Uses MeshPart", "RoadMesh")
 	textField("Road Mesh ID", "RoadMeshId", "rbxassetid://...")
@@ -12251,9 +13335,17 @@ local function buildPanel()
 		for _, f in generatedSections do
 			f.Visible = generated
 		end
-		-- while building a ramp its settings show at the top instead
-		rampSection.Visible = generated and buildKind ~= "Ramp"
+		-- the tabs only generated roads use
+		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Intersections", "Emergency", "Platform", "Ramps",
+			"MeshParts" } do
+			tabs.buttons[name].Visible = generated
+		end
+		if tabs.current and not tabs.buttons[tabs.current].Visible then
+			tabs.show("Road")
+		end
+		tabs.lay()
 	end
 	updateStyle()
+	tabs.show(plugin:GetSetting("RoadBuilder_PanelTab") or tabs.names[1])
 end
 buildPanel()
