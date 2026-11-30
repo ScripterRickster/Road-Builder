@@ -72,7 +72,8 @@
 	over one another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
 	can have its own left and right turn lanes (Intersections tab, Pick Approach): marked on its own lanes, or added
 	(the road widens before the stop line, the road that stops there and the one running through alike; at a T, the
-	road running through only on the side the other leaves from). A road crossing itself, or ending on its own side,
+	road running through only on the side the other leaves from, and where roads end on it from both sides at one spot,
+	on both, one set of turn lanes for each way along it there). A road crossing itself, or ending on its own side,
 	meets itself the same way (the pass that comes first carries on). Three or more roads crossing at one spot (the
 	narrower ones crossing one another inside the widest) make one intersection: the widest carries on and each of
 	the others stops at it, clear of the others, a curb return rounding the corner between neighbors; roads crossing
@@ -93,10 +94,13 @@
 
 	Roundabouts (Generated, part markings): set "Build" to Roundabout, press "Place Roundabouts" and click where each
 	one's center goes (or select a part and press "Build Roundabout At Selection"); the Roundabouts tab sets its size,
-	lanes, island (raised, with a curb and an optional apron, or flat) and yield lines. Its ring is a one-way loop,
-	traffic going round counterclockwise; roads crossing it or ending on it come in as entries (Auto Intersections),
-	each with curb returns, a yield line (dashed or shark teeth) and its crosswalk set back from the ring, the part of a
-	road inside the ring left out. Turn lanes work on the way in (added ones reach on past the crosswalk).
+	lanes, island (raised, with a curb and an optional apron, or flat) and yield lines, each field explained there, with
+	a line saying what they'll build. Size and ring width are automatic by default, and a roundabout placed where roads
+	meet (on an intersection, say) is made big enough for them all to come in with room for their corners. Its ring is
+	a one-way loop, traffic going round counterclockwise; roads crossing it or ending on it come in as entries (Auto
+	Intersections), each with curb returns, a yield line (dashed or shark teeth) and its crosswalk set back from the
+	ring, the part of a road inside the ring left out. Turn lanes work on the way in (added ones reach on past the
+	crosswalk).
 
 	Advanced Settings (the Advanced tab): the fine tuning behind every build - marking
 	thickness and lift, the height steps between overlapping pieces, how climbing bends are cut, barrier joints,
@@ -314,13 +318,14 @@ local DEFAULTS = {
 	TurnArrows = false,
 	TurnLength = 60,
 	TurnStyle = "Existing Lanes",
-	-- roundabouts (Build: Roundabout, see Ring): the ring's outer edge this far from its center, Ring Width wide with Ring
-	-- Lanes, Ring Sides pieces round (0: one per 15 degrees); its island Raised (a curb round its top in Island Material,
-	-- Island Height over the road) or Flat (none: the road all across), an apron (a ring Apron Width wide, a little
-	-- raised) round it; where roads come in, a yield line at the ring (Dashed, Shark Teeth or None) and the crosswalk
-	-- Crosswalk Setback back from it
-	RoundaboutRadius = 50,
-	RingWidth = 18,
+	-- roundabouts (Build: Roundabout, see Ring): the ring's outer edge this far from its center (0: its ring's width and 32
+	-- more; made bigger where the roads meeting it need room, see Ring.fit), Ring Width wide (0: 12 studs a lane and 6) with
+	-- Ring Lanes, Ring Sides pieces round (0: as many as keep it round); its island Raised (a curb round its top in Island
+	-- Material, Island Height over the road) or Flat (none: the road all across), an apron (a ring Apron Width wide, a
+	-- little raised) round it; where roads come in, a yield line at the ring (Dashed, Shark Teeth or None) and the
+	-- crosswalk Crosswalk Setback back from it
+	RoundaboutRadius = 0,
+	RingWidth = 0,
 	RingLanes = 1,
 	RingSides = 0,
 	IslandStyle = "Raised",
@@ -7141,13 +7146,30 @@ end
 
 -- (Roundabouts, continued: see Ring)
 
+-- A roundabout's ring width and outer radius with settings set: its Ring Width, or (0) 12 studs a lane and 6 more; its
+-- Radius, or (0) its ring's width and 32 more (an island about 60 studs across).
+function Ring.width(set: any): number
+	local w = tonumber(set.RingWidth) or 0
+	if w > 0 then
+		return math.max(w, 8)
+	end
+	return 6 + 12 * math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
+end
+function Ring.radius(set: any): number
+	local r = tonumber(set.RoundaboutRadius) or 0
+	if r > 0 then
+		return math.max(r, 10)
+	end
+	return Ring.width(set) + 32
+end
+
 -- How many pieces round a ring with settings set: its Ring Sides, or (0) as many as keep its outer edge within half a
 -- stud of round (24 at the default size; fewer on a small one, more on a big one); always even (an even polygon is
 -- symmetric, and its paving takes half the strips: see Ring.pave).
 function Ring.sides(set: any): number
 	local n = math.floor(tonumber(set.RingSides) or 0)
 	if n < 6 then
-		local radius = math.max(tonumber(set.RoundaboutRadius) or DEFAULTS.RoundaboutRadius, 5)
+		local radius = Ring.radius(set)
 		n = math.clamp(math.ceil(math.pi / math.acos(math.max(1 - 0.5 / radius, -1))), 12, 64)
 	end
 	n = math.min(n, 120)
@@ -7155,10 +7177,10 @@ function Ring.sides(set: any): number
 end
 
 -- A roundabout's waypoints round center (on the ground under it): its ring road's centerline, set's Ring Sides round
--- counterclockwise seen from above (the way its traffic goes), its pavement's outer edge Roundabout Radius out.
+-- counterclockwise seen from above (the way its traffic goes), its pavement's outer edge its radius out (Ring.radius).
 function Ring.points(center: any, set: any): { any }
-	local width = tonumber(set.RingWidth) or DEFAULTS.RingWidth
-	local rc = math.max((tonumber(set.RoundaboutRadius) or DEFAULTS.RoundaboutRadius) - width / 2, width / 2 + 3)
+	local width = Ring.width(set)
+	local rc = math.max(Ring.radius(set) - width / 2, width / 2 + 3)
 	local n = Ring.sides(set)
 	local pts = table.create(n)
 	for k = 0, n - 1 do
@@ -7168,15 +7190,110 @@ function Ring.points(center: any, set: any): { any }
 	return pts
 end
 
--- The settings a roundabout's ring road is built with, from set (the panel's): a one-way loop of Ring Lanes, Ring Width
--- wide, laid as its points are (no smoothing or simplifying), nothing along its inside (the island) and no median.
+-- The settings a roundabout's ring road is built with, from set (the panel's): a one-way loop of Ring Lanes, its ring
+-- width wide (Ring.width), laid as its points are (no smoothing or simplifying), nothing along its inside (the island)
+-- and no median.
 function Ring.settings(set: any): any
 	local s = table.clone(set)
 	s.Style, s.Closed, s.TwoWay, s.Smooth, s.Simplify = "Generated", true, false, false, false
-	s.Width = tonumber(set.RingWidth) or DEFAULTS.RingWidth
+	s.Width = Ring.width(set)
 	s.LanesPerDirection = math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
 	s.LeftSidewalk, s.LeftBarrier, s.LeftShoulder, s.MedianType, s.MedianBarrier = false, false, false, "None", false
 	return s
+end
+
+-- The outer radius a roundabout with settings set needs, centered at center (on the ground under it), for the roads that
+-- would come in to it there (recs; ctxOf(id): their contexts, see roadContext): each where its centerline crosses that
+-- circle, level with it, taking up the arc of it between where its edges cross it. Its own radius (Ring.radius), or as
+-- much more as leaves room along its edge between each two neighbors for both their curb returns (Corner Radius each)
+-- and 4 studs more (none overlapping, and none as wide as the circle).
+function Ring.fit(center: any, set: any, recs: any, ctxOf: any): number
+	local own = Ring.radius(set)
+	local level = center.Y + (tonumber(set.HeightOffset) or DEFAULTS.HeightOffset)
+	local near: { any } = {}
+	for id, rec in recs do
+		if not rec.ramp and not rec.roundabout and #rec.points >= 2 then
+			local ctx = ctxOf(id)
+			if ctx and ctx.join and ctx.hp.project(center).dist < own + 600 then
+				table.insert(near, ctx)
+			end
+		end
+	end
+	-- (the arcs of the circle R out the roads take up, as angles round the center: { at, lo, hi, room }; nil if one's
+	-- edge misses it)
+	local function arms(R: number): { any }?
+		local out: { any } = {}
+		for _, ctx in near do
+			local h = ctx.W / 2
+			local segs = ctx.pd.segs
+			for i, sg in segs do
+				local a = Vector3.new(sg.a.X - center.X, 0, sg.a.Z - center.Z)
+				local d = Vector3.new(sg.b.X - sg.a.X, 0, sg.b.Z - sg.a.Z)
+				local len = d.Magnitude
+				if len > 1e-6 then
+					local u = d / len
+					local au = a:Dot(u)
+					local disc = au * au - (a:Dot(a) - R * R)
+					if disc >= 0 then
+						for _, t in { -au - math.sqrt(disc), -au + math.sqrt(disc) } do
+							local y = sg.a.Y + (sg.b.Y - sg.a.Y) * t / len
+							-- (on this piece: from its start up to the next one's)
+							if t >= 0 and (t < len or (i == #segs and t <= len)) and math.abs(y - level) <= ctx.reach + 1 then
+								local p = a + u * t
+								local n = Vector3.new(-u.Z, 0, u.X)
+								local at = math.atan2(p.Z, p.X)
+								local lo, hi = 0, 0
+								for _, side in { 1, -1 } do
+									local o = p + n * (side * h)
+									local ou = o:Dot(u)
+									local dd = ou * ou - (o:Dot(o) - R * R)
+									if dd < 0 then
+										return nil
+									end
+									local s1, s2 = -ou - math.sqrt(dd), -ou + math.sqrt(dd)
+									local q = o + u * (if math.abs(s1) < math.abs(s2) then s1 else s2)
+									local off = (math.atan2(q.Z, q.X) - at + math.pi) % (2 * math.pi) - math.pi
+									lo, hi = math.min(lo, off), math.max(hi, off)
+								end
+								table.insert(out, { at = at, lo = at + lo, hi = at + hi, room = ctx.corner.radius })
+							end
+						end
+					end
+				end
+			end
+		end
+		return out
+	end
+	local function fits(R: number): boolean
+		local list = arms(R)
+		if not list then
+			return false
+		end
+		table.sort(list, function(x: any, y: any): boolean
+			return x.at < y.at
+		end)
+		for k, x in list do
+			local y = list[k % #list + 1]
+			local gap = y.lo + (if k == #list then 2 * math.pi else 0) - x.hi
+			if #list >= 2 and gap * R < x.room + y.room + 4 then
+				return false
+			end
+		end
+		return true
+	end
+	-- (in 8-stud steps, then back to the least whole stud that fits)
+	local R = own
+	while R < own + 600 and not fits(R) do
+		R += 8
+	end
+	if R > own then
+		local least = math.max(R - 7, own)
+		while least < R and not fits(least) do
+			least += 1
+		end
+		R = least
+	end
+	return R
 end
 
 -- Where the marks lie on a road (settings set, its lanes laneW wide) coming in to a roundabout (rset: its ring's
@@ -9320,7 +9437,9 @@ local function junctionApproaches(j: any): { any }
 				for k = #arc, 1, -1 do
 					table.insert(poly, arc[k])
 				end
-				if back == 0 then
+				-- (by c only where that's short of where the return leaves the minor's edge: c further out, at an end moved
+				-- out clear of a curving edge, the mouth fills to it, see mouthOf, and going on out to c and back would fold)
+				if back == 0 and (c - x):Dot(dirM) < t - 1e-3 then
 					table.insert(poly, c)
 				end
 				corner.fill = triangulate(poly)
@@ -9792,35 +9911,42 @@ local function junctionApproaches(j: any): { any }
 	end
 	j.relay = relay
 	local out = lay(nil)
+	-- Laid out again with the major's bays (see majorBays; notes: on each way), where they meet it on the same sides as
+	-- without them (a bay with no corner at its end would end bare); else as without them.
+	local function withBays(bays: any, notes: any): { any }
+		j.majorBay, j.majorNote = {}, notes
+		if next(bays) then
+			local again = lay(bays)
+			local before, after = {}, {}
+			for _, ap in out do
+				before[ap.side] = true
+			end
+			for _, ap in again do
+				after[ap.side] = true
+			end
+			local same = true
+			for side in before do
+				same = same and after[side] == true
+			end
+			for side in after do
+				same = same and before[side] == true
+			end
+			if same then
+				j.majorBay = bays
+				return again
+			end
+		end
+		return out
+	end
+	-- (where roads stop at the major at one spot, their junctions overlapping, the bays are worked out from all their
+	-- approaches together, see roadJoins' adjust: plain = these without them)
+	j.plain, j.majorBays, j.withBays = out, majorBays, withBays
 	-- (none round a roundabout: its entries yield to it)
-	local bays: any, notes: any = {}, {}
-	if not J.roundabout then
-		bays, notes = majorBays(out)
+	if J.roundabout then
+		j.majorBay, j.majorNote = {}, {}
+		return out
 	end
-	j.majorBay, j.majorNote = {}, notes
-	if next(bays) then
-		local again = lay(bays)
-		-- (met on the same sides as before: a bay with no corner at its end would end bare)
-		local before, after = {}, {}
-		for _, ap in out do
-			before[ap.side] = true
-		end
-		for _, ap in again do
-			after[ap.side] = true
-		end
-		local same = true
-		for side in before do
-			same = same and after[side] == true
-		end
-		for side in after do
-			same = same and before[side] == true
-		end
-		if same then
-			j.majorBay = bays
-			return again
-		end
-	end
-	return out
+	return withBays(majorBays(out))
 end
 
 -- Road id's intersections with the other stored roads (recs; ctxOf(id) = context, or nil if it can't join), and with
@@ -9882,8 +10008,12 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		return turns
 	end
 	-- Whether a third road, wider than both, runs on across where junction j lies (level with it): the two each meet that
-	-- one there instead, one junction of three or more roads.
+	-- one there instead, one junction of three or more roads. (Never a road's entry to a roundabout: the ring cuts any
+	-- road crossing it, so none runs on across one, however wide.)
 	local function covered(j: any): boolean
+		if j.major.roundabout or j.minor.roundabout then
+			return false
+		end
 		local p = roadPoint(j.minor, j.s)
 		for zId, rz in recs do
 			if zId ~= j.minor.rec.id and zId ~= j.major.rec.id and not rz.ramp and #rz.points >= 2 then
@@ -10129,6 +10259,102 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				for _, ap in pairAps(majorId, otherId) do
 					if ap.major == J then
 						table.insert(list, ap)
+					end
+				end
+			end
+		end
+		-- Roads stopping at it at one spot (their junctions overlapping along it, as their legs merge in buildJoined: a
+		-- road ending on each side, say) share its turn lanes there: each way along it has one set, whichever of their
+		-- junctions' keys it's kept under (the first by key that has one; j.hubKeys lists them, for the panel), and its
+		-- bays are worked out from all their approaches together, so it widens on every side a road leaves from.
+		if not J.roundabout then
+			local spans, order = {}, {}
+			for _, ap in list do
+				local sp = spans[ap.j]
+				if not sp then
+					sp = { j = ap.j, lo = math.huge, hi = -math.huge, aps = {} }
+					spans[ap.j] = sp
+					table.insert(order, sp)
+				end
+				table.insert(sp.aps, ap)
+				for _, c in ap.corners do
+					local s = J.hp.project(c.tJ).s
+					if J.hp.closed then
+						s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
+					end
+					sp.lo, sp.hi = math.min(sp.lo, s), math.max(sp.hi, s)
+				end
+			end
+			table.sort(order, function(x: any, y: any): boolean
+				return x.lo < y.lo
+			end)
+			local hubs: { any } = {}
+			for _, sp in order do
+				local last = hubs[#hubs]
+				if last and sp.lo <= last.hi + 1 then
+					table.insert(last.members, sp)
+					last.hi = math.max(last.hi, sp.hi)
+				else
+					table.insert(hubs, { members = { sp }, hi = sp.hi })
+				end
+			end
+			for _, hub in hubs do
+				local members = hub.members
+				local usable = #members >= 2
+				for _, sp in members do
+					usable = usable and sp.j.keys ~= nil and sp.j.keys[majorId] ~= nil and sp.j.withBays ~= nil
+				end
+				if usable then
+					table.sort(members, function(x: any, y: any): boolean
+						return x.j.keys[majorId] < y.j.keys[majorId]
+					end)
+					local keys, turns = {}, {}
+					for _, sp in members do
+						table.insert(keys, sp.j.keys[majorId])
+					end
+					for _, dir in { 1, -1 } do
+						for _, sp in members do
+							local t = sp.j.turn and sp.j.turn[majorId] and sp.j.turn[majorId][dir]
+							if t and not turns[dir] then
+								turns[dir] = t
+							end
+						end
+					end
+					local all = {}
+					for _, sp in members do
+						sp.j.turn = sp.j.turn or {}
+						sp.j.turn[majorId] = { [1] = turns[1], [-1] = turns[-1] }
+						sp.j.hubKeys = keys
+						for _, ap in sp.j.plain do
+							table.insert(all, ap)
+						end
+					end
+					local bays, notes = members[1].j.majorBays(all)
+					-- (laid out again with them, or where any can't take them, all without them, so they all meet the same edge)
+					local again = {}
+					for _, sp in members do
+						again[sp] = sp.j.withBays(bays, notes)
+					end
+					for _, sp in members do
+						if next(bays) and not next(sp.j.majorBay) then
+							for _, other in members do
+								again[other] = other.j.withBays({}, notes)
+							end
+							break
+						end
+					end
+					for _, sp in members do
+						-- (in place: the lists that hold them keep them)
+						for _, old in sp.aps do
+							for _, new in again[sp] do
+								if new.dirIn == old.dirIn and new ~= old then
+									table.clear(old)
+									for k, v in new do
+										old[k] = v
+									end
+								end
+							end
+						end
 					end
 				end
 			end
@@ -13281,8 +13507,9 @@ local function buildPanel()
 	-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
 	-- each time they're read). ends (optional, a road) = the built roads' ends its first / last point was snapped onto
 	-- ({ start, finish } = { id, at }, see Connect.plan).
-	-- ring: a roundabout's (see Ring): points round it, built with the panel's settings as its ring needs them.
-	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: boolean?)
+	-- ring: a roundabout's (see Ring): points round it, built with the panel's settings as its ring needs them (or with
+	-- ring's, a table of them).
+	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?)
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
 		breathe()
@@ -13304,14 +13531,15 @@ local function buildPanel()
 			end
 		end
 		if ring then
-			using = Ring.settings(panel)
+			-- (as the panel has them, or ring: a table of them as Ring.settings gives, sized to fit, see buildRing)
+			using = if type(ring) == "table" then ring else Ring.settings(panel)
 		end
 		local model = rebuild and rebuild.model
 		if rebuild and not (model and model.Parent) and recs[id] then
 			-- (undone since: the road back in its place under that id is the one replaced)
 			model = recs[id].model
 		end
-		local target: any = { id = id, points = points, settings = using, model = model, roundabout = ring or nil }
+		local target: any = { id = id, points = points, settings = using, model = model, roundabout = if ring then true else nil }
 		if model and model.Parent then
 			-- (still joined end to end where it was, with its turn lanes)
 			local stored = readRoad(model)
@@ -13375,7 +13603,7 @@ local function buildPanel()
 		local main = built[1]
 		lastBuild = {
 			id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings, panel = panel,
-			roundabout = ring,
+			roundabout = if ring then true else nil,
 		}
 		Selection:Set({ main.model })
 		local st: any = main.stats
@@ -13819,6 +14047,23 @@ local function buildPanel()
 			setStatus(msg)
 		end
 
+		-- Builds a roundabout centered at center (on the ground under it) with the panel's settings, made as big as the
+		-- roads that would come in to it there need (see Ring.fit), or (rebuild: lastBuild) rebuilds that one so; the
+		-- status says when that's bigger than its settings alone make it.
+		local function buildRing(center: any, rebuild: any?)
+			local recs = storedRoads()
+			Connect.resolve(recs)
+			local set = Ring.settings(settingsSnapshot())
+			local own = Ring.radius(set)
+			local radius = Ring.fit(center, set, recs, contextsFor(recs))
+			set.RoundaboutRadius = radius
+			build(Ring.points(center, set), rebuild, nil, nil, recs, nil, set)
+			if radius > own + 0.5 then
+				statusLabel.Text ..= string.format(" Made bigger than its settings make it (its outer edge %d studs from the "
+					.. "center, not %d) so the roads meeting it there fit.", math.round(radius), math.round(own))
+			end
+		end
+
 		-- Builds a roundabout centered where the viewport was clicked (on a road: at that road's level, under its surface by
 		-- its Height Offset, as its waypoints lie).
 		local function placeRoundabout(hit: any)
@@ -13828,7 +14073,7 @@ local function buildPanel()
 				local rec = readRoad(model)
 				center -= Vector3.new(0, tonumber(rec and rec.settings.HeightOffset) or S.HeightOffset, 0)
 			end
-			build(Ring.points(center, Ring.settings(settingsSnapshot())), nil, nil, nil, nil, nil, true)
+			buildRing(center)
 		end
 
 		mouse.Button1Down:Connect(function()
@@ -14019,7 +14264,7 @@ local function buildPanel()
 					local center = if sel:IsA("BasePart")
 						then sel.Position - Vector3.new(0, sel.Size.Y / 2, 0)
 						else sel:GetPivot().Position
-					build(Ring.points(center, Ring.settings(settingsSnapshot())), nil, nil, nil, nil, nil, true)
+					buildRing(center)
 					return
 				end
 				build(selectedPoints(), nil, kindParams())
@@ -14099,7 +14344,7 @@ local function buildPanel()
 				if lastBuild.roundabout then
 					-- (round its center, where it now is, as the panel has it)
 					local center = Ring.shape({ points = points }).center
-					build(Ring.points(center, Ring.settings(settingsSnapshot())), lastBuild, nil, nil, nil, nil, true)
+					buildRing(center, lastBuild)
 				elseif lastBuild.ramp then
 					local params = currentRampParams()
 					params.start, params.finish = lastBuild.ramp.start, lastBuild.ramp.finish
@@ -14496,8 +14741,26 @@ local function buildPanel()
 				error("No intersection ahead on that road near there: click the road just before one.", 0)
 			end
 			local key = jKey .. (if best.dir > 0 then "+" else "-")
-			-- its turn lanes, to change (one with none yet keeps the fields as they are, for Apply to give it)
+			-- its turn lanes, to change (one with none yet keeps the fields as they are, for Apply to give it); where roads
+			-- stop at this one at one spot, the way along it there has one set, kept under any of their junctions' keys (the
+			-- first by key that has one: see roadJoins' adjust), the others cleared when they're set
 			local turn = recs[id].turns and recs[id].turns[key]
+			local others = {}
+			local hubKeys = if best.as == best.ap.major then best.ap.j.hubKeys else nil
+			if hubKeys then
+				local sign = if best.dir > 0 then "+" else "-"
+				local used = nil
+				for _, k in hubKeys do
+					local t = recs[id].turns and recs[id].turns[k .. sign]
+					if type(t) == "table" and not used then
+						used = t
+					end
+					if k .. sign ~= key then
+						table.insert(others, k .. sign)
+					end
+				end
+				turn = used
+			end
 			if type(turn) == "table" then
 				S.TurnLeft, S.TurnRight = tonumber(turn.left) or 0, tonumber(turn.right) or 0
 				S.TurnArrows, S.TurnLength = turn.arrows == true, tonumber(turn.length) or DEFAULTS.TurnLength
@@ -14509,7 +14772,7 @@ local function buildPanel()
 				end
 				save()
 			end
-			picked = { id = id, key = key, model = recs[id].model }
+			picked = { id = id, key = key, model = recs[id].model, others = others }
 			Selection:Set({ recs[id].model })
 			setStatus(if type(turn) == "table"
 				then "Picked the way into that intersection along the selected road: its turn lanes are below. Change them and "
@@ -14536,6 +14799,9 @@ local function buildPanel()
 					error("That road's data is gone: pick the approach again.", 0)
 				end
 				local turns = table.clone(rec.turns or {})
+				for _, k in picked.others or {} do
+					turns[k] = nil
+				end
 				if S.TurnLeft + S.TurnRight > 0 then
 					turns[picked.key] = {
 						left = S.TurnLeft, right = S.TurnRight, arrows = S.TurnArrows, length = S.TurnLength, style = S.TurnStyle,
@@ -14622,7 +14888,8 @@ local function buildPanel()
 				.. "back over a taper of Lane Merge Taper studs per stud before that, following the road round its bends. "
 				.. "Either road can have them, where both roads are level and the road runs on level, without sharp bends, "
 				.. "for their length and taper (shortened to fit where it doesn't); on a road running through, only on a side "
-				.. "another road leaves from. Elsewhere its own lanes turn. On a curve they take a few more parts (a wedge "
+				.. "another road leaves from (where roads end on it from both sides at one spot, both: its turn lanes there "
+				.. "cover them all). Elsewhere its own lanes turn. On a curve they take a few more parts (a wedge "
 				.. "each side at every bend they pass). Turn Arrows: an arrow in each turning lane (4 parts each)."
 		)
 	end
@@ -14698,38 +14965,81 @@ local function buildPanel()
 
 	tabs.open("Roundabouts")
 	section("Roundabouts")
-	numberField("Radius (outer edge)", "RoundaboutRadius", 10, 1000)
-	numberField("Ring Width", "RingWidth", 8, 120)
-	numberField("Ring Lanes", "RingLanes", 1, 6, true)
-	numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true)
-	choiceField("Island", "IslandStyle", { "Raised", "Flat" })
-	numberField("Island Height", "IslandHeight", 0.05, 20)
-	numberField("Island Curb Width", "IslandCurbWidth", 0, 20)
-	materialField("Island Material", "IslandMaterial", MATERIALS)
-	colorField("Island Color", "IslandColor")
-	numberField("Apron Width (0 = none)", "ApronWidth", 0, 60)
-	materialField("Apron Material", "ApronMaterial", MATERIALS)
-	colorField("Apron Color", "ApronColor")
-	choiceField("Yield Lines", "YieldLines", { "Dashed", "Shark Teeth", "None" })
-	numberField("Crosswalk Setback", "CrosswalkSetback", 0, 200)
-	note(
-		"To build one, set Build (Build tab) to Roundabout, press Place Roundabouts and click where each one's center "
-			.. "goes (on the ground, or on a road: it sits at that road's level), or select a part and press Build "
-			.. "Roundabout At Selection. Traffic goes round it counterclockwise (keeping right). The ring is a one-way road "
-			.. "Ring Width wide with Ring Lanes, its outer edge Radius from the center, with the road's other settings on "
-			.. "its outside (edge line, barrier, sidewalk, emergency lane, platform); the inside edge line is in the Center "
-			.. "Color. Ring Sides: pieces round it, always even (0: as many as keep it within half a stud of round, 24 at "
-			.. "the default size); more look rounder and cost a few parts each. Island: Raised stands Island Height over "
-			.. "the road, a curb round its top (Island Curb Width, Curb Material), an apron round that (Apron Width, a "
-			.. "little raised: for long vehicles); Flat leaves the road all across. The ring's pavement is one slab, about "
-			.. "1.5 parts per side, and the island 1 to 3 cylinders. Roads crossing it or ending on it (Auto Intersections) "
-			.. "come in as entries: each stops at its edge with a curb return each side, a yield line across the lanes "
-			.. "coming in (Yield Lines: dashed bars, or shark teeth pointing at the traffic) and the crosswalk Crosswalk "
-			.. "Setback back from it; a road crossing its middle loses the part inside. A road's turn lanes work on its "
-			.. "way in: added ones reach on past the crosswalk, and the arrows go behind it where they wouldn't fit in "
-			.. "front. These settings are kept with each roundabout; Rebuild Last Road rebuilds the last one with the "
-			.. "panel's."
-	)
+	do
+		note(
+			"To build one: on the Build tab set Build to Roundabout, press Place Roundabouts and click where its center goes "
+				.. "(on the ground, or right where roads cross to turn that intersection into a roundabout), or select a part "
+				.. "and press Build Roundabout At Selection. Traffic goes round it counterclockwise."
+		)
+		-- (what the settings below make, kept up to date as they change)
+		local summary = note("")
+		local function describe()
+			local set = Ring.settings(settingsSnapshot())
+			local width, n = Ring.width(set), Ring.sides(set)
+			local rc = math.max(Ring.radius(set) - width / 2, width / 2 + 3)
+			local radius = rc + width / 2
+			local island = rc * math.cos(math.pi / n) - width / 2
+			local laneW = withSettings(set, function(): number
+				return laneLayout(nil).laneW
+			end)
+			local lanes = set.LanesPerDirection
+			local text = string.format(
+				"With these settings: a ring road %g studs wide (%d lane%s, %.1f studs each) going round, its outer edge %g studs "
+					.. "from the center (%g across)",
+				math.round(width * 10) / 10, lanes, if lanes == 1 then "" else "s", laneW, math.round(radius * 10) / 10,
+				math.round(radius * 20) / 10
+			)
+			if S.IslandStyle == "Flat" then
+				text ..= ", paved all across (no island)."
+			else
+				text ..= string.format(", round an island %d studs across.", math.max(math.round(2 * island), 0))
+				if island < 8 then
+					text ..= " That island is very small: raise the Outer Radius or lower the Ring Width (or set them to 0)."
+				end
+			end
+			text ..= " Placed where roads meet, it's made bigger if they need more room."
+			summary.Text = text
+		end
+		header("Size")
+		numberField("Outer Radius (0 = auto)", "RoundaboutRadius", 0, 1000, false, describe)
+		note("From the center to the ring's outer edge. Auto: room for its lanes round an island about 60 studs across.")
+		numberField("Ring Lanes", "RingLanes", 1, 6, true, describe)
+		note("How many lanes go round it.")
+		numberField("Ring Width (0 = auto)", "RingWidth", 0, 120, false, describe)
+		note("The road going round, all its lanes together. Auto: 12 studs a lane, plus 6. A wider ring leaves less island.")
+		numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true, describe)
+		note("Straight pieces round it, about 1.5 parts each: more look rounder. Auto: enough to look round at its size.")
+		header("Island")
+		choiceField("Island", "IslandStyle", { "Raised", "Flat" }, describe)
+		note("Raised: an island in the middle, standing over the road with a curb round it. Flat: none, the road paved all "
+			.. "across (a mini roundabout).")
+		numberField("Island Height", "IslandHeight", 0.05, 20)
+		note("How far a raised island stands above the road.")
+		numberField("Island Curb Width", "IslandCurbWidth", 0, 20)
+		note("The curb round the island's edge, in the Curb Material and Color (Sidewalks tab). 0 = none.")
+		materialField("Island Material", "IslandMaterial", MATERIALS)
+		colorField("Island Color", "IslandColor")
+		note("The island's top (grass by default).")
+		numberField("Apron Width (0 = none)", "ApronWidth", 0, 60)
+		note("A ring round the island, just above the road, that long vehicles can drive over: this wide, in the Apron "
+			.. "Material and Color below.")
+		materialField("Apron Material", "ApronMaterial", MATERIALS)
+		colorField("Apron Color", "ApronColor")
+		header("Where Roads Come In")
+		choiceField("Yield Lines", "YieldLines", { "Dashed", "Shark Teeth", "None" })
+		note("Marked across each road's lanes coming in, at the ring's edge: dashed bars, or shark teeth (triangles pointing "
+			.. "at the traffic).")
+		numberField("Crosswalk Setback", "CrosswalkSetback", 0, 200)
+		note("How far back from the ring each road's crosswalk is (roads get one as set by Crosswalks, Intersections tab).")
+		note(
+			"Roads crossing a roundabout or ending on it join it (Auto Intersections on): each stops at its edge with a curb "
+				.. "return each side, and a road crossing its middle loses the part inside. Its ring also takes the other "
+				.. "tabs' right-side settings for its outside edge (edge line, barrier, sidewalk, emergency lane) and the "
+				.. "platform. A road's turn lanes work on its way in. These settings are kept with each roundabout; Rebuild "
+				.. "Last Road rebuilds the last one with the panel's."
+		)
+		describe()
+	end
 
 	tabs.open("MeshParts")
 	table.insert(generatedSections, section("MeshParts"))
