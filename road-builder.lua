@@ -78,7 +78,9 @@
 	narrower ones crossing one another inside the widest) make one intersection: the widest carries on and each of
 	the others stops at it, clear of the others, a curb return rounding the corner between neighbors; roads crossing
 	one another just outside it are separate intersections too close together (a short piece of road between them
-	is left out, and the status says so).
+	is left out, and the status says so). Short roads meet the same way: curb returns get smaller where a road ends
+	close by, a stub too short for the straight run in is laid straight all the same, and one too short for a crosswalk
+	or stop line goes without; added turn lanes take as much of a short road as they can.
 
 	Highway ramps (Generated, part markings): build the highway, set "Build" to Highway Ramp and press "Place Ramp
 	Points". For an exit, click the highway near its edge where the ramp leaves it (the point snaps beside the edge),
@@ -9448,6 +9450,44 @@ local function junctionApproaches(j: any): { any }
 		end
 		return corners
 	end
+	-- Approach a's curb returns no bigger than fit where either road ends close by: each leaving the minor's edge short of
+	-- that road's end behind the junction, and the major's edge short of that road's own ends (a.radius, see
+	-- approachCorners; a stub of the minor shorter than the straight run its end would want is laid straight, see
+	-- stretchPath).
+	local function fitCorners(a: any)
+		local mm, JJ = a.minor, a.major
+		local mEnd = if mm.hp.closed then nil else roadPoint(mm, if a.dirIn > 0 then 0 else mm.hp.total)
+		local segsJ = JJ.pd.segs
+		local first, last = segsJ[1], segsJ[#segsJ]
+		-- (a stretch standing in for a road where it meets itself runs on past its ends: see roadJoins)
+		local openJ = not JJ.hp.closed and JJ.off == nil
+		for _ = 1, 3 do
+			local shrunk = false
+			for _, c in a.corners do
+				if c.t > 0.05 and not c.between then
+					local over = 0
+					if mEnd then
+						over = math.max(over, (flat(mEnd) - flat(c.tM)):Dot(a.dIn) + 0.25)
+					end
+					if openJ then
+						local q = flat(c.tJ)
+						over = math.max(over, (flat(first.a) - q):Dot(flatUnit(first.d)) + 0.25,
+							(q - flat(last.b)):Dot(flatUnit(last.d)) + 0.25)
+					end
+					if over > 1e-3 then
+						local radius = (a.radius and a.radius[c.sgn]) or mm.corner.radius
+						a.radius = a.radius or {}
+						a.radius[c.sgn] = radius * math.clamp((c.t - over) / c.t, 0.02, 1)
+						shrunk = true
+					end
+				end
+			end
+			if not shrunk then
+				return
+			end
+			a.corners = approachCorners(a)
+		end
+	end
 	-- Between approach ap's end and the major's edge, where that curves away from it: each piece of the edge with the end
 	-- beside it (along dIn). Where its end stops short of the edge at a road stopping beside it (corner.between, see
 	-- relay): everything from its end to the edge, as far along it as the foot of their meeting point. Plan triangles.
@@ -9512,9 +9552,10 @@ local function junctionApproaches(j: any): { any }
 	-- (laid by this one where `own`; other = that road, walk = whether it has a sidewalk on that side: corner.between), and
 	-- its mouth fills from the major's edge (Q, the foot of M on it, parts it from the other's) up to its end.
 	local function relay(ap: any, plan: any)
-		ap.radius = {}
+		-- (no bigger than already made to fit, see fitCorners)
+		ap.radius = ap.radius or {}
 		for sgn, pl in plan do
-			ap.radius[sgn] = pl.radius
+			ap.radius[sgn] = math.min(ap.radius[sgn] or math.huge, pl.radius)
 		end
 		local at, meets = {}, false
 		for _, c in ap.corners do
@@ -9537,6 +9578,7 @@ local function junctionApproaches(j: any): { any }
 			end
 		end
 		ap.corners = approachCorners(ap)
+		fitCorners(ap)
 		for k, c in ap.corners do
 			local pl = plan[c.sgn]
 			if pl and pl.M then
@@ -9616,7 +9658,15 @@ local function junctionApproaches(j: any): { any }
 		local function num(key: string): number
 			return tonumber(set[key]) or DEFAULTS[key]
 		end
-		local zone = num("CrosswalkWidth") + num("StopLineGap") + num("StopLineWidth") + 1
+		-- (the marks across its legs as buildJoined lays them: a crosswalk where it or a road stopping at it has a sidewalk,
+		-- or as its Crosswalks have it; stop lines only with All Approaches)
+		local mode = set.Crosswalks or DEFAULTS.Crosswalks
+		local walks = mode == "Always" or (mode ~= "Never" and (J.sidewalk[1] or J.sidewalk[-1]) == true)
+		for _, ap in aps do
+			walks = walks or (mode ~= "Never" and (ap.minor.sidewalk[1] or ap.minor.sidewalk[-1]) == true)
+		end
+		local stops = (set.StopLines or DEFAULTS.StopLines) == "All Approaches"
+		local zone = (if walks then num("CrosswalkWidth") else 0) + (if stops then num("StopLineGap") + num("StopLineWidth") else 0) + 1
 		for _, dir in { 1, -1 } do
 			local turn = turns[dir]
 			if turn and turn.added and not (set.TwoWay == false and dir < 0) then
@@ -9631,10 +9681,10 @@ local function junctionApproaches(j: any): { any }
 				if most > 0.05 then
 					local ratio = math.max(num("MergeTaper"), 2)
 					local length = turn.length
-					-- (from the middle of the junction past its corners on the way in, then the marks, the bays and their
-					-- taper, with room for their ends to settle)
+					-- (from the middle of the junction past its corners on the way in (further back on a widened side, by
+					-- about as much as it widens), then the marks, the bays and their taper)
 					local into = if dir > 0 then mid - lo else hi - mid
-					local wanted = zone + length + ratio * most + 2 * most + 2
+					local wanted = zone + length + ratio * most + most + 2
 					local limit = if J.hp.closed then into + wanted elseif dir > 0 then mid - 0.5 else J.hp.total - 0.5 - mid
 					local d = 0
 					while d < math.min(into + wanted, limit) - 1e-6 do
@@ -9649,10 +9699,12 @@ local function junctionApproaches(j: any): { any }
 					if run >= wanted - 1e-3 then
 						bays[dir] = { w = w, length = length, ratio = ratio }
 					else
-						local spare = run - (zone + 2 * most + 2)
+						local spare = run - (zone + most + 2)
 						local r2 = math.clamp((spare - length) / most, 1, ratio)
 						local l2 = math.min(length, spare - r2 * most)
-						note.run, note.wanted, note.least = math.max(run, 0), wanted, zone + 3 * most + 10
+						note.run, note.wanted, note.least = math.max(run, 0), wanted, zone + 2 * most + 10
+						-- (as far as the road goes, rather than up to a sharp bend or a climb)
+						note.toEnd = not J.hp.closed and d >= limit - 1
 						if l2 >= 8 then
 							bays[dir] = { w = w, length = l2, ratio = r2 }
 							note.short = true
@@ -9690,7 +9742,13 @@ local function junctionApproaches(j: any): { any }
 				local along = flatUnit(J.pd.segs[pr.seg].d)
 				local dIn = flatUnit(sg.d) * dirIn
 				local sinA = math.abs(dIn:Cross(along).Y)
-				local roomy = J.hp.closed or (pr.s > m.W and J.hp.total - pr.s > m.W)
+				-- (room for it on the major: running on past the minor's mouth both sides, or as far as the minor is wide;
+				-- its curb returns made to fit, see fitCorners)
+				local mouthHalf = m.W / 2 / math.max(sinA, MIN_JOIN_SIN)
+				local function clear(d: number): boolean
+					return d > math.min(m.W, mouthHalf + 0.5)
+				end
+				local roomy = J.hp.closed or (clear(pr.s) and clear(J.hp.total - pr.s))
 				if sinA >= MIN_JOIN_SIN and roomy then
 					local ap: any = {
 						j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut,
@@ -9762,6 +9820,7 @@ local function junctionApproaches(j: any): { any }
 						ap.edge = edgeNear(side, pr.s, widest / MIN_JOIN_SIN + CURB_CAP * m.corner.radius * 2 + 12)
 						settle()
 						ap.corners = approachCorners(ap)
+						fitCorners(ap)
 						-- The minor road runs straight into the junction over its last ap.room (see stretchPath): back past the
 						-- corner furthest along it (at a slant, its edge meets the major's a way back) and that corner's curb
 						-- return. The run lies along the chord from where it leaves the road's own curve, so the corners are
@@ -9776,15 +9835,20 @@ local function junctionApproaches(j: any): { any }
 							if ap.bay then
 								-- (the bay and its taper on the straight run in too, past the junction's marks, see buildJoined:
 								-- bayNeed; or round the road's own bends, ap.bayFollow, the run straight just past the marks)
-								local marks = (tonumber(m.rec.settings.CrosswalkWidth) or DEFAULTS.CrosswalkWidth)
-									+ (tonumber(m.rec.settings.StopLineGap) or DEFAULTS.StopLineGap)
-									+ (tonumber(m.rec.settings.StopLineWidth) or DEFAULTS.StopLineWidth) + 1
+								local mset: any = m.rec.settings
+								local mode = mset.Crosswalks or DEFAULTS.Crosswalks
+								local walks = mode == "Always" or (mode ~= "Never"
+									and (m.sidewalk[1] or m.sidewalk[-1] or J.sidewalk[1] or J.sidewalk[-1]) == true)
+								local stops = (mset.StopLines or DEFAULTS.StopLines) ~= "None"
+								local marks = (if walks then tonumber(mset.CrosswalkWidth) or DEFAULTS.CrosswalkWidth else 0)
+									+ (if stops
+										then (tonumber(mset.StopLineGap) or DEFAULTS.StopLineGap)
+											+ (tonumber(mset.StopLineWidth) or DEFAULTS.StopLineWidth)
+										else 0)
+									+ 1
 								if J.roundabout then
 									-- (into a roundabout: its yield line, the bays at full width on past its crosswalk and turn
 									-- arrows, see Ring.entryMarks: ap.bayFloor, the length they need for that)
-									local mode = m.rec.settings.Crosswalks or DEFAULTS.Crosswalks
-									local walks = mode == "Always" or (mode ~= "Never"
-										and (m.sidewalk[1] or m.sidewalk[-1] or J.sidewalk[1] or J.sidewalk[-1]) == true)
 									local em = Ring.entryMarks(m.rec.settings, J.rec.settings, m.layout.laneW, walks, ap.bayArrows, cot)
 									marks = em.zone + 1
 									ap.bayFloor = em.reach + 1 - em.zone
@@ -9805,6 +9869,7 @@ local function junctionApproaches(j: any): { any }
 							ap.dIn, ap.sinA = chord, math.abs(chord:Cross(ap.along).Y)
 							settle()
 							ap.corners = approachCorners(ap)
+							fitCorners(ap)
 						end
 					end
 					-- (how far back from the junction, up to `most`, the road runs level without bending sharply)
@@ -9892,7 +9957,7 @@ local function junctionApproaches(j: any): { any }
 								ap.bayLength, ap.bayRatio, ap.taper = length, ratio, ratio * most
 								layOut()
 							end
-							local note = { run = run, wanted = wanted, least = fixed + least + most }
+							local note = { run = run, wanted = wanted, least = fixed + least + most, toEnd = not m.hp.closed and run >= limit - 1 }
 							if length < least or not bayFits() then
 								ap.bay, ap.taper, ap.bayLength, ap.bayRatio, ap.bayFollow = nil, nil, nil, nil, nil
 								layOut()
@@ -10010,6 +10075,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	-- Whether a third road, wider than both, runs on across where junction j lies (level with it): the two each meet that
 	-- one there instead, one junction of three or more roads. (Never a road's entry to a roundabout: the ring cuts any
 	-- road crossing it, so none runs on across one, however wide.)
+	local pairAps: (string, string) -> { any }
 	local function covered(j: any): boolean
 		if j.major.roundabout or j.minor.roundabout then
 			return false
@@ -10029,11 +10095,22 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 						end
 					elseif z and z.join and wider(z, j.major) and wider(z, j.minor) then
 						local pr = z.hp.project(p)
-						local through = z.hp.closed or (pr.s > z.W and z.hp.total - pr.s > z.W)
-						if through and math.abs(pr.lateral) <= z.W / 2 + 1 and pr.foot
-							and math.abs(pr.foot.Y - p.Y) <= math.max(z.reach, j.major.reach)
-						then
-							return true
+						if math.abs(pr.lateral) <= z.W / 2 + 1 and pr.foot and math.abs(pr.foot.Y - p.Y) <= math.max(z.reach, j.major.reach) then
+							-- (it runs on across there by its own width, or (a short road) each of the two meets it there,
+							-- as their junctions with it are laid out)
+							local function meets(x: any): boolean
+								for _, ap in pairAps(zId, x.rec.id) do
+									if ap.major == z and ap.minor == x
+										and Vector3.new(ap.e.X - p.X, 0, ap.e.Z - p.Z).Magnitude <= (z.W + x.W) / MIN_JOIN_SIN
+									then
+										return true
+									end
+								end
+								return false
+							end
+							if z.hp.closed or (pr.s > z.W and z.hp.total - pr.s > z.W) or (meets(j.minor) and meets(j.major)) then
+								return true
+							end
 						end
 					end
 				end
@@ -10042,7 +10119,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		return false
 	end
 	-- The approaches of roads aId and bId's junctions, worked out once.
-	local function pairAps(aId: string, bId: string): { any }
+	function pairAps(aId: string, bId: string): { any }
 		local key = if aId < bId then aId .. "|" .. bId else bId .. "|" .. aId
 		local aps = cache[key]
 		if aps ~= nil then
@@ -10359,6 +10436,10 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				end
 			end
 		end
+		-- (the curb return at an approach's corner sgn: as set, or as made to fit, see junctionApproaches' fitCorners)
+		local function radiusOf(ap: any, sgn: number): number
+			return (ap.radius and ap.radius[sgn]) or ap.minor.corner.radius
+		end
 		for _, side in { 1, -1 } do
 			local row = {}
 			for _, ap in list do
@@ -10389,7 +10470,15 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 							local pr = J.hp.project(M)
 							local p, sg = roadPoint(J, pr.s)
 							local foot = Vector3.new(p.X, 0, p.Z) + flatUnit(sg.r) * (side * J.W / 2)
-							local radius = math.min(P.minor.corner.radius, Q.minor.corner.radius)
+							local radius = math.min(radiusOf(P, 1), radiusOf(Q, -1))
+							-- (no bigger than leaves each before its own end behind it, where that's close: see fitCorners)
+							for _, X in { P, Q } do
+								if not X.minor.hp.closed then
+									local endPt = roadPoint(X.minor, if X.dirIn > 0 then 0 else X.minor.hp.total)
+									local room = Vector3.new(endPt.X - M.X, 0, endPt.Z - M.Z):Dot(-X.dIn) - 0.25
+									radius = math.min(radius, math.max(room, 0.05) * math.tan(beta / 2))
+								end
+							end
 							local segments = math.min(P.minor.corner.segments, Q.minor.corner.segments)
 							plans[P][1] = {
 								M = M, out = outQ, Q = foot, radius = radius, segments = segments, own = true, other = Q.minor,
@@ -10405,8 +10494,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 							local need = (sP - xP) + (xQ - sQ)
 							if need > 1e-3 then
 								local f = math.clamp((xQ - xP - 0.1) / need, 0.02, 1)
-								plans[P][1] = plans[P][1] or { radius = P.minor.corner.radius * f }
-								plans[Q][-1] = plans[Q][-1] or { radius = Q.minor.corner.radius * f }
+								plans[P][1] = plans[P][1] or { radius = radiusOf(P, 1) * f }
+								plans[Q][-1] = plans[Q][-1] or { radius = radiusOf(Q, -1) * f }
 							end
 						end
 						P.neighbors, Q.neighbors = P.neighbors or {}, Q.neighbors or {}
@@ -10565,6 +10654,13 @@ local function stretchPath(ctx: any, st: any): ({ any }?, { any })
 		local needA, needB = math.min(least(st.start), roomA), math.min(least(st.finish), roomB)
 		local length = st.s1 - st.s0
 		if length < needA + needB then
+			-- (a stub out to the road's own end, shorter than its junction end would have: one straight piece, its curb
+			-- returns made to fit it, see junctionApproaches)
+			local ap = if st.start and not st.finish then st.start elseif st.finish and not st.start then st.finish else nil
+			if ap and not ctx.hp.closed and length > 0.5 then
+				local far = roadPoint(ctx, if st.start then st.s1 else st.s0)
+				return if st.start then { ap.e, far } else { far, ap.e }, {}
+			end
 			return nil, {}
 		end
 		local f = (length - needA - needB) / math.max(roomA - needA + roomB - needB, 1e-6)
@@ -11286,6 +11382,19 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local skew = if math.abs(across) > 0.05 then ap.along:Dot(flatUnit(sgE.d)) / across else 0
 					local base = (if dir > 0 then hp2.total else 0) - dir
 					local cw, stop = wantCrosswalk(ap.major), S.StopLines ~= "None"
+					-- (on a stub too short for them, no stop line, then no crosswalk, rather than marks past its end; a stretch
+					-- with a junction at its other end too shares itself between the two)
+					local avail = (if (if dir > 0 then st.start else st.finish) then hp2.total / 2 else hp2.total) - 1
+					local function reaches(c: boolean, s: boolean): number
+						return (if c then cwDepth else 0) + (if s then stopDepth else 0) + math.abs(skew) * ctx.W / 2
+							+ reachPast(skew, c, s)
+					end
+					if stop and reaches(cw, stop) > avail then
+						stop = false
+					end
+					if cw and reaches(cw, stop) > avail then
+						cw = false
+					end
 					local zone = (if cw then cwDepth else 0) + (if stop then stopDepth else 0)
 					-- (coming in to a roundabout, see Ring: a yield line just in from its edge, the ring's Yield Lines, and
 					-- the crosswalk its Crosswalk Setback back from that, square across the road, the lines broken by both)
@@ -14816,7 +14925,15 @@ local function buildPanel()
 						S.TurnRight, string.lower(S.TurnStyle), S.TurnLength)
 					else "Turn lanes removed from that approach."
 				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
-					-- (how the added lanes came out: see junctionApproaches)
+					-- (how the added lanes came out: see junctionApproaches; note.run: how far the road runs before the
+					-- intersection as they need it, note.toEnd: that's as far as it goes)
+					local function before(note: any): string
+						return if note.toEnd
+							then string.format("the road only runs %.0f studs before the intersection (that's as far as it goes)",
+								note.run)
+							else string.format("there are only %.0f studs of level road (without sharp bends) before the "
+								.. "intersection", note.run)
+					end
 					local recs = storedRoads()
 					Connect.resolve(recs)
 					local ctxOf: any = contextsFor(recs)
@@ -14841,18 +14958,17 @@ local function buildPanel()
 						local note = through.note
 						if through.bay then
 							if note.short then
-								msg ..= string.format(" Shortened to fit the %.0f studs of level road (without sharp bends) before "
-									.. "the intersection: %.0f studs long, tapering over %.1f studs per stud wider.", note.run,
-									through.bay.length, through.bay.ratio)
+								msg ..= string.format(" Shortened to fit: %s, so they're %.0f studs long (not %g), tapering over "
+									.. "%.1f studs per stud wider.%s", before(note), through.bay.length, S.TurnLength, through.bay.ratio,
+									if note.toEnd then " Lengthen the road there for longer ones." else "")
 							end
 							if note.noRoad then
 								msg ..= " Only on the side a road leaves from: there's no road on the other side to turn into."
 							end
 						elseif note.run then
-							msg ..= string.format(" No room to add lanes: there are only %.0f studs of level road (without sharp "
-								.. "bends) before the intersection, and even shortened as far as they go they need %.0f (%.0f at full "
-								.. "length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.", note.run,
-								note.least, note.wanted)
+							msg ..= string.format(" No room to add lanes: %s, and even shortened as far as they go they need %.0f "
+								.. "(%.0f at full length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.",
+								before(note), note.least, note.wanted)
 						elseif note.noRoad then
 							msg ..= " No lanes added: there's no road on that side to turn into, so its own lanes turn there."
 						else
@@ -14864,15 +14980,14 @@ local function buildPanel()
 					elseif not found.bay then
 						local note = found.bayNote
 						msg ..= if note and note.run < note.least
-							then string.format(" No room to add lanes: there are only %.0f studs of level road (without sharp "
-								.. "bends) before the intersection, and even shortened as far as they go they need %.0f (%.0f at full "
-								.. "length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.", note.run,
-								note.least, note.wanted)
+							then string.format(" No room to add lanes: %s, and even shortened as far as they go they need %.0f "
+								.. "(%.0f at full length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.",
+								before(note), note.least, note.wanted)
 							else " No lanes added: both roads must be level where they meet, so its own lanes turn there."
 					elseif found.bayNote then
-						msg ..= string.format(" Shortened to fit the %.0f studs of level road (without sharp bends) before the "
-							.. "intersection: %.0f studs long, tapering over %.1f studs per stud wider.", found.bayNote.run,
-							found.bayLength, found.bayRatio)
+						msg ..= string.format(" Shortened to fit: %s, so they're %.0f studs long (not %g), tapering over %.1f "
+							.. "studs per stud wider.%s", before(found.bayNote), found.bayLength, S.TurnLength, found.bayRatio,
+							if found.bayNote.toEnd then " Lengthen the road there for longer ones." else "")
 					end
 				end
 				setStatus(msg)
