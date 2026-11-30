@@ -22,13 +22,25 @@
 	    (Auto Intersections). Start on one road's end and finish on another's to link the two. Drag a placed point off
 	    the end to let go of it.
 	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the settings changed since.
+	  * "Save Road Points" keeps the waypoints of the selected roads (or every road) as parts numbered in order, a folder
+	    for each road in Workspace > Saved Road Points. With "Keep Road Points" on (off by default), every road you build
+	    keeps them too, and after moving some (or adding some: one named 3.5 goes between 3 and 4, or deleting some),
+	    selecting a road's folder and pressing "Build Road From Selection" rebuilds that road through them with its own
+	    settings (or builds it again, if it was deleted); off, any selected points build a new road, as always.
+	  * The first time the panel opens it offers a tutorial (Start Tutorial or Skip) that shows round the panel a step at a
+	    time, outlining what each step is about and asking you to try it (choosing what to build, placing points,
+	    building, changing settings, rebuilding, crossing roads, saving points); it goes on by itself once you have, or
+	    press Next / Skip Step. Quit Tutorial ends it at any step, and "Start Tutorial" (Build tab) runs it again.
 	  * The panel's settings come in tabs (Build, Path, Road, Markings, Median, Barriers, Sidewalks, Intersections,
 	    Emergency, Platform, Ramps, Roundabouts, MeshParts, Advanced): the buttons along its top show one at a time, and
 	    the status along its bottom shows whichever is open. The build buttons are on the Build tab and Road Style on
 	    the Road tab (with Model Template, the tabs only generated roads use are hidden).
 
 	Road styles:
-	  * Generated: road, corners and markings are built from parts (or MeshParts) using the panel settings.
+	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
+	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, platform) plain MeshParts, a MeshPart
+	    brick in place of each block part (MeshParts tab; wedges and cylinders stay parts), or for the road and its
+	    lines a custom mesh.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -36,11 +48,15 @@
 	      RoadMode = "Stretch" | "Tile" | "Repeat" | "Ignore"      RoadSpacing = studs between repeats
 	    Thin strips and blocks lying on a wider strip (lines, dashes: up to 0.5 studs above it) are laid along their
 	    own line where the road climbs while turning or changes grade, so they follow its surface.
+	    "Insert Example Road Template" (Road tab) puts a working one in Workspace > RoadTemplates, each part labelled
+	    with what it does (the labels in a Guide folder with RoadMode = Ignore, left out of roads), to look at or copy.
 
 	Barriers (Generated): a median barrier between two solid lines, and edge barriers on either side (the shoulder
 	widens to keep them off the edge lines). Concrete, Guardrail (rail + posts), or any part, MeshPart, union or
 	Model ("Use Selected As Custom Barrier"): it stands on its lowest point and runs along its longer side; parts
-	spanning its length stretch along each straight run (or tile), shorter parts and nested Models repeat.
+	spanning its length stretch along each straight run (or tile), shorter parts and nested Models repeat (the same
+	attributes as a template's; what has RoadMode = Ignore takes no room). "Insert Example Barrier" puts a working one
+	in the Workspace, labelled the same way.
 
 	Emergency lanes (Generated): an empty lane on either side between the edge line and the road edge. "Same As
 	Road" only moves the edge line in (no parts); "Custom" lays one thin surface part per straight run over it, in
@@ -256,6 +272,15 @@ local DEFAULTS = {
 	MeshAxis = "Z",
 	MeshTile = 0,
 	MeshCollision = "Box",
+	-- what each kind of piece is built from: "Part", or "MeshPart" (a plain MeshPart brick, no mesh of its own, in place
+	-- of each block part; wedges and cylinders stay parts)
+	RoadAs = "Part",
+	LinesAs = "Part",
+	BarriersAs = "Part",
+	SidewalksAs = "Part",
+	MedianAs = "Part",
+	ShouldersAs = "Part",
+	PlatformAs = "Part",
 	MedianBarrier = false,
 	LeftBarrier = false,
 	RightBarrier = false,
@@ -284,6 +309,10 @@ local DEFAULTS = {
 	ShoulderTextureId = "",
 	ShoulderTileSize = 8,
 	PointMarker = "Road Width",
+	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
+	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
+	-- selected points build a new road
+	KeepRoadPoints = false,
 	Simplify = false,
 	SimplifyAngle = 12,
 	LeftSidewalk = false,
@@ -6354,11 +6383,21 @@ local function analyzeBarrier(inst: any): any
 	end
 	look = if look.Magnitude > 1e-3 then look.Unit else -Vector3.zAxis
 	local frame = CFrame.fromMatrix(Vector3.zero, look:Cross(Vector3.yAxis).Unit, Vector3.yAxis, -look)
+	-- (what's left out of it, RoadMode = Ignore, like an example's labelled guide, takes no room)
+	local function ignored(d: any): boolean
+		while d ~= model do
+			if d:GetAttribute("RoadMode") == "Ignore" then
+				return true
+			end
+			d = d.Parent
+		end
+		return false
+	end
 	local function extent()
 		local inv = frame:Inverse()
 		local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
 		for _, d in model:GetDescendants() do
-			if d:IsA("BasePart") then
+			if d:IsA("BasePart") and not ignored(d) then
 				local a, b = bounds(inv * d.CFrame, d.Size)
 				lo, hi = lo:Min(a), hi:Max(b)
 			end
@@ -6405,7 +6444,7 @@ local function barrierTemplate(): any
 	local T, h = S.Thickness, S.BarrierHeight
 	local sink = math.max(math.min(BARRIER_SINK, T - LEVEL_STEP), 0.01)
 	local function part(name: string, size: any): any
-		local p: any = Instance.new("Part")
+		local p: any = Instance.new(if S.BarriersAs == "MeshPart" then "MeshPart" else "Part")
 		p.Name = name
 		p.Anchored = true
 		p.CanTouch = false
@@ -6465,7 +6504,7 @@ local function sidewalkTemplate(): any
 		if x1 - x0 < 0.05 then
 			return
 		end
-		local p: any = Instance.new("Part")
+		local p: any = Instance.new(if S.SidewalksAs == "MeshPart" then "MeshPart" else "Part")
 		p.Name = name
 		p.Anchored = true
 		p.CanTouch = false
@@ -6485,10 +6524,13 @@ local function sidewalkTemplate(): any
 	return { strips = strips, repeats = {}, lo = 0, hi = w, width = w, length = 1, pullBack = LEVEL_STEP }
 end
 
--- A platform part (Platform Material and Color, casting shadows like the road): a block, or shape "Wedge" or
--- "Cylinder", its size set where it is placed.
+-- A platform part (Platform Material and Color, casting shadows like the road): a block (a plain MeshPart brick with
+-- Platform: MeshPart), or shape "Wedge" or "Cylinder", its size set where it is placed.
 local function platformPart(shape: string?): any
-	local p: any = Instance.new(if shape == "Wedge" then "WedgePart" else "Part")
+	local p: any = Instance.new(if shape == "Wedge"
+		then "WedgePart"
+		elseif shape == nil and S.PlatformAs == "MeshPart" then "MeshPart"
+		else "Part")
 	p.Name = "Platform"
 	p.Anchored = true
 	p.CanTouch = false
@@ -6771,9 +6813,9 @@ local function finishBase(base: any, marking: boolean): any
 	return base
 end
 
--- variant: the MaterialVariant (custom material) name, if any
-local function partBase(color: any, material: any, marking: boolean, shape: any?, variant: string?): any
-	local p = Instance.new("Part")
+-- variant: the MaterialVariant (custom material) name, if any; mesh: a plain MeshPart brick instead of a block Part
+local function partBase(color: any, material: any, marking: boolean, shape: any?, variant: string?, mesh: boolean?): any
+	local p = Instance.new(if mesh and not shape then "MeshPart" else "Part")
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Color = color
@@ -6785,6 +6827,7 @@ local function partBase(color: any, material: any, marking: boolean, shape: any?
 	return finishBase(p, marking)
 end
 
+-- useMesh: a custom mesh (template or mesh ID); else plain: a plain MeshPart brick, not a Part
 local function makeSource(
 	useMesh: boolean,
 	template: any,
@@ -6792,10 +6835,11 @@ local function makeSource(
 	marking: boolean,
 	color: any,
 	material: any,
-	variant: string?
+	variant: string?,
+	plain: boolean?
 ): any
 	if not useMesh then
-		return { base = partBase(color, material, marking, nil, variant), tile = 0 }
+		return { base = partBase(color, material, marking, nil, variant, plain), tile = 0 }
 	end
 	local base
 	if template and template.Parent then
@@ -6812,7 +6856,8 @@ local function makeSource(
 		base.Material = material
 		base.MaterialVariant = variant or ""
 	else
-		error((if marking then "Marking" else "Road") .. " MeshPart is on, but no template or mesh ID is set.", 0)
+		error((if marking then "Lines Use Custom Mesh" else "Road Uses Custom Mesh")
+			.. " is on, but no template or mesh ID is set (MeshParts tab).", 0)
 	end
 	return {
 		base = finishBase(base, marking),
@@ -6902,14 +6947,14 @@ end
 local function prepareSources(): any
 	local textured = S.MarkingStyle == "Texture"
 	if textured and S.RoadMesh then
-		error("Texture markings need a regular-part road: turn off Road Uses MeshPart.", 0)
+		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (MeshParts tab).", 0)
 	end
 	local barrier: any = if barriersOn() then barrierTemplate() else nil
 	local markMat, markVariant = Materials.forKey("MarkingMaterial")
 	local markTemplate: any = getTemplate("Marking")
 	local roadMat, roadVariant = Materials.forKey("RoadMaterial")
-	local road: any =
-		makeSource(S.RoadMesh, getTemplate("Road"), S.RoadMeshId, false, toColor(S.RoadColor), roadMat, roadVariant)
+	local road: any = makeSource(S.RoadMesh, getTemplate("Road"), S.RoadMeshId, false, toColor(S.RoadColor), roadMat,
+		roadVariant, S.RoadAs == "MeshPart")
 	if textured then
 		local uri: string? = if S.MarkingTextureId ~= ""
 			then assetUri(S.MarkingTextureId)
@@ -6952,7 +6997,7 @@ local function prepareSources(): any
 				{ "Curb", half - cw, half, "CurbMaterial", S.CurbColor },
 			} do
 				if slab[3] - slab[2] >= 0.05 then
-					local part: any = Instance.new("Part")
+					local part: any = Instance.new(if S.MedianAs == "MeshPart" then "MeshPart" else "Part")
 					part.Name = slab[1]
 					part.Anchored = true
 					part.CanTouch = false
@@ -6997,7 +7042,7 @@ local function prepareSources(): any
 	if (S.LeftShoulder or S.RightShoulder) and S.ShoulderLook == "Custom" then
 		-- the emergency lane's own surface, laid on the road like a wide marking
 		local shoulderMat, shoulderVariant = Materials.forKey("ShoulderMaterial")
-		local base = partBase(toColor(S.ShoulderColor), shoulderMat, true, nil, shoulderVariant)
+		local base = partBase(toColor(S.ShoulderColor), shoulderMat, true, nil, shoulderVariant, S.ShouldersAs == "MeshPart")
 		if S.ShoulderTextureId ~= "" then
 			local tex = Instance.new("Texture")
 			tex.Name = "Surface"
@@ -7015,8 +7060,11 @@ local function prepareSources(): any
 		sources.shoulder = { base = base, tile = 0 }
 	end
 	if not textured then
-		sources.center = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.CenterColor), markMat, markVariant)
-		sources.white = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.MarkingColor), markMat, markVariant)
+		local plain = S.LinesAs == "MeshPart"
+		sources.center = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.CenterColor), markMat,
+			markVariant, plain)
+		sources.white = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.MarkingColor), markMat,
+			markVariant, plain)
 	end
 	return sources
 end
@@ -8972,7 +9020,8 @@ local function emitRamp(plan: any)
 			platformBase = 0.1,
 		})
 		model.Name = "Ramp"
-		local flatBase = partBase(src.road.base.Color, src.road.base.Material, false, nil, src.road.base.MaterialVariant)
+		local flatBase = partBase(src.road.base.Color, src.road.base.Material, false, nil, src.road.base.MaterialVariant,
+			S.RoadAs == "MeshPart")
 		flatBase.Name = "Road"
 		local wedgeBase = Instance.new("WedgePart")
 		wedgeBase.Name = "RoadTaper"
@@ -11766,7 +11815,7 @@ end
 local Connect: any = (function(): any
 	-- Settings that don't change how a built road looks (where its points sit, how they show, a ramp's own).
 	local LOOK_FREE = {
-		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true,
+		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
 		TurnLength = true, TurnStyle = true, RoundaboutRadius = true, RingWidth = true, RingLanes = true, RingSides = true,
 		IslandStyle = true, IslandHeight = true, IslandCurbWidth = true, IslandMaterial = true, IslandColor = true,
@@ -12959,7 +13008,8 @@ end
 -- Placed points
 --------------------------------------------------------------------------------
 
--- The parts in a Model/Folder, in order: by their RoadPointIndex attribute, else by the number in their name.
+-- The parts in a Model/Folder, in order: by their RoadPointIndex attribute, else by the number in their name (one like
+-- "3.5" goes between 3 and 4).
 local function sortedParts(container: any): { any }
 	local parts = {}
 	for _, c in container:GetChildren() do
@@ -12968,12 +13018,122 @@ local function sortedParts(container: any): { any }
 		end
 	end
 	local function key(p)
-		return p:GetAttribute("RoadPointIndex") or tonumber(p.Name:match("%d+")) or math.huge
+		return p:GetAttribute("RoadPointIndex") or tonumber(p.Name:match("%d+%.?%d*")) or math.huge
 	end
 	table.sort(parts, function(a, b)
 		return key(a) < key(b)
 	end)
 	return parts
+end
+
+-- Saved road points: a road's waypoints kept as parts numbered in order (named 1, 2, ..., each number shown over it),
+-- each road's in a Folder of its own (RoadPointsOf = its id, RoadPointsData = its data as saved, see writeRoad), to see,
+-- move, add to or take from, and build that road through again (the panel's Build Road From Selection).
+local SavedPoints: any = { FOLDER = "Saved Road Points" }
+
+-- Shows number k over point part p (always on top, so it reads through the road).
+function SavedPoints.label(p: any, k: number)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(40, 20)
+	gui.StudsOffset = Vector3.new(0, 2.5, 0)
+	gui.AlwaysOnTop = true
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.SourceSansBold
+	text.TextSize = 18
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.TextStrokeTransparency = 0
+	text.Text = tostring(k)
+	text.Parent = gui
+	gui.Parent = p
+end
+
+-- Saves the waypoints of road models `models` under parent, each road's in a Folder named for it ("Road 3", "Ramp 1":
+-- numbered as first saved), replacing the points a road already had saved there. Roundabouts are left out (one is
+-- placed again rather than moved point by point). Returns the folders saved and how many roads were left out.
+function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
+	local existing, counts = {}, { Road = 0, Ramp = 0 }
+	for _, f in parent:GetChildren() do
+		local of = f:GetAttribute("RoadPointsOf")
+		if type(of) == "string" then
+			existing[of] = f
+			local kind, k = f.Name:match("^(%a+) (%d+)$")
+			if kind and counts[kind] then
+				counts[kind] = math.max(counts[kind], tonumber(k) or 0)
+			end
+		end
+	end
+	local saved, skipped = {}, 0
+	for _, m in models do
+		local rec = readRoad(m)
+		if rec and rec.roundabout then
+			skipped += 1
+		elseif rec and #rec.points >= 2 then
+			local folder = existing[rec.id]
+			if folder then
+				for _, c in folder:GetChildren() do
+					c.Parent = nil
+				end
+			else
+				local kind = if rec.ramp then "Ramp" else "Road"
+				counts[kind] += 1
+				folder = Instance.new("Folder")
+				folder.Name = kind .. " " .. counts[kind]
+				folder:SetAttribute("RoadPointsOf", rec.id)
+				existing[rec.id] = folder
+			end
+			folder:SetAttribute("RoadPointsData", m:GetAttribute(DATA_ATTR))
+			for k, at in rec.points do
+				local p = Instance.new("Part")
+				p.Name = tostring(k)
+				p.Shape = Enum.PartType.Ball
+				p.Size = Vector3.one * 2
+				p.Material = Enum.Material.Neon
+				p.Color = Color3.fromRGB(0, 170, 255)
+				p.Anchored = true
+				p.CanCollide = false
+				p.CanTouch = false
+				p.CastShadow = false
+				p.CFrame = CFrame.new(at)
+				SavedPoints.label(p, k)
+				p.Parent = folder
+			end
+			folder.Parent = parent
+			table.insert(saved, folder)
+		end
+	end
+	return saved, skipped
+end
+
+-- The saved points folder inst is (or the one a point part inst lies in), or nil.
+function SavedPoints.folderOf(inst: any): any
+	local f = if inst and inst:IsA("BasePart") then inst.Parent else inst
+	return if f and type(f:GetAttribute("RoadPointsOf")) == "string" then f else nil
+end
+
+-- What a saved points folder's road is built again from: { id, points (its parts' positions, in order), settings, ramp,
+-- turns (as saved: nil where it kept none) }.
+function SavedPoints.read(folder: any): any
+	local points = {}
+	for _, p in sortedParts(folder) do
+		table.insert(points, p.CFrame.Position)
+	end
+	local data: any = {}
+	local raw = folder:GetAttribute("RoadPointsData")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok and type(decoded) == "table" then
+			data = decoded
+		end
+	end
+	return {
+		id = folder:GetAttribute("RoadPointsOf"),
+		points = points,
+		settings = if type(data.settings) == "table" then data.settings else nil,
+		ramp = if type(data.ramp) == "table" then data.ramp else nil,
+		turns = if type(data.turns) == "table" then data.turns else nil,
+	}
 end
 
 -- The way a road through points pts runs at each (unit, in plan): along the bisector of its turn there, along the
@@ -13096,8 +13256,785 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 end
 
 --------------------------------------------------------------------------------
+-- Example models
+--------------------------------------------------------------------------------
+
+-- Parts of the panel built apart from buildPanel (which is at the type checker's budget, and the script at its limit
+-- of 200 locals), each given what it needs of the panel: here the example models its Insert Example buttons put in the
+-- Workspace (where the tests build with them too), and the tutorial (UI, below).
+local PanelParts: any = {}
+
+-- A part of an example's guide (in folder guide): anchored, nothing touching it or casting a shadow, neon orange.
+function PanelParts.guidePart(guide: any, name: string, size: any, cf: any, class: string?): any
+	local p = Instance.new(class or "Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, false, false, false
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(255, 150, 0)
+	p.Size = size
+	p.CFrame = cf
+	p.Parent = guide
+	return p
+end
+
+-- A label in guide: text on a dark board height studs over point `from` (a thin line joining them), facing the camera,
+-- drawn over the model and sized in studs (so it shrinks with distance, like the model). A title is bolder and wider,
+-- with no line.
+function PanelParts.label(guide: any, text: string, from: any, height: number, title: boolean?)
+	local width = if title then 16 else 9
+	local tall = math.ceil(#text / (if title then 44 else 28)) * (if title then 0.85 else 0.7) + 0.4
+	if not title then
+		PanelParts.guidePart(guide, "Leader", Vector3.new(0.12, height, 0.12), CFrame.new(from + Vector3.new(0, height / 2, 0)))
+	end
+	local anchor = PanelParts.guidePart(guide, "Label", Vector3.one * 0.2, CFrame.new(from + Vector3.new(0, height + tall / 2, 0)))
+	anchor.Transparency = 1
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(width, tall)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.MaxDistance = 400
+	local board = Instance.new("TextLabel")
+	board.Size = UDim2.fromScale(1, 1)
+	board.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+	board.BackgroundTransparency = 0.15
+	board.BorderSizePixel = 0
+	board.TextColor3 = if title then Color3.fromRGB(255, 190, 90) else Color3.new(1, 1, 1)
+	board.Font = if title then Enum.Font.SourceSansBold else Enum.Font.SourceSans
+	board.TextScaled = true
+	board.TextWrapped = true
+	board.Text = text
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft, pad.PaddingRight = UDim.new(0.03, 0), UDim.new(0.03, 0)
+	pad.PaddingTop, pad.PaddingBottom = UDim.new(0.08, 0), UDim.new(0.08, 0)
+	pad.Parent = board
+	board.Parent = gui
+	gui.Parent = anchor
+end
+
+-- An arrow in guide lying level from tail to tip: a shaft, and a head of two wedges back to back along its middle.
+function PanelParts.arrow(guide: any, tail: any, tip: any)
+	local frame = CFrame.lookAt(tail, tip)
+	local length, head, wide, thick = (tip - tail).Magnitude, 2.5, 2.4, 0.3
+	PanelParts.guidePart(guide, "Arrow", Vector3.new(0.4, thick, length - head), frame * CFrame.new(0, 0, -(length - head) / 2))
+	for _, side in { -1, 1 } do
+		PanelParts.guidePart(guide, "Arrow", Vector3.new(thick, wide / 2, head),
+			frame * CFrame.new(side * wide / 4, 0, -(length - head / 2)) * CFrame.Angles(0, 0, -side * math.pi / 2), "WedgePart")
+	end
+end
+
+-- The example road template (Insert Example Road Template): a working template (Model Template) showing what each kind
+-- of part does, labelled. Its labels, arrow and pivot ball are in a Guide folder that roads leave out (RoadMode =
+-- Ignore). As in the presets, the path runs along -Z through its pivot, on the road's surface at its middle.
+function PanelParts.exampleTemplate(): any
+	local model = Instance.new("Model")
+	model.Name = "Example Road Template"
+	local function mark(name: string, x: number, len: number)
+		local p = presetPart(model, name, Vector3.new(0.5, MARK_H, len), CFrame.new(x, MARK_TOP - MARK_H / 2, 0), "SmoothPlastic",
+			if name == "CenterDash" then YELLOW else WHITE)
+		p.CanCollide, p.CanQuery, p.CastShadow = false, false, false
+	end
+	presetPart(model, "Road", Vector3.new(24, 1, 20), CFrame.new(0, -0.5, 0), "Asphalt", ASPHALT).CastShadow = false
+	for _, side in { -1, 1 } do
+		mark("EdgeLine", side * 11, 20)
+		presetPart(model, "Sidewalk", Vector3.new(6, 1.6, 20), CFrame.new(side * 15, -0.2, 0), "Pavement", PAVING)
+	end
+	mark("CenterDash", 0, 8)
+	local lamp = Instance.new("Model")
+	lamp.Name = "StreetLamp"
+	lamp:SetAttribute("RoadSpacing", 60)
+	presetPart(lamp, "Pole", Vector3.new(16, 0.8, 0.8), CFrame.new(16.5, 8.6, 0) * CFrame.Angles(0, 0, math.pi / 2), "Metal",
+		STEEL, Enum.PartType.Cylinder)
+	presetPart(lamp, "Arm", Vector3.new(7, 0.4, 0.4), CFrame.new(13, 16.2, 0), "Metal", STEEL).CanCollide = false
+	presetPart(lamp, "Lamp", Vector3.new(2.2, 0.4, 1.2), CFrame.new(9.9, 15.8, 0), "Neon", { 255, 236, 190 }).CanCollide = false
+	lamp.WorldPivot = CFrame.new(16.5, 0.6, 0)
+	lamp.Parent = model
+
+	local guide = Instance.new("Folder")
+	guide.Name = "Guide"
+	guide:SetAttribute("RoadMode", "Ignore")
+	local label = PanelParts.label
+	-- (stacked, each at a height of its own)
+	label(guide, "EXAMPLE ROAD TEMPLATE\nTo build with it: select it, set Road Style (Road tab) to Model Template, press "
+		.. "Use Selected As Custom Template. To make your own, edit a copy. This Guide folder has RoadMode = Ignore: roads "
+		.. "leave it out (Stretch, Tile or Repeat set how a part is used).", Vector3.zero, 13.9, true)
+	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
+	PanelParts.arrow(guide, Vector3.new(-5, 0.4, 7), Vector3.new(-5, 0.4, -15))
+	label(guide, "PIVOT: the path runs through here (the road's middle, on its surface), along the arrow (the pivot's "
+		.. "front, -Z)", Vector3.new(0, 0.6, 0), 9.6)
+	label(guide, "Road, edge lines and sidewalks: each spans the whole length (20 studs), so it's stretched along the "
+		.. "road, one part per bend", Vector3.new(-10, 0, 7), 5.8)
+	label(guide, "Center dash: shorter than the template, so it repeats, every template length (20 studs)",
+		Vector3.new(0, MARK_TOP, -4), 2)
+	label(guide, "Street lamp: a nested Model, so it repeats: every 60 studs, from its RoadSpacing attribute",
+		Vector3.new(16.5, 16.6, 0), 4.2)
+	guide.Parent = model
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+-- The example custom barrier (Insert Example Barrier): a working barrier showing what each kind of part does,
+-- labelled; its guide (labels, arrow, the road beside it) in a folder the barrier leaves out (RoadMode = Ignore). It
+-- runs along its pivot's front (-Z) and stands on its bottom; its left side (-X) faces the road.
+function PanelParts.exampleBarrier(): any
+	local model = Instance.new("Model")
+	model.Name = "Example Barrier"
+	local RAIL, WOOD = { 150, 152, 158 }, { 105, 80, 55 }
+	presetPart(model, "Rail", Vector3.new(0.3, 0.6, 12), CFrame.new(-0.3, 2.4, 0), "Metal", RAIL)
+	presetPart(model, "Rail", Vector3.new(0.3, 0.5, 12), CFrame.new(-0.3, 1.2, 0), "Metal", RAIL)
+	presetPart(model, "Post", Vector3.new(0.6, 3, 0.6), CFrame.new(0.15, 1.5, 0), "Wood", WOOD)
+	local reflector = presetPart(model, "Reflector", Vector3.new(0.1, 0.3, 0.6), CFrame.new(-0.5, 2.4, -3), "Neon",
+		{ 255, 170, 0 })
+	reflector.CanCollide = false
+	reflector:SetAttribute("RoadSpacing", 36)
+
+	local guide = Instance.new("Folder")
+	guide.Name = "Guide"
+	guide:SetAttribute("RoadMode", "Ignore")
+	local label = PanelParts.label
+	local road = PanelParts.guidePart(guide, "RoadSide", Vector3.new(8, 0.2, 12), CFrame.new(-3.55, -0.1, 0))
+	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
+	PanelParts.arrow(guide, Vector3.new(-4, 0.25, 5), Vector3.new(-4, 0.25, -9))
+	-- (stacked, each at a height of its own)
+	label(guide, "EXAMPLE BARRIER\nTo build with it: select it, press Use Selected As Custom Barrier (Barriers tab), turn on "
+		.. "an edge or median barrier. It stands on its lowest point. To make your own, edit a copy. This Guide folder has "
+		.. "RoadMode = Ignore: the barrier leaves it out.", Vector3.zero, 15, true)
+	label(guide, "ROAD SIDE: the road is on its left, looking along the arrow (turn the model round to face the other way)",
+		Vector3.new(-6, 0, 3), 1)
+	label(guide, "Rails: they span its whole length (12 studs), so they're stretched along each straight run (or tiled: "
+		.. "Custom Barrier Fit)", Vector3.new(-0.3, 2.7, 4.5), 2)
+	label(guide, "Reflector: shorter, so it repeats, but every 36 studs: its RoadSpacing attribute",
+		Vector3.new(-0.55, 2.55, -3), 6.6)
+	label(guide, "Post: shorter than the barrier, so it repeats, every barrier length (12 studs)",
+		Vector3.new(0.15, 3, 0), 9.2)
+	guide.Parent = model
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+-- Puts an example (kind "Road": the road template, "Barrier": the barrier) in Workspace > RoadTemplates at the camera's
+-- focus, selected, as one undo step; returns what to say about it.
+function PanelParts.insert(kind: string): string
+	local model = if kind == "Barrier" then PanelParts.exampleBarrier() else PanelParts.exampleTemplate()
+	local camera = workspace.CurrentCamera
+	local at = if camera then camera.Focus.Position else Vector3.zero
+	record("Insert " .. model.Name, function()
+		local folder = workspace:FindFirstChild(TEMPLATES_FOLDER)
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = TEMPLATES_FOLDER
+			folder.Parent = workspace
+		end
+		model:PivotTo(CFrame.new(at))
+		model.Parent = folder
+	end)
+	Selection:Set({ model })
+	return string.format("Inserted '%s' in Workspace > %s (selected): its labels say what each part does. ", model.Name,
+		TEMPLATES_FOLDER) .. if kind == "Barrier"
+		then "To build with it, press Use Selected As Custom Barrier and turn on an edge or median barrier; to make your "
+			.. "own, edit a copy."
+		else "To build roads with it, set Road Style to Model Template and press Use Selected As Custom Template; to make "
+			.. "your own, edit a copy."
+end
+
+--------------------------------------------------------------------------------
 -- UI
 --------------------------------------------------------------------------------
+
+-- The tutorial: a card above the status that shows round the panel a step at a time, outlining what each step is about
+-- and asking for it to be tried (it sees when it has been, and goes on by itself). It is offered the first time the
+-- panel opens (Start Tutorial or Skip); Quit Tutorial ends it at any step, and Start Tutorial (Build tab) runs it again
+-- (start). ui: the panel's tabs, theme, newLabel, statusLabel, setStatus, scroll, widget and placeButton, and its last
+-- build and what it builds (built(), kind(): lastBuild, buildKind).
+function PanelParts.tutorial(ui: any): any
+	local tabs, theme, scroll, widget = ui.tabs, ui.theme, ui.scroll, ui.widget
+	local C = Enum.StudioStyleGuideColor
+	local T: any = { at = 0, visit = 0, gen = 0, ticks = 0, strokes = {}, marked = {} }
+	local SEEN = "RoadBuilder_TutorialSeen"
+	local stack = Instance.new("UIListLayout")
+	stack.SortOrder = Enum.SortOrder.LayoutOrder
+	stack.Padding = UDim.new(0, 6)
+	stack.Parent = tabs.footer
+	ui.statusLabel.LayoutOrder = 2
+	local card = Instance.new("Frame")
+	card.Name = "Tutorial"
+	card.LayoutOrder = 1
+	card.Size = UDim2.fromScale(1, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BorderSizePixel = 1
+	card.Visible = false
+	theme(card, "BackgroundColor3", C.Titlebar)
+	theme(card, "BorderColor3", C.DialogMainButton)
+	card.Parent = tabs.footer
+	T.card = card
+	local inset = Instance.new("UIPadding")
+	inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+	inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 6), UDim.new(0, 8)
+	inset.Parent = card
+	local lines = Instance.new("UIListLayout")
+	lines.SortOrder = Enum.SortOrder.LayoutOrder
+	lines.Padding = UDim.new(0, 4)
+	lines.Parent = card
+	-- its title, what to do, how far along that is, then its buttons
+	for k, name in { "title", "body", "hint" } do
+		local l = ui.newLabel("", k == 1, if k == 3 then C.DimmedText else C.MainText)
+		l.Name = name
+		l.LayoutOrder = k
+		l.Size = UDim2.fromScale(1, 0)
+		l.AutomaticSize = Enum.AutomaticSize.Y
+		l.Parent = card
+		T[name] = l
+	end
+	local strip = Instance.new("Frame")
+	strip.BackgroundTransparency = 1
+	strip.LayoutOrder = 4
+	strip.Size = UDim2.new(1, 0, 0, 24)
+	strip.Parent = card
+	local across = Instance.new("UIListLayout")
+	across.FillDirection = Enum.FillDirection.Horizontal
+	across.SortOrder = Enum.SortOrder.LayoutOrder
+	across.Padding = UDim.new(0, 6)
+	across.Parent = strip
+	for k, name in { "Back", "Next", "Quit" } do
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.LayoutOrder = k
+		b.Font = Enum.Font.SourceSansSemibold
+		b.TextSize = 14
+		b.BorderSizePixel = 1
+		local main = name == "Next"
+		theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
+		theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
+		theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
+		b.Parent = strip
+		T[name] = b
+	end
+
+	-- (found by walking GetChildren: the first, depth first, that ok holds for)
+	function T.find(root: any, ok: (any) -> boolean): any
+		for _, k in root:GetChildren() do
+			if ok(k) then
+				return k
+			end
+			local d = T.find(k, ok)
+			if d then
+				return d
+			end
+		end
+		return nil
+	end
+	-- a tab's button whose text has this pattern; its row with this label (the label and its field)
+	function T.button(tab: string, pattern: string): any
+		return T.find(tabs.pages[tab], function(d)
+			return d:IsA("TextButton") and d.Text:find(pattern) ~= nil
+		end)
+	end
+	function T.row(tab: string, label: string): any
+		local l = T.find(tabs.pages[tab], function(d)
+			return d:IsA("TextLabel") and d.Text == label
+		end)
+		return l and l.Parent
+	end
+	-- placed points not built into a road yet
+	function T.placed(): number
+		local folder = workspace:FindFirstChild(POINTS_FOLDER)
+		local n = 0
+		if folder and folder:GetAttribute("RoadPointsBuilt") ~= true then
+			for _, p in folder:GetChildren() do
+				if p:IsA("BasePart") then
+					n += 1
+				end
+			end
+		end
+		return n
+	end
+	function T.saved(): { any }
+		local folder = workspace:FindFirstChild(SavedPoints.FOLDER)
+		return if folder then folder:GetChildren() else {}
+	end
+
+	-- outlines these (until the step changes or the tutorial ends)
+	function T.mark(list: { any })
+		for _, s in T.strokes do
+			s:Destroy()
+		end
+		table.clear(T.strokes)
+		T.marked = list
+		for _, g in list do
+			local s = Instance.new("UIStroke")
+			s.Name = "TutorialHighlight"
+			s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			s.Color = Color3.fromRGB(255, 150, 0)
+			s.Thickness = 2
+			s.Parent = g
+			table.insert(T.strokes, s)
+		end
+	end
+	-- shows the buttons given a text, as wide as each other across the card; hides the others
+	function T.buttons(texts: { [string]: string })
+		local shown = 0
+		for _, name in { "Back", "Next", "Quit" } do
+			T[name].Visible = texts[name] ~= nil
+			T[name].Text = texts[name] or ""
+			shown += if texts[name] then 1 else 0
+		end
+		for _, name in { "Back", "Next", "Quit" } do
+			T[name].Size = UDim2.new(1 / shown, -6 * (shown - 1) / shown, 1, 0)
+		end
+	end
+	-- (no step for the tabs only generated roads use while they're hidden)
+	function T.applies(step: any): boolean
+		return not (step.generated and S.Style ~= "Generated")
+	end
+	function T.paint()
+		local step = T.steps[T.at]
+		-- (numbered among the steps that apply)
+		local count, at = 0, 0
+		for k, s in T.steps do
+			if T.applies(s) then
+				count += 1
+				at += if k <= T.at then 1 else 0
+			end
+		end
+		T.title.Text = string.format("Tutorial %d of %d: %s", at, count, step.title)
+		T.body.Text = step.text
+		local hint = T.progress
+		if T.done then
+			hint = if T.auto then "Done! On to the next step..." else "Done! Press Next."
+		end
+		T.hint.Text = hint or ""
+		T.hint.Visible = hint ~= nil
+		T.hint.Font = if T.done then Enum.Font.SourceSansBold else Enum.Font.SourceSans
+		T.buttons({
+			Back = if T.at > 1 then "< Back" else nil,
+			Next = if T.at == #T.steps then "Finish" elseif step.done and not T.done then "Skip Step" else "Next >",
+			Quit = "Quit Tutorial",
+		})
+	end
+	-- Whether the step has been done, and how far along it is. Done while it's up, it goes on by itself; done
+	-- already when it came up (as on going back to it), it waits for Next.
+	function T.check(first: boolean?)
+		local step = T.steps[T.at]
+		if not step then
+			return
+		end
+		if step.done and not T.done then
+			local ok, finished = pcall(step.done, T.state)
+			if ok and finished then
+				T.done, T.auto = true, not first
+				local visit = T.visit
+				if T.auto then
+					task.delay(1, function()
+						if T.active and T.visit == visit then
+							T.go(T.at + 1, 1)
+						end
+					end)
+				end
+			end
+		end
+		if step.progress and not T.done then
+			local ok, text = pcall(step.progress, T.state)
+			T.progress = if ok then text else nil
+		end
+		T.paint()
+	end
+	-- (what the step left connected)
+	function T.leave()
+		if T.state and T.state.conn then
+			T.state.conn:Disconnect()
+		end
+		T.state = nil
+	end
+	-- Step i (or the next that applies, on in direction dir), on its tab, with what it's about outlined.
+	function T.go(i: number, dir: number)
+		while T.steps[i] and not T.applies(T.steps[i]) do
+			i += dir
+		end
+		i = math.clamp(i, 1, #T.steps)
+		T.leave()
+		T.visit += 1
+		T.at, T.state, T.done, T.auto, T.progress, T.shown = i, {}, false, false, nil, nil
+		local step = T.steps[i]
+		if step.tab and tabs.current ~= step.tab and tabs.buttons[step.tab].Visible then
+			tabs.show(step.tab)
+		end
+		if step.start then
+			pcall(step.start, T.state)
+		end
+		local ok, list = pcall(step.targets)
+		T.mark(if ok and list then list else {})
+		T.check(true)
+	end
+	-- Every quarter second while it runs: the outlines pulse, the open page scrolls to the step's first outlined
+	-- control on it (once each time it's opened, laid out by then), and the step is checked.
+	function T.tick()
+		T.ticks += 1
+		for _, s in T.strokes do
+			s.Transparency = if T.ticks % 4 < 2 then 0 else 0.5
+		end
+		if T.shown ~= tabs.current then
+			T.shown = tabs.current
+			local page = tabs.pages[tabs.current]
+			for _, g in T.marked do
+				local at = g
+				while at and at ~= page do
+					at = at.Parent
+				end
+				if at then
+					pcall(function()
+						local top = g.AbsolutePosition.Y - scroll.AbsolutePosition.Y + scroll.CanvasPosition.Y
+						local y, h = scroll.CanvasPosition.Y, scroll.AbsoluteWindowSize.Y
+						if top < y or top + g.AbsoluteSize.Y > y + h then
+							scroll.CanvasPosition = Vector2.new(0, math.max(top - 40, 0))
+						end
+					end)
+					break
+				end
+			end
+		end
+		T.check()
+	end
+	function T.start()
+		plugin:SetSetting(SEEN, true)
+		T.active = true
+		T.gen += 1
+		T.card.Visible = true
+		T.go(1, 1)
+		local gen = T.gen
+		task.spawn(function()
+			while T.active and T.gen == gen do
+				task.wait(0.25)
+				if T.active and T.gen == gen and widget.Enabled then
+					T.tick()
+				end
+			end
+		end)
+	end
+	function T.stop(message: string)
+		plugin:SetSetting(SEEN, true)
+		T.leave()
+		T.active = false
+		T.gen += 1
+		T.visit += 1
+		T.at = 0
+		T.mark({})
+		T.card.Visible = false
+		ui.setStatus(message)
+	end
+	-- the first time the panel shows: Start Tutorial or Skip
+	function T.offer()
+		if T.active or T.card.Visible or plugin:GetSetting(SEEN) == true then
+			return
+		end
+		T.title.Text = "Welcome to Road Builder!"
+		T.body.Text = "New here? The tutorial shows you round the panel a step at a time, asking you to try each part "
+			.. "as you go (a few minutes). You can quit it at any step, and run it again any time with Start Tutorial "
+			.. "on the Build tab."
+		T.hint.Visible = false
+		T.buttons({ Next = "Start Tutorial", Quit = "Skip" })
+		T.card.Visible = true
+	end
+	T.Next.MouseButton1Click:Connect(function()
+		if not T.active then
+			T.start()
+		elseif T.at >= #T.steps then
+			T.stop("Tutorial finished. Start Tutorial (Build tab) runs it again.")
+		else
+			T.go(T.at + 1, 1)
+		end
+	end)
+	T.Back.MouseButton1Click:Connect(function()
+		if T.active and T.at > 1 then
+			T.go(T.at - 1, -1)
+		end
+	end)
+	T.Quit.MouseButton1Click:Connect(function()
+		T.stop(if T.active
+			then "Tutorial ended. Start Tutorial (Build tab) runs it again."
+			else "Tutorial skipped. Start Tutorial (Build tab) runs it any time.")
+	end)
+	plugin.Unloading:Connect(function()
+		T.active = false
+	end)
+
+	-- Each step: its title and text, the tab it opens (tab), what it outlines (targets), and for one asking for
+	-- something to be done: its baseline (start), whether it has been (done) and how far along (progress), all given
+	-- the step's state. generated: only for generated roads (skipped while their tabs are hidden).
+	T.steps = {
+		{
+			title = "The Panel",
+			text = "Road Builder builds roads, highway ramps and roundabouts from points you place, out of as few parts "
+				.. "as it can. Its settings are in tabs: each button along the top (outlined) shows one page. Messages "
+				.. "show along the bottom. Next goes on; Quit Tutorial ends the tutorial at any step.",
+			targets = function()
+				return { tabs.bar }
+			end,
+		},
+		{
+			title = "What To Build",
+			tab = "Build",
+			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
+				.. "Highway Ramp or a Roundabout. Click it to see each (right-click goes back), then set it to < Road > "
+				.. "again.",
+			targets = function()
+				return { T.row("Build", "Build") }
+			end,
+			start = function(st)
+				-- (seen as it changes: clicked round and back between checks still counts)
+				local row = T.row("Build", "Build")
+				local b = row and T.find(row, function(d)
+					return d:IsA("TextButton")
+				end)
+				if b then
+					st.conn = b:GetPropertyChangedSignal("Text"):Connect(function()
+						st.away = st.away or ui.kind() ~= "Road"
+					end)
+				end
+			end,
+			done = function(st)
+				st.away = st.away or ui.kind() ~= "Road"
+				return st.away and ui.kind() == "Road"
+			end,
+			progress = function(st)
+				return if st.away then "Now set it back to < Road >." else nil
+			end,
+		},
+		{
+			title = "Place Points",
+			tab = "Build",
+			text = "Press Place Road Points (outlined), then click in the viewport, on the ground or on parts, where the "
+				.. "road should go, point after point in order. Place at least 3, with a bend, to see it curve. Each "
+				.. "point shows its number.",
+			targets = function()
+				return { ui.placeButton }
+			end,
+			done = function()
+				return T.placed() >= 3
+			end,
+			progress = function()
+				return string.format("Points placed: %d of 3.", math.min(T.placed(), 3))
+			end,
+		},
+		{
+			title = "Build It",
+			tab = "Build",
+			text = "Press Build Road From Placed Points (outlined). Your road is built through the points, and selected.",
+			targets = function()
+				return { T.button("Build", "From Placed Points$") }
+			end,
+			start = function(st)
+				st.last = ui.built()
+			end,
+			done = function(st)
+				return ui.built() ~= st.last
+			end,
+		},
+		{
+			title = "Undo And Rebuild",
+			tab = "Build",
+			text = "Ctrl+Z undoes a build, like any change in Studio. Every road keeps its points and the settings it "
+				.. "was built with. Rebuild Last Road (outlined) builds the last road again with the panel's settings as "
+				.. "they are now: change a setting, press it, and see.",
+			targets = function()
+				return { T.button("Build", "^Rebuild Last Road") }
+			end,
+		},
+		{
+			title = "Open The Road Tab",
+			text = "Click the Road tab (outlined). It has the road's own look: its width, thickness, material and color "
+				.. "(and Road Style, for building from a model template instead: Insert Example Road Template there puts "
+				.. "a labelled one in the Workspace to look at).",
+			targets = function()
+				return { tabs.buttons.Road }
+			end,
+			done = function()
+				return tabs.current == "Road"
+			end,
+		},
+		{
+			title = "Change The Width",
+			tab = "Road",
+			generated = true,
+			text = "Type a new Width (outlined), say 40, and press Enter. Settings are saved as soon as you change them, "
+				.. "and go into the next road you build or rebuild.",
+			targets = function()
+				return { T.row("Road", "Width") }
+			end,
+			start = function(st)
+				st.width = S.Width
+			end,
+			done = function(st)
+				return S.Width ~= st.width
+			end,
+		},
+		{
+			title = "Rebuild",
+			tab = "Build",
+			text = "Press Rebuild Last Road (outlined): your road is built again with the panel's settings.",
+			targets = function()
+				return { T.button("Build", "^Rebuild Last Road") }
+			end,
+			start = function(st)
+				st.last = ui.built()
+			end,
+			done = function(st)
+				return ui.built() ~= st.last
+			end,
+		},
+		{
+			title = "Open The Sidewalks Tab",
+			generated = true,
+			text = "Most tabs add something to the road: Markings (its lines and lanes), Median, Barriers, Sidewalks and "
+				.. "more. Click the Sidewalks tab (outlined).",
+			targets = function()
+				return { tabs.buttons.Sidewalks }
+			end,
+			done = function()
+				return tabs.current == "Sidewalks"
+			end,
+		},
+		{
+			title = "Add A Sidewalk",
+			tab = "Sidewalks",
+			generated = true,
+			text = "Turn on Left Sidewalk or Right Sidewalk (outlined), then go back to the Build tab (outlined) and press "
+				.. "Rebuild Last Road.",
+			targets = function()
+				return { T.row("Sidewalks", "Left Sidewalk"), T.row("Sidewalks", "Right Sidewalk"), tabs.buttons.Build }
+			end,
+			start = function(st)
+				st.last = ui.built()
+			end,
+			done = function(st)
+				local built = ui.built()
+				local set = built ~= st.last and built and built.settings
+				return set and (set.LeftSidewalk or set.RightSidewalk) == true
+			end,
+			progress = function(st)
+				return string.format("Sidewalk on: %s. Rebuilt since: %s.",
+					if S.LeftSidewalk or S.RightSidewalk then "yes" else "no",
+					if ui.built() ~= st.last then "yes (without one)" else "not yet")
+			end,
+		},
+		{
+			title = "Cross It With Another Road",
+			tab = "Build",
+			text = "Place points for a second road that crosses the first (start and finish away from it), then press "
+				.. "Build Road From Placed Points. Where roads cross, they join at an intersection, with curb returns, "
+				.. "crosswalks and stop lines.",
+			targets = function()
+				return { ui.placeButton, T.button("Build", "From Placed Points$") }
+			end,
+			start = function(st)
+				local built = ui.built()
+				st.last, st.first = built, built and built.id
+			end,
+			done = function(st)
+				local built = ui.built()
+				return built ~= st.last and built ~= nil and built.id ~= st.first
+			end,
+			progress = function()
+				local n = T.placed()
+				return if n > 0 then string.format("Points placed: %d.", n) else nil
+			end,
+		},
+		{
+			title = "Open The Intersections Tab",
+			generated = true,
+			text = "Click the Intersections tab (outlined): how roads join where they cross.",
+			targets = function()
+				return { tabs.buttons.Intersections }
+			end,
+			done = function()
+				return tabs.current == "Intersections"
+			end,
+		},
+		{
+			title = "Intersections And Turn Lanes",
+			tab = "Intersections",
+			generated = true,
+			text = "With Auto Intersections on (outlined), roads join wherever they cross; the fields under it set their "
+				.. "stop lines, crosswalks and corners. For turn lanes, press Pick Approach (outlined), click a road just "
+				.. "before an intersection, set Left / Right Turn Lanes (Added Lanes widens the road for them) and press "
+				.. "Apply Turn Lanes To Picked Approach.",
+			targets = function()
+				return { T.row("Intersections", "Auto Intersections"), T.button("Intersections", "^Pick Approach") }
+			end,
+		},
+		{
+			title = "Ramps And Roundabouts",
+			generated = true,
+			text = "For a highway exit or entrance, set Build (Build tab) to < Highway Ramp > and follow the steps it "
+				.. "shows; the Ramps tab has its lanes. For a roundabout, set Build to < Roundabout >, press Place "
+				.. "Roundabouts and click where each goes (on an intersection, its roads join it); the Roundabouts tab "
+				.. "has its size and look. (Both tabs outlined.)",
+			targets = function()
+				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts }
+			end,
+		},
+		{
+			title = "Save Road Points",
+			tab = "Build",
+			text = "Press Save Road Points (outlined): each road's points are saved as numbered parts in Workspace > "
+				.. "Saved Road Points, a folder per road. With Keep Road Points on (outlined), every road keeps its own: "
+				.. "move some, select the road's folder and press Build Road From Selection to rebuild it through them.",
+			targets = function()
+				return { T.button("Build", "^Save Road Points"), T.row("Build", "Keep Road Points") }
+			end,
+			start = function(st)
+				st.had = {}
+				for _, f in T.saved() do
+					st.had[f] = true
+				end
+			end,
+			done = function(st)
+				for _, f in T.saved() do
+					if not st.had[f] then
+						return true
+					end
+				end
+				return false
+			end,
+		},
+		{
+			title = "The Other Tabs",
+			text = "Path: how the points become a path (smooth curves, height, closed loops). Markings, Median and "
+				.. "Barriers: lines and lanes, what divides the two ways, and barriers (your own too: Insert Example "
+				.. "Barrier shows how). Emergency: emergency lanes. "
+				.. "Platform: a base under the road. MeshParts: MeshParts instead of Parts, or custom meshes. Advanced: fine "
+				.. "tuning (the "
+				.. "defaults suit nearly every road).",
+			targets = function()
+				local list = {}
+				for _, name in { "Path", "Markings", "Median", "Barriers", "Emergency", "Platform", "MeshParts", "Advanced" } do
+					if tabs.buttons[name].Visible then
+						table.insert(list, tabs.buttons[name])
+					end
+				end
+				return list
+			end,
+		},
+		{
+			title = "All Done",
+			tab = "Build",
+			text = "That's the tour! Press Finish to close it. Start Tutorial (outlined, at the bottom of the Build tab) "
+				.. "runs it again any time. Happy building!",
+			targets = function()
+				return { T.button("Build", "^Start Tutorial") }
+			end,
+		},
+	}
+
+	widget:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if widget.Enabled then
+			T.offer()
+		end
+	end)
+	if widget.Enabled then
+		T.offer()
+	end
+	return T
+end
 
 -- The panel, built in a function of its own: its many locals get registers of their own (a chunk has 200).
 local function buildPanel()
@@ -13705,6 +14642,23 @@ local function buildPanel()
 					rec.model.Parent = nil
 				end
 			end
+			-- (Keep Road Points: its points kept as numbered parts, those of roads it took in let go, see SavedPoints)
+			if panel.KeepRoadPoints and not ring and built[1] then
+				local kept = workspace:FindFirstChild(SavedPoints.FOLDER)
+				if not kept then
+					kept = Instance.new("Folder")
+					kept.Name = SavedPoints.FOLDER
+					kept.Parent = workspace
+				end
+				for _, rec in taken do
+					for _, f in kept:GetChildren() do
+						if f:GetAttribute("RoadPointsOf") == rec.id then
+							f.Parent = nil
+						end
+					end
+				end
+				SavedPoints.save({ built[1].model }, kept)
+			end
 			if onBuilt then
 				onBuilt()
 			end
@@ -13886,21 +14840,7 @@ local function buildPanel()
 		for name, value in attrs or {} do
 			p:SetAttribute(name, value)
 		end
-
-		local gui = Instance.new("BillboardGui")
-		gui.Size = UDim2.fromOffset(40, 20)
-		gui.StudsOffset = Vector3.new(0, 2.5, 0)
-		gui.AlwaysOnTop = true
-		local text = Instance.new("TextLabel")
-		text.Size = UDim2.fromScale(1, 1)
-		text.BackgroundTransparency = 1
-		text.Font = Enum.Font.SourceSansBold
-		text.TextSize = 18
-		text.TextColor3 = Color3.new(1, 1, 1)
-		text.TextStrokeTransparency = 0
-		text.Text = tostring(index)
-		text.Parent = gui
-		gui.Parent = p
+		SavedPoints.label(p, index)
 
 		p.Parent = folder
 		return index
@@ -14218,7 +15158,10 @@ local function buildPanel()
 
 		local ROAD_HELP = "Select waypoint parts in order (Ctrl+Click), or one Model/Folder of numbered parts, or place points "
 			.. "by clicking. Then build. Ctrl+Z undoes. To connect to a built road, start (or finish) on its end, to carry it "
-			.. "on, or on its side, to branch off: the point snaps onto it."
+			.. "on, or on its side, to branch off: the point snaps onto it. Save Road Points keeps the points of the selected "
+			.. "roads (or all) as numbered parts, a folder for each road. With Keep Road Points on (off by default), every "
+			.. "road you build keeps them, and selecting a road's folder (after moving, adding or deleting points) and pressing "
+			.. "Build Road From Selection rebuilds that road through them, as it was built."
 		local ROUNDABOUT_HELP = "Press Place Roundabouts, then click where each roundabout's center goes (on the ground, or "
 			.. "on a road: it sits at that road's level), or select a part and press Build Roundabout At Selection. Its size, "
 			.. "lanes and island are on the Roundabouts tab. Roads crossing it or ending on it join it as entries (Auto "
@@ -14364,6 +15307,27 @@ local function buildPanel()
 
 		local selectionButton = button("", function()
 			run(function()
+				-- (Keep Road Points: a road's saved points, see SavedPoints, build that road again through them, with its own
+				-- settings, back again if it's been deleted since, whatever is being built; else any points build a new road)
+				local chosen: { any } = Selection:Get()
+				local saved = if S.KeepRoadPoints and #chosen == 1 then SavedPoints.folderOf(chosen[1]) else nil
+				if saved then
+					local info = SavedPoints.read(saved)
+					if #info.points < 2 then
+						error(string.format("%s has %d point(s): a road needs at least 2.", saved.Name, #info.points), 0)
+					end
+					local recs = storedRoads()
+					Connect.resolve(recs)
+					local rec = recs[info.id]
+					local ramp = (rec and rec.ramp) or info.ramp
+					build(info.points, {
+						id = info.id, model = rec and rec.model, settings = (rec and rec.settings) or info.settings,
+						panel = settingsSnapshot(), turns = if rec then nil else info.turns,
+					}, if ramp then table.clone(ramp) else nil, nil, recs)
+					statusLabel.Text ..= string.format(" (%s through the %d points saved in %s.)",
+						if rec then "Rebuilt" else "Built again", #info.points, saved.Name)
+					return
+				end
 				if buildKind == "Roundabout" then
 					-- (centered on the selected part, on the ground under it, or a model's pivot)
 					local sel: any = Selection:Get()[1]
@@ -14440,6 +15404,52 @@ local function buildPanel()
 			end)
 		end)
 
+		-- every selected road's waypoints (any part of a road selects it), or every road's, saved as numbered points
+		button("Save Road Points (selected roads, or all)", function()
+			run(function()
+				local models, seen = {}, {}
+				for _, o in Selection:Get() do
+					local m = roadModelOf(o)
+					if m and not seen[m] then
+						seen[m] = true
+						table.insert(models, m)
+					end
+				end
+				local which = "the selected roads"
+				if #models == 0 then
+					which = "every road"
+					for _, rec in storedRoads() do
+						table.insert(models, rec.model)
+					end
+				end
+				if #models == 0 then
+					error("No roads built with this plugin to save the points of.", 0)
+				end
+				local saved, skipped, count = {}, 0, 0
+				record("Save Road Points", function()
+					local parent = workspace:FindFirstChild(SavedPoints.FOLDER)
+					if not parent then
+						parent = Instance.new("Folder")
+						parent.Name = SavedPoints.FOLDER
+						parent.Parent = workspace
+					end
+					saved, skipped = SavedPoints.save(models, parent)
+				end)
+				for _, f in saved do
+					count += #f:GetChildren()
+				end
+				setStatus(string.format("Saved the points of %s (%d road(s), %d points) in Workspace > %s, a folder for each, "
+					.. "numbered in order%s. %s", which, #saved, count, SavedPoints.FOLDER,
+					if skipped > 0 then string.format(" (%d roundabout(s) left out)", skipped) else "",
+					if S.KeepRoadPoints
+						then "To build a road through them again (moved, added to or taken from: name a new one 3.5 to go "
+							.. "between 3 and 4), select its folder and press Build Road From Selection."
+						else "With Keep Road Points on, selecting a road's folder and pressing Build Road From Selection "
+							.. "rebuilds that road through them; off, they build a new road like any selected points."))
+			end)
+		end)
+		toggleField("Keep Road Points", "KeepRoadPoints")
+
 		choiceField("Show Placed Points As", "PointMarker", POINT_MARKERS, updatePoints)
 
 		button("Rebuild Last Road (current settings)", function()
@@ -14462,6 +15472,11 @@ local function buildPanel()
 					build(points, lastBuild)
 				end
 			end)
+		end)
+
+		-- (the tutorial: see the end of buildPanel)
+		button("Start Tutorial", function()
+			tabs.tutorial.start()
 		end)
 
 		local function refreshKind()
@@ -14555,7 +15570,7 @@ local function buildPanel()
 			.. "smoothly. Lower it for an even smoother look at more parts (steep, tight bends such as spiral ramps cost "
 			.. "the most: their inner edge climbs much steeper than the outer, and the triangles are cut into strips to "
 			.. "follow that); raise it for fewer. Flat roads and even grades get no extra parts. With it off, and for "
-			.. "templates, MeshPart roads and texture markings, Slope Step is the largest step allowed where flat parts "
+			.. "templates, custom-mesh roads and texture markings, Slope Step is the largest step allowed where flat parts "
 			.. "meet. Heights between waypoints never swing past them, so a road on the ground stays on it up to a bridge."
 	)
 	note(
@@ -14573,8 +15588,14 @@ local function buildPanel()
 	end)
 	note(
 		"Generated: built from parts, with the settings on these tabs. Model Template: a template model swept along "
-			.. "the path (the tabs only generated roads use are hidden then)."
+			.. "the path (the tabs only generated roads use are hidden then). Insert Example Road Template puts a working "
+			.. "one in the Workspace, its parts labelled with what each does, to look at or copy."
 	)
+	button("Insert Example Road Template", function()
+		run(function()
+			setStatus(PanelParts.insert("Road"))
+		end)
+	end)
 	local templateSection = section("Model Template")
 	choiceField("Template", "Template", TEMPLATE_CHOICES, function()
 		run(describeTemplate)
@@ -14751,6 +15772,11 @@ local function buildPanel()
 		save()
 		refreshField.BarrierType()
 	end)
+	button("Insert Example Barrier", function()
+		run(function()
+			setStatus(PanelParts.insert("Barrier"))
+		end)
+	end)
 	choiceField("Custom Barrier Fit", "BarrierFit", BARRIER_FITS)
 	note(
 		"Barriers are stretched along each straight run of the road: one part per bend (guardrail posts add one each). "
@@ -14760,7 +15786,9 @@ local function buildPanel()
 			.. "MeshPart, union or Model and press 'Use Selected As Custom Barrier'. It stands on its lowest point and runs "
 			.. "along its longer side; parts spanning its whole length stretch along the road (or repeat at their own "
 			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "
-			.. "(RoadSpacing attribute to change). Turn the model around to face it the other way."
+			.. "(RoadSpacing attribute to change; RoadMode works as on a road template). Turn the model around to face it "
+			.. "the other way. Insert Example Barrier puts a working one in the Workspace, its parts labelled with what "
+			.. "each does, to look at or copy."
 	)
 
 	tabs.open("Sidewalks")
@@ -15158,14 +16186,42 @@ local function buildPanel()
 
 	tabs.open("MeshParts")
 	table.insert(generatedSections, section("MeshParts"))
-	toggleField("Road Uses MeshPart", "RoadMesh")
+	do
+		header("Part Or MeshPart")
+		note(
+			"What each kind of piece is built from: Parts, or plain MeshParts (a MeshPart brick, no mesh of its own, in "
+				.. "place of each block part: the same size, color and material). Wedges and cylinders (climbing bends, "
+				.. "sharp corners, corner fills, roundabout islands) stay parts. A custom barrier keeps its own parts."
+		)
+		local PIECES = {
+			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
+			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
+			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Platform", "PlatformAs" },
+		}
+		for _, piece in PIECES do
+			choiceField(piece[1], piece[2], { "Part", "MeshPart" })
+		end
+		for _, class in { "MeshPart", "Part" } do
+			button("Set All To " .. class, function()
+				for _, piece in PIECES do
+					S[piece[2]] = class
+					refreshField[piece[2]]()
+				end
+				save()
+				setStatus(string.format("Every kind of piece is built from %ss now (wedges and cylinders stay parts). "
+					.. "Rebuild Last Road (Build tab) to rebuild with them.", class))
+			end)
+		end
+	end
+	header("Custom Meshes")
+	toggleField("Road Uses Custom Mesh", "RoadMesh")
 	textField("Road Mesh ID", "RoadMeshId", "rbxassetid://...")
 	templateButton("Road", "Road Mesh Template", isPart, function()
 		S.RoadMesh = true
 		save()
 		refreshField.RoadMesh()
 	end)
-	toggleField("Lines Use MeshPart", "MarkingMesh")
+	toggleField("Lines Use Custom Mesh", "MarkingMesh")
 	textField("Line Mesh ID", "MarkingMeshId", "rbxassetid://...")
 	templateButton("Marking", "Line Mesh Template", isPart, function()
 		S.MarkingMesh = true
@@ -15176,8 +16232,9 @@ local function buildPanel()
 	numberField("Road Mesh Tile Length (0 = stretch)", "MeshTile", 0, 2048)
 	choiceField("Mesh Collision (ID only)", "MeshCollision", COLLISIONS)
 	note(
-		"A template (selected MeshPart) wins over a Mesh ID and keeps its own look. Meshes are stretched to each "
-			.. "piece's size; set the axis the mesh's length runs along. Baking markings into a road mesh texture "
+		"A custom mesh (from a mesh ID, or a selected MeshPart as a template) for the road or its lines, in place of "
+			.. "the Part or MeshPart above. A template wins over a Mesh ID and keeps its own look. Meshes are stretched "
+			.. "to each piece's size; set the axis the mesh's length runs along. Baking markings into a road mesh texture "
 			.. "and setting lines to None gives one part per road piece."
 	)
 
@@ -15197,6 +16254,19 @@ local function buildPanel()
 		end
 		tabs.lay()
 	end
+
+	-- the tutorial (see PanelParts.tutorial)
+	tabs.tutorial = PanelParts.tutorial({
+		tabs = tabs, theme = theme, newLabel = newLabel, statusLabel = statusLabel, setStatus = setStatus, scroll = scroll,
+		widget = widget, placeButton = placeButton,
+		built = function()
+			return lastBuild
+		end,
+		kind = function()
+			return buildKind
+		end,
+	})
+
 	updateStyle()
 	tabs.show(plugin:GetSetting("RoadBuilder_PanelTab") or tabs.names[1])
 end
