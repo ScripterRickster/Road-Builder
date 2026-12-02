@@ -97,14 +97,15 @@
 	puts it past an emergency lane instead, at the road's edge (by the curb, sidewalk or an edge barrier), with a white
 	line of its own between the two. Before an intersection where traffic turns across it, its line and paint turn to
 	short dashes (Dashed Before Turns); beside added turn lanes the turn lane lies past it instead (a bike pocket, dashed
-	where traffic weaves across to reach it; Next To Sidewalk, it moves out with the edge, the turn lanes inside it);
-	Bike Crossings carries it across the mouth of each road joining it, and across a road it crosses (from its crosswalk
-	on the one side to the other's), in dashed lines and paint; stop lines reach across it; into a roundabout it ends
-	before the crosswalk, unless the ring has a bike lane round its outer edge (the ring takes Right Bike Lane, like the
-	other right-side settings): then it runs on to the yield line, the ring's dashed across each road's mouth; at a
-	highway ramp it gives way to the ramp's lanes. A ramp has none. With Markings As: Texture and "Bike Lanes In
-	Texture", the paint, lines and symbols are painted into the marking texture (the symbols in a second image) instead
-	of built from parts.
+	where traffic weaves across to reach it, on both sides once the turn lane opens up; Next To Sidewalk, it moves out
+	with the edge, the turn lanes inside it); Bike Crossings carries it across the mouth of each road joining it, and
+	across a road it crosses (from its crosswalk on the one side to the other's), in dashed lines and paint; wherever
+	it's dashed, each dash of its lines lies beside one of its paint, square across from it (round bends and roundabouts
+	too); stop lines reach across it; into a roundabout it ends before the crosswalk, unless the ring has a bike lane
+	round its outer edge (the ring takes Right Bike Lane, like the other right-side settings): then it runs on to the
+	yield line, the ring's dashed across each road's mouth; at a highway ramp it gives way to the ramp's lanes. A ramp
+	has none. With Markings As: Texture and "Bike Lanes In Texture", the paint, lines and symbols are painted into the
+	marking texture (the symbols in a second image) instead of built from parts.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
@@ -2419,18 +2420,58 @@ local function walker(poly, closed, lift, chordDip): (number, any)
 	return csegm[m], piece
 end
 
-local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?): number
+-- Dashes `dash` studs long and `gap` apart along poly, centred on it (round a closed line, stretched slightly to fit it
+-- whole); top, name as for emitStrip (default MARK_TOP, "Dash"). cross (optional): instead one dash centred where the
+-- line crosses each of those cross-sections of another line's dashes (as this returns), none where it doesn't within
+-- their reach, so lines dashed side by side (a bike lane's paint and its lines) have their dashes side by side, round
+-- bends too. Returns how many parts it made and the cross-section through the middle of each dash: { at, across, reach }
+-- = a point on it, the plan direction square to the dash, how far beside it another line may cross; parent nil: none
+-- made, those alone.
+local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?): (number, { any })
 	local total, piece = walker(poly, closed, lift, chordDip)
 	local period = dash + gap
-	local count, start
-	if closed then
-		-- stretch the pattern slightly so a loop has no half-dash at the seam
-		count = math.max(1, math.round(total / period))
-		local scale = total / (count * period)
-		dash, period, start = dash * scale, period * scale, 0
+	-- (where each dash starts along the line)
+	local starts: { number } = {}
+	if cross then
+		local pts = table.clone(poly)
+		if closed then
+			table.insert(pts, poly[1])
+		end
+		for _, sec in cross do
+			local best, bestT, run = nil, math.huge, 0
+			for i = 1, #pts - 1 do
+				local a, b = pts[i], pts[i + 1]
+				local len = (b - a).Magnitude
+				local e = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+				local den = sec.across.X * e.Z - sec.across.Z * e.X
+				if math.abs(den) > 1e-9 then
+					local w = Vector3.new(a.X - sec.at.X, 0, a.Z - sec.at.Z)
+					local t = (w.X * e.Z - w.Z * e.X) / den
+					local f = (w.X * sec.across.Z - w.Z * sec.across.X) / den
+					if f >= -1e-6 and f <= 1 + 1e-6 and math.abs(t) < math.abs(bestT) then
+						best, bestT = run + math.clamp(f, 0, 1) * len, t
+					end
+				end
+				run += len
+			end
+			if best and math.abs(bestT) <= sec.reach then
+				table.insert(starts, best - dash / 2)
+			end
+		end
 	else
-		count = math.floor((total + gap) / period)
-		start = (total - (count * period - gap)) / 2
+		local count, start
+		if closed then
+			-- stretch the pattern slightly so a loop has no half-dash at the seam
+			count = math.max(1, math.round(total / period))
+			local scale = total / (count * period)
+			dash, period, start = dash * scale, period * scale, 0
+		else
+			count = math.floor((total + gap) / period)
+			start = (total - (count * period - gap)) / 2
+		end
+		for k = 0, count - 1 do
+			table.insert(starts, start + k * period)
+		end
 	end
 
 	-- a dash straight across a crest or dip stands off the road there; where that would show (more than the Line Fold
@@ -2442,12 +2483,30 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		end
 		return emitStrip(parent, src, a, b, width, MARK_H + reach, top or MARK_TOP, name or "Dash")
 	end
-	local made = 0
-	for k = 0, count - 1 do
-		local s0 = start + k * period
-		made += dashPart(s0, s0 + dash, 0)
+	local made, sections = 0, {}
+	for _, s0 in starts do
+		local s1 = s0 + dash
+		if cross then
+			-- (a line running on past the other's ends, or stopping short of them, has its dash there cut short)
+			s0, s1 = math.max(s0, 0), math.min(s1, total)
+		end
+		if not cross or s1 - s0 > 0.25 then
+			if not cross then
+				local a, b = piece(s0, s1)
+				local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+				if d.Magnitude > 1e-6 then
+					d = d.Unit
+					table.insert(sections, {
+						at = (a + b) / 2, across = Vector3.new(-d.Z, 0, d.X), reach = width / 2 + S.LineWidth + 1,
+					})
+				end
+			end
+			if parent then
+				made += dashPart(s0, s1, 0)
+			end
+		end
 	end
-	return made
+	return made, sections
 end
 
 -- Splits a line from offsetPath (points poly, lifts lift, centerline distances along, with along.runs when it has
@@ -2607,31 +2666,32 @@ local function gapJoins(gaps: any, from: number?, to: number?, closed: boolean, 
 end
 
 -- A Solid, Dashed or Dotted line along poly (see offsetPath): Dashed with the dash settings, Dotted in short dashes 3
--- studs long and apart (where traffic crosses a bike lane, and lines guiding turns through an intersection). top
--- (optional): how far a solid line's top sits above the line (default MARK_TOP).
-local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?): number
+-- studs long and apart (where traffic crosses a bike lane, and lines guiding turns through an intersection; cross: beside
+-- the dashes of those cross-sections, see emitDashed). top (optional): how far a solid line's top sits above the line
+-- (default MARK_TOP).
+local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?, cross: { any }?): number
 	if style == "Gap" then
 		return 0
 	elseif style == "Dashed" then
-		return emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip)
+		return (emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip))
 	elseif style == "Dotted" then
-		return emitDashed(parent, src, poly, closed, width, 3, 3, lift, chordDip)
+		return (emitDashed(parent, src, poly, closed, width, 3, 3, lift, chordDip, nil, nil, cross))
 	end
 	return emitPolyline(parent, src, poly, closed, width, lift, top)
 end
 
--- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine).
-local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any): number
+-- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine); cross: as for emitLine.
+local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any, cross: { any }?): number
 	local pieces = ranges and splitLine(poly, lift, along, closed, total, style, ranges)
 	if not pieces then
-		return emitLine(parent, src, poly, closed, width, style, lift, chordDip)
+		return emitLine(parent, src, poly, closed, width, style, lift, chordDip, nil, cross)
 	end
 	local made = 0
 	for _, pc in pieces do
 		local dip = chordDip and function(a, b, k1, k2)
 			return chordDip(a, b, pc.map[k1], pc.map[k2])
 		end
-		made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip)
+		made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross)
 	end
 	return made
 end
@@ -5148,8 +5208,10 @@ end
 -- followStart / followFinish = this road carries on from that one there, see emitBarrier), bays / midBays = added turn
 -- lanes at an end / before a junction it runs through, bayLines / turnRanges = their lines (see buildJoined),
 -- bikeRanges[side] = ranges restyling a bike lane's paint after its gaps (shoulderGaps): Dotted, in dashes where
--- traffic crosses it, bikeOuter[side] = where a line runs along its outer side (across a road's mouth), and
--- bikeLineGaps[side] = where its own line past an emergency lane (see laneLayout) opens besides (marks across it).
+-- traffic crosses it, bikeOuter[side] = where a line runs along its outer side (across a road's mouth), bikePast[side] =
+-- where one runs just past that side (a bike pocket's, where traffic weaves across it), and bikeLineGaps[side] = where
+-- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
+-- paint dash beside its dashes.
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -5936,6 +5998,50 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			pull(#poly, #poly - 1)
 		end
 	end
+	-- A bike lane on `side` (see shoulderSpan), worked out once: its paint's line (along its middle, moving with the lane:
+	-- bikeShift) cut by its gaps and ranges (shoulderGaps, bikeRanges: see splitLine), and the cross-sections through the
+	-- middle of each of its dashes where traffic crosses it (see emitDashed), which its lines dash beside (painted or not);
+	-- nil where there's none.
+	local bikePlans: any = {}
+	local function bikePlan(side: number): any
+		local bikeSrc: any = if opts.noShoulders then nil else src.bike
+		local inner, outer = shoulderSpan(layout, side, true)
+		if not (bikeSrc and inner and outer) then
+			return nil
+		end
+		if bikePlans[side] then
+			return bikePlans[side]
+		end
+		local width = outer - inner
+		local poly, lift, _, chordDip, at = offsetPath(path, segs, closed, roundAt, side * (inner + outer) / 2, halfW, width)
+		chordDip = taper(poly, lift, at, chordDip, bikeShift(side, true), width / 2)
+		shortOfEnds(poly, 2 * LEVEL_STEP)
+		local ranges: { any } = {}
+		for _, field in { "shoulderGaps", "bikeRanges" } do
+			for _, r in (opts[field] and opts[field][side]) or {} do
+				table.insert(ranges, r)
+			end
+		end
+		local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
+		local sections: { any } = {}
+		for _, pc in pieces or {} do
+			if pc.style == "Dotted" then
+				local _, secs = emitDashed(nil, nil, pc.poly, false, width, 3.4, 2.6, pc.lift, nil)
+				table.move(secs, 1, #secs, #sections + 1, sections)
+			end
+		end
+		local plan = {
+			inner = inner, outer = outer, width = width, poly = poly, lift = lift, chordDip = chordDip, at = at, pieces = pieces,
+			sections = sections,
+		}
+		bikePlans[side] = plan
+		return plan
+	end
+	-- (the cross-sections a line along a bike lane on `side` dashes beside, if any)
+	local function bikeDashes(side: number?): { any }?
+		local plan = side and bikePlan(side)
+		return plan and plan.sections
+	end
 	if not (src.textured or opts.noMarkings) then
 		-- (where a single center line meets two, a second one parts from it over the taper: see lineShift)
 		local laid = lines
@@ -6005,7 +6111,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 			end
 			stats.marking +=
-				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lw, line[2], ranges, chordDip)
+				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lw, line[2], ranges, chordDip, bikeDashes(line[4]))
 		end
 		-- the lines between added turn lanes and the lanes going on, and among them (see buildJoined), over their stretch
 		for _, bl in opts.bayLines or {} do
@@ -6018,16 +6124,22 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, bl.style, ranges, chordDip)
 		end
 		-- along a bike lane's outer side where it crosses the mouth of a road joining this one (opts.bikeOuter[side], see
-		-- buildJoined), moving with the lane as its line does
-		for side, list in opts.bikeOuter or {} do
-			local inner, outer = shoulderSpan(layout, side, true)
-			if inner and outer and #list > 0 then
-				-- (a level step in from the lane's outer side, so its own side lies inside the paint's)
-				local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, side * (outer - lw / 2 - LEVEL_STEP),
-					halfW, lw)
-				chordDip = taper(poly, lift, along, chordDip, bikeShift(side), lw / 2)
-				shortOfEnds(poly, LEVEL_STEP)
-				stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, "Gap", list, chordDip)
+		-- buildJoined), and just past it where traffic weaves across it to turn lanes added past it (opts.bikePast[side]: a
+		-- bike pocket's, its line on that side carried back over the taper from the bay's beside it), moving with the lane
+		-- as its line does, dashed beside its paint
+		for _, field in { "bikeOuter", "bikePast" } do
+			for side, list in opts[field] or {} do
+				local inner, outer = shoulderSpan(layout, side, true)
+				if inner and outer and #list > 0 then
+					-- (a level step in from the lane's outer side, so its own side lies inside the paint's; or where the bay's
+					-- line lies, just outside it)
+					local off = if field == "bikeOuter" then outer - lw / 2 - LEVEL_STEP else outer + lw / 2
+					local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, side * off, halfW, lw)
+					chordDip = taper(poly, lift, along, chordDip, bikeShift(side), lw / 2)
+					shortOfEnds(poly, LEVEL_STEP)
+					stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, "Gap", list, chordDip,
+						bikeDashes(side))
+				end
 			end
 		end
 	end
@@ -6216,27 +6328,19 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		return made
 	end
 	for _, side in (if bike then { 1, -1 } else {}) do
-		local inner, outer = shoulderSpan(layout, side, true)
-		if inner then
-			local width = outer - inner
-			local poly, lift, _, chordDip, at = offsetPath(path, segs, closed, roundAt, side * (inner + outer) / 2, halfW, width)
-			chordDip = taper(poly, lift, at, chordDip, bikeShift(side, true), width / 2)
-			shortOfEnds(poly, 2 * LEVEL_STEP)
-			local ranges: { any } = {}
-			for _, field in { "shoulderGaps", "bikeRanges" } do
-				for _, r in (opts[field] and opts[field][side]) or {} do
-					table.insert(ranges, r)
-				end
-			end
-			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
+		local plan = bikePlan(side)
+		if plan then
+			local width = plan.width
+			local poly, lift, chordDip, at, pieces = plan.poly, plan.lift, plan.chordDip, plan.at, plan.pieces
 			local paint = bike.surface
 			local function lay(pts: any, lifts: any, isClosed: boolean, style: string, dip: any): number
 				if not paint then
 					return 0
 				elseif style == "Dotted" then
 					-- (a little longer than the lines' dashes, Dotted, so their ends never lie in one plane; and a hair over the
-					-- solid paint, whose run ending where they begin round a bend (a taper's) would cross the first)
-					return emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, SHOULDER_TOP + 0.0025, "BikeLane")
+					-- solid paint, whose run ending where they begin round a bend (a taper's) would cross the first; the lines
+					-- beside it dash beside these, see bikePlan)
+					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, SHOULDER_TOP + 0.0025, "BikeLane"))
 				end
 				return emitPolyline(model, paint, pts, isClosed, width, lifts, SHOULDER_TOP, "BikeLane")
 			end
@@ -6277,7 +6381,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					end
 				end
 				stats.marking += emitLineRanges(model, src.white, lpoly, llift, lat, closed, total, lw, "Solid",
-					if #lineRanges > 0 then lineRanges else nil, ldip)
+					if #lineRanges > 0 then lineRanges else nil, ldip, plan.sections)
 			end
 		end
 	end
@@ -12702,6 +12806,26 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local function bikeFields(side: number): { string }
 		return if endLayout.spans[side].out then { "bikeRanges" } else { "lineRanges", "bikeRanges" }
 	end
+	-- A bike pocket's weave on `side` (see Plan2.bikePocket), from s0 (where the bay begins to widen) to s1 (at its full
+	-- width): its line and paint in short dashes there, and the line past it the bay's line beside it carries on in (see
+	-- buildGenerated's bikePast), dashed from where the road's edge has moved out from beside the lane far enough to clear
+	-- it (by w there, the lane by laneBy, alike along the taper), solid on from s1 to solidTo where the bay's starts later.
+	local function pocketWeave(o: any, side: number, s0: number, s1: number, w: number, laneBy: number, solidTo: number?)
+		for _, field in { "lineRanges", "bikeRanges", "bikePast" } do
+			o[field][side] = o[field][side] or {}
+			table.insert(o[field][side], { math.min(s0, s1), math.max(s0, s1), "Dotted" })
+		end
+		local _, outer = shoulderSpan(endLayout, side, true)
+		local grow, need = w - side * laneBy, (outer or 0) + S.LineWidth + 0.5 - ctx.W / 2
+		local f = if need <= 0 then 0 elseif grow > 0.05 then math.min(need / grow, 1) else 1
+		local from = s0 + (s1 - s0) * f
+		if f > 0 then
+			table.insert(o.bikePast[side], { math.min(s0, from), math.max(s0, from), "Gap" })
+		end
+		if solidTo and math.abs(solidTo - s1) > 0.05 then
+			table.insert(o.bikePast[side], { math.min(s1, solidTo), math.max(s1, solidTo), "Solid" })
+		end
+	end
 	-- marks across the road (crosswalks, stop lines) stop a level step inside its edge lines, never lying over them (an
 	-- edge line's runs take two heights round a bend, one of them theirs)
 	local edgeClear = if S.EdgeLines then S.LineWidth / 2 + LEVEL_STEP else 0
@@ -13456,8 +13580,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		if #pts < 2 then
 			return 0
 		end
-		return emitDashed(model, src.white, pts, false, S.LineWidth, 3, 3, table.create(#pts, 0), nil, MARK_TOP + 0.003 * level,
-			"GuideLine")
+		return (emitDashed(model, src.white, pts, false, S.LineWidth, 3, 3, table.create(#pts, 0), nil, MARK_TOP + 0.003 * level,
+			"GuideLine"))
 	end
 	-- (across this road, the boundary between two of its turn lanes, sp: see turnSpans: the k-th from their side by the
 	-- middle, left turns, or from their side by the edge, right turns: way > 0)
@@ -13518,7 +13642,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local opts: any = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
 			platformMouths = {}, follow = {}, turnRanges = {}, bayLines = {}, slab = openings and openings.slab,
-			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, ring = ctx.roundabout ~= nil,
+			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, ring = ctx.roundabout ~= nil,
 		}
 		-- an open end of the road's carrying on into another road, end to end (see resolveLinks): a stretch cut short by a
 		-- junction lays its piece there as the road laid out whole does (the other road was matched to that)
@@ -13860,13 +13984,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 								bay.hold[side], bay.lens[side] = h, (ap.bayRatio or math.max(S.MergeTaper, 2)) * w
 								-- (a bike pocket: traffic for the turn lane weaves across the bike lane where the bay widens, its
-								-- line and paint in short dashes there)
+								-- lines and paint in short dashes there; the line past it the bay's one parting the turn lanes
+								-- off, which starts at its group's start)
 								if ctx.bike[side] and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW) then
 									local s0, s1 = endS - dir * (h + bay.lens[side]), endS - dir * h
-									for _, field in { "lineRanges", "bikeRanges" } do
-										opts[field][side] = opts[field][side] or {}
-										table.insert(opts[field][side], { math.min(s0, s1), math.max(s0, s1), "Dotted" })
-									end
+									local group = if side == dir then "right" else "left"
+									pocketWeave(opts, side, s0, s1, w, laneBy, endS - dir * (starts[group] or h))
 								end
 								for _, bl in lines do
 									if bl.side == side then
@@ -13942,13 +14065,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 										h = math.max(room - l, least)
 									end
 									bay.hold[s2], bay.lens[s2] = h, l
-									-- (a bike pocket: its line and paint in short dashes where traffic weaves across to the bay)
+									-- (a bike pocket: its lines and paint in short dashes where traffic weaves across to the bay)
 									if ctx.bike[s2] and Plan2.bikePocket(mb.lanes, mb.w, s2, dir, endLayout.laneW) then
-										local s0, s1 = endS - dir * (h + l), endS - dir * h
-										for _, field in { "lineRanges", "bikeRanges" } do
-											opts[field][s2] = opts[field][s2] or {}
-											table.insert(opts[field][s2], { math.min(s0, s1), math.max(s0, s1), "Dotted" })
-										end
+										pocketWeave(opts, s2, endS - dir * (h + l), endS - dir * h, w, laneBy, nil)
 									end
 									-- (back from endS to where its end meets the road's edge and its own: along the minor's edge)
 									local cut = cuts[s2]
@@ -14262,15 +14381,19 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							end
 							local paint = src.bike.surface
 							local mid = curve((lo + hi) / 2)
-							if paint and #mid >= 2 then
-								stats.bike += emitDashed(model, paint, mid, false, hi - lo, 3.4, 2.6, zeros(#mid), nil,
-									SHOULDER_TOP + 0.0075, "BikeLane")
+							-- (its lines dashed beside the paint's dashes, see emitDashed: where they lie whether painted or not)
+							local sections: { any } = {}
+							if #mid >= 2 then
+								local made: number
+								made, sections = emitDashed(if paint then model else nil, paint, mid, false, hi - lo, 3.4, 2.6,
+									zeros(#mid), nil, SHOULDER_TOP + 0.0075, "BikeLane")
+								stats.bike += made
 							end
 							for _, off in { lo - lw / 2, hi - lw / 2 - LEVEL_STEP } do
 								local pts = curve(off)
 								if #pts >= 2 then
-									stats.bike += emitDashed(model, src.white, pts, false, lw, 3, 3, zeros(#pts), nil, MARK_TOP + 0.021,
-										"Dash")
+									stats.bike += (emitDashed(model, src.white, pts, false, lw, 3, 3, zeros(#pts), nil, MARK_TOP + 0.021,
+										"Dash", sections))
 								end
 							end
 						end
@@ -19854,7 +19977,8 @@ local function buildPanel()
 		"Where traffic turns across a bike lane, its line and paint turn to short dashes for this many studs before the "
 			.. "intersection, so drivers move over into it to turn. With added turn lanes (Turn Lanes, Intersections tab) "
 			.. "the turn lane goes past a bike lane Next To Traffic instead (a bike pocket), dashed where traffic crosses to "
-			.. "reach it; one Next To Sidewalk moves out with the road's edge, the turn lanes inside it. Bike Crossings "
+			.. "reach it (on both sides, once the turn lane opens up beside it); one Next To Sidewalk moves out with the "
+			.. "road's edge, the turn lanes inside it. Bike Crossings "
 			.. "carries the lane across the mouth of each road joining it, and across a road it crosses (from its crosswalk "
 			.. "on the one side to the other's), in dashed lines and paint. Stop lines reach across the bike lane too. Into a "
 			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
