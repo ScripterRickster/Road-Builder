@@ -93,11 +93,18 @@
 	Bike lanes (Generated, off by default; Bike Lanes tab): a lane along either side between the edge line (the bike
 	lane's white line, always drawn) and the road edge (or an emergency lane outside it), its width taken out of the
 	road's Width: painted in its own material and color (one part per straight run) or plain road, with a bike symbol
-	(a bicycle upright to its traffic, 12 parts) about every Symbol Every studs. Before an intersection where traffic turns
-	across it, its line and paint turn to short dashes (Dashed Before Turns); beside added turn lanes the turn lane lies
-	past it instead (a bike pocket, dashed where traffic weaves across to reach it); Bike Crossings carries it across the
-	mouth of each road joining it in dashed lines and paint; stop lines reach across it; into a roundabout it ends before
-	the crosswalk; at a highway ramp it gives way to the ramp's lanes. A roundabout's ring and a ramp have none.
+	(a bicycle upright to its traffic, 12 parts) about every Symbol Every studs. Bike Lane Position "Next To Sidewalk"
+	puts it past an emergency lane instead, at the road's edge (by the curb, sidewalk or an edge barrier), with a white
+	line of its own between the two. Before an intersection where traffic turns across it, its line and paint turn to
+	short dashes (Dashed Before Turns); beside added turn lanes the turn lane lies past it instead (a bike pocket, dashed
+	where traffic weaves across to reach it; Next To Sidewalk, it moves out with the edge, the turn lanes inside it);
+	Bike Crossings carries it across the mouth of each road joining it, and across a road it crosses (from its crosswalk
+	on the one side to the other's), in dashed lines and paint; stop lines reach across it; into a roundabout it ends
+	before the crosswalk, unless the ring has a bike lane round its outer edge (the ring takes Right Bike Lane, like the
+	other right-side settings): then it runs on to the yield line, the ring's dashed across each road's mouth; at a
+	highway ramp it gives way to the ramp's lanes. A ramp has none. With Markings As: Texture and "Bike Lanes In
+	Texture", the paint, lines and symbols are painted into the marking texture (the symbols in a second image) instead
+	of built from parts.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
@@ -164,8 +171,12 @@
 	a one-way loop, traffic going round counterclockwise; roads crossing it or ending on it come in as entries (Auto
 	Intersections), each with curb returns, a yield line (dashed or shark teeth) and its crosswalk set back from the
 	ring, the part of a road inside the ring left out. Turn lanes work on the way in (added ones reach on past the
-	crosswalk). "Entry Arrows" (off by default) marks an arrow in each lane coming in, just behind the yield line,
-	turning right onto the ring the way its traffic goes round (a lane with a turn arrow of its own keeps that).
+	crosswalk). "Entry Arrows" (off by default) marks an arrow in each lane coming in, just behind the yield line: Entry
+	Arrow Style "Right Turn" (the default) turning right onto the ring the way its traffic goes round (a lane with a
+	turn arrow of its own keeps that), "Lane Use" each lane's ways on round it as one arrow (a turn lane's turn, the
+	others straight on, the left-most left as well and the right-most right as well where no turn lane takes those),
+	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
+	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
 
 	Advanced Settings (the Advanced tab): the fine tuning behind every build - marking
 	thickness and lift, the height steps between overlapping pieces, how climbing bends are cut, barrier joints,
@@ -195,7 +206,8 @@
 	    (12 degrees by default) whatever the curve's radius, crests and climbing bends may fold more between pieces,
 	    and climbing bends take one extra strip at most, so roads often need a third to half the parts, still
 	    seamless and within the Curve Tolerance in height.
-	  * Solid lines use one part per bend, dashes one part each. Markings have collision, touch, query and shadows off.
+	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
+	    query off too unless "Markings Can Collide" (Markings tab) is on.
 	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once).
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
 	  * A ramp's lane beside the highway is one strip per highway piece, and each tapering lane one flat wedge.
@@ -312,6 +324,9 @@ local DEFAULTS = {
 	MarkingMaterial = "SmoothPlastic",
 	MarkingStyle = "Parts",
 	MarkingTextureId = "",
+	-- marking parts (lines, crosswalks, stop lines, arrows, bike lane paint and symbols, an emergency lane's own surface)
+	-- collide (and raycasts hit them): off, they don't, nothing bumping over them
+	MarkingsCollide = false,
 	RoadMesh = false,
 	RoadMeshId = "",
 	MarkingMesh = false,
@@ -361,7 +376,10 @@ local DEFAULTS = {
 	-- Bike Lane Material and Color) or plain road; a bike symbol every Bike Symbol Spacing studs; before an intersection
 	-- where traffic turns across it, its line dashed for Bike Dash Length studs (beside an added turn lane, the turn lane
 	-- outside it instead: a bike pocket, dashed where traffic weaves across); and (Bike Crossings) dashed lines and paint
-	-- across the mouths of roads joining it
+	-- across the mouths of roads joining it, and across a junction it crosses. Bike Lane Position: "Next To Traffic"
+	-- (beside the edge line) or "Next To Sidewalk" (past an emergency lane on that side, at the road's edge, with a line
+	-- of its own between the two). Bike Lanes In Texture: with texture markings, its paint, lines and symbols painted into
+	-- the marking texture (the symbols a second one) instead of built from parts
 	LeftBikeLane = false,
 	RightBikeLane = false,
 	BikeLaneWidth = 6,
@@ -372,6 +390,8 @@ local DEFAULTS = {
 	BikeSymbolSpacing = 150,
 	BikeDashLength = 40,
 	BikeCrossings = true,
+	BikeLanePosition = "Next To Traffic",
+	BikeLanesInTexture = false,
 	PointMarker = "Road Width",
 	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
 	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
@@ -433,7 +453,10 @@ local DEFAULTS = {
 	-- Ring Lanes, Ring Sides pieces round (0: as many as keep it round); its island Raised (a curb round its top in Island
 	-- Material, Island Height over the road) or Flat (none: the road all across), an apron (a ring Apron Width wide, a
 	-- little raised) round it; where roads come in, a yield line at the ring (Dashed, Shark Teeth or None), the
-	-- crosswalk Crosswalk Setback back from it, and (Entry Arrows) an arrow turning onto the ring in each lane coming in
+	-- crosswalk Crosswalk Setback back from it, and (Entry Arrows) an arrow in each lane coming in: Entry Arrow Style
+	-- "Right Turn" (turning onto the ring), "Lane Use" (each lane's ways on round it: left, straight on, right, or more
+	-- in one) or "Fish-Hook" (the same, a left turn's arrow hooking round the island), Entry Arrow Dot: in the left-most
+	-- lane, a dot standing for the island beside its left turn's arrow (Lane Use, Fish-Hook)
 	RoundaboutRadius = 0,
 	RingWidth = 0,
 	RingLanes = 1,
@@ -449,6 +472,8 @@ local DEFAULTS = {
 	YieldLines = "Dashed",
 	CrosswalkSetback = 20,
 	EntryArrows = false,
+	EntryArrowStyle = "Right Turn",
+	EntryArrowDot = false,
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -2176,6 +2201,18 @@ local function emitStrip(parent: any, src: any, a: any, b: any, width: number, h
 			p.CFrame = CFrame.fromMatrix(pos, r, -d, -u)
 			-- whole dash periods per piece keep the pattern symmetric, so either tiling corner lines up
 			p:FindFirstChild("Markings").StudsPerTileV = pieceLen / math.max(1, math.round(pieceLen / src.period))
+			-- (bike symbols painted in: as many as Symbol Every divides the piece into, none where they'd be stretched or
+			-- squeezed by more than a third, see prepareSources)
+			local sym = p:FindFirstChild("BikeSymbols")
+			if sym then
+				local n = math.round(pieceLen / src.symbolTile)
+				local fit = if n >= 1 then pieceLen / (n * src.symbolTile) else 0
+				if fit >= 0.75 and fit <= 4 / 3 then
+					sym.StudsPerTileV = pieceLen / n
+				else
+					sym:Destroy()
+				end
+			end
 		elseif src.axisX then
 			p.Size = Vector3.new(pieceLen, height, width)
 			p.CFrame = CFrame.fromMatrix(pos, r, u, -d) * ROT_X
@@ -3323,18 +3360,32 @@ end
 -- start `median` from the centre, where its inner line runs. bw = width of the barriers in use (nil = none). On
 -- each side, outward from the edge line: the bike lane (if any), the emergency lane (if any, its width clear of the
 -- barrier), then the edge barrier at the road edge (with a little room when there's no emergency lane), unless a
--- sidewalk carries it outside the road. Texture markings need both sides alike, so they take the wider one.
+-- sidewalk carries it outside the road; or (Bike Lane Position: Next To Sidewalk, with an emergency lane there) the
+-- emergency lane, a line of the bike lane's own, then the bike lane at the road edge (by the barrier, where one stands in
+-- the road). spans[side] = { out (the bike lane past the emergency lane), bike = { inner, outer }, shoulder = { inner,
+-- outer }, line = the bike lane's own line's middle (past an emergency lane) }, unsigned (see shoulderSpan). Texture
+-- markings need both sides alike, so they take the wider one.
 local function laneLayout(bw: number?): any
 	local lw = S.LineWidth
+	local function bikeOn(side: number): boolean
+		return if side > 0 then S.RightBikeLane else S.LeftBikeLane
+	end
+	local function outside(side: number): boolean
+		return S.BikeLanePosition == "Next To Sidewalk" and bikeOn(side)
+			and (if side > 0 then S.RightShoulder else S.LeftShoulder)
+	end
+	local function barrierIn(side: number): boolean
+		return bw ~= nil and (if side > 0 then S.RightBarrier else S.LeftBarrier) and not sidewalkOn(side)
+	end
 	local function inset(side)
-		local barrier = bw ~= nil and (if side > 0 then S.RightBarrier else S.LeftBarrier) and not sidewalkOn(side)
+		local barrier = barrierIn(side)
 		local shoulder = if side > 0 then S.RightShoulder else S.LeftShoulder
 		local room = if shoulder
 			then (if barrier then bw else 0) + S.ShoulderWidth
 			elseif barrier then bw + 0.25
 			else 0
-		if if side > 0 then S.RightBikeLane else S.LeftBikeLane then
-			room += math.max(S.BikeLaneWidth, 0.5)
+		if bikeOn(side) then
+			room += math.max(S.BikeLaneWidth, 0.5) + (if outside(side) then lw else 0)
 		end
 		return math.max(S.EdgeInset, lw / 2, if room > 0 then room + lw / 2 else 0)
 	end
@@ -3344,6 +3395,37 @@ local function laneLayout(bw: number?): any
 		insetR = insetL
 	end
 	local innerL, innerR = math.max(S.Width / 2 - insetL, lw), math.max(S.Width / 2 - insetR, lw)
+	local spans = {}
+	for _, side in { 1, -1 } do
+		local out = outside(side)
+		local bikeW = if bikeOn(side) then math.max(S.BikeLaneWidth, 0.5) else 0
+		-- (just outside the edge line: one beside a bike lane always drawn, as the bike lane's line)
+		local inner = (if side > 0 then innerR else innerL) + (if S.EdgeLines or (bikeW > 0 and not out) then lw / 2 else 0)
+		local edge = S.Width / 2 - 2 * LEVEL_STEP
+		local sp: any = { out = out }
+		if out then
+			-- (by the edge a hair further in than an emergency lane's, a quarter level step: where it slants out with the
+			-- road widening to meet another, its outer side, squarer to its slant than to the road, moves out by about as
+			-- much as that lane's inset at the usual tapers; this keeps it off the road's own edge there)
+			local hi = math.min(if barrierIn(side) then S.Width / 2 - (bw :: number) else edge - LEVEL_STEP / 4, edge)
+			local lo = math.max(hi - bikeW, inner + lw)
+			if hi - lo >= 0.05 then
+				sp.bike, sp.line = { lo, hi }, lo - lw / 2
+				if lo - lw - inner >= 0.05 then
+					sp.shoulder = { inner, lo - lw }
+				end
+			end
+		else
+			local hi = math.min(inner + bikeW, edge)
+			if bikeW > 0 and hi - inner >= 0.05 then
+				sp.bike = { inner, hi }
+			end
+			if (if side > 0 then S.RightShoulder else S.LeftShoulder) and edge - (inner + bikeW) >= 0.05 then
+				sp.shoulder = { inner + bikeW, edge }
+			end
+		end
+		spans[side] = sp
+	end
 	local half = (innerL + innerR) / 2
 	-- the median (half its width, between its lines' middles), no narrower than its kind needs: lines clear of each other,
 	-- an island at least a stud wide, a turn lane's two lines each side clear, a barrier clear of the lines
@@ -3371,6 +3453,7 @@ local function laneLayout(bw: number?): any
 		median = median,
 		laneW = laneW,
 		lanes = lanes,
+		spans = spans,
 	}
 end
 
@@ -3379,22 +3462,30 @@ local function edgeLineAt(layout: any, side: number): number
 	return if side > 0 then layout.innerR else layout.innerL
 end
 
--- Lines as { offset, style, isCenterColor, edgeSide }, edgeSide = 1 / -1 for the right / left edge line. Layouts
--- are mirror-symmetric across the lanes' centre. bw as for laneLayout.
+-- Lines as { offset, style, isCenterColor, edgeSide }, edgeSide = 1 / -1 for the right / left edge line; a bike lane's
+-- own line past an emergency lane (see laneLayout) has bike = its side and no edgeSide. Layouts are mirror-symmetric
+-- across the lanes' centre. bw as for laneLayout.
 local function markingLines(bw: number?): (any, any)
 	local lw = S.LineWidth
 	local layout = laneLayout(bw)
 	local laneW, lanes, c = layout.laneW, layout.lanes, layout.center
 	local lines = {}
-	-- (a side with a bike lane always has its edge line: the bike lane's, white)
-	if S.EdgeLines or S.RightBikeLane then
+	-- (a side with a bike lane beside it always has its edge line: the bike lane's, white)
+	local spans = layout.spans
+	if S.EdgeLines or (S.RightBikeLane and not spans[1].out) then
 		table.insert(lines, { layout.innerR, "Solid", false, 1 })
 	end
-	if S.EdgeLines or S.LeftBikeLane then
+	if S.EdgeLines or (S.LeftBikeLane and not spans[-1].out) then
 		-- (a one-way road's left edge line in the Center Color, if so set)
 		table.insert(lines, {
-			-layout.innerL, "Solid", not S.TwoWay and S.OneWayLeftEdge == "Center Color" and not S.LeftBikeLane, -1,
+			-layout.innerL, "Solid", not S.TwoWay and S.OneWayLeftEdge == "Center Color" and not (S.LeftBikeLane and not spans[-1].out),
+			-1,
 		})
+	end
+	for _, side in { 1, -1 } do
+		if spans[side].line then
+			table.insert(lines, { side * spans[side].line, "Solid", false, bike = side })
+		end
 	end
 	if layout.median > 0 then
 		if S.MedianType == "Turn Lane" then
@@ -3434,27 +3525,16 @@ end
 
 -- The emergency lane on `side` (1 = right, -1 = left) as unsigned offsets of its inner edge (just outside the edge
 -- line, or past the bike lane there) and outer edge (two level steps in from the road edge, so its side doesn't lie in
--- the road's or a barrier's; an edge barrier stands on its outer part), or nil if that side has none; bike: the bike
--- lane's instead, Bike Lane Width out from just outside the edge line.
+-- the road's or a barrier's; an edge barrier stands on its outer part; or, the bike lane past it, its own line), or nil
+-- if that side has none; bike: the bike lane's instead, Bike Lane Width out from just outside the edge line (or in from
+-- the road edge, past the emergency lane). See laneLayout's spans.
 local function shoulderSpan(layout: any, side: number, bike: boolean?): (number?, number?)
-	local bikeW = if (if side > 0 then S.RightBikeLane else S.LeftBikeLane) then math.max(S.BikeLaneWidth, 0.5) else 0
-	local inner = edgeLineAt(layout, side) + (if S.EdgeLines or bikeW > 0 then S.LineWidth / 2 else 0)
-	local edge = S.Width / 2 - 2 * LEVEL_STEP
-	if bike then
-		local outer = math.min(inner + bikeW, edge)
-		if bikeW <= 0 or outer - inner < 0.05 then
-			return nil
-		end
-		return inner, outer
-	end
-	if not (if side > 0 then S.RightShoulder else S.LeftShoulder) then
+	local sp = layout.spans and layout.spans[side]
+	local span = sp and (if bike then sp.bike else sp.shoulder)
+	if not span then
 		return nil
 	end
-	inner += bikeW
-	if edge - inner < 0.05 then
-		return nil
-	end
-	return inner, edge
+	return span[1], span[2]
 end
 
 -- How far two straight pieces T thick meeting at a dip (s2 climbing more steeply than s1, straight on in plan) run on
@@ -5068,7 +5148,9 @@ end
 -- followStart / followFinish = this road carries on from that one there, see emitBarrier), bays / midBays = added turn
 -- lanes at an end / before a junction it runs through, bayLines / turnRanges = their lines (see buildJoined),
 -- bikeRanges[side] = ranges restyling a bike lane's paint after its gaps (shoulderGaps): Dotted, in dashes where
--- traffic crosses it, and bikeOuter[side] = where a line runs along its outer side (across a road's mouth).
+-- traffic crosses it, bikeOuter[side] = where a line runs along its outer side (across a road's mouth), and
+-- bikeLineGaps[side] = where its own line past an emergency lane (see laneLayout) opens besides (marks across it).
+-- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	opts = opts or {}
@@ -5723,12 +5805,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- one, a second line parting from it for the left: line.split), the others in the same lane from the middle (the
 	-- lanes this road lacks end there).
 	local function lineShift(line: any, fl: any): number
+		-- (a bike lane's own line past an emergency lane moves with that lane: see bikeShift)
+		if line.bike then
+			return 0
+		end
 		local bay = fl.bay
 		if bay then
 			-- (by a bay: the edge lines out with the edges, the center lines and the lanes beyond them by as much as the
 			-- middle moves, the lanes coming in by as much as they do: see buildJoined's bayShifts; a bike lane's line
-			-- with the lanes beside it, the turn lanes added past the bike lane, a bike pocket)
-			if line[4] and not (if line[4] > 0 then S.RightBikeLane else S.LeftBikeLane) then
+			-- with the lanes beside it, the turn lanes added past the bike lane, a bike pocket: not one past an emergency
+			-- lane, which moves out with the edge)
+			local pocket = line[4] and (if line[4] > 0 then S.RightBikeLane else S.LeftBikeLane) and not layout.spans[line[4]].out
+			if line[4] and not pocket then
 				return line[4] * bay.w[line[4]]
 			elseif line[3] and not line[4] then
 				return bay.centerBy
@@ -5777,6 +5865,24 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			return 0
 		end
 		return target - line[1]
+	end
+	-- How a bike lane on `side` (its paint, symbols and lines) moves where the road widens or meets another (see taper):
+	-- beside the edge line, with the lanes beside it as that line does (see lineShift); past an emergency lane, out with
+	-- the edge as that lane does. strip: and whether it runs on over the other road's there, which carries one on in the
+	-- same place.
+	local function bikeShift(side: number, strip: boolean?): (fl: any) -> (number, boolean)
+		local out = layout.spans[side].out
+		local edgeLine: any = { side * edgeLineAt(layout, side), "Solid", false, side }
+		return function(fl: any): (number, boolean)
+			local theirs = strip == true and not fl.bay and fl.m ~= nil and fl.m.bike ~= nil and fl.m.bike[side] == true
+				and (fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == out
+			if not out then
+				return lineShift(edgeLine, fl), theirs
+			elseif fl.bay then
+				return side * fl.bay.w[side], false
+			end
+			return side * fl.delta, theirs
+		end
 	end
 	-- Joined end to end to a road as wide whose lines lie elsewhere (barriers, emergency lanes, a median, another kind of
 	-- center line: see meeting), its lines bend over to meet theirs, Merge Taper studs along per stud the furthest moves
@@ -5847,6 +5953,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 		end
 		for _, line in laid do
+			-- (a bike lane's own line past an emergency lane: with its lane, below)
+			if line.bike then
+				continue
+			end
 			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lw)
 			chordDip = taper(poly, lift, along, chordDip, function(fl: any): number
 				return lineShift(line, fl)
@@ -5912,13 +6022,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		for side, list in opts.bikeOuter or {} do
 			local inner, outer = shoulderSpan(layout, side, true)
 			if inner and outer and #list > 0 then
-				local edgeLine: any = { side * edgeLineAt(layout, side), "Solid", false, side }
 				-- (a level step in from the lane's outer side, so its own side lies inside the paint's)
 				local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, side * (outer - lw / 2 - LEVEL_STEP),
 					halfW, lw)
-				chordDip = taper(poly, lift, along, chordDip, function(fl: any): number
-					return lineShift(edgeLine, fl)
-				end, lw / 2)
+				chordDip = taper(poly, lift, along, chordDip, bikeShift(side), lw / 2)
 				shortOfEnds(poly, LEVEL_STEP)
 				stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, "Gap", list, chordDip)
 			end
@@ -6003,7 +6110,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						if fl.bay then
 							return side * fl.bay.w[side], false
 						end
-						return side * fl.delta, fl.m.shoulder[side] == true
+						-- (where the other road's lies in the same place: its bike lane, if any, the same side of it)
+						local same = ((fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == layout.spans[side].out)
+						return side * fl.delta, fl.m.shoulder[side] == true and same
 					end, width / 2)
 			end
 		end
@@ -6079,8 +6188,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		for _, run in whole do
 			local from, to = run[1], run[2]
 			local len = to - from
-			-- (none in a short stretch: between an intersection's crosswalks, say)
-			if len >= math.max(2 * half + 6, spacing / 2) then
+			-- (none in a short stretch: between an intersection's crosswalks, say; round a ring, one between each two roads
+			-- coming in, where there's room)
+			if len >= math.max(2 * half + 6, if opts.ring then 0 else spacing / 2) then
 				local count = math.max(1, math.floor(len / spacing + 0.5))
 				for i = 1, count do
 					local s = from + (i - 0.5) * len / count
@@ -6109,11 +6219,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local inner, outer = shoulderSpan(layout, side, true)
 		if inner then
 			local width = outer - inner
-			local edgeLine: any = { side * edgeLineAt(layout, side), "Solid", false, side }
 			local poly, lift, _, chordDip, at = offsetPath(path, segs, closed, roundAt, side * (inner + outer) / 2, halfW, width)
-			chordDip = taper(poly, lift, at, chordDip, function(fl: any): (number, boolean)
-				return lineShift(edgeLine, fl), not fl.bay and fl.m ~= nil and fl.m.bike ~= nil and fl.m.bike[side] == true
-			end, width / 2)
+			chordDip = taper(poly, lift, at, chordDip, bikeShift(side, true), width / 2)
 			shortOfEnds(poly, 2 * LEVEL_STEP)
 			local ranges: { any } = {}
 			for _, field in { "shoulderGaps", "bikeRanges" } do
@@ -6127,8 +6234,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				if not paint then
 					return 0
 				elseif style == "Dotted" then
-					-- (a little longer than the lines' dashes, Dotted, so their ends never lie in one plane)
-					return emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, SHOULDER_TOP, "BikeLane")
+					-- (a little longer than the lines' dashes, Dotted, so their ends never lie in one plane; and a hair over the
+					-- solid paint, whose run ending where they begin round a bend (a taper's) would cross the first)
+					return emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, SHOULDER_TOP + 0.0025, "BikeLane")
 				end
 				return emitPolyline(model, paint, pts, isClosed, width, lifts, SHOULDER_TOP, "BikeLane")
 			end
@@ -6154,6 +6262,22 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 			if S.BikeSymbols and not opts.noMarkings then
 				stats.bike += bikeSymbols(poly, at, whole, side, width)
+			end
+			-- past an emergency lane, its own line between the two (opening and dashed with its paint, and where the marks
+			-- across a junction's end cross it: opts.bikeLineGaps), moving with it
+			local own = layout.spans[side].line
+			if own and not (src.textured or opts.noMarkings) then
+				local lpoly, llift, _, ldip, lat = offsetPath(path, segs, closed, roundAt, side * own, halfW, lw)
+				ldip = taper(lpoly, llift, lat, ldip, bikeShift(side), lw / 2)
+				shortOfEnds(lpoly, LEVEL_STEP)
+				local lineRanges: { any } = {}
+				for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
+					for _, r in (opts[field] and opts[field][side]) or {} do
+						table.insert(lineRanges, r)
+					end
+				end
+				stats.marking += emitLineRanges(model, src.white, lpoly, llift, lat, closed, total, lw, "Solid",
+					if #lineRanges > 0 then lineRanges else nil, ldip)
 			end
 		end
 	end
@@ -6350,8 +6474,9 @@ local function buildPreset(preset)
 		local size = Vector3.new(d.w, h, d.len or preset.length)
 		local p = presetPart(model, d.name, size, CFrame.new(d.x, top - h / 2, d.z or 0), d.mat or "SmoothPlastic", d.color)
 		if not d.h then
-			p.CanCollide = false
-			p.CanQuery = false
+			-- (a marking: Markings Can Collide)
+			p.CanCollide = S.MarkingsCollide == true
+			p.CanQuery = S.MarkingsCollide == true
 			p.CastShadow = false
 		elseif top <= 0 then
 			p.CastShadow = false -- ground-level surface: its shadow would land under itself
@@ -6438,8 +6563,8 @@ local function currentTemplate(): (any, any)
 	end
 	for _, preset in PRESETS do
 		if preset.name == S.Template then
-			-- (each built once, kept with the chosen templates under a key of its own)
-			local key = "preset:" .. preset.name
+			-- (each built once, kept with the chosen templates under a key of its own: its markings colliding or not)
+			local key = "preset:" .. preset.name .. (if S.MarkingsCollide == true then "|collide" else "")
 			templates[key] = templates[key] or buildPreset(preset)
 			return templates[key], "Z"
 		end
@@ -7482,8 +7607,9 @@ local function finishBase(base: any, marking: boolean): any
 	-- a flat road's shadow lands under itself, so skipping it only saves shadow-map work
 	base.CastShadow = not marking and S.RoadShadows
 	if marking then
-		base.CanCollide = false
-		base.CanQuery = false
+		-- (Markings Can Collide: off, nothing bumps over them and raycasts pass through)
+		base.CanCollide = S.MarkingsCollide == true
+		base.CanQuery = S.MarkingsCollide == true
 	end
 	return base
 end
@@ -7543,8 +7669,44 @@ end
 
 local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
 
--- bw = width of the barriers in use (they can move the lines; see laneLayout)
-local function markingTextureKey(bw: number?): string
+-- What a marking texture shows across the road (see bakeMarkingImage): bands { lo, hi (lateral offsets, + right), color,
+-- dashed }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw as for laneLayout.
+function Materials.markingContent(bw: number?): { any }
+	local lw = S.LineWidth
+	local lines: any, layout: any = markingLines(bw)
+	local out: { any } = {}
+	if S.BikeLanesInTexture and S.BikeLanePaint then
+		for _, side in { 1, -1 } do
+			local b = layout.spans[side].bike
+			if b then
+				table.insert(out, {
+					lo = if side > 0 then b[1] else -b[2], hi = if side > 0 then b[2] else -b[1], color = toColor(S.BikeLaneColor),
+					dashed = false,
+				})
+			end
+		end
+	end
+	for _, line in lines do
+		table.insert(out, {
+			lo = line[1] - lw / 2, hi = line[1] + lw / 2, color = toColor(if line[3] then S.CenterColor else S.MarkingColor),
+			dashed = line[2] == "Dashed",
+		})
+	end
+	return out
+end
+
+-- bw = width of the barriers in use (they can move the lines; see laneLayout). symbols: the key of the bike symbols'
+-- image instead (Bike Lanes In Texture, see bakeMarkingImage).
+local function markingTextureKey(bw: number?, symbols: boolean?): string
+	if symbols then
+		local layout: any = laneLayout(if barriersOn() then bw else nil)
+		local parts = { "bike symbols", S.Width, math.max(S.BikeSymbolSpacing, 10), tostring(S.TwoWay), table.concat(S.MarkingColor, ",") }
+		for _, side in { 1, -1 } do
+			local b = layout.spans[side].bike
+			table.insert(parts, if b then string.format("%.4f %.4f", b[1], b[2]) else "-")
+		end
+		return table.concat(parts, "|")
+	end
 	local key = table.concat({
 		S.Width, S.LineWidth, S.EdgeInset, tostring(S.TwoWay), S.LanesPerDirection, S.CenterLine, S.LaneLines,
 		tostring(S.EdgeLines), S.DashLength, S.GapLength, table.concat(S.CenterColor, ","), table.concat(S.MarkingColor, ","),
@@ -7562,64 +7724,161 @@ local function markingTextureKey(bw: number?): string
 	end
 	if S.LeftBikeLane or S.RightBikeLane then
 		key ..= string.format("|bike %s %s", tostring(S.LeftBikeLane), tostring(S.RightBikeLane))
+		local content = Materials.markingContent(if barriersOn() then bw else nil)
+		if S.BikeLanePosition ~= DEFAULTS.BikeLanePosition or S.BikeLanesInTexture then
+			-- (where its lines and paint lie: past an emergency lane, or painted in)
+			local bands = {}
+			for _, c in content do
+				table.insert(bands, string.format("%.3f %.3f %s", c.lo, c.hi, c.color:ToHex()))
+			end
+			key ..= "|bike bands " .. table.concat(bands, ";")
+		end
+	end
+	-- (not the same mirrored: drawn as the face shows it, since this was put right; see bakeMarkingImage)
+	local function seen(mirror: boolean): string
+		local list = {}
+		for _, c in Materials.markingContent(if barriersOn() then bw else nil) do
+			local lo, hi = if mirror then -c.hi else c.lo, if mirror then -c.lo else c.hi
+			table.insert(list, string.format("%.3f %.3f %s %s", lo, hi, c.color:ToHex(), tostring(c.dashed)))
+		end
+		table.sort(list)
+		return table.concat(list, ";")
+	end
+	if seen(false) ~= seen(true) then
+		key ..= "|as seen"
 	end
 	return key
 end
 
-local function cachedMarkingTexture(bw)
+local function cachedMarkingTexture(bw: number?, symbols: boolean?)
 	local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-	return if type(cache) == "table" then cache[markingTextureKey(bw)] else nil
+	return if type(cache) == "table" then cache[markingTextureKey(bw, symbols)] else nil
 end
 
--- One tile = full road width x one dash period, symmetric both ways so its orientation on the face can't matter.
-local function bakeMarkingImage(bw: number?): any
-	local W: number, lw: number = S.Width, S.LineWidth
+-- One tile = full road width x one dash period: across from the road's right edge to its left, as a Front-face Texture
+-- shows it on a road piece laid face up (see emitStrip: the image's left at the piece's right, its top at its start),
+-- the dashes centred in it (so either way along suits). symbols: instead the bike symbols' image (Bike Lanes In
+-- Texture): one tile = full road width x Symbol Every studs, a bicycle in each bike lane in the middle of it, upright to
+-- its traffic (see buildGenerated's bikeSymbols: white strokes and wheel rings, the paint showing through the rest).
+local function bakeMarkingImage(bw: number?, symbols: boolean?): any
+	local W: number = S.Width
 	local period: number = S.DashLength + S.GapLength
-	local lines: any = markingLines(bw)
+	local content: { any } = if symbols then {} else Materials.markingContent(bw)
 	local dashed = false
-	for _, line in lines do
-		dashed = dashed or line[2] == "Dashed"
+	for _, c in content do
+		dashed = dashed or c.dashed
 	end
-	local size = Vector2.new(1024, if dashed then 512 else 8)
+	local size = Vector2.new(1024, if symbols then 1024 elseif dashed then 512 else 8)
 	local img = AssetService:CreateEditableImage({ Size = size })
 	if not img then
 		error("Not enough memory to create the marking image.", 0)
 	end
 	img:DrawRectangle(Vector2.zero, size, Color3.new(), 1, Enum.ImageCombineType.Overwrite)
-	for _, line in lines do
-		local x0 = math.clamp(math.round((line[1] - lw / 2 + W / 2) / W * size.X), 0, size.X - 1)
-		local x1 = math.clamp(math.round((line[1] + lw / 2 + W / 2) / W * size.X), x0 + 1, size.X)
+	for _, c in content do
+		local x0 = math.clamp(math.round((W / 2 - c.hi) / W * size.X), 0, size.X - 1)
+		local x1 = math.clamp(math.round((W / 2 - c.lo) / W * size.X), x0 + 1, size.X)
 		local y0, y1 = 0, size.Y
-		if line[2] == "Dashed" then
+		if c.dashed then
 			y0 = math.round(S.GapLength / 2 / period * size.Y)
 			y1 = math.max(y0 + 1, math.round((S.GapLength / 2 + S.DashLength) / period * size.Y))
 		end
-		local color = toColor(if line[3] then S.CenterColor else S.MarkingColor)
-		img:DrawRectangle(Vector2.new(x0, y0), Vector2.new(x1 - x0, y1 - y0), color, 0, Enum.ImageCombineType.Overwrite)
+		img:DrawRectangle(Vector2.new(x0, y0), Vector2.new(x1 - x0, y1 - y0), c.color, 0, Enum.ImageCombineType.Overwrite)
+	end
+	if symbols then
+		local layout: any = laneLayout(bw)
+		local tile = math.max(S.BikeSymbolSpacing, 10)
+		local white = toColor(S.MarkingColor)
+		-- (as bikeSymbols draws them, in units: wheels' middles at x = -1 and 1, y up the bicycle; strokes 0.2 wide)
+		local strokes = {
+			{ -1, 0, -0.1, -0.02 }, { -0.36, 0.74, 0.695, 0.74 }, { 0.38, 1.02, 0.7, 1.02 }, { -0.64, 0.96, -0.24, 0.96 },
+			{ -1, 0, -0.36, 0.74 }, { -0.1, -0.02, 0.769, 0.56 }, { -0.1, -0.02, -0.43, 0.95 }, { 1, 0, 0.6, 1.02 },
+		}
+		local function inside(x: number, y: number): boolean
+			for _, w in { -1, 1 } do
+				local d2 = (x - w) * (x - w) + y * y
+				if d2 <= 0.72 * 0.72 and d2 >= 0.52 * 0.52 then
+					return true
+				end
+			end
+			for _, st in strokes do
+				local dx, dy = st[3] - st[1], st[4] - st[2]
+				local len = math.sqrt(dx * dx + dy * dy)
+				if len > 1e-6 then
+					local t = ((x - st[1]) * dx + (y - st[2]) * dy) / len
+					local n = math.abs((x - st[1]) * dy - (y - st[2]) * dx) / len
+					if t >= -0.1 and t <= len + 0.1 and n <= 0.1 then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		for _, side in { 1, -1 } do
+			local b = layout.spans[side].bike
+			if b then
+				local sc = 0.75 * (b[2] - b[1]) / 3.44
+				local mid = side * (b[1] + b[2]) / 2
+				-- (upright to its traffic: the way the road runs, or on a two-way road's left back the other way)
+				local travel = if side > 0 or not S.TwoWay then 1 else -1
+				-- its pixels row by row along the road (from its start), in runs across it
+				for row = 0, size.Y - 1 do
+					local y = travel * ((row + 0.5) / size.Y * tile - tile / 2) / sc + 0.2
+					if y >= -0.8 and y <= 1.2 then
+						local from: number? = nil
+						local c0 = math.max(math.floor((W / 2 - mid - 1.8 * sc) / W * size.X), 0)
+						local c1 = math.min(math.ceil((W / 2 - mid + 1.8 * sc) / W * size.X), size.X - 1)
+						for col = c0, c1 + 1 do
+							local on = false
+							if col <= c1 then
+								local off = W / 2 - (col + 0.5) / size.X * W
+								on = inside(travel * (off - mid) / sc, y)
+							end
+							if on and not from then
+								from = col
+							elseif not on and from then
+								img:DrawRectangle(Vector2.new(from, row), Vector2.new(col - from, 1), white, 0,
+									Enum.ImageCombineType.Overwrite)
+								from = nil
+							end
+						end
+					end
+				end
+			end
+		end
 	end
 	return img
 end
 
-local function uploadMarkingTexture()
+-- Bakes and uploads the marking texture for the settings (and, with bike symbols painted in, theirs too), keeping each
+-- by its settings' key. Returns their asset URIs.
+local function uploadMarkingTexture(): (string, string?)
 	local bw = if barriersOn() then barrierTemplate().width else nil
-	local img = bakeMarkingImage(bw)
-	local ok, result, idOrError = pcall(function()
-		return AssetService:CreateAssetAsync(img, Enum.AssetType.Image, {
-			Name = "RoadBuilder Markings",
-			Description = "Road marking texture generated by the Road Builder plugin.",
-		})
-	end)
-	img:Destroy()
-	if not ok or result ~= Enum.CreateAssetResult.Success then
-		local why = if ok then tostring(result) .. " " .. tostring(idOrError) else tostring(result)
-		error("Upload failed (" .. why .. "). You can paste your own texture ID instead.", 0)
+	local function upload(symbols: boolean?): string
+		local img = bakeMarkingImage(bw, symbols)
+		local ok, result, idOrError = pcall(function()
+			return AssetService:CreateAssetAsync(img, Enum.AssetType.Image, {
+				Name = if symbols then "RoadBuilder Bike Symbols" else "RoadBuilder Markings",
+				Description = "Road marking texture generated by the Road Builder plugin.",
+			})
+		end)
+		img:Destroy()
+		if not ok or result ~= Enum.CreateAssetResult.Success then
+			local why = if ok then tostring(result) .. " " .. tostring(idOrError) else tostring(result)
+			error("Upload failed (" .. why .. "). You can paste your own texture ID instead.", 0)
+		end
+		local uri = "rbxassetid://" .. tostring(idOrError)
+		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
+		cache = if type(cache) == "table" then cache else {}
+		cache[markingTextureKey(bw, symbols)] = uri
+		plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
+		return uri
 	end
-	local uri = "rbxassetid://" .. tostring(idOrError)
-	local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-	cache = if type(cache) == "table" then cache else {}
-	cache[markingTextureKey(bw)] = uri
-	plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
-	return uri
+	local uri = upload()
+	local symbolsUri: string? = nil
+	if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
+		symbolsUri = upload(true)
+	end
+	return uri, symbolsUri
 end
 
 local function prepareSources(): any
@@ -7652,6 +7911,26 @@ local function prepareSources(): any
 		end
 		tex.Parent = road.base
 		road.faceUp, road.period = true, S.DashLength + S.GapLength
+		-- (bike lanes painted in too: their symbols a texture of their own, one tile Symbol Every studs long, over it)
+		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
+			local symbolsUri: string? = cachedMarkingTexture(barrier and barrier.width, true)
+			if not symbolsUri then
+				error("No bike symbol texture for these settings yet: press 'Create Marking Texture' (Markings tab).", 0)
+			end
+			local sym: any = Instance.new("Texture")
+			sym.Name = "BikeSymbols"
+			sym.Face = Enum.NormalId.Front
+			sym.ZIndex = 2
+			sym.StudsPerTileU = S.Width
+			sym.StudsPerTileV = math.max(S.BikeSymbolSpacing, 10)
+			if not pcall(function()
+					sym.ColorMapContent = Content.fromUri(symbolsUri)
+				end) then
+				sym.Texture = symbolsUri
+			end
+			sym.Parent = road.base
+			road.symbolTile = sym.StudsPerTileV
+		end
 	end
 	-- A raised median (Raised, Grass): an island between its lines, a hair inside them, Curb Height tall and reaching
 	-- down into the road as a barrier does (clear of the road's bottom), as a template for emitBarrier along the middle of
@@ -7737,9 +8016,10 @@ local function prepareSources(): any
 		end
 		sources.shoulder = { base = base, tile = 0 }
 	end
-	if S.LeftBikeLane or S.RightBikeLane then
-		-- bike lanes: their painted surface (laid on the road like the emergency lane's), and their symbols' strokes
-		-- (white, as the lines) and wheels (a white disc, the lane's own look over the middle of it)
+	if (S.LeftBikeLane or S.RightBikeLane) and not (textured and S.BikeLanesInTexture) then
+		-- bike lanes (unless painted into the marking texture): their painted surface (laid on the road like the emergency
+		-- lane's), and their symbols' strokes (white, as the lines) and wheels (a white disc, the lane's own look over the
+		-- middle of it)
 		local bikeMat, bikeVariant = Materials.forKey("BikeLaneMaterial")
 		local paint = S.BikeLanePaint
 		local inside = if paint then toColor(S.BikeLaneColor) else road.base.Color
@@ -7910,7 +8190,9 @@ function Ring.width(set: any): number
 	if w > 0 then
 		return math.max(w, 8)
 	end
-	return 6 + 12 * math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
+	-- (and room for a bike lane round its outer edge, where it takes one: see Ring.settings)
+	local bike = if set.RightBikeLane == true then math.max(tonumber(set.BikeLaneWidth) or DEFAULTS.BikeLaneWidth, 0.5) else 0
+	return 6 + 12 * math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6) + bike
 end
 function Ring.radius(set: any): number
 	local r = tonumber(set.RoundaboutRadius) or 0
@@ -7949,15 +8231,15 @@ end
 
 -- The settings a roundabout's ring road is built with, from set (the panel's): a one-way loop of Ring Lanes, its ring
 -- width wide (Ring.width), laid as its points are (no smoothing or simplifying), nothing along its inside (the island)
--- and no median.
+-- and no median; its outer edge (its right) as the right side of a road would be, a bike lane too (the roads coming in
+-- running theirs on to its yield line, see buildJoined).
 function Ring.settings(set: any): any
 	local s = table.clone(set)
 	s.Style, s.Closed, s.TwoWay, s.Smooth, s.Simplify = "Generated", true, false, false, false
 	s.Width = Ring.width(set)
 	s.LanesPerDirection = math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
 	s.LeftSidewalk, s.LeftBarrier, s.LeftShoulder, s.MedianType, s.MedianBarrier = false, false, false, "None", false
-	-- (no bike lanes round it: cyclists go round with the traffic)
-	s.LeftBikeLane, s.RightBikeLane = false, false
+	s.LeftBikeLane = false
 	return s
 end
 
@@ -8258,6 +8540,8 @@ local function roadContext(rec: any): any
 			-- bike lanes (see shoulderSpan): which sides, and how wide
 			bike = { [1] = S.RightBikeLane, [-1] = S.LeftBikeLane },
 			bikeW = math.max(S.BikeLaneWidth, 0.5),
+			-- (past an emergency lane on that side, at the road's edge: see laneLayout)
+			bikeOut = { [1] = layout.spans[1].out, [-1] = layout.spans[-1].out },
 			-- sidewalks (outside the road's edge, where a ramp's pavement goes: they open for it)
 			sidewalk = { [1] = S.RightSidewalk, [-1] = S.LeftSidewalk },
 			sidewalkW = S.SidewalkWidth,
@@ -8320,7 +8604,7 @@ function TemplateRoad.context(rec: any): any
 			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
 			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
 			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
-			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, platform = false,
+			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, bikeOut = no, platform = false,
 			sidewalk = { [1] = prof.verge[1] ~= nil, [-1] = prof.verge[-1] ~= nil },
 			sidewalkW = math.max(prof.vergeW[1], prof.vergeW[-1]), verge = prof.verge,
 			join = S.AutoIntersections, reach = S.JoinDistance,
@@ -9314,11 +9598,9 @@ local function rampShoulderLines(plan: any): any
 						end,
 					}
 				elseif ctx.shoulder[att.side] then
-					-- (past its bike lane, if any: see shoulderSpan)
-					local bikeW = if ctx.bike and ctx.bike[att.side] then ctx.bikeW else 0
-					local from = edgeLineAt(ctx.layout, att.side) + (if ctx.edgeLines or bikeW > 0 then ctx.lw / 2 else 0) + bikeW
-					-- (centred on the road's own emergency lane, see shoulderSpan)
-					local mid = (from + ctx.W / 2 - 2 * LEVEL_STEP) / 2
+					-- (its outer side along the road's edge, over the road's own emergency lane and whatever lies between
+					-- that and its edge line (a bike lane, opening there too: see rampOpenings), as wide as the ramp's own)
+					local mid = (ctx.W / 2 - 2 * LEVEL_STEP) - width / 2
 					local rp, rl = regionLine(e.rg, 0, e.rg.Lr, function(w)
 						return mid + e.rg.outer(w)
 					end, width)
@@ -11930,6 +12212,10 @@ function Plan2.bikePocket(lanes: any, widen: any, side: number, dir: number, lan
 	if not widen or (widen[side] or 0) <= 0.05 then
 		return false
 	end
+	-- (a bike lane past an emergency lane moves out with the edge, the turn lanes inside it: see laneLayout)
+	if S.BikeLanePosition == "Next To Sidewalk" and (if side > 0 then S.RightShoulder else S.LeftShoulder) then
+		return false
+	end
 	local right = if lanes then lanes.right or 0 else math.round((widen[dir] or 0) / math.max(laneW, 1e-3))
 	local left = if lanes then lanes.left or 0 else math.round((widen[-dir] or 0) / math.max(laneW, 1e-3))
 	if side == dir then
@@ -11944,6 +12230,10 @@ end
 function Plan2.bikeShifted(mb: any, side: number, dir: number): boolean
 	if not (mb and mb.w) then
 		return false
+	end
+	-- (past an emergency lane, with the edge: wherever that side widens)
+	if S.BikeLanePosition == "Next To Sidewalk" and (if side > 0 then S.RightShoulder else S.LeftShoulder) then
+		return (mb.w[side] or 0) > 0.05
 	end
 	local lanes = mb.lanes
 	if lanes and lanes.keep then
@@ -12407,6 +12697,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local cwDepth, stopDepth = S.CrosswalkWidth, S.StopLineGap + S.StopLineWidth
 	-- (the lanes across the road, as buildGenerated lays them out)
 	local endLayout = laneLayout(src.barrier and src.barrier.width)
+	-- (the ranges restyling a bike lane's line on `side` with its paint: beside the edge line, that line's (lineRanges)
+	-- and the paint's (bikeRanges); past an emergency lane its own line goes with its paint, see buildGenerated)
+	local function bikeFields(side: number): { string }
+		return if endLayout.spans[side].out then { "bikeRanges" } else { "lineRanges", "bikeRanges" }
+	end
 	-- marks across the road (crosswalks, stop lines) stop a level step inside its edge lines, never lying over them (an
 	-- edge line's runs take two heights round a bend, one of them theirs)
 	local edgeClear = if S.EdgeLines then S.LineWidth / 2 + LEVEL_STEP else 0
@@ -12433,7 +12728,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- every range in the road's own distances (see buildGenerated): its ramp openings, then its junctions'
 	local all: any = {
 		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
-		bikeRanges = {}, bikeOuter = {},
+		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {},
 	}
 	local function add(field: string, side: number?, range: any)
 		local list = all[field]
@@ -12510,7 +12805,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			if ctx.bike[ap.side] and S.BikeCrossings and not Plan2.bikeShifted(mbs[1], ap.side, 1)
 				and not Plan2.bikeShifted(mbs[-1], ap.side, -1)
 			then
-				for _, field in { "lineRanges", "bikeRanges", "bikeOuter" } do
+				local fields = bikeFields(ap.side)
+				table.insert(fields, "bikeOuter")
+				for _, field in fields do
 					add(field, ap.side, { mouth[1], mouth[2], "Dotted" })
 				end
 			end
@@ -12568,7 +12865,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			local mb = (aps[1].j.majorBay or {})[dir]
 			if ctx.bike[side] and dash > 0.05 and not (mb and Plan2.bikePocket(mb.lanes, mb.w, side, dir, endLayout.laneW)) then
 				local near = if dir > 0 then lo - zone - LEVEL_STEP else hi + zone + LEVEL_STEP
-				for _, field in { "lineRanges", "bikeRanges" } do
+				for _, field in bikeFields(side) do
 					add(field, side, { math.min(near, near - dir * dash), math.max(near, near - dir * dash), "Dotted" })
 				end
 			end
@@ -12583,13 +12880,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 			end
 		elseif stop then
-			-- (a bike lane's line opens where the stop line reaches across it, beside the lanes coming in: see marks)
+			-- (a bike lane's line opens where the stop line reaches across it, beside the lanes coming in: see marks; past
+			-- an emergency lane, the stop line reaches across that too, and both lines open)
 			for _, side in { 1, -1 } do
 				if ctx.bike[side] then
 					local dir = if S.TwoWay then side else 1
-					add("lineRanges", side, if dir > 0
+					local gap = if dir > 0
 						then { lo - zone - LEVEL_STEP, lo + LEVEL_STEP, "Gap" }
-						else { hi - LEVEL_STEP, hi + zone + LEVEL_STEP, "Gap" })
+						else { hi - LEVEL_STEP, hi + zone + LEVEL_STEP, "Gap" }
+					add("lineRanges", side, gap)
+					if endLayout.spans[side].out then
+						add("bikeLineGaps", side, table.clone(gap))
+					end
 				end
 			end
 		end
@@ -12860,7 +13162,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local gaps: { any } = {}
 		local function beyond(side: number): number
 			local _, outer = shoulderSpan(endLayout, side, true)
-			return if outer then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
+			return if outer and not endLayout.spans[side].out then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
 		end
 		if right > 0 and beyond(dir) > 0 then
 			table.insert(gaps, { after = n - right, by = beyond(dir) })
@@ -12880,10 +13182,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local function bayLineOffsets(a: number, b: number, dir: number, widen: any, lanes: any): { any }
 		local w, out = endLayout.laneW, {}
 		-- (past a bike lane on that side, from its line out over it and the line of its own its outer side takes: a bike
-		-- pocket, see Plan2.bikePocket)
+		-- pocket, see Plan2.bikePocket; none past an emergency lane)
 		local function past(side: number): number
 			local _, outer = shoulderSpan(endLayout, side, true)
-			return if outer then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
+			return if outer and not endLayout.spans[side].out then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
 		end
 		if lanes and lanes.keep then
 			local lt = lanes.left * w
@@ -12940,10 +13242,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		return out
 	end
-	-- an arrow in each turn lane a little back from the stop line at `back` (traffic moving dir; skew: see bar): a shaft,
-	-- then a bar and a head toward the way it turns, lying on the surface (geo, see onSurface), centred in the lane and
-	-- sized to it; and (sp.entry: into a roundabout with Entry Arrows) one turning right onto the ring, the way its
-	-- traffic goes round, in each lane coming in without one of its own
+	-- (the arrows' heads: a wedge in the line's look)
 	local arrowWedge: any = nil
 	local function whiteWedge(): any
 		if not arrowWedge then
@@ -12957,6 +13256,60 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		return arrowWedge
 	end
+	-- Lane-use arrow shapes (Entry Arrow Style, see turnArrows), in units: u along the way traffic moves, v toward its
+	-- left; strips { u0, v0, u1, v1 } and bent strokes (polylines) 0.5 wide, heads (triangles), branches (strokes leaving a
+	-- bent one, a little over it where they overlap) and where the island's dot goes { u, v, radius }. A straight branch
+	-- leaves a stroke square from its side, so the two don't overlap.
+	-- (a fish-hook, hook / hookHead: the stem bulging right, then curling left round the island's dot into a head
+	-- pointing left)
+	local LANE_SHAPES: any = {
+		left = {
+			strips = { { -3, 0, 1.25, 0 }, { 1, 0.25, 1, 1.6 } },
+			heads = { { { 0.1, 1.6 }, { 1.9, 1.6 }, { 1, 2.9 } } },
+			dot = { -1, 1, 0.45 },
+		},
+		hookStem = { { -2.4, 0 }, { -1.2, 0 }, { -0.3, -0.45 }, { 0.9, -0.5 }, { 1.7, -0.2 }, { 2.2, 0.3 }, { 2.2, 0.75 } },
+		hookHead = { { 1.3, 0.75 }, { 3.1, 0.75 }, { 2.2, 2.05 } },
+	}
+	LANE_SHAPES.hook = { polys = { LANE_SHAPES.hookStem }, heads = { LANE_SHAPES.hookHead }, dot = { 0.4, 0.55, 0.4 } }
+	-- (the shaft going on, a straight head on it, and a branch each way it may turn (side 1: left), square off it; the
+	-- hooked kind's left turn the fish-hook, straight on branching off it from its bulge)
+	local function laneShape(left: boolean, right: boolean, hooked: boolean): any
+		local shape: any = { strips = {}, polys = {}, heads = {}, branches = {} }
+		local function branch(u: number, v0: number, side: number)
+			table.insert(shape.strips, { u, v0 + side * 0.25, u, v0 + side * 1.6 })
+			table.insert(shape.heads, { { u - 0.9, v0 + side * 1.6 }, { u + 0.9, v0 + side * 1.6 }, { u, v0 + side * 2.9 } })
+		end
+		if hooked and left then
+			table.insert(shape.polys, LANE_SHAPES.hookStem)
+			table.insert(shape.heads, LANE_SHAPES.hookHead)
+			table.insert(shape.branches, { { 0.9, -0.5 }, { 2.6, -0.5 } })
+			table.insert(shape.heads, { { 2.6, -1.4 }, { 2.6, 0.4 }, { 3.9, -0.5 } })
+			shape.dot = { 0.4, 0.55, 0.4 }
+			if right then
+				branch(-1.9, 0, -1)
+			end
+			return shape
+		end
+		table.insert(shape.strips, { -3, 0, 0.6, 0 })
+		table.insert(shape.heads, { { 0.6, -0.9 }, { 0.6, 0.9 }, { 1.9, 0 } })
+		if left then
+			branch(-0.9, 0, 1)
+			shape.dot = { -2.4, 1, 0.4 }
+		end
+		if right then
+			branch(-0.9, 0, -1)
+		end
+		return shape
+	end
+	local dotBase: any = nil
+	-- an arrow in each turn lane a little back from the stop line at `back` (traffic moving dir; skew: see bar): a shaft,
+	-- then a bar and a head toward the way it turns, lying on the surface (geo, see onSurface), centred in the lane and
+	-- sized to it; and (sp.entry: into a roundabout with Entry Arrows) by its style (sp.style): Right Turn, one turning
+	-- right onto the ring, the way its traffic goes round, in each lane coming in without one of its own; Lane Use, in
+	-- every lane coming in one showing its ways on round it (a turn lane its turn, the others straight on, the left-most
+	-- left too and the right-most right too where no turn lane takes those: one arrow, a branch for each), Fish-Hook the
+	-- same with a left turn's arrow hooking round the island, and (sp.dot) the island's dot beside it in the left-most lane
 	local function turnArrows(geo: any, sp: any, back: number, dir: number, skew: number?): number
 		if not (sp.arrows or sp.entry) then
 			return 0
@@ -12966,14 +13319,23 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		-- (drawn 3.15 wide and 4.9 long at size 1: the shaft at v = -1.3, the head's tip at v = 1.6)
 		local size = math.clamp((sp.w - S.LineWidth) * 0.55 / 3.15, 0.25, 2.5)
 		local slant = skew or 0
+		local laneUse = sp.entry and (sp.style == "Lane Use" or sp.style == "Fish-Hook")
 		local lanes = {}
 		for k = 1, sp.n do
-			local way = if sp.arrows and k <= sp.left then -1
-				elseif sp.arrows and k > sp.n - sp.right then 1
+			local way = if (sp.arrows or laneUse) and k <= sp.left then -1
+				elseif (sp.arrows or laneUse) and k > sp.n - sp.right then 1
+				elseif laneUse then 0
 				elseif sp.entry then 1
-				else 0
-			if way ~= 0 then
-				table.insert(lanes, { k, way })
+				else nil
+			if way then
+				-- (a lane going on: straight on, and left / right where it's the outermost going on and no turn lane does)
+				local shape: any = nil
+				if laneUse and way == 0 then
+					shape = laneShape(k == 1 and sp.left == 0, k == sp.n and sp.right == 0, sp.style == "Fish-Hook")
+				elseif laneUse and way < 0 then
+					shape = if sp.style == "Fish-Hook" then LANE_SHAPES.hook else LANE_SHAPES.left
+				end
+				table.insert(lanes, { k, way, shape })
 			end
 		end
 		for _, lane in lanes do
@@ -12982,14 +13344,82 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			for _, g in sp.bikeGaps or {} do
 				past += if lane[1] > g.after then g.by else 0
 			end
-			local mid, way = sp.edge + sp.toRight * ((lane[1] - 0.5) * sp.w + past), lane[2]
+			local mid, way, shape = sp.edge + sp.toRight * ((lane[1] - 0.5) * sp.w + past), lane[2], lane[3]
 			local at = back + slant * mid - dir * (S.StopLineGap + S.StopLineWidth + 2 + (1.9 + 1.6 * math.abs(slant)) * size)
+			local function lifted(q: any): any
+				return q + Vector3.yAxis * MARK_TOP
+			end
+			if shape then
+				-- (scaled to the room the turn arrows take, no longer and lane-width wide at most, its front where theirs is
+				-- and its middle in the lane's)
+				local uLo, uHi, vLo, vHi = math.huge, -math.huge, math.huge, -math.huge
+				local function reach(u: number, v: number, r: number?)
+					uLo, uHi = math.min(uLo, u - (r or 0)), math.max(uHi, u + (r or 0))
+					vLo, vHi = math.min(vLo, v - (r or 0.25)), math.max(vHi, v + (r or 0.25))
+				end
+				for _, s in shape.strips or {} do
+					reach(s[1], s[2])
+					reach(s[3], s[4])
+				end
+				for _, list in { shape.polys or {}, shape.heads or {}, shape.branches or {} } do
+					for _, pts in list do
+						for _, q in pts do
+							reach(q[1], q[2])
+						end
+					end
+				end
+				local dot = if sp.dot and lane[1] == 1 then shape.dot else nil
+				if dot then
+					reach(dot[1], dot[2], dot[3])
+				end
+				local f = math.min(size, size * 4.9 / (uHi - uLo), math.max(sp.w - S.LineWidth, 0.5) * 0.8 / (vHi - vLo))
+				local vMid = (vLo + vHi) / 2
+				local function P(u: number, v: number): any
+					return onSurface(geo, at + dir * (1.9 * size + (u - uHi) * f), mid - sp.toRight * (v - vMid) * f)
+				end
+				local normal = normalAt(geo, at, mid)
+				for _, s in shape.strips or {} do
+					made += emitStrip(model, src.white, P(s[1], s[2]), P(s[3], s[4]), 0.5 * f, MARK_H, MARK_TOP, "TurnArrow", normal)
+				end
+				for k, list in { shape.polys or {}, shape.branches or {} } do
+					for _, pts in list do
+						local poly = table.create(#pts)
+						for i, q in pts do
+							poly[i] = P(q[1], q[2])
+						end
+						-- (a branch a little over the stroke it leaves, clear of both heights that one's runs take)
+						made += emitPolyline(model, src.white, poly, false, 0.5 * f, table.create(#poly, 0),
+							MARK_TOP + (if k == 2 then 0.0025 else 0), "TurnArrow")
+					end
+				end
+				for _, t in shape.heads or {} do
+					made += emitTriangle(model, arrowWedge, lifted(P(t[1][1], t[1][2])), lifted(P(t[2][1], t[2][2])),
+						lifted(P(t[3][1], t[3][2])), MARK_H, "TurnArrow")
+				end
+				if dot then
+					if not dotBase then
+						local base = src.white.base
+						dotBase = finishBase(Instance.new("Part"), true)
+						dotBase.Shape = Enum.PartType.Cylinder
+						dotBase.Color, dotBase.Material, dotBase.MaterialVariant = base.Color, base.Material, base.MaterialVariant
+						dotBase.TopSurface, dotBase.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+					end
+					local c = P(dot[1], dot[2])
+					local up = normal
+					local r0 = Vector3.new(-up.Z, 0, up.X)
+					local across = if r0.Magnitude > 1e-6 then r0.Unit else Vector3.xAxis
+					local p = dotBase:Clone()
+					p.Name = "TurnArrow"
+					p.Size = Vector3.new(MARK_H, 2 * dot[3] * f, 2 * dot[3] * f)
+					p.CFrame = CFrame.fromMatrix(c + up * (MARK_TOP - MARK_H / 2), up, across)
+					p.Parent = model
+					made += 1
+				end
+				continue
+			end
 			-- (u along the way traffic moves, v toward the way it turns)
 			local function P(u: number, v: number): any
 				return onSurface(geo, at + dir * u * size, mid + sp.toRight * way * (v - 1.3) * size)
-			end
-			local function lifted(q: any): any
-				return q + Vector3.yAxis * MARK_TOP
 			end
 			made += emitStrip(model, src.white, P(-3, 0), P(1.25, 0), 0.5 * size, MARK_H, MARK_TOP, "TurnArrow",
 				normalAt(geo, at, mid))
@@ -13063,7 +13493,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local crossing: { any } = {}
 	local throughLines: { number } = {}
 	for _, line in (if guides and S.GuideLines == "Turns And Straight" then markingLines(src.barrier and src.barrier.width) else {}) do
-		if not line[3] and not line[4] then
+		if not line[3] and not line[4] and not line.bike then
 			table.insert(throughLines, line[1])
 		end
 	end
@@ -13088,7 +13518,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local opts: any = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
 			platformMouths = {}, follow = {}, turnRanges = {}, bayLines = {}, slab = openings and openings.slab,
-			bikeRanges = {}, bikeOuter = {},
+			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, ring = ctx.roundabout ~= nil,
 		}
 		-- an open end of the road's carrying on into another road, end to end (see resolveLinks): a stretch cut short by a
 		-- junction lays its piece there as the road laid out whole does (the other road was matched to that)
@@ -13244,28 +13674,34 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						-- (a bike lane where traffic comes in (both sides, one way): its line and paint in short dashes over Bike
 						-- Dash Length before the marks, traffic moving over into it to turn, but for one turning from an added
 						-- lane past it (a bike pocket); into a roundabout both sides' end before the crosswalk, the one coming in
-						-- merging over that)
+						-- merging over that, unless the ring has a bike lane round it: then they run on to the yield line, as
+						-- the ring's carries on across them, see roundabout entries in the mouths above)
 						if ctx.bike[side] then
 							local function put(field: string, r: any)
 								opts[field][side] = opts[field][side] or {}
 								table.insert(opts[field][side], r)
 							end
+							local ringBike = entry ~= nil and ap.major.bike ~= nil and ap.major.bike[ap.side] == true
 							local bikeEnd = stopAt
-							if entry and entry.walk then
+							if entry and entry.walk and not ringBike then
 								local before = base - dir * (entry.walk[2] + LEVEL_STEP)
 								bikeEnd = if dir > 0 then math.min(before, stopAt) else math.max(before, stopAt)
-								for _, field in { "lineRanges", "bikeRanges" } do
+								for _, field in bikeFields(side) do
 									put(field, if dir > 0 then { bikeEnd, 1e9, "Gap" } else { -1e9, bikeEnd, "Gap" })
 								end
 							end
 							local dash = math.max(S.BikeDashLength, 0)
-							if (side == dir or not S.TwoWay) and dash > 0.05
+							if (side == dir or not S.TwoWay) and dash > 0.05 and not ringBike
 								and not (widen and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW))
 							then
 								local near = bikeEnd - dir * LEVEL_STEP
-								for _, field in { "lineRanges", "bikeRanges" } do
+								for _, field in bikeFields(side) do
 									put(field, { math.min(near, near - dir * dash), math.max(near, near - dir * dash), "Dotted" })
 								end
+							end
+							-- (its own line past an emergency lane stops where the edge line does)
+							if endLayout.spans[side].out then
+								put("bikeLineGaps", table.clone(lineGap))
 							end
 						end
 						-- (the sidewalk runs on into the curb return, mitred there, and an edge barrier where it runs on round
@@ -13375,6 +13811,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								w = endLayout.laneW, edge = if dir > 0 then a else b, toRight = dir,
 							}
 						arrowSpans.entry = true
+						-- (the ring's Entry Arrow Style, and whether the left-most lane's shows the island's dot)
+						local rset = ap.major.rec.settings
+						arrowSpans.style = rset.EntryArrowStyle or DEFAULTS.EntryArrowStyle
+						arrowSpans.dot = rset.EntryArrowDot == true
 					end
 					if spans and not widen then
 						local near, far = base - dir * zone, base - dir * (zone + spans.length)
@@ -13694,7 +14134,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					end
 				end
 			end
-			if guides and not entry and J.rec.id ~= ctx.rec.id then
+			if (guides or (src.bike ~= nil and S.BikeCrossings)) and not entry and J.rec.id ~= ctx.rec.id then
 				table.insert(crossing, { en = en, geo = geo })
 			end
 		end
@@ -13781,6 +14221,59 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local offB = off + (if b.en.widen then bayShiftAt(b.en.widen, b.en.dir, b.en.ap.bayLanes, off) else 0)
 						stats.junction += guideLine(a.en.ap.major, onSurface(a.geo, a.en.base, offA), flatUnit(sa.d),
 							onSurface(b.geo, b.en.base, offB), flatUnit(sb.d), 4)
+					end
+				end
+			end
+		end
+	end
+	-- Bike Crossings: where this road crosses one at a junction, each of its bike lanes carried across it as across a side
+	-- road's mouth, in dashed paint and lines (the inner one where the edge line or its own runs, the outer a level step
+	-- in from its outer side), from where its marks begin on the one side to the other's, along a curve (Plan2.guideCurve)
+	-- where its bays move it over at either (with the lanes beside it, or past an emergency lane with the edge). A hair
+	-- over the other road's crossing over this one's mouth and its guide lines, so none lie in one plane where they cross.
+	if src.bike and S.BikeCrossings and #crossing >= 2 then
+		local lw = S.LineWidth
+		local zeros = function(n: number): { number }
+			return table.create(n, 0)
+		end
+		for _, a in crossing do
+			for _, b in crossing do
+				if a.en.dir > 0 and b.en.dir < 0 and a.en.ap.j == b.en.ap.j then
+					local J = a.en.ap.major
+					for _, side in { 1, -1 } do
+						local lo, hi = shoulderSpan(endLayout, side, true)
+						if ctx.bike[side] and lo and hi then
+							local out = endLayout.spans[side].out
+							local function shiftAt(en: any): number
+								if not en.widen then
+									return 0
+								end
+								return if out
+									then side * en.widen[side]
+									else bayShiftAt(en.widen, en.dir, en.ap.bayLanes, side * edgeLineAt(endLayout, side))
+							end
+							local _, sa = roadPoint(a.geo, a.en.base)
+							local _, sb = roadPoint(b.geo, b.en.base)
+							local dA, dB = flatUnit(sa.d), flatUnit(sb.d)
+							local shA, shB = shiftAt(a.en), shiftAt(b.en)
+							local function curve(off: number): { any }
+								return Plan2.guideCurve(J, onSurface(a.geo, a.en.base, side * off + shA), dA,
+									onSurface(b.geo, b.en.base, side * off + shB), dB)
+							end
+							local paint = src.bike.surface
+							local mid = curve((lo + hi) / 2)
+							if paint and #mid >= 2 then
+								stats.bike += emitDashed(model, paint, mid, false, hi - lo, 3.4, 2.6, zeros(#mid), nil,
+									SHOULDER_TOP + 0.0075, "BikeLane")
+							end
+							for _, off in { lo - lw / 2, hi - lw / 2 - LEVEL_STEP } do
+								local pts = curve(off)
+								if #pts >= 2 then
+									stats.bike += emitDashed(model, src.white, pts, false, lw, 3, 3, zeros(#pts), nil, MARK_TOP + 0.021,
+										"Dash")
+								end
+							end
+						end
 					end
 				end
 			end
@@ -14166,6 +14659,7 @@ local Connect: any = (function(): any
 		TurnLength = true, TurnStyle = true, RoundaboutRadius = true, RingWidth = true, RingLanes = true, RingSides = true,
 		IslandStyle = true, IslandHeight = true, IslandCurbWidth = true, IslandMaterial = true, IslandColor = true,
 		ApronWidth = true, ApronMaterial = true, ApronColor = true, YieldLines = true, CrosswalkSetback = true, EntryArrows = true,
+		EntryArrowStyle = true, EntryArrowDot = true,
 	}
 
 	-- Whether two stored setting values are the same (colours as lists).
@@ -14186,7 +14680,7 @@ local Connect: any = (function(): any
 	local TEMPLATE_LOOK = {
 		"Style", "Template", "TemplateAxis", "Smooth", "CurveTolerance", "SlopeTolerance", "SmoothAngle", "Simplify",
 		"SimplifyAngle", "AutoIntersections", "JoinDistance", "CornerRadius", "CornerSegments", "LevelStep", "LevelGap",
-		"SmoothStep", "MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "MinJoinAngle", "CurbCap",
+		"SmoothStep", "MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "MinJoinAngle", "CurbCap", "MarkingsCollide",
 	}
 
 	-- Whether roads built with settings a and b (stored settings: missing ones are the defaults) look the same.
@@ -15179,6 +15673,7 @@ local function buildNetwork(target: any, recs: any)
 						W = ownCtx.W, edge = { [1] = L.innerR, [-1] = L.innerL }, center = L.center, median = 0, laneW = L.laneW,
 						centers = { -meets(-1), meets(1) }, perDir = ownCtx.perDir, twoWay = true, fixed = true,
 						sidewalk = ownCtx.sidewalk, barrier = ownCtx.barrier, shoulder = ownCtx.shoulderParts, bike = ownCtx.bike,
+						bikeOut = ownCtx.bikeOut,
 						platform = ownCtx.platform,
 					}
 				end
@@ -15210,7 +15705,7 @@ local function buildNetwork(target: any, recs: any)
 					W = other.W / 2 - half * c, edge = edge, center = s * ((c + half * (L.median + inner)) / 2 - mid), median = 0,
 					laneW = L.laneW, centers = {}, perDir = other.perDir, twoWay = false, fixed = true,
 					sidewalk = outer(other.sidewalk), barrier = outer(other.barrier), shoulder = outer(other.shoulderParts),
-					bike = outer(other.bike), platform = other.platform,
+					bike = outer(other.bike), bikeOut = outer(other.bikeOut or {}), platform = other.platform,
 				}
 			elseif other then
 				local own, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
@@ -15241,6 +15736,7 @@ local function buildNetwork(target: any, recs: any)
 					barrier = { [1] = other.barrier[s], [-1] = other.barrier[-s] },
 					shoulder = { [1] = other.shoulderParts[s], [-1] = other.shoulderParts[-s] },
 					bike = { [1] = other.bike[s], [-1] = other.bike[-s] },
+					bikeOut = { [1] = (other.bikeOut or {})[s] == true, [-1] = (other.bikeOut or {})[-s] == true },
 					platform = other.platform,
 				}
 			end
@@ -15871,7 +16367,7 @@ function PanelParts.exampleTemplate(kind: string?): any
 	local function mark(name: string, x: number, len: number, color: any)
 		local p = presetPart(model, name, Vector3.new(0.5, MARK_H, len), CFrame.new(x, MARK_TOP - MARK_H / 2, 0), "SmoothPlastic",
 			color)
-		p.CanCollide, p.CanQuery, p.CastShadow = false, false, false
+		p.CanCollide, p.CanQuery, p.CastShadow = S.MarkingsCollide == true, S.MarkingsCollide == true, false
 	end
 	-- (a block from x0 to x1 across, bottom to top, the whole length)
 	local function slab(name: string, x0: number, x1: number, bottom: number, top: number, material: string, color: any)
@@ -17057,8 +17553,9 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Bike Lanes",
 			generated = true,
 			text = "Turn on Left Bike Lane or Right Bike Lane (outlined), then press Rebuild Last Road (Build tab, outlined). "
-				.. "A bike lane runs inside the road's Width beside its edge line, in a color of its own with a bike symbol "
-				.. "every Symbol Every studs; before an intersection its line turns to dashes where traffic turns across it.",
+				.. "A bike lane runs inside the road's Width beside its edge line (or, Bike Lane Position: Next To Sidewalk, "
+				.. "past an emergency lane at the road's edge), in a color of its own with a bike symbol every Symbol Every "
+				.. "studs; before an intersection its line turns to dashes where traffic turns across it.",
 			targets = function()
 				return T.each(T.row("Bike Lanes", "Left Bike Lane"), T.row("Bike Lanes", "Right Bike Lane"), tabs.buttons.Build)
 			end,
@@ -17165,9 +17662,11 @@ function PanelParts.tutorial(ui: any): any
 			generated = true,
 			text = "Set Build (Build tab) to < Roundabout >, press Place Roundabouts and click where each goes: on an "
 				.. "intersection, its roads join it as entries, with yield lines. Outer Radius, Ring Lanes and Island "
-				.. "(outlined) set its size and look; Entry Arrows marks an arrow in each lane coming in.",
+				.. "(outlined) set its size and look; Entry Arrows marks an arrow in each lane coming in (Entry Arrow Style: "
+				.. "Right Turn, Lane Use or Fish-Hook).",
 			targets = function()
-				return T.rows("Roundabouts", { "Outer Radius (0 = auto)", "Ring Lanes", "Island", "Yield Lines", "Entry Arrows" })
+				return T.rows("Roundabouts", { "Outer Radius (0 = auto)", "Ring Lanes", "Island", "Yield Lines", "Entry Arrows",
+					"Entry Arrow Style" })
 			end,
 		},
 		{
@@ -18927,8 +19426,9 @@ local function buildPanel()
 	button("Create Marking Texture (uploads image)", function()
 		run(function()
 			setStatus("Uploading marking texture...")
-			local uri = uploadMarkingTexture()
-			setStatus("Uploaded " .. uri .. " for these settings. New images can take a minute to appear while Roblox reviews them.")
+			local uri, symbolsUri = uploadMarkingTexture()
+			setStatus("Uploaded " .. uri .. (if symbolsUri then " (and the bike symbols, " .. symbolsUri .. ")" else "")
+				.. " for these settings. New images can take a minute to appear while Roblox reviews them.")
 		end)
 	end)
 	note(
@@ -18943,7 +19443,15 @@ local function buildPanel()
 	note(
 		"Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
 			.. "and uploaded to your Roblox account once per combination (reused after that). Your own image also works: "
-			.. "one tile = full road width x one Dash + Gap length, centered and symmetric."
+			.. "one tile = full road width x one Dash + Gap length, centered and symmetric. With Bike Lanes In Texture (Bike "
+			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it."
+	)
+	toggleField("Markings Can Collide", "MarkingsCollide")
+	note(
+		"Off (the default): marking parts (lines, crosswalks, stop and yield lines, arrows, bike lane paint and symbols, an "
+			.. "emergency lane's own surface) don't collide and raycasts pass through them, so nothing bumps over them: "
+			.. "characters and vehicles ride on the road under them. On: they collide like the road (and raycasts hit them). "
+			.. "The stock template roads' markings follow it too."
 	)
 
 	tabs.open("Median")
@@ -19315,10 +19823,14 @@ local function buildPanel()
 	toggleField("Left Bike Lane", "LeftBikeLane")
 	toggleField("Right Bike Lane", "RightBikeLane")
 	numberField("Bike Lane Width", "BikeLaneWidth", 0.5, 100)
+	choiceField("Bike Lane Position", "BikeLanePosition", { "Next To Traffic", "Next To Sidewalk" })
 	note(
-		"A bike lane runs along each side you pick, between the edge line (its white line, always drawn) and the road "
-			.. "edge, or an emergency lane outside it. Like an emergency lane its width comes out of the road's Width, so "
-			.. "widen the road (Road tab) by as much to keep the traffic lanes as wide. Off by default."
+		"A bike lane runs along each side you pick. Next To Traffic: between the edge line (its white line, always drawn) "
+			.. "and the road edge, or an emergency lane outside it. Next To Sidewalk: past an emergency lane on that side, "
+			.. "at the road's edge (by the curb or sidewalk, or an edge barrier), a white line of its own between the two; "
+			.. "with no emergency lane there, the same as Next To Traffic. Like an emergency lane its width comes out of the "
+			.. "road's Width, so widen the road (Road tab) by as much to keep the traffic lanes as wide. A roundabout's ring "
+			.. "takes the Right Bike Lane for its outer edge. Off by default."
 	)
 	header("Look")
 	toggleField("Paint Bike Lanes", "BikeLanePaint")
@@ -19326,10 +19838,14 @@ local function buildPanel()
 	colorField("Bike Lane Color", "BikeLaneColor")
 	toggleField("Bike Symbols", "BikeSymbols")
 	numberField("Symbol Every (studs)", "BikeSymbolSpacing", 10, 5000)
+	toggleField("Bike Lanes In Texture", "BikeLanesInTexture")
 	note(
 		"Painted: its own surface in the material and color here, one thin part per straight run (off: plain road, its "
 			.. "line and symbols alone). Bike symbols: a bicycle in the lane, upright to the traffic using it, about every "
-			.. "Symbol Every studs along each stretch of it (12 parts each)."
+			.. "Symbol Every studs along each stretch of it (12 parts each). Bike Lanes In Texture (off by default): with "
+			.. "Markings As: Texture (Markings tab), the paint, its lines and the symbols are painted into the marking texture "
+			.. "instead (no parts at all; the symbols in a second image, made along with it by Create Marking Texture: one on "
+			.. "each straight piece of road long enough for it, about Symbol Every studs apart)."
 	)
 	header("Intersections")
 	numberField("Dashed Before Turns (studs, 0 = none)", "BikeDashLength", 0, 1000)
@@ -19337,10 +19853,13 @@ local function buildPanel()
 	note(
 		"Where traffic turns across a bike lane, its line and paint turn to short dashes for this many studs before the "
 			.. "intersection, so drivers move over into it to turn. With added turn lanes (Turn Lanes, Intersections tab) "
-			.. "the turn lane goes past the bike lane instead (a bike pocket), dashed where traffic crosses to reach it. "
-			.. "Bike Crossings carries the lane across the mouth of each road joining it in dashed lines and paint. "
-			.. "Stop lines reach across the bike lane too. Into a roundabout the bike lane ends before the crosswalk (its "
-			.. "riders join the traffic going round), and at a highway ramp it gives way to the ramp's lanes."
+			.. "the turn lane goes past a bike lane Next To Traffic instead (a bike pocket), dashed where traffic crosses to "
+			.. "reach it; one Next To Sidewalk moves out with the road's edge, the turn lanes inside it. Bike Crossings "
+			.. "carries the lane across the mouth of each road joining it, and across a road it crosses (from its crosswalk "
+			.. "on the one side to the other's), in dashed lines and paint. Stop lines reach across the bike lane too. Into a "
+			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
+			.. "has a bike lane: then it runs on to the yield line and the ring's crosses each road's mouth. At a highway ramp "
+			.. "it gives way to the ramp's lanes."
 	)
 
 	tabs.open("Platform")
@@ -19420,7 +19939,8 @@ local function buildPanel()
 		numberField("Ring Lanes", "RingLanes", 1, 6, true, describe)
 		note("How many lanes go round it.")
 		numberField("Ring Width (0 = auto)", "RingWidth", 0, 120, false, describe)
-		note("The road going round, all its lanes together. Auto: 12 studs a lane, plus 6. A wider ring leaves less island.")
+		note("The road going round, all its lanes together. Auto: 12 studs a lane, plus 6 (and room for a bike lane round its "
+			.. "outer edge, with Right Bike Lane on: Bike Lanes tab). A wider ring leaves less island.")
 		numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true, describe)
 		note("Straight pieces round it, about 1.5 parts each: more look rounder. Auto: enough to look round at its size.")
 		header("Island")
@@ -19446,14 +19966,20 @@ local function buildPanel()
 		numberField("Crosswalk Setback", "CrosswalkSetback", 0, 200)
 		note("How far back from the ring each road's crosswalk is (roads get one as set by Crosswalks, Intersections tab).")
 		toggleField("Entry Arrows", "EntryArrows")
-		note("An arrow in each lane of every road coming in, just behind the yield line, turning right onto the ring (the "
-			.. "way its traffic goes round): 4 parts each. Off by default. A lane with a turn arrow of its own (Turn Lanes, "
-			.. "Intersections tab) keeps that one.")
+		choiceField("Entry Arrow Style", "EntryArrowStyle", { "Right Turn", "Lane Use", "Fish-Hook" })
+		toggleField("Island Dot In Left Lane", "EntryArrowDot")
+		note("Arrows in the lanes of every road coming in, just behind the yield line. Right Turn: in each lane, one turning "
+			.. "right onto the ring (the way its traffic goes round): 4 parts each; a lane with a turn arrow of its own (Turn "
+			.. "Lanes, Intersections tab) keeps that one. Lane Use: each lane's ways on round the ring, as one arrow: a turn "
+			.. "lane's turn, the others straight on, the left-most of them left as well and the right-most right as well "
+			.. "where no turn lane takes those (one lane alone: all three). Fish-Hook: the same, a left turn's arrow hooking "
+			.. "round the island (straight on branching off it). Island Dot In Left Lane: a dot standing for the island beside "
+			.. "the left-most lane's left turn (Lane Use, Fish-Hook). Off by default.")
 		note(
 			"Roads crossing a roundabout or ending on it join it (Auto Intersections on): each stops at its edge with a curb "
 				.. "return each side, and a road crossing its middle loses the part inside. Its ring also takes the other "
-				.. "tabs' right-side settings for its outside edge (edge line, barrier, sidewalk, emergency lane) and the "
-				.. "platform. A road's turn lanes work on its way in. These settings are kept with each roundabout; Rebuild "
+				.. "tabs' right-side settings for its outside edge (edge line, barrier, sidewalk, emergency lane, bike lane) and "
+				.. "the platform. A road's turn lanes work on its way in. These settings are kept with each roundabout; Rebuild "
 				.. "Last Road rebuilds the last one with the panel's."
 		)
 		describe()
