@@ -109,7 +109,8 @@
 	its paint, square across from it (round bends and roundabouts too); stop lines reach across it; into a roundabout it
 	ends before the crosswalk, unless the ring has a bike lane round its outer edge (the ring takes Right Bike Lane, like
 	the other right-side settings): then it runs on to the yield line, the ring's dashed across each road's mouth; at a
-	highway ramp it carries on past the ramp's lanes, which start outside it (dashed where traffic weaves across it), the
+	highway ramp it carries on past the ramp's lanes, which start outside it (dashed all along them, where traffic weaves
+	across it to or from them), the
 	ramp as wide past its lanes as off the road without it. A ramp has none. With Markings As: Texture and "Bike Lanes In
 	Texture", the paint, lines and symbols are painted into the marking texture (the symbols in a second image) instead
 	of built from parts. Each way into an intersection has a bike lane design of its own (Intersections tab, Pick
@@ -118,6 +119,9 @@
 	"Painted Buffer" two lines hatched between), Pocket (a right turn lane added past it), Mixing Zone (a right turn
 	lane added that it merges into, dashed where it does, a shared-lane mark in the lane from there) or Protected
 	Corner (separated right up to the junction, a round-ended corner island at each corner, no dashes before it).
+	Right turn lanes added where it's Conventional, Separated or Protected Corner go inside it, the bike lane staying by
+	the curb (moving out with the widened edge) and traffic turning across it at the corner; round a slip lane's island
+	it's always between them and the lanes going on, as for Pocket.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
@@ -155,11 +159,15 @@
 	from, and where roads end on it from both sides at one spot, one set of turn lanes for each way along it there).
 	They stay with their intersection as roads are rebuilt, moved, carried on or taken into another. Each way in can
 	also have a slip lane (Pick Approach: Slip Lane): the corner on its right rounded wide enough for a lane round a
-	triangular island (Slip Lane Island: a raised curb, or painted as an outline), a yield line where it meets the other
-	road. Added right turn lanes go on round the island as the slip lane, its side along their inner line (their arrows
-	before its nose, the stop line across the lanes going on alone, a bike lane beside it carried on to the stop line);
-	with none, traffic leaves the outer lane for it, crossing a bike lane in short dashes there. The crosswalks run to
-	the island, and one crosses the slip lane from it to the corner. A road crossing
+	triangular island (Slip Lane Island: a raised curb, or painted as an outline; Slip Lane Radius: its curb return's
+	radius, 0 for automatic, larger for a bigger island), a yield line where it meets the other road. Right turn lanes
+	(added, or the road's own with Existing Lanes) go on round the island as the slip lane, its side along their inner
+	line (their arrows before its nose, the stop line across the lanes going on alone, a bike lane beside it carried on
+	to the stop line; its own lanes turning past a bike lane by the curb are added instead, the bike lane between them
+	and the lanes going on); with none, traffic leaves the outer lane for it, crossing a bike lane in short dashes
+	there. The crosswalks run to the island (the one across the other road landing on it), and one crosses the slip lane
+	from it to the corner. Beside the lanes leaving an intersection, lines and bike lanes run right up to its crosswalk
+	(the stop line's depth is kept clear beside the lanes coming in alone). A road crossing
 	itself, or ending on its own side,
 	meets itself the same way (the pass that comes first carries on). Three or more roads crossing at one spot (the
 	narrower ones crossing one another inside the widest) make one intersection: the widest carries on and each of
@@ -182,12 +190,16 @@
 	nose. The ramp meets the highway edge to edge and level with it (where it starts out over the highway's edge, it
 	stops at that edge), keeps to the highway's height up to the nose, then eases to its next waypoint (keeping the
 	grade at both ends), so it never dips, kinks or steps there. Past a bike lane the ramp's lanes start outside it and
-	the bike lane carries on through (in short dashes where traffic weaves across it), and with sidewalks the ramp has
+	the bike lane carries on through (in short dashes all along the ramp's lanes beside it, from the taper's start to
+	where they leave or join, so traffic may weave across it anywhere there), and with sidewalks the ramp has
 	its own (the outer one carrying on from the highway's, the inner one from the gore's raised island), its barriers
 	standing on them as the highway's do and its platform reaching under them. A ramp ending (or starting) on a
 	roundabout's ring, or just off its edge (within 6 studs, where it joins no other road), carries on into it as an
 	entry (or exit) of its own look: its last stretch (up to 40 studs) runs
-	straight in with curb returns, crosswalk and yield line, as any road coming in. Every road keeps its waypoints and
+	straight in with curb returns, crosswalk and yield line, as any road coming in. So does one ending (or starting) by a
+	road's edge but meeting it too steeply to merge (or peel off) along it - more than 75 degrees off it, a street it
+	climbs away from, say: it joins that road at an intersection of its own, the road opening its sidewalk, barrier and
+	bike lane there with curb returns. Every road keeps its waypoints and
 	settings in attributes (RoadBuilderId, RoadBuilderData), so ramps can find and follow the highway, and rebuilding a
 	highway rebuilds its ramps.
 
@@ -203,6 +215,7 @@
 	Arrow Style "Right Turn" (the default) turning right onto the ring the way its traffic goes round (a lane with a
 	turn arrow of its own keeps that), "Lane Use" each lane's ways on round it as one arrow (a turn lane's turn, the
 	others straight on, the left-most left as well and the right-most right as well where no turn lane takes those),
+	showing only the ways a road leads off round the ring (no right branch where none leaves to the right, say),
 	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
 	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
 
@@ -478,9 +491,11 @@ local DEFAULTS = {
 	-- (and the approach's bike lane design there: "Conventional", "Separated" (a separator between it and the lanes),
 	-- "Pocket" (between the lanes going on and a right turn lane), "Mixing Zone" (into a right turn lane shared with
 	-- bikes) or "Protected Corner" (separated, with a corner island at each corner); and a slip lane: a channelized right
-	-- turn round an island at its corner)
+	-- turn round an island at its corner, its curb return TurnSlipRadius studs in radius (0: automatic, twice the Corner
+	-- Radius and at least 4.5 lanes wide; larger makes the island bigger))
 	TurnBikeDesign = "Conventional",
 	TurnSlip = false,
+	TurnSlipRadius = 0,
 	-- the separator of a Separated or Protected Corner bike lane, and a slip lane's island: "Raised Curb" or painted
 	BikeSeparator = "Raised Curb",
 	SlipIsland = "Raised Curb",
@@ -495,8 +510,9 @@ local DEFAULTS = {
 	-- little raised) round it; where roads come in, a yield line at the ring (Dashed, Shark Teeth or None), the
 	-- crosswalk Crosswalk Setback back from it, and (Entry Arrows) an arrow in each lane coming in: Entry Arrow Style
 	-- "Right Turn" (turning onto the ring), "Lane Use" (each lane's ways on round it: left, straight on, right, or more
-	-- in one) or "Fish-Hook" (the same, a left turn's arrow hooking round the island), Entry Arrow Dot: in the left-most
-	-- lane, a dot standing for the island beside its left turn's arrow (Lane Use, Fish-Hook)
+	-- in one, only where a road leads off that way) or "Fish-Hook" (the same, a left turn's arrow hooking round the
+	-- island), Entry Arrow Dot: in the left-most lane, a dot standing for the island beside its left turn's arrow (Lane
+	-- Use, Fish-Hook)
 	RoundaboutRadius = 0,
 	RingWidth = 0,
 	RingLanes = 1,
@@ -6003,9 +6019,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		if bay then
 			-- (by a bay: the edge lines out with the edges, the center lines and the lanes beyond them by as much as the
 			-- middle moves, the lanes coming in by as much as they do: see buildJoined's bayShifts; a bike lane's line
-			-- with the lanes beside it, the turn lanes added past the bike lane, a bike pocket: not one past an emergency
-			-- lane, which moves out with the edge)
+			-- with the lanes beside it, the turn lanes added past the bike lane, a bike pocket (bay.pocket[side], see
+			-- Plan2.bikePocket): not one past an emergency lane, nor one staying by the curb, which move out with the edge)
 			local pocket = line[4] and (if line[4] > 0 then S.RightBikeLane else S.LeftBikeLane) and not layout.spans[line[4]].out
+				and not (bay.pocket and bay.pocket[line[4]] == false)
 			if line[4] and not pocket then
 				return line[4] * bay.w[line[4]]
 			elseif line[3] and not line[4] then
@@ -10204,10 +10221,11 @@ end
 -- Openings in the roads a ramp joins (by road id): no edge line where its first lane tapers, a dashed one beside the
 -- lanes running alongside, and no edge barrier, emergency lane or sidewalk from where the region starts to where the
 -- ramp has left the road, or its sidewalk (or to the ramp's far end). Past a bike lane (a bike pocket, see
--- Plan2.rampLanes) the bike lane carries on instead, its lines and paint in short dashes where traffic weaves across it
--- over the first lane's taper (bikeRanges), with a line of its own just outside it between it and the ramp's lanes
--- (bikePast: from where the region's pavement has room for it on to where the ramp's own line facing the road parts
--- from it); an emergency lane outside it opens, one inside it (Next To Sidewalk) stays.
+-- Plan2.rampLanes) the bike lane carries on instead, its lines and paint in short dashes wherever traffic may weave
+-- across it - the whole of the region, from the first lane's taper on beside the lanes running alongside up to the
+-- junction (bikeRanges) - with a line of its own just outside it between it and the ramp's lanes (bikePast: from where
+-- the region's pavement has room for it on to where the ramp's own line facing the road parts from it); an emergency
+-- lane outside it opens, one inside it (Next To Sidewalk) stays.
 local function rampOpenings(plan: any, pts)
 	local openings = {}
 	local function range(s1, s2, style)
@@ -10224,7 +10242,7 @@ local function rampOpenings(plan: any, pts)
 		openings[id] = o
 		local sp = e.ctx.layout.spans and e.ctx.layout.spans[side]
 		local pocket = e.ctx.bike ~= nil and e.ctx.bike[side] == true and sp ~= nil and sp.bike ~= nil
-		local weave = range(rg.sAt(0), rg.sAt(rg.Lt), "Dotted")
+		local weave = range(rg.sAt(0), rg.sAt(rg.Lr), "Dotted")
 		o.lineRanges[side] = o.lineRanges[side] or {}
 		if pocket then
 			table.insert(o.lineRanges[side], weave)
@@ -10307,7 +10325,7 @@ local function rampOpenings(plan: any, pts)
 			table.insert(o.shoulderGaps[side], range(rg.sAt(0), gapEnd, "Gap"))
 		end
 		if pocket then
-			-- (whole over the emergency lane's opening, in short dashes over the weave)
+			-- (whole over the emergency lane's opening, in short dashes over the weave: all along the ramp's lanes)
 			o.bikeRanges[side] = o.bikeRanges[side] or {}
 			table.insert(o.bikeRanges[side], range(rg.sAt(0), gapEnd, "Solid"))
 			table.insert(o.bikeRanges[side], weave)
@@ -10330,8 +10348,8 @@ local function rampOpenings(plan: any, pts)
 				s += step
 			end
 			o.bikePast[side] = o.bikePast[side] or {}
-			table.insert(o.bikePast[side], range(rg.sAt(w0), rg.sAt(rg.Lt), "Dotted"))
-			table.insert(o.bikePast[side], range(rg.sAt(rg.Lt), part or rg.sAt(rg.Lr), "Solid"))
+			table.insert(o.bikePast[side], range(rg.sAt(w0), rg.sAt(rg.Lr), "Dotted"))
+			table.insert(o.bikePast[side], range(rg.sAt(rg.Lr), part or rg.sAt(rg.Lr), "Solid"))
 		end
 	end
 	return openings
@@ -10987,6 +11005,40 @@ end
 -- opens its edge (line, barrier, sidewalk, emergency lane) over the mouth and its lines over the junction; corners
 -- round off with curb returns that sidewalks follow, and approaches get stop lines and crosswalks.
 
+-- Which ways traffic coming in by each of roundabout J's entries (aps: every road's that meets it) can go on round it:
+-- ap.ringWays = { left, straight, right }, each true where an entry it may leave by (a two-way road's, or a one-way
+-- road's heading away) lies that way - by how far that road turns from the way this one comes in (straight on within 45
+-- degrees either side), told which way round by how far round the ring it lies (its traffic going round
+-- counterclockwise, the first exits to the right). Its own road's way back (a U-turn) isn't one.
+function Ring.exits(J: any, aps: { any })
+	local total = J.hp.total
+	for _, ap in aps do
+		local ways = { left = false, straight = false, right = false }
+		local d = flatUnit(ap.dIn)
+		local r = d:Cross(Vector3.yAxis)
+		for _, o in aps do
+			if o ~= ap and (o.minor.rec.settings.TwoWay ~= false or o.dirIn < 0) then
+				local out = -flatUnit(o.dIn)
+				local turn = math.deg(math.atan2(out:Dot(r), out:Dot(d)))
+				local expect = 180 - ((o.sJ - ap.sJ) % total) / total * 360
+				if turn - expect > 180 then
+					turn -= 360
+				elseif expect - turn > 180 then
+					turn += 360
+				end
+				if turn > 45 then
+					ways.right = true
+				elseif turn < -45 then
+					ways.left = true
+				else
+					ways.straight = true
+				end
+			end
+		end
+		ap.ringWays = ways
+	end
+end
+
 -- Where roads a and b (contexts) meet: { minor, major, kind = "X" (crossing) or "T" (the minor ends there), s =
 -- distance along the minor of the crossing or its end, dirIn = for a T, 1 if the minor's finish meets the major,
 -- -1 its start }.
@@ -11227,7 +11279,9 @@ local function junctionApproaches(j: any): { any }
 				else nil
 			local plain = math.min(radius, TemplateRoad.cornerRadius(m, J, mSide * ap.dirIn, ap.side))
 			if slip and not (ap.radius and ap.radius[sgn]) then
-				radius = math.max(2 * radius, 4.5 * m.layout.laneW)
+				-- (its Slip Lane Radius where set, else twice the corner's and at least 4.5 lanes wide)
+				local want = if slip == "minor" then ap.slipRadiusM else ap.slipRadiusJ
+				radius = if want and want > 0.05 then math.max(want, radius) else math.max(2 * radius, 4.5 * m.layout.laneW)
 			end
 			local x, dirJ, t, beta = c, ap.along * sgn, 0, 0
 			local back = 0
@@ -11280,11 +11334,17 @@ local function junctionApproaches(j: any): { any }
 				local tPlain = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(plain / math.tan(beta / 2), CURB_CAP * plain) else 0
 				corner.markM, corner.markJ = x + dirM * math.min(tPlain, t), x + dirJ * math.min(tPlain, t)
 				-- (right turn lanes added on the turning road's way in, outermost by its widened edge: they go on round the
-				-- island as the slip lane, see Plan2.slipShape)
+				-- island as the slip lane, see Plan2.slipShape; or its own outermost lanes turning, Existing Lanes, from in
+				-- past anything between them and its edge, an emergency lane say)
 				local lanes: any = if slip == "minor" then ap.bayLanes elseif ap.jBayLanes then ap.jBayLanes[sgn] else nil
 				local wide = if slip == "minor" then (if ap.bay then ap.bay[mSide] or 0 else 0) else wJ
 				local turner = if slip == "minor" then m else J
+				local own = if slip == "minor" then ap.slipLanesM else ap.slipLanesJ
 				corner.turnW = if lanes and wide > 0.05 and turner.layout then (lanes.right or 0) * turner.layout.laneW else 0
+				if corner.turnW <= 0.05 and own and own > 0 and turner.layout then
+					local tSide = if slip == "minor" then mSide * ap.dirIn else ap.side
+					corner.turnW = own * turner.layout.laneW + turner.W / 2 - edgeLineAt(turner.layout, tSide)
+				end
 			end
 			if t > 0.05 then
 				-- (a slip lane's wide one in more pieces, about one every 8 studs of curb)
@@ -11590,7 +11650,7 @@ local function junctionApproaches(j: any): { any }
 					local w = if keep
 						then { [dir] = (left + right) * laneW, [-dir] = 0 }
 						else { [dir] = right * laneW, [-dir] = left * laneW }
-					local lanes = { left = left, right = right, keep = keep }
+					local lanes = { left = left, right = right, keep = keep, bike = turn.bike, slip = turn.slip }
 					local most = math.max(w[1], w[-1])
 					if most <= 0.05 then
 						return nil, note
@@ -11706,7 +11766,9 @@ local function junctionApproaches(j: any): { any }
 						-- they line up across the junction; a one-way road widens on its left for them)
 						local keep = m.rec.settings.TwoWay ~= false
 						ap.bay = if keep then { [1] = (turn.right + turn.left) * w, [-1] = 0 } else { [1] = turn.right * w, [-1] = turn.left * w }
-						ap.bayLanes = { left = turn.left, right = turn.right, keep = keep }
+						-- (and its bike lane design and slip lane there, for whether a bike lane stays beside the lanes going on,
+						-- past the turn lanes: see Plan2.bikePocket)
+						ap.bayLanes = { left = turn.left, right = turn.right, keep = keep, bike = turn.bike, slip = turn.slip }
 						-- (bayLength: how far they run at full width; bayRatio: their taper, studs along per stud wider)
 						ap.bayLength = turn.length
 						ap.bayRatio = math.max(tonumber(m.rec.settings.MergeTaper) or DEFAULTS.MergeTaper, 2)
@@ -11715,14 +11777,17 @@ local function junctionApproaches(j: any): { any }
 					end
 					-- slip lanes (see Plan2.slipIsland): round the minor's right corner for its own traffic turning right, and
 					-- round the corner the major's traffic reaches first where it turns right into the minor (sgn: see
-					-- approachCorners)
+					-- approachCorners); each with its curb return's radius (0: automatic) and, where the road's own lanes
+					-- turn (Existing Lanes), how many go on round the island
 					if turn and turn.slip and not (m.rec.settings.TwoWay == false and dirIn < 0) then
-						ap.slipM = true
+						ap.slipM, ap.slipRadiusM = true, turn.slipRadius
+						ap.slipLanesM = if turn.added then nil else turn.right
 					end
 					local jTurns = j.turn and j.turn[J.rec.id]
 					local jDir = if J.rec.settings.TwoWay == false then 1 else side
 					if jTurns and jTurns[jDir] and jTurns[jDir].slip and (J.rec.settings.TwoWay ~= false or side == 1) then
-						ap.slipJ = -jDir
+						ap.slipJ, ap.slipRadiusJ = -jDir, jTurns[jDir].slipRadius
+						ap.slipLanesJ = if jTurns[jDir].added then nil else jTurns[jDir].right
 					end
 					local widest = m.W / 2
 					-- The line the minor's end lies along: the chord between where its edges (along dIn through p) meet the
@@ -11951,7 +12016,8 @@ local function junctionApproaches(j: any): { any }
 							-- instead, which takes less)
 							local w = m.layout.laneW
 							ap.bay = { [1] = asked.lanes.right * w, [-1] = asked.lanes.left * w }
-							ap.bayLanes = { left = asked.lanes.left, right = asked.lanes.right, keep = false }
+							ap.bayLanes = { left = asked.lanes.left, right = asked.lanes.right, keep = false, bike = asked.lanes.bike,
+								slip = asked.lanes.slip }
 							ap.bayLength, ap.bayRatio = asked.length, asked.ratio
 							ap.taper = ap.bayRatio * math.max(ap.bay[1], ap.bay[-1])
 							ap.bayNote = nil
@@ -12207,8 +12273,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	end
 	-- A road's turn lanes entry (raw, as kept: see Plan2.junctionSlots) as they're laid: { left, right, added (style "Added
 	-- Lanes", else "Existing Lanes"), arrows, length, bike (its bike lane design there), slip (a slip lane at its right
-	-- corner) }; nil for none. A Pocket or Mixing Zone design has a right turn lane added at least (the bike lane between
-	-- it and the lanes going on, or merging into it).
+	-- corner), slipRadius (its curb return's, 0: automatic) }; nil for none. A Pocket or Mixing Zone design has a right
+	-- turn lane added at least (the bike lane between it and the lanes going on, or merging into it).
 	local function turnOf(raw: any): any
 		local left = if type(raw) == "table" then math.max(math.floor(tonumber(raw.left) or 0), 0) else 0
 		local right = if type(raw) == "table" then math.max(math.floor(tonumber(raw.right) or 0), 0) else 0
@@ -12225,15 +12291,25 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			left = math.min(left, 8), right = math.min(right, 8), added = added and left + right > 0,
 			arrows = type(raw) == "table" and raw.arrows == true,
 			length = math.clamp((if type(raw) == "table" then tonumber(raw.length) else nil) or 60, 5, 2000), bike = bike,
-			slip = slip,
+			slip = slip, slipRadius = if slip and type(raw) == "table" then math.max(tonumber(raw.slipRadius) or 0, 0) else 0,
 		}
+	end
+	-- Road rec's turn lanes for traffic moving dir along it as they're laid (turn: see turnOf): right turns of its own lanes
+	-- going on round a slip lane's island past a bike lane on that side are added instead, the bike lane between them and
+	-- the lanes going on (a bike pocket).
+	local function laid(rec: any, turn: any, dir: number): any
+		local bikeRight = if dir > 0 or rec.settings.TwoWay == false then rec.settings.RightBikeLane else rec.settings.LeftBikeLane
+		if turn and turn.slip and not turn.added and turn.right > 0 and bikeRight == true then
+			turn.added = true
+		end
+		return turn
 	end
 	-- Road rec's turn lanes at the junction it knows as jKey (rec.turns[jKey .. "+" / "-"]: those of the approach going
 	-- forward / back along it), by way in.
 	local function turnsAt(rec: any, jKey: string): any
 		local turns: any = {}
 		for _, dir in { 1, -1 } do
-			turns[dir] = turnOf(rec.turns and rec.turns[jKey .. (if dir > 0 then "+" else "-")])
+			turns[dir] = laid(rec, turnOf(rec.turns and rec.turns[jKey .. (if dir > 0 then "+" else "-")]), dir)
 		end
 		return turns
 	end
@@ -12312,7 +12388,9 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				j.keys = j.keys or {}
 				j.keys[c.rec.id] = oId .. "#" .. sl.k
 				j.turn = j.turn or {}
-				j.turn[c.rec.id] = { [1] = turnOf(found[sl] and found[sl][1]), [-1] = turnOf(found[sl] and found[sl][-1]) }
+				j.turn[c.rec.id] = {
+					[1] = laid(c.rec, turnOf(found[sl] and found[sl][1]), 1), [-1] = laid(c.rec, turnOf(found[sl] and found[sl][-1]), -1),
+				}
 			end
 		end
 		for _, j in js do
@@ -12505,6 +12583,10 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		-- road ending on each side, say) share its turn lanes there: each way along it has one set, whichever of their
 		-- junctions' keys it's kept under (the first by key that has one; j.hubKeys lists them, for the panel), and its
 		-- bays are worked out from all their approaches together, so it widens on every side a road leaves from.
+		-- (Round a roundabout: which ways on round it there are from each entry, for its Entry Arrows.)
+		if J.roundabout then
+			Ring.exits(J, list)
+		end
 		if not J.roundabout then
 			local spans, order = {}, {}
 			for _, ap in list do
@@ -13191,10 +13273,13 @@ function Plan2.cornerBarrier(ap: any, c: any): boolean
 		and (ap.minor.sidewalk[mSide] == true) == (other.sidewalk[oSide] == true)
 end
 
--- Whether turn lanes added for traffic moving dir (lanes = { left, right, keep } or nil; widen[side] = how far the road
--- widens each side, see junctionApproaches, laneW its lanes' width) lie past a bike lane on `side`: right turns on the
--- side that traffic keeps to, a one-way road's left turns on its left. That's a bike pocket: the bike lane stays beside
--- the lanes going on (see buildGenerated's lineShift), traffic weaving across it to the turn lane (see buildJoined).
+-- Whether turn lanes added for traffic moving dir (lanes = { left, right, keep, bike, slip } or nil; widen[side] = how far
+-- the road widens each side, see junctionApproaches, laneW its lanes' width) lie past a bike lane on `side`: right turns
+-- on the side that traffic keeps to, a one-way road's left turns on its left. That's a bike pocket: the bike lane stays
+-- beside the lanes going on (see buildGenerated's lineShift), traffic weaving across it to the turn lane (see buildJoined).
+-- Not right turns added where the bike lane design is Conventional, Separated or Protected Corner: they go inside the
+-- bike lane, which stays by the curb, traffic turning across it at the corner - but for those going on round a slip
+-- lane's island, which takes the curb.
 function Plan2.bikePocket(lanes: any, widen: any, side: number, dir: number, laneW: number): boolean
 	if not widen or (widen[side] or 0) <= 0.05 then
 		return false
@@ -13206,7 +13291,9 @@ function Plan2.bikePocket(lanes: any, widen: any, side: number, dir: number, lan
 	local right = if lanes then lanes.right or 0 else math.round((widen[dir] or 0) / math.max(laneW, 1e-3))
 	local left = if lanes then lanes.left or 0 else math.round((widen[-dir] or 0) / math.max(laneW, 1e-3))
 	if side == dir then
-		return right > 0
+		local curb = lanes ~= nil and not lanes.slip
+			and (lanes.bike == "Conventional" or lanes.bike == "Separated" or lanes.bike == "Protected Corner")
+		return right > 0 and not curb
 	end
 	return not S.TwoWay and left > 0
 end
@@ -13219,9 +13306,13 @@ function Plan2.bikeShifted(mb: any, side: number, dir: number): boolean
 	if not (mb and mb.w) then
 		return false
 	end
-	-- (past an emergency lane, with the edge: wherever that side widens)
+	-- (past an emergency lane, with the edge: wherever that side widens; and one staying by the curb past right turns
+	-- added inside it, see Plan2.bikePocket)
 	if S.BikeLanePosition == "Next To Sidewalk" and (if side > 0 then S.RightShoulder else S.LeftShoulder) then
 		return (mb.w[side] or 0) > 0.05
+	end
+	if side == dir and (mb.w[side] or 0) > 0.05 and not Plan2.bikePocket(mb.lanes, mb.w, side, dir, 1) then
+		return true
 	end
 	local lanes = mb.lanes
 	if lanes and lanes.keep then
@@ -13857,16 +13948,21 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			local mbs = ap.j.majorBay or {}
 			local inner = { mouth[1], mouth[2] }
 			local slipped: { any } = {}
+			-- (and where a slip lane's island lies along this road at either end of the mouth: { by the junction, far end })
+			local islandAt: { [number]: any } = {}
 			for i, en in { ends[1], ends[#ends] } do
 				local c = en.c
 				local shape = if c.slip and not c.between then Plan2.slipShape(ap, c) else nil
 				local turning = shape ~= nil and c.slip == "major" and (c.turnW or 0) > 0.05
 				local quiet = turning and ctx.bike[ap.side] == true and mbs[-c.sgn] ~= nil
 					and Plan2.bikePocket(mbs[-c.sgn].lanes, mbs[-c.sgn].w, ap.side, -c.sgn, endLayout.laneW)
+				local sK = if shape then alongMajor(ap, shape.outline[1]) else 0
+				local sI = if shape then alongMajor(ap, (if c.slip == "minor" then shape.exit else shape.entry).p) else 0
+				if shape and (sI - sK) * (en.s - sK) > 0 then
+					islandAt[i] = { sK, sI }
+				end
 				if shape and (quiet or not turning) then
 					-- (from the island's corner by the junction: the minor's own mouth, past turn lanes going on round it)
-					local sK = alongMajor(ap, shape.outline[1])
-					local sI = alongMajor(ap, (if c.slip == "minor" then shape.exit else shape.entry).p)
 					if (sI - sK) * (en.s - sK) > 0 and math.abs(en.s - sK) > math.abs(sI - sK) then
 						inner[i] = sK
 						table.insert(slipped, {
@@ -13914,6 +14010,24 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			-- (its marks laid out round a slip lane's corner as round the plain one it stands for, see approachCorners)
 			local m0 = if ends[1].c.markJ then alongMajor(ap, ends[1].c.markJ) else mouth[1]
 			local m1 = if ends[#ends].c.markJ then alongMajor(ap, ends[#ends].c.markJ) else mouth[2]
+			-- (but the crosswalk across this road there lands on the island: within its side along this road, half a stud in,
+			-- as near where it would lie as fits, or across its middle on one too short; it lies from m0 / m1 out from the
+			-- junction)
+			if wantCrosswalk(ap.minor) then
+				for i, isl in islandAt do
+					local sK, sI = isl[1], isl[2]
+					local away = if sI > sK then 1 else -1
+					local near, far = sK + away * 0.5, sI - away * (0.5 + cwDepth)
+					local fit = if away * (far - near) >= 0
+						then math.clamp(if i == 1 then m0 else m1, math.min(near, far), math.max(near, far))
+						else (sK + sI) / 2 - away * cwDepth / 2
+					if i == 1 then
+						m0 = fit
+					else
+						m1 = fit
+					end
+				end
+			end
 			-- the sidewalk runs on into each corner's curb return (and an edge barrier, where it runs on round it too, stopping
 			-- where that one meets it: see Plan2.barrierSetback)
 			local walkGap: any, barrierGap: any = table.clone(mouth), table.clone(mouth)
@@ -13977,13 +14091,17 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 		add("medianGaps", nil, { lo - zone, hi + zone, "Gap" })
-		-- (its crosswalks run curb to curb: the edge lines and emergency lanes either side open over them and the stop lines;
-		-- round a slip lane's island, a bike lane's paint and outer line painted on beside it, see above, too)
+		-- (its crosswalks run curb to curb: the edge lines and emergency lanes either side open over them and the stop lines -
+		-- a stop line's depth only beside the lanes coming in there, everything carrying on from the crosswalk beside those
+		-- leaving; round a slip lane's island, a bike lane's paint and outer line painted on beside it, see above, too)
 		if cw then
 			for _, side in { 1, -1 } do
+				local dir = if S.TwoWay then side else 1
+				local loDepth = if dir > 0 then zone else cwDepth
+				local hiDepth = if dir < 0 then zone else cwDepth
 				for _, field in (if slipSides[side] then { "lineRanges", "shoulderGaps", "bikeRanges", "bikeOuter" } else { "lineRanges", "shoulderGaps" }) do
-					add(field, side, { lo - zone - LEVEL_STEP, lo + LEVEL_STEP, "Gap" })
-					add(field, side, { hi - LEVEL_STEP, hi + zone + LEVEL_STEP, "Gap" })
+					add(field, side, { lo - loDepth - LEVEL_STEP, lo + LEVEL_STEP, "Gap" })
+					add(field, side, { hi - LEVEL_STEP, hi + hiDepth + LEVEL_STEP, "Gap" })
 				end
 			end
 		elseif stop then
@@ -14274,10 +14392,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			local _, outer = shoulderSpan(endLayout, side, true)
 			return if outer and not endLayout.spans[side].out then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
 		end
-		if right > 0 and beyond(dir) > 0 then
+		if right > 0 and beyond(dir) > 0 and Plan2.bikePocket(lanes, widen, dir, dir, w) then
 			table.insert(gaps, { after = n - right, by = beyond(dir) })
 		end
-		if not S.TwoWay and left > 0 and beyond(-dir) > 0 then
+		if not S.TwoWay and left > 0 and beyond(-dir) > 0 and Plan2.bikePocket(lanes, widen, -dir, dir, w) then
 			edge -= dir * beyond(-dir)
 			table.insert(gaps, { after = left, by = beyond(-dir) })
 		end
@@ -14292,10 +14410,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local function bayLineOffsets(a: number, b: number, dir: number, widen: any, lanes: any): { any }
 		local w, out = endLayout.laneW, {}
 		-- (past a bike lane on that side, from its line out over it and the line of its own its outer side takes: a bike
-		-- pocket, see Plan2.bikePocket; none past an emergency lane)
+		-- pocket, see Plan2.bikePocket; none past an emergency lane, nor beside one staying by the curb)
 		local function past(side: number): number
 			local _, outer = shoulderSpan(endLayout, side, true)
-			return if outer and not endLayout.spans[side].out then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
+			return if outer and not endLayout.spans[side].out and Plan2.bikePocket(lanes, widen, side, dir, w)
+				then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side)
+				else 0
 		end
 		if lanes and lanes.keep then
 			local lt = lanes.left * w
@@ -14382,9 +14502,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		hookHead = { { 1.3, 0.75 }, { 3.1, 0.75 }, { 2.2, 2.05 } },
 	}
 	LANE_SHAPES.hook = { polys = { LANE_SHAPES.hookStem }, heads = { LANE_SHAPES.hookHead }, dot = { 0.4, 0.55, 0.4 } }
-	-- (the shaft going on, a straight head on it, and a branch each way it may turn (side 1: left), square off it; the
-	-- hooked kind's left turn the fish-hook, straight on branching off it from its bulge)
-	local function laneShape(left: boolean, right: boolean, hooked: boolean): any
+	-- (the shaft going on, a straight head on it, and a branch each way it may turn (side 1: left), square off it; with no
+	-- way straight on, the turns branching off its end instead; the hooked kind's left turn the fish-hook, straight on
+	-- branching off it from its bulge)
+	local function laneShape(left: boolean, right: boolean, hooked: boolean, straight: boolean): any
 		local shape: any = { strips = {}, polys = {}, heads = {}, branches = {} }
 		local function branch(u: number, v0: number, side: number)
 			table.insert(shape.strips, { u, v0 + side * 0.25, u, v0 + side * 1.6 })
@@ -14393,22 +14514,27 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		if hooked and left then
 			table.insert(shape.polys, LANE_SHAPES.hookStem)
 			table.insert(shape.heads, LANE_SHAPES.hookHead)
-			table.insert(shape.branches, { { 0.9, -0.5 }, { 2.6, -0.5 } })
-			table.insert(shape.heads, { { 2.6, -1.4 }, { 2.6, 0.4 }, { 3.9, -0.5 } })
+			if straight then
+				table.insert(shape.branches, { { 0.9, -0.5 }, { 2.6, -0.5 } })
+				table.insert(shape.heads, { { 2.6, -1.4 }, { 2.6, 0.4 }, { 3.9, -0.5 } })
+			end
 			shape.dot = { 0.4, 0.55, 0.4 }
 			if right then
 				branch(-1.9, 0, -1)
 			end
 			return shape
 		end
-		table.insert(shape.strips, { -3, 0, 0.6, 0 })
-		table.insert(shape.heads, { { 0.6, -0.9 }, { 0.6, 0.9 }, { 1.9, 0 } })
+		local at = if straight then -0.9 else 1
+		table.insert(shape.strips, { -3, 0, if straight then 0.6 else 1.25, 0 })
+		if straight then
+			table.insert(shape.heads, { { 0.6, -0.9 }, { 0.6, 0.9 }, { 1.9, 0 } })
+		end
 		if left then
-			branch(-0.9, 0, 1)
-			shape.dot = { -2.4, 1, 0.4 }
+			branch(at, 0, 1)
+			shape.dot = if straight then { -2.4, 1, 0.4 } else LANE_SHAPES.left.dot
 		end
 		if right then
-			branch(-0.9, 0, -1)
+			branch(at, 0, -1)
 		end
 		return shape
 	end
@@ -14418,7 +14544,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- sized to it; and (sp.entry: into a roundabout with Entry Arrows) by its style (sp.style): Right Turn, one turning
 	-- right onto the ring, the way its traffic goes round, in each lane coming in without one of its own; Lane Use, in
 	-- every lane coming in one showing its ways on round it (a turn lane its turn, the others straight on, the left-most
-	-- left too and the right-most right too where no turn lane takes those: one arrow, a branch for each), Fish-Hook the
+	-- left too and the right-most right too where no turn lane takes those: one arrow, a branch for each; only the ways
+	-- there are, sp.ways), Fish-Hook the
 	-- same with a left turn's arrow hooking round the island, and (sp.dot) the island's dot beside it in the left-most lane
 	local function turnArrows(geo: any, sp: any, back: number, dir: number, skew: number?): number
 		if not (sp.arrows or sp.entry) then
@@ -14438,10 +14565,24 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				elseif sp.entry then 1
 				else nil
 			if way then
-				-- (a lane going on: straight on, and left / right where it's the outermost going on and no turn lane does)
+				-- (a lane going on: straight on, and left / right where it's the outermost going on and no turn lane does -
+				-- of the ways on round the ring there are from here (sp.ways, see Ring.exits); a lane left none of its own
+				-- takes whichever turns there are, and with no way on at all the arrow turning onto the ring)
 				local shape: any = nil
 				if laneUse and way == 0 then
-					shape = laneShape(k == 1 and sp.left == 0, k == sp.n and sp.right == 0, sp.style == "Fish-Hook")
+					local left, right, straight = k == 1 and sp.left == 0, k == sp.n and sp.right == 0, true
+					local ways = sp.ways
+					if ways then
+						left, right, straight = left and ways.left, right and ways.right, ways.straight
+						if not (left or right or straight) then
+							left, right = ways.left, ways.right
+						end
+					end
+					if left or right or straight then
+						shape = laneShape(left, right, sp.style == "Fish-Hook", straight)
+					else
+						way = 1
+					end
 				elseif laneUse and way < 0 then
 					shape = if sp.style == "Fish-Hook" then LANE_SHAPES.hook else LANE_SHAPES.left
 				end
@@ -14781,9 +14922,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local sT = alongEnd(c.tM, dir > 0)
 						local gap: any = if dir > 0 then { sT, 1e9, "Gap" } else { -1e9, sT, "Gap" }
 						-- (its edge line stops at the curb return or where the crosswalk and stop line begin beside it, a level
-						-- step sooner, so its end doesn't lie in theirs)
+						-- step sooner, so its end doesn't lie in theirs: beside the lanes leaving (a two-way road's left side
+						-- going in), at the crosswalk, the stop line reaching across the lanes coming in alone)
+						local leaving = S.TwoWay and side ~= dir and not entry
+						local depth = if leaving then (if cw then cwDepth else 0) + reachPast(skew, cw, false) else zone + reachOut
 						local zoneAt = base + skew * side * (edgeLineAt(endLayout, side) + (if widen then widen[side] else 0))
-							- dir * (zone + reachOut)
+							- dir * depth
 						local stopAt = if dir > 0 then math.min(sT, zoneAt) else math.max(sT, zoneAt)
 						-- (round a slip lane's corner the edge line and a bike lane inside the island's side (all of them, with no
 						-- turn lanes going on round it; else one between the lanes going on and the turn lanes: a bike pocket)
@@ -14970,10 +15114,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								w = endLayout.laneW, edge = if dir > 0 then a else b, toRight = dir,
 							}
 						arrowSpans.entry = true
-						-- (the ring's Entry Arrow Style, and whether the left-most lane's shows the island's dot)
+						-- (the ring's Entry Arrow Style, whether the left-most lane's shows the island's dot, and the ways on
+						-- round it there are from here, see Ring.exits)
 						local rset = ap.major.rec.settings
 						arrowSpans.style = rset.EntryArrowStyle or DEFAULTS.EntryArrowStyle
 						arrowSpans.dot = rset.EntryArrowDot == true
+						arrowSpans.ways = ap.ringWays
 					end
 					if spans and not widen then
 						local near, far = base - dir * zone, base - dir * (zone + spans.length)
@@ -14993,6 +15139,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local bay: any = {
 							w = widen, hold = { [1] = 0, [-1] = 0 }, lens = { [1] = 0, [-1] = 0 }, lo = a, hi = b, endS = endS,
 							centerBy = centerBy, laneBy = laneBy,
+							pocket = {
+								[1] = Plan2.bikePocket(ap.bayLanes, widen, 1, dir, endLayout.laneW),
+								[-1] = Plan2.bikePocket(ap.bayLanes, widen, -1, dir, endLayout.laneW),
+							},
 						}
 						local lines = bayLineOffsets(a, b, dir, widen, ap.bayLanes)
 						-- (the marks start this far back from the end)
@@ -15008,6 +15158,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 								if entry then
 									least = math.max(least, entry.reach + 2)
+								end
+								-- (and on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there)
+								for _, cn in ap.corners do
+									if cn.slip == "minor" and cn.mSide * dir == side then
+										least = math.max(least, dir * (endS - alongEnd(cn.tM, dir > 0)) + 1)
+									end
 								end
 								-- (each group of lines, a bay's own, from where the one parting it from the lanes going on starts:
 								-- the turn length back from the marks there, at their slant; the edge out that far for them all)
@@ -15132,6 +15288,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local bay: any = {
 								w = mb.w, hold = { [1] = 0, [-1] = 0 }, lens = { [1] = 0, [-1] = 0 }, cuts = {},
 								lo = a, hi = b, endS = endS, centerBy = centerBy, laneBy = laneBy,
+								pocket = {
+									[1] = Plan2.bikePocket(mb.lanes, mb.w, 1, dir, endLayout.laneW),
+									[-1] = Plan2.bikePocket(mb.lanes, mb.w, -1, dir, endLayout.laneW),
+								},
 							}
 							local lines = bayLineOffsets(a, b, dir, mb.w, mb.lanes)
 							-- (no further than the stretch reaches: shorter there, its taper first)
@@ -15141,6 +15301,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								if w > 0.05 then
 									local least = math.abs(endS - edge) + zone + 1
 									local h, l = least + mb.length, mb.ratio * w
+									-- (on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there)
+									if slipFrom and s2 == dir then
+										h = math.max(h, dir * (endS - slipFrom) + 1)
+									end
 									if h + l > room then
 										l = math.max(room - h, w)
 										h = math.max(room - l, least)
@@ -15560,7 +15724,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local mb = sm.mbs[dir]
 				if not (mb and mb.w) then
 					return 0
-				elseif endLayout.spans[side].out then
+				elseif endLayout.spans[side].out or not Plan2.bikePocket(mb.lanes, mb.w, side, dir, endLayout.laneW) then
+					-- (out with the edge: past an emergency lane, or by the curb with no turn lanes added past it)
 					return side * (mb.w[side] or 0)
 				end
 				return bayShiftAt(mb.w, dir, mb.lanes, side * edgeLineAt(endLayout, side))
@@ -15953,7 +16118,7 @@ local Connect: any = (function(): any
 		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true,
 		UnionParts = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
-		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, RoundaboutRadius = true, RingWidth = true,
+		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, RoundaboutRadius = true, RingWidth = true,
 		RingLanes = true, RingSides = true,
 		IslandStyle = true, IslandHeight = true, IslandCurbWidth = true, IslandMaterial = true, IslandColor = true,
 		ApronWidth = true, ApronMaterial = true, ApronColor = true, YieldLines = true, CrosswalkSetback = true, EntryArrows = true,
@@ -16767,13 +16932,64 @@ function Plan2.nearRing(q: any, recs: any, ctxOf: any): (any, any, any)
 	return nil, nil, nil
 end
 
+-- The road ramp rec's end `which` lies by the edge of (where a ramp end joining it would: see meetRoad, its window and
+-- level), meeting it too steeply to peel off (or merge) along it - the road it names there, or else the nearest one -
+-- for an intersection of its own with it (see Plan2.ringLeg; only where both make intersections, Auto Intersections):
+-- its id, context and the end's projection onto it (the end lifted by its Height Offset); nil where it meets one the
+-- usual way, or none. recs = the stored roads, rampCtx(id) = a road's context if a ramp can join it.
+function Plan2.steepEnd(rec: any, which: string, recs: any, rampCtx: any): (any, any, any)
+	local pts = rec.points
+	local n = #pts
+	local lanes = math.clamp(math.round(tonumber(rec.ramp.lanes) or 1), 1, 6)
+	local q = if which == "finish" then pts[n] else pts[1]
+	local o = if which == "finish" then pts[n - 1] else pts[2]
+	local dir = if which == "finish" then q - o else o - q
+	local named = rec.ramp[which]
+	local best: any, bestEdge = nil, math.huge
+	for id, r in recs do
+		if not r.ramp and not r.roundabout and (named == nil or named == id) and #r.points >= 2 then
+			-- (only roads whose waypoints come anywhere near: see findRampRoads)
+			local width = tonumber(r.settings.Width) or DEFAULTS.Width
+			local margin = width / 2 + lanes * width / 2 + 40
+			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+			for _, p in r.points do
+				x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+			end
+			local ctx = if q.X >= x0 - margin and q.X <= x1 + margin and q.Z >= z0 - margin and q.Z <= z1 + margin
+				then rampCtx(id)
+				else nil
+			if ctx and ctx.join then
+				local lq = q + Vector3.new(0, ctx.heightOffset, 0)
+				local pr = ctx.hp.project(lq)
+				if pr.seg then
+					local edge = math.abs(pr.lateral) - ctx.W / 2
+					local lo, hi = joinWindow(ctx, if pr.lateral >= 0 then 1 else -1, lanes)
+					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= LEVEL_GAP then
+						if meetRoad(ctx, lq, dir, lanes) then
+							return nil, nil, nil
+						elseif math.abs(edge) < bestEdge then
+							best, bestEdge = { id, ctx, pr }, math.abs(edge)
+						end
+					end
+				end
+			end
+		end
+	end
+	if best then
+		return best[1], best[2], best[3]
+	end
+	return nil, nil, nil
+end
+
 -- A ramp (rec) whose free end (joining no road) lies on a roundabout's ring (or just off its edge, see Plan2.nearRing)
 -- carries on into it as an entry (or out of it, at its start): its last stretch, up to 40 studs (no more than half the
 -- ramp), becomes a short straight road of the ramp's own look (its settings as the ramp lays out: see rampPlan) joining
 -- the ring as any road does (its end moved onto the ring, a stud in from its edge, if it lay further out), built with
--- the ramp and never stored, the ramp arriving at it along it. recs = the stored roads, ctxOf / rampCtx their contexts
--- (see buildNetwork). Returns { leg = that road's record (id = the ramp's .. "~ring", carrying on from the ramp end to
--- end), ring = the ring's id, at = the ramp's end there ("start" / "finish"), trimmed = the ramp's record without that
+-- the ramp and never stored, the ramp arriving at it along it. The same where its end lies by a road's edge but meets
+-- it too steeply to peel off along it (see Plan2.steepEnd): that stretch joins the road at an intersection of its own.
+-- recs = the stored roads, ctxOf / rampCtx their contexts (see buildNetwork). Returns { leg = that road's record (id =
+-- the ramp's .. "~ring" / "~road", carrying on from the ramp end to end), ring = the id of the ring (or road) it joins,
+-- kind = "ring" / "road", at = the ramp's end there ("start" / "finish"), trimmed = the ramp's record without that
 -- stretch (flushEnd = { at, t = the leg's heading }), plan = its rampPlan }, or nil.
 function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 	local pts = rec.points
@@ -16787,6 +17003,11 @@ function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 		local ringId: any, ring: any, pr: any = nil, nil, nil
 		if not (other and rampCtx(other)) then
 			ringId, ring, pr = Plan2.nearRing(q, recs, ctxOf)
+		end
+		local kind = "ring"
+		if not ringId then
+			ringId, ring, pr = Plan2.steepEnd(rec, which, recs, rampCtx)
+			kind = "road"
 		end
 		if ringId and math.abs(pr.lateral) > ring.W / 2 - 1 then
 			-- (onto the ring, a stud in from its edge)
@@ -16862,13 +17083,13 @@ function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 			-- (carrying on from the ramp there: leaving it its way, its height there kept, see computePath and stretchPath)
 			local joint = if which == "finish" then "start" else "finish"
 			local leg = {
-				id = rec.id .. "~ring",
+				id = rec.id .. "~" .. kind,
 				points = legPts,
 				settings = set,
 				linked = { [joint] = rec.id },
 				lead = { [joint] = way.Unit },
 			}
-			return { leg = leg, ring = ringId, at = which, trimmed = trimmed, plan = plan }
+			return { leg = leg, ring = ringId, kind = kind, at = which, trimmed = trimmed, plan = plan }
 		end
 	end
 	return nil
@@ -16930,8 +17151,9 @@ local function buildNetwork(target: any, recs: any)
 		end
 		return joinsOf[id]
 	end
-	-- ramps ending on a roundabout carry on into it as an entry of their own, built with them (see Plan2.ringLeg): those
-	-- roads stand among the others while this builds (never stored), for the ring to open for them
+	-- ramps ending on a roundabout carry on into it as an entry of their own, built with them (see Plan2.ringLeg), as do
+	-- those ending by a road too steeply to peel off along it: those roads stand among the others while this builds
+	-- (never stored), for the ring (or road) to open for them
 	local legs, legIds = {}, {}
 	for id, rec in recs do
 		if rec.ramp then
@@ -17051,7 +17273,7 @@ local function buildNetwork(target: any, recs: any)
 			end
 		end
 	end
-	-- (a ramp with an entry into a roundabout rebuilds with that ring, the ring with it: it opens for the entry)
+	-- (a ramp with an entry into a roundabout (or a road) rebuilds with that ring, the ring with it: it opens for the entry)
 	for id, info in legs do
 		if ramps[id] or roads[info.ring] then
 			ramps[id], roads[info.ring] = true, true
@@ -17205,13 +17427,14 @@ local function buildNetwork(target: any, recs: any)
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
 		return model, stats
 	end
-	-- a ramp with its entry into a roundabout inside it (see Plan2.ringLeg)
+	-- a ramp with its entry into a roundabout (or a road it meets too steeply to peel off along) inside it (see
+	-- Plan2.ringLeg)
 	local function emitRampWithLeg(id: string): (any, any)
 		local model, stats = emitRamp(plans[id])
 		local info = legs[id]
 		if info then
 			local legModel, legStats = emitRoad(info.leg.id)
-			legModel.Name = "RingEntry"
+			legModel.Name = if info.kind == "road" then "RoadEntry" else "RingEntry"
 			legModel.Parent = model
 			for k, v in legStats do
 				if type(v) == "number" and type(stats[k]) == "number" then
@@ -17516,6 +17739,13 @@ local function checkRamp(points: any, params: any, recs: any, ctxOf: any): (bool
 					.. "point 1", side, plural, e.rg.Lr)
 				else string.format("joins the highway from the %s, its lane%s merging along the %.0f studs of highway after "
 					.. "point %d", side, plural, e.rg.Lr, #points))
+		elseif (Plan2.steepEnd({ points = points, ramp = { lanes = lanes, [which] = if which == "start" then start else finish } },
+			which, recs, ctxOf)) ~= nil
+		then
+			-- (by a road's edge, too steep there to run along it: an intersection of its own, see Plan2.ringLeg)
+			table.insert(said, string.format("%s the road by point %d at an intersection of its own (it meets it too "
+				.. "steeply there to %s along it)", if which == "start" then "leaves" else "joins",
+				if which == "start" then 1 else #points, if which == "start" then "peel off" else "merge"))
 		end
 	end
 	return true, "The ramp " .. table.concat(said, ", and ") .. "."
@@ -19083,7 +19313,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "road just before an intersection, on the side traffic comes in from; set Left Turn Lanes, Right Turn Lanes "
 				.. "and Turn Lane Style (Existing Lanes marks the road's own lanes, Added Lanes widens the road for them), its "
 				.. "Bike Lane Design (Separated, Pocket, Mixing Zone or Protected Corner) and a Slip Lane (a right turn round an "
-				.. "island at its corner), then press Apply Turn Lanes To Picked Approach.",
+				.. "island at its corner; Slip Lane Radius makes the island bigger), then press Apply Turn Lanes To Picked "
+				.. "Approach.",
 			targets = function()
 				return T.each(T.button("Intersections", "^Pick Approach"), T.row("Intersections", "Left Turn Lanes"),
 					T.row("Intersections", "Right Turn Lanes"), T.row("Intersections", "Turn Lane Style"),
@@ -21754,7 +21985,8 @@ local function buildPanel()
 				S.TurnStyle = if turn.style == "Added Lanes" then "Added Lanes" else "Existing Lanes"
 				S.TurnBikeDesign = if table.find(Plan2.BIKE_DESIGNS, turn.bike) then turn.bike else "Conventional"
 				S.TurnSlip = turn.slip == true
-				for _, k in { "TurnLeft", "TurnRight", "TurnArrows", "TurnLength", "TurnStyle", "TurnBikeDesign", "TurnSlip" } do
+				S.TurnSlipRadius = math.max(tonumber(turn.slipRadius) or 0, 0)
+				for _, k in { "TurnLeft", "TurnRight", "TurnArrows", "TurnLength", "TurnStyle", "TurnBikeDesign", "TurnSlip", "TurnSlipRadius" } do
 					if refreshField[k] then
 						refreshField[k]()
 					end
@@ -21780,6 +22012,7 @@ local function buildPanel()
 		toggleField("Turn Arrows", "TurnArrows")
 		choiceField("Bike Lane Design", "TurnBikeDesign", Plan2.BIKE_DESIGNS)
 		toggleField("Slip Lane", "TurnSlip")
+		numberField("Slip Lane Radius (0 = auto)", "TurnSlipRadius", 0, 2000)
 		choiceField("Slip Lane Island", "SlipIsland", { "Raised Curb", "Painted" })
 		button("Apply Turn Lanes To Picked Approach", function()
 			run(function()
@@ -21800,6 +22033,7 @@ local function buildPanel()
 						left = S.TurnLeft, right = S.TurnRight, arrows = S.TurnArrows, length = S.TurnLength, style = S.TurnStyle,
 						bike = if S.TurnBikeDesign ~= "Conventional" then S.TurnBikeDesign else nil,
 						slip = if S.TurnSlip then true else nil,
+						slipRadius = if S.TurnSlip and S.TurnSlipRadius > 0 then S.TurnSlipRadius else nil,
 					}
 				else
 					turns[picked.key] = nil
@@ -21895,9 +22129,12 @@ local function buildPanel()
 				.. "Protected Corner; Pocket and Mixing Zone add a right turn lane if it has none) and a Slip Lane: the corner on "
 				.. "its right rounded wide, a lane's width round a triangular island (Slip Lane Island: a raised curb, or "
 				.. "Painted as an outline) with a crosswalk across it and a yield line where it meets the other road, so "
-				.. "traffic turning right there skips the intersection. Added right turn lanes go on round the island as the "
-				.. "slip lane (the stop line then crosses only the lanes going on). Set them, then Apply (0 and 0 turn lanes "
-				.. "keeps them on their own)."
+				.. "traffic turning right there skips the intersection. Slip Lane Radius: its curb return's radius (0: "
+				.. "automatic, twice the Corner Radius and at least 4.5 lanes wide); larger makes the island bigger. Right "
+				.. "turn lanes go on round the island as the slip lane, added ones or the road's own (Existing Lanes; past a "
+				.. "bike lane by the curb they're added instead, the bike lane between them and the lanes going on), the stop "
+				.. "line then crossing only the lanes going on. Set them, then Apply (0 and 0 turn lanes keeps them on their "
+				.. "own)."
 		)
 	end
 
@@ -21964,7 +22201,8 @@ local function buildPanel()
 			.. "on the one side to the other's), in dashed lines and paint. Stop lines reach across the bike lane too. Into a "
 			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
 			.. "has a bike lane: then it runs on to the yield line and the ring's crosses each road's mouth. At a highway ramp "
-			.. "it carries on past the ramp's lanes, which start outside it."
+			.. "it carries on past the ramp's lanes, which start outside it: dashed all along them (taper and lane), so "
+			.. "traffic may cross it to or from them anywhere there."
 	)
 	note(
 		"Each way into an intersection can have a bike lane design of its own (Intersections tab, Turn Lanes: Pick "
@@ -21972,7 +22210,10 @@ local function buildPanel()
 			.. "and the lanes beside it over the Turn Lane Length, up to the dashes before the intersection, and on past it "
 			.. "the same way), Pocket (a right turn lane added, the bike lane between it and the lanes going on), Mixing "
 			.. "Zone (a right turn lane added that bikes share: the bike lane merges into it, a shared-lane mark in it) or "
-			.. "Protected Corner (separated right up to the side road, a corner island at each of its corners). Bike Lane "
+			.. "Protected Corner (separated right up to the side road, a corner island at each of its corners). Right turn "
+			.. "lanes added where it's Conventional, Separated or Protected Corner go inside the bike lane, which stays by "
+			.. "the curb, traffic turning across it at the corner (only Pocket puts it between them and the lanes going on; "
+			.. "round a slip lane's island it's always there). Bike Lane "
 			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between)."
 	)
 
@@ -22011,7 +22252,9 @@ local function buildPanel()
 			.. "and lane width; rebuilding the highway rebuilds its ramps. An exit's last point (or an entrance's first) "
 			.. "on a roundabout's ring, or clicked just off its edge (within 6 studs: it joins no other road there), takes the "
 			.. "ramp into it as an entry (out of it as an exit), like any road coming "
-			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line."
+			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line. The same where an end "
+			.. "by a road's edge meets it too steeply to merge or peel off along it (more than 75 degrees off it): it joins "
+			.. "that road at an intersection of its own, the road's sidewalk, barrier and bike lane opening for it."
 	)
 
 	tabs.open("Roundabouts")
@@ -22090,7 +22333,9 @@ local function buildPanel()
 			.. "right onto the ring (the way its traffic goes round): 4 parts each; a lane with a turn arrow of its own (Turn "
 			.. "Lanes, Intersections tab) keeps that one. Lane Use: each lane's ways on round the ring, as one arrow: a turn "
 			.. "lane's turn, the others straight on, the left-most of them left as well and the right-most right as well "
-			.. "where no turn lane takes those (one lane alone: all three). Fish-Hook: the same, a left turn's arrow hooking "
+			.. "where no turn lane takes those (one lane alone: all three); only the ways a road leads off round the ring "
+			.. "show (no right branch where no road leaves to the right, say; one-way roads in don't count). Fish-Hook: the "
+			.. "same, a left turn's arrow hooking "
 			.. "round the island (straight on branching off it). Island Dot In Left Lane: a dot standing for the island beside "
 			.. "the left-most lane's left turn (Lane Use, Fish-Hook). Off by default.")
 		note(
