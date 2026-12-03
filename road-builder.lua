@@ -123,7 +123,8 @@
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
 	climbing bends, sharp corners and where it ends at an intersection the road's own pieces again, lowered (closed
 	underneath even where the road dips or folds). Intersection corners get one under their pavement and curb
-	sidewalks. A ramp with it on carries it on under its lanes beside the highway and out under its sidewalks.
+	sidewalks. A ramp with it on carries it on under its lanes beside the highway and out under its sidewalks; the
+	highway's own stops at its edge there (or under its sidewalk) until the ramp is clear of its reach.
 
 	Custom materials: every Material setting (road, lines, barriers, sidewalks, curbs, emergency lanes, platform)
 	can also be one of your own MaterialVariants made in the Material Manager (kept in MaterialService); the lists
@@ -155,7 +156,10 @@
 	They stay with their intersection as roads are rebuilt, moved, carried on or taken into another. Each way in can
 	also have a slip lane (Pick Approach: Slip Lane): the corner on its right rounded wide enough for a lane round a
 	triangular island (Slip Lane Island: a raised curb, or painted as an outline), a yield line where it meets the other
-	road, the crosswalks running to the island. A road crossing
+	road. Added right turn lanes go on round the island as the slip lane, its side along their inner line (their arrows
+	before its nose, the stop line across the lanes going on alone, a bike lane beside it carried on to the stop line);
+	with none, traffic leaves the outer lane for it, crossing a bike lane in short dashes there. The crosswalks run to
+	the island, and one crosses the slip lane from it to the corner. A road crossing
 	itself, or ending on its own side,
 	meets itself the same way (the pass that comes first carries on). Three or more roads crossing at one spot (the
 	narrower ones crossing one another inside the widest) make one intersection: the widest carries on and each of
@@ -164,10 +168,10 @@
 	is left out, and the status says so). Short roads meet the same way: curb returns get smaller where a road ends
 	close by, a stub too short for the straight run in is laid straight all the same, and one too short for a crosswalk
 	or stop line goes without; added turn lanes take as much of a short road as they can. "Guide Lines" (Intersections
-	tab, None by default) dashes lines through the intersection where two or more lanes turn side by side (two left
-	turn lanes, say): from each line between them where the crosswalk (or stop line) ends, curving into the line between
-	the lanes they turn into on the road they join; "Turns And Straight" also carries the lines between lanes going
-	straight on across it.
+	tab, None by default) dashes lines through the intersection from turn lanes (Turn Lanes, one or more, added or
+	existing): from each line between two turning together, and between them and a lane beside them, where the
+	crosswalk (or stop line) ends, curving into the line as many lanes over among the lanes they turn into on the road
+	they join; "Turns And Straight" also carries the lines between lanes going straight on across it.
 
 	Highway ramps (Generated, part markings): build the highway, set "Build" to Highway Ramp and press "Place Ramp
 	Points". For an exit, click the highway near its edge where the ramp leaves it (the point snaps beside the edge),
@@ -181,7 +185,8 @@
 	the bike lane carries on through (in short dashes where traffic weaves across it), and with sidewalks the ramp has
 	its own (the outer one carrying on from the highway's, the inner one from the gore's raised island), its barriers
 	standing on them as the highway's do and its platform reaching under them. A ramp ending (or starting) on a
-	roundabout's ring carries on into it as an entry (or exit) of its own look: its last stretch (up to 40 studs) runs
+	roundabout's ring, or just off its edge (within 6 studs, where it joins no other road), carries on into it as an
+	entry (or exit) of its own look: its last stretch (up to 40 studs) runs
 	straight in with curb returns, crosswalk and yield line, as any road coming in. Every road keeps its waypoints and
 	settings in attributes (RoadBuilderId, RoadBuilderData), so ramps can find and follow the highway, and rebuilding a
 	highway rebuilds its ramps.
@@ -479,9 +484,9 @@ local DEFAULTS = {
 	-- the separator of a Separated or Protected Corner bike lane, and a slip lane's island: "Raised Curb" or painted
 	BikeSeparator = "Raised Curb",
 	SlipIsland = "Raised Curb",
-	-- dashed lines guiding traffic through an intersection where two or more lanes go together (Intersections tab):
-	-- "None", "Turns" (between turn lanes turning together, into the lanes they turn into) or "Turns And Straight" (and
-	-- the lines between lanes going straight on, carried across)
+	-- dashed lines guiding traffic from turn lanes through an intersection (Intersections tab): "None", "Turns" (from the
+	-- lines between turn lanes and beside them, into the lanes they turn into) or "Turns And Straight" (and the lines
+	-- between lanes going straight on, carried across)
 	GuideLines = "None",
 	-- roundabouts (Build: Roundabout, see Ring): the ring's outer edge this far from its center (0: its ring's width and 32
 	-- more; made bigger where the roads meeting it need room, see Ring.fit), Ring Width wide (0: 12 studs a lane and 6) with
@@ -4861,6 +4866,57 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 		local walk = if walkOn(side) then S.SidewalkWidth else 0
 		return walk + (if math.abs(S.PlatformOverhang) < 0.05 then -0.05 else S.PlatformOverhang)
 	end
+	local total = 0
+	for _, sg in segs do
+		total += sg.len
+	end
+	-- Where a ramp leaves or joins it beside it, opts.platformGaps[side] = centerline ranges where it reaches no further
+	-- out than each one's `out` past the edge (see rampOpenings): as ranges for splitLine, none overlapping, each styled
+	-- "left|right" with how far each side reaches there (the least of the ranges there, or the band); nil where none.
+	local function cuts(): any
+		local gaps = opts.platformGaps
+		if not gaps or not ((gaps[1] and #gaps[1] > 0) or (gaps[-1] and #gaps[-1] > 0)) then
+			return nil
+		end
+		local function inside(x: number, r: any): boolean
+			if closed and total > 0 and r[2] - r[1] < total then
+				return (x - r[1]) % total <= r[2] - r[1]
+			end
+			return x >= r[1] and x <= r[2]
+		end
+		local function reach(side: number, x: number): number
+			local out = band(side)
+			for _, r in gaps[side] or {} do
+				if inside(x, r) then
+					out = math.min(out, r.out or -0.05)
+				end
+			end
+			return out
+		end
+		local marks = { 0, total }
+		for _, side in { 1, -1 } do
+			for _, r in gaps[side] or {} do
+				for _, s in { r[1], r[2] } do
+					local x = if closed and total > 0 then s % total else s
+					if x > 0 and x < total then
+						table.insert(marks, x)
+					end
+				end
+			end
+		end
+		table.sort(marks)
+		local ranges = {}
+		for i = 1, #marks - 1 do
+			local a, b = marks[i], marks[i + 1]
+			if b - a > 1e-3 then
+				local l, r = reach(-1, (a + b) / 2), reach(1, (a + b) / 2)
+				if l < band(-1) - 1e-6 or r < band(1) - 1e-6 then
+					table.insert(ranges, { a, b, string.format("%.4f|%.4f", l, r) })
+				end
+			end
+		end
+		return if #ranges > 0 then ranges else nil
+	end
 	local follow = next(roundAt) ~= nil or next(if closed then {} else pd.ends or {}) ~= nil
 	for _, sg in segs do
 		if sg.faces then
@@ -4875,11 +4931,37 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 	if not follow then
 		local lo, hi = -math.max(halfW + band(-1), 0.25), math.max(halfW + band(1), 0.25)
 		local mid = (lo + hi) / 2
-		-- along the centerline, or set out to its middle
-		local line: { any } = if math.abs(mid) > 1e-6
-			then (offsetPath(path, segs, closed, roundAt, mid, halfW, hi - lo))
-			else table.clone(path)
-		local made = emitBarrier(parent, pf.template(lo - mid, hi - mid, rise), line, table.create(#line, 0), closed, false, flush, base)
+		local made = 0
+		local cutRanges = cuts()
+		if cutRanges then
+			-- (in pieces, each out as far as it reaches there, the line's ends carrying on as it does)
+			local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, mid, halfW, hi - lo)
+			for _, pc in splitLine(poly, lift, at, closed, total, "Solid", cutRanges) or {} do
+				local l2, h2 = lo, hi
+				local a, b = pc.style:match("^(.-)|(.-)$")
+				if a and b then
+					l2, h2 = -math.max(halfW + tonumber(a), 0.25), math.max(halfW + tonumber(b), 0.25)
+				end
+				local ends: any = nil
+				if flush and not closed then
+					ends = {}
+					if (pc.poly[1] - poly[1]).Magnitude < 1e-3 then
+						ends.flushStart, ends.followStart = flush.flushStart, flush.followStart
+					end
+					if (pc.poly[#pc.poly] - poly[#poly]).Magnitude < 1e-3 then
+						ends.flushFinish, ends.followFinish = flush.flushFinish, flush.followFinish
+					end
+				end
+				made += emitBarrier(parent, pf.template(l2 - mid, h2 - mid, rise), pc.poly, table.create(#pc.poly, 0), false,
+					false, ends, base)
+			end
+		else
+			-- along the centerline, or set out to its middle
+			local line: { any } = if math.abs(mid) > 1e-6
+				then (offsetPath(path, segs, closed, roundAt, mid, halfW, hi - lo))
+				else table.clone(path)
+			made = emitBarrier(parent, pf.template(lo - mid, hi - mid, rise), line, table.create(#line, 0), closed, false, flush, base)
+		end
 		-- where the road widens (see flare), a wedge each side out past the slab under what widens, its top in the slab's
 		-- plane and its bottom a hair under the slab's
 		if flare then
@@ -4902,10 +4984,6 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 		end
 		-- where another road ends on an edge it stands in from, a strip along that edge reaches from inside it to a hair
 		-- past the edge, under that road's end (and its corners), bridging to its platform; its bottom between theirs
-		local total = 0
-		for _, sg in segs do
-			total += sg.len
-		end
 		for _, side in { 1, -1 } do
 			local mouths: any = opts.platformMouths and opts.platformMouths[side]
 			local b = band(side)
@@ -5127,8 +5205,24 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 				end
 			end
 			local under = math.min(1, halfW / 2)
-			made += emitBarrier(parent, pf.edge(w, platformRise(pf, base + 0.005), under), edge, table.create(#edge, 0), closed,
-				side < 0, joins, base + 0.005)
+			-- (where a ramp leaves or joins it, no further out than the range there says: see cuts)
+			local ranges: { any } = {}
+			for _, r in (opts.platformGaps and opts.platformGaps[side]) or {} do
+				table.insert(ranges, { r[1], r[2], string.format("%.4f", math.min(r.out or -0.05, w)) })
+			end
+			local pieces = if #ranges > 0 then splitLine(edge, edgeLift, at, closed, total, "Solid", ranges) else nil
+			if pieces then
+				for _, pc in pieces do
+					local w2 = if pc.style == "Solid" then w else tonumber(pc.style) or w
+					if w2 > 0.05 then
+						made += emitBarrier(parent, pf.edge(w2, platformRise(pf, base + 0.005), under), pc.poly,
+							table.create(#pc.poly, 0), false, side < 0, nil, base + 0.005)
+					end
+				end
+			else
+				made += emitBarrier(parent, pf.edge(w, platformRise(pf, base + 0.005), under), edge, table.create(#edge, 0), closed,
+					side < 0, joins, base + 0.005)
+			end
 		end
 	end
 	return made
@@ -9939,19 +10033,33 @@ function Plan2.setOut(ctx: any, side: number, pts: { any }, lifts: { number }, d
 	return out, outLifts, moved
 end
 
--- Where a road's (ctx's) edge barrier stops for a ramp's region rg and the ramp's outer barrier (line rp, from the
--- region's start) carries on from it: { s, at, into = the ramp barrier's heading from there, away = the road
--- barrier's heading away from the opening }, so each side can mitre the joint (see emitBarrier); nil if rp is short.
+-- Where a road's (ctx's) edge barrier stops for a ramp's region rg and the ramp's outer barrier (line rp, in either
+-- order: an exit's runs from the region's start, an entrance's to it) carries on from it: { s, at (rp's end there),
+-- into = the ramp barrier's heading from there, away = the road barrier's heading away from the opening }, so each side
+-- can mitre the joint (see emitBarrier); nil if rp is short.
 local function barrierJoint(ctx: any, rg: any, rp: any): any
 	local s0: number = rg.sAt(0)
+	local total = ctx.hp.total
 	local ahead: number = rg.sAt(math.min(1, rg.Lr)) - s0
 	if ctx.pd.closed then
-		ahead = (ahead + ctx.hp.total / 2) % ctx.hp.total - ctx.hp.total / 2
+		ahead = (ahead + total / 2) % total - total / 2
 	end
-	for k = 2, #rp do
-		if (rp[k] - rp[1]).Magnitude > 0.5 then
+	local n = #rp
+	if n < 2 then
+		return nil
+	end
+	local function off(p: any): number
+		local d = ctx.hp.project(p).s - s0
+		return math.abs(if ctx.pd.closed then (d + total / 2) % total - total / 2 else d)
+	end
+	local first, last, step = 1, n, 1
+	if off(rp[n]) < off(rp[1]) then
+		first, last, step = n, 1, -1
+	end
+	for k = first + step, last, step do
+		if (rp[k] - rp[first]).Magnitude > 0.5 then
 			local sg: any = ctx.pd.segs[(ctx.hp.at(s0))]
-			return { s = s0, at = rp[1], into = (rp[k] - rp[1]).Unit, away = if ahead > 0 then -sg.d else sg.d }
+			return { s = s0, at = rp[first], into = (rp[k] - rp[first]).Unit, away = if ahead > 0 then -sg.d else sg.d }
 		end
 	end
 	return nil
@@ -10109,7 +10217,10 @@ local function rampOpenings(plan: any, pts)
 		local rg, side = e.rg, e.att.side
 		local id = e.ctx.rec.id
 		local o = openings[id]
-			or { lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, bikeRanges = {}, bikePast = {} }
+			or {
+				lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, bikeRanges = {}, bikePast = {},
+				platformGaps = {},
+			}
 		openings[id] = o
 		local sp = e.ctx.layout.spans and e.ctx.layout.spans[side]
 		local pocket = e.ctx.bike ~= nil and e.ctx.bike[side] == true and sp ~= nil and sp.bike ~= nil
@@ -10152,6 +10263,45 @@ local function rampOpenings(plan: any, pts)
 			table.insert(o.barrierGaps[side], gap)
 		end
 		local gapEnd = e.shoulderNose or e.nose or farEnd
+		-- Its platform (see emitPlatform) reaches no further out than its edge (out: a hair in) over the region and on
+		-- until its sidewalk carries on (or the ramp has left its edge), then no further than that sidewalk until the
+		-- ramp's side toward it (and the ramp's sidewalk there) has cleared the platform's reach by half a stud: the
+		-- ramp's own platform runs under its pavement, which drops away below the road's beside it.
+		do
+			local set: any = e.ctx.rec.settings
+			local overhang = tonumber(set.PlatformOverhang) or DEFAULTS.PlatformOverhang
+			local walkW = if e.ctx.sidewalk[side] then e.ctx.sidewalkW else 0
+			local reach = walkW + (if math.abs(overhang) < 0.05 then -0.05 else overhang)
+			local hp = pathHelper(plan.pd)
+			local half = plan.rampW / 2 + walkW
+			local towardRoad = -side * e.att.tau
+			local clear: number? = nil
+			local s, step = if e.isExit then 0 else hp.total, if e.isExit then 1 else -1
+			while not clear and s >= 0 and s <= hp.total do
+				local p, sg = hp.point(s)
+				local r = Vector3.new(sg.r.X, 0, sg.r.Z)
+				local pr = e.ctx.hp.project(p + (if r.Magnitude > 1e-6 then r.Unit else r) * (towardRoad * half))
+				if side * pr.lateral - e.ctx.W / 2 >= reach + 0.5 then
+					clear = pr.s
+				end
+				s += step
+			end
+			local cutTo = walkEnd or e.nose or farEnd
+			-- (on the far side of cutTo from the region, if it's further out than that)
+			local away = rg.sAt(0) - cutTo
+			if clear and walkW <= 0 and (cutTo - clear) * away > 0 then
+				cutTo, clear = clear, nil
+			end
+			o.platformGaps[side] = o.platformGaps[side] or {}
+			local edgeOnly = range(rg.sAt(0), cutTo, "Gap")
+			edgeOnly.out = -0.05
+			table.insert(o.platformGaps[side], edgeOnly)
+			if clear and walkW > 0 and (cutTo - clear) * away > 0 then
+				local walkOnly = range(cutTo, clear, "Gap")
+				walkOnly.out = walkW - 0.05
+				table.insert(o.platformGaps[side], walkOnly)
+			end
+		end
 		if e.ctx.shoulderParts[side] and not (pocket and sp.out) then
 			o.shoulderGaps[side] = o.shoulderGaps[side] or {}
 			table.insert(o.shoulderGaps[side], range(rg.sAt(0), gapEnd, "Gap"))
@@ -11129,6 +11279,12 @@ local function junctionApproaches(j: any): { any }
 				-- (where a plain curb return would leave each edge: the marks are laid out from there, see buildJoined)
 				local tPlain = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(plain / math.tan(beta / 2), CURB_CAP * plain) else 0
 				corner.markM, corner.markJ = x + dirM * math.min(tPlain, t), x + dirJ * math.min(tPlain, t)
+				-- (right turn lanes added on the turning road's way in, outermost by its widened edge: they go on round the
+				-- island as the slip lane, see Plan2.slipShape)
+				local lanes: any = if slip == "minor" then ap.bayLanes elseif ap.jBayLanes then ap.jBayLanes[sgn] else nil
+				local wide = if slip == "minor" then (if ap.bay then ap.bay[mSide] or 0 else 0) else wJ
+				local turner = if slip == "minor" then m else J
+				corner.turnW = if lanes and wide > 0.05 and turner.layout then (lanes.right or 0) * turner.layout.laneW else 0
 			end
 			if t > 0.05 then
 				-- (a slip lane's wide one in more pieces, about one every 8 studs of curb)
@@ -11537,6 +11693,8 @@ local function junctionApproaches(j: any): { any }
 							return if b then b.w[side] or 0 else 0
 						end
 						ap.jBay = { [-1] = on(1), [1] = on(-1) }
+						-- (and its lanes there: { left, right, keep }, see majorBays)
+						ap.jBayLanes = { [-1] = jBays[1] and jBays[1].lanes, [1] = jBays[-1] and jBays[-1].lanes }
 					end
 					-- turn lanes added on this approach (see roadJoins): the minor widens into a bay each side by them (right
 					-- turns on the right of the way in), over their length before its stop line and a taper before that
@@ -12804,55 +12962,108 @@ local function emitJunctionFill(parent: any, base: any, ap: any, tris: { any }, 
 	return made
 end
 
--- A slip lane round corner c of approach ap (c.slip: "minor" for the minor road's traffic turning right onto the major,
--- "major" for the major's turning into the minor; see approachCorners, whose curb return there is wide for it): an
--- island inside the curb return a lane's width (the minor's) and a stud in from it, out to a stud short of both roads'
--- edges, raised a curb's height in the curb's look (Slip Lane Island: Raised Curb) or painted as an outline; and a
--- dashed yield line across the slip lane where it meets the other road. Returns the part count.
-function Plan2.slipIsland(parent: any, src: any, ap: any, c: any): number
+-- The island round slip lane corner c of approach ap (see Plan2.slipIsland), or nil where there's no room for one:
+-- { outline (plan points round it), entry / exit (its ends where the slip lane leaves the road whose traffic turns, and
+-- where it meets the other: { p (on that road's side of the island), q (on its curved side) }), width (the slip lane's) }.
+-- Its side along the road whose traffic turns (the minor's for c.slip "minor", the major's for "major") lies by the
+-- inner line of the right turn lanes added there (c.turnW in from its widened edge: they go on round it as the slip
+-- lane), its other side by the other road's edge, each a stud toward the curb; its curved side the slip lane's width (the
+-- turn lanes', else a lane, and a stud) in from the curb return. Where that leaves it thinner than `least`, it's cut off
+-- square across (its nose, where the slip lane leaves; and where it meets the other road).
+function Plan2.slipShape(ap: any, c: any): any?
+	if c.slipShape ~= nil then
+		return c.slipShape or nil
+	end
 	local J, m = ap.major, ap.minor
-	if not (c.slip and c.o and c.t > 0.05 and m.layout) then
-		return 0
+	local minorSlip = c.slip == "minor"
+	local turner = if minorSlip then m else J
+	if not (c.slip and c.o and c.t > 0.05 and m.layout and turner.layout) then
+		return nil
 	end
 	local function flat(v: any): any
 		return Vector3.new(v.X, 0, v.Z)
 	end
 	local K, o = flat(c.x), flat(c.o)
-	local laneW, margin = m.layout.laneW, 1
-	local Ri = c.radius + laneW + 1
-	-- (each edge moved in toward the corner's curb by the margin)
+	local turnW, margin, least = c.turnW or 0, 1, 3
+	local width = (if turnW > 0.05 then turnW else turner.layout.laneW) + 1
+	local Ri = c.radius + width
+	-- (toward the corner's curb, square off each edge)
 	local function inward(d: any): any
 		local v = (o - K) - d * (o - K):Dot(d)
 		return if v.Magnitude > 1e-6 then v.Unit else Vector3.zero
 	end
 	local nM, nJ = inward(c.dirM), inward(c.dirJ)
-	local K2 = Plan2.meet(K + nM * margin, c.dirM, K + nJ * margin, c.dirJ)
-	if not K2 or (K2 - o).Magnitude <= Ri + 0.5 then
-		return 0
+	local K2 = Plan2.meet(K + nM * (margin - (if minorSlip then turnW else 0)), c.dirM,
+		K + nJ * (margin - (if minorSlip then 0 else turnW)), c.dirJ)
+	c.slipShape = false
+	if not K2 or (K2 - o).Magnitude <= Ri + least then
+		return nil
 	end
-	-- (where each moved edge reaches the island's curved side, going out from the corner)
-	local function reach(d: any): any?
-		local w = K2 - o
-		local b = d:Dot(w)
+	-- (along ray q + n t, how far to the curved side, or nil if it misses)
+	local function toArc(q: any, n: any): number?
+		local w = q - o
+		local b = n:Dot(w)
 		local disc = b * b - (w:Dot(w) - Ri * Ri)
 		if disc < 0 then
 			return nil
 		end
-		local u = -b - math.sqrt(disc)
-		return if u > 0.05 then K2 + d * u else nil
+		local t = -b - math.sqrt(disc)
+		return if t >= 0 then t else nil
 	end
-	local A, B = reach(c.dirM), reach(c.dirJ)
-	if not (A and B) then
-		return 0
+	-- an end: out from K2 along a side (d; n across toward the curb) to where the island is `least` across
+	local function endOf(d: any, n: any): any?
+		local hi = toArc(K2, d)
+		if not hi or hi <= 0.05 or (toArc(K2, n) or 0) <= least then
+			return nil
+		end
+		local lo = 0
+		for _ = 1, 40 do
+			local mid = (lo + hi) / 2
+			if (toArc(K2 + d * mid, n) or 0) > least then
+				lo = mid
+			else
+				hi = mid
+			end
+		end
+		local p = K2 + d * lo
+		return { p = p, q = p + n * (toArc(p, n) or least) }
 	end
-	local a0, a1 = math.atan2(A.Z - o.Z, A.X - o.X), math.atan2(B.Z - o.Z, B.X - o.X)
+	local mEnd, jEnd = endOf(c.dirM, nM), endOf(c.dirJ, nJ)
+	if not (mEnd and jEnd) then
+		return nil
+	end
+	local a0, a1 = math.atan2(mEnd.q.Z - o.Z, mEnd.q.X - o.X), math.atan2(jEnd.q.Z - o.Z, jEnd.q.X - o.X)
 	local sweep = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
 	local n = math.max(2, math.ceil(math.abs(sweep) / math.rad(12)))
-	local outline: { any } = { K2 }
+	local outline: { any } = { K2, mEnd.p }
 	for k = 0, n do
 		local ang = a0 + sweep * k / n
 		table.insert(outline, Vector3.new(o.X + math.cos(ang) * Ri, 0, o.Z + math.sin(ang) * Ri))
 	end
+	table.insert(outline, jEnd.p)
+	local mid = a0 + sweep / 2
+	local shape = {
+		outline = outline, entry = if minorSlip then mEnd else jEnd, exit = if minorSlip then jEnd else mEnd, width = width,
+		-- (the middle of its curved side, and the way across the slip lane from there to the curb)
+		middle = Vector3.new(o.X + math.cos(mid) * Ri, 0, o.Z + math.sin(mid) * Ri), out = -Vector3.new(math.cos(mid), 0, math.sin(mid)),
+	}
+	c.slipShape = shape
+	return shape
+end
+
+-- A slip lane round corner c of approach ap (c.slip: "minor" for the minor road's traffic turning right onto the major,
+-- "major" for the major's turning into the minor; see approachCorners, whose curb return there is wide for it): its
+-- island (see Plan2.slipShape), raised a curb's height in the curb's look (Slip Lane Island: Raised Curb) or painted as
+-- an outline; a crosswalk across the slip lane from the island to the curb, where the roads' crosswalks are and a
+-- sidewalk runs round the corner (walk); and a dashed yield line across the slip lane where it meets the other road.
+-- Returns the part count.
+function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?): number
+	local J = ap.major
+	local shape = Plan2.slipShape(ap, c)
+	if not shape then
+		return 0
+	end
+	local outline = shape.outline
 	local function lift(q: any, up: number): any
 		return Vector3.new(q.X, surfaceHeight(J, q) + up, q.Z)
 	end
@@ -12884,26 +13095,74 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any): number
 				depth, "Island")
 		end
 	end
-	-- the yield line: short bars across the slip lane where the island ends at the other road's edge (from the island's
-	-- corner there out to the curb, round the return's middle), a little back up the slip lane
-	local minorSlip = c.slip == "minor"
-	local from = if minorSlip then B else A
-	local radial = o - from
-	local to = from + radial.Unit * (Ri - c.radius)
-	local across = to - from
-	local span = across.Magnitude
-	if span > 2 and paint then
-		local u = across / span
+	-- (across the slip lane: f of the way along the island's curved side from its nose, r from the curb return's centre;
+	-- and the way along the lane there)
+	local o = Vector3.new(c.o.X, 0, c.o.Z)
+	local function angleOf(p: any): number
+		return math.atan2(p.Z - o.Z, p.X - o.X)
+	end
+	local a0 = angleOf(shape.entry.q)
+	local sweep = (angleOf(shape.exit.q) - a0 + math.pi) % (2 * math.pi) - math.pi
+	local rIn = c.radius + shape.width
+	local len = math.max(math.abs(sweep), 1e-3) * rIn
+	local function at(f: number, r: number): any
+		local ang = a0 + sweep * f
+		return o + Vector3.new(math.cos(ang), 0, math.sin(ang)) * r
+	end
+	local function along(f: number): any
+		local ang = a0 + sweep * f
+		return Vector3.new(-math.sin(ang), 0, math.cos(ang))
+	end
+	-- the crosswalk: at the middle of the curb return (where a Detailed sidewalk's ramp lies, see emitCorner), within the
+	-- island's reach; across the slip lane, square to it: Zebra stripes along it, or two Lines across it
+	local depth = S.CrosswalkWidth
+	local crossF: number? = nil
+	local line = if walk and paint then curbLine(ap, c) else nil
+	-- (from a little off the curb to a little off the island, clear of a painted one's outline)
+	local r0 = c.radius + 0.25
+	local r1 = rIn - 0.25 - (if S.SlipIsland == "Painted" then S.LineWidth / 2 else 0)
+	if line and #line >= 2 and len > depth + 1 and r1 - r0 > 1 then
+		local k = 1 + (#line - 2) // 2
+		local q = (line[k] + line[k + 1]) / 2
+		local edge = (depth / 2 + 0.5) / len
+		local f = math.clamp(((angleOf(q) - a0 + math.pi) % (2 * math.pi) - math.pi) / sweep, edge, 1 - edge)
+		local t = along(f)
+		crossF = f
+		if S.CrosswalkStyle == "Lines" then
+			local lw = S.LineWidth * 1.5
+			for _, off in { -(depth - lw) / 2, (depth - lw) / 2 } do
+				made += emitStrip(parent, paint, lift(at(f, r0) + t * off, 0), lift(at(f, r1) + t * off, 0), lw, MARK_H,
+					MARK_TOP, "Crosswalk")
+			end
+		else
+			local w, gap, span = S.StripeWidth, S.StripeGap, r1 - r0
+			local count = math.max(1, math.floor((span + gap) / (w + gap)))
+			local spread = if count > 1 then (span - w) / (count - 1) else 0
+			for i = 0, count - 1 do
+				local mid = at(f, r0 + (if count > 1 then w / 2 + i * spread else span / 2))
+				made += emitStrip(parent, paint, lift(mid - t * depth / 2, 0), lift(mid + t * depth / 2, 0), w, MARK_H, MARK_TOP,
+					"Crosswalk")
+			end
+		end
+	end
+	-- the yield line: short bars across the slip lane (from the island's curved side out to the curb), a little back up
+	-- it from where the island ends by the other road, or just before the crosswalk (past it, where there's no room; clear
+	-- of it by the curb, where the lane's shortest)
+	local back = 1.7 / len
+	local clear = (depth / 2 + 1.1) / (math.max(math.abs(sweep), 1e-3) * c.radius)
+	local yieldF = if crossF then crossF - clear else 1 - back
+	if crossF and yieldF < back then
+		yieldF = crossF + clear
+	end
+	local span = shape.width
+	if span > 2 and paint and yieldF >= 0 and yieldF <= 1 then
 		local barW, gap = 1.2, 0.8
 		local count = math.max(1, math.floor((span - 1) / (barW + gap)))
 		local pad = (span - count * barW - (count - 1) * gap) / 2
-		-- (back up the slip lane: along the arc, away from the road it meets)
-		local fw = Vector3.new(-u.Z, 0, u.X)
-		fw = if fw:Dot(if minorSlip then -c.dirJ else -c.dirM) < 0 then -fw else fw
+		local t = along(yieldF)
 		for k = 0, count - 1 do
-			local mid = from + u * (pad + k * (barW + gap) + barW / 2) + fw * 1.2
-			local a, b = lift(mid - fw * 0.5, 0), lift(mid + fw * 0.5, 0)
-			made += emitStrip(parent, paint, a, b, barW, MARK_H, MARK_TOP, "Line")
+			local mid = at(yieldF, c.radius + pad + k * (barW + gap) + barW / 2)
+			made += emitStrip(parent, paint, lift(mid - t * 0.5, 0), lift(mid + t * 0.5, 0), barW, MARK_H, MARK_TOP, "Line")
 		end
 	end
 	return made
@@ -13517,7 +13776,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- every range in the road's own distances (see buildGenerated): its ramp openings, then its junctions'
 	local all: any = {
 		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
-		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {},
+		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {},
 	}
 	-- (side roads' mouths its bike lane crosses moved over at either side, see the Bike Crossings at the end)
 	local shiftedMouths: { any } = {}
@@ -13529,7 +13788,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		table.insert(list, range)
 	end
-	for _, field in { "lineRanges", "barrierGaps", "shoulderGaps", "sidewalkGaps", "bikeRanges", "bikePast" } do
+	for _, field in { "lineRanges", "barrierGaps", "shoulderGaps", "sidewalkGaps", "bikeRanges", "bikePast", "platformGaps" } do
 		for side, list in (openings and openings[field]) or {} do
 			for _, r in list do
 				add(field, side, r)
@@ -13557,8 +13816,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	end
 	for _, aps in byJunction do
 		local lo, hi, other = math.huge, -math.huge, nil
-		-- (the sides roads join this one on, here)
+		-- (the sides roads join this one on, here; those where its traffic turns off into a slip lane first; and those with
+		-- a slip lane's island beside it)
 		local mouthSides: { [number]: boolean } = {}
+		local slipFirst: { [number]: boolean } = {}
+		local slipSides: { [number]: boolean } = {}
 		-- (each side's corners nearest the start and the end of the road: where the minor's edge meets the major's and its
 		-- edge widened into a bay, if any, see approachCorners)
 		local cutLo, cutHi = {}, {}
@@ -13587,25 +13849,68 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local from = if c.xBay and c.meet then c.meet.p else c.c
 				cut[ap.side] = { alongMajor(ap, foot or from), alongMajor(ap, foot or c.xBay or c.x) }
 			end
+			-- Round a slip lane's corner (see Plan2.slipShape) the mouth reaches on out along its curb return: there the slip
+			-- lane leaves this road or joins it, crossing its edge line and a bike lane (in short dashes there; not where
+			-- turn lanes go on round the island past a bike pocket: quiet), then its island runs beside it (nothing crossing
+			-- them), then the minor road's own mouth (inner). Turn lanes going on round it with no bike pocket leave the edge
+			-- line out past them: as a plain mouth.
+			local mbs = ap.j.majorBay or {}
+			local inner = { mouth[1], mouth[2] }
+			local slipped: { any } = {}
+			for i, en in { ends[1], ends[#ends] } do
+				local c = en.c
+				local shape = if c.slip and not c.between then Plan2.slipShape(ap, c) else nil
+				local turning = shape ~= nil and c.slip == "major" and (c.turnW or 0) > 0.05
+				local quiet = turning and ctx.bike[ap.side] == true and mbs[-c.sgn] ~= nil
+					and Plan2.bikePocket(mbs[-c.sgn].lanes, mbs[-c.sgn].w, ap.side, -c.sgn, endLayout.laneW)
+				if shape and (quiet or not turning) then
+					-- (from the island's corner by the junction: the minor's own mouth, past turn lanes going on round it)
+					local sK = alongMajor(ap, shape.outline[1])
+					local sI = alongMajor(ap, (if c.slip == "minor" then shape.exit else shape.entry).p)
+					if (sI - sK) * (en.s - sK) > 0 and math.abs(en.s - sK) > math.abs(sI - sK) then
+						inner[i] = sK
+						table.insert(slipped, {
+							island = { math.min(sI, sK), math.max(sI, sK) }, open = { math.min(en.s, sI), math.max(en.s, sI) },
+							quiet = quiet,
+						})
+					end
+				end
+			end
 			-- (its edge line opens a level step wider, so its ends don't lie in the crosswalks')
-			add("lineRanges", ap.side, { mouth[1] - LEVEL_STEP, mouth[2] + LEVEL_STEP, "Gap" })
+			add("lineRanges", ap.side, { inner[1] - LEVEL_STEP, inner[2] + LEVEL_STEP, "Gap" })
 			add("shoulderGaps", ap.side, mouth)
+			for _, sl in slipped do
+				slipSides[ap.side] = true
+				if ctx.bike[ap.side] then
+					-- (its paint goes with the emergency lane's gaps: painted on beside the island, and where the slip lane is)
+					add("bikeRanges", ap.side, { sl.island[1], sl.island[2], "Solid" })
+					add("bikeRanges", ap.side, { sl.open[1], sl.open[2], if sl.quiet then "Solid" else "Dotted" })
+				end
+				for _, field in (if sl.quiet then {} elseif ctx.bike[ap.side] then { "lineRanges", "bikeOuter" } else { "lineRanges" }) do
+					add(field, ap.side, { sl.open[1], sl.open[2], "Dotted" })
+				end
+			end
 			-- (a bike lane carries on across the mouth (Bike Crossings): its lines and paint in short dashes; where added
 			-- turn lanes move it over at either side of the mouth, along a curve from the one to the other instead, see the
 			-- Bike Crossings at the end)
-			local mbs = ap.j.majorBay or {}
 			if ctx.bike[ap.side] and S.BikeCrossings then
 				if Plan2.bikeShifted(mbs[1], ap.side, 1) or Plan2.bikeShifted(mbs[-1], ap.side, -1) then
-					table.insert(shiftedMouths, { side = ap.side, s0 = mouth[1], s1 = mouth[2], mbs = mbs })
+					table.insert(shiftedMouths, { side = ap.side, s0 = inner[1], s1 = inner[2], mbs = mbs })
 				else
 					local fields = bikeFields(ap.side)
 					table.insert(fields, "bikeOuter")
 					for _, field in fields do
-						add(field, ap.side, { mouth[1], mouth[2], "Dotted" })
+						add(field, ap.side, { inner[1], inner[2], "Dotted" })
 					end
 				end
 			end
 			mouthSides[ap.side] = true
+			-- (traffic turning off into a slip lane before the junction doesn't cross a bike lane by the marks, see below)
+			for _, c in ap.corners do
+				if c.slip == "major" then
+					slipFirst[ap.side] = true
+				end
+			end
 			-- (its marks laid out round a slip lane's corner as round the plain one it stands for, see approachCorners)
 			local m0 = if ends[1].c.markJ then alongMajor(ap, ends[1].c.markJ) else mouth[1]
 			local m1 = if ends[#ends].c.markJ then alongMajor(ap, ends[#ends].c.markJ) else mouth[2]
@@ -13663,7 +13968,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			-- (nor where its approach has a Protected Corner: traffic crosses it at the corner alone)
 			local turn = ((aps[1].j.turn and aps[1].j.turn[aps[1].major.rec.id]) or {})[dir]
 			if ctx.bike[side] and dash > 0.05 and not (mb and Plan2.bikePocket(mb.lanes, mb.w, side, dir, endLayout.laneW))
-				and not (turn and turn.bike == "Protected Corner")
+				and not (turn and turn.bike == "Protected Corner") and not (slipFirst[side] and dir == side)
 			then
 				local near = if dir > 0 then lo - zone - LEVEL_STEP else hi + zone + LEVEL_STEP
 				for _, field in bikeFields(side) do
@@ -13672,10 +13977,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 		add("medianGaps", nil, { lo - zone, hi + zone, "Gap" })
-		-- (its crosswalks run curb to curb: the edge lines and emergency lanes either side open over them and the stop lines)
+		-- (its crosswalks run curb to curb: the edge lines and emergency lanes either side open over them and the stop lines;
+		-- round a slip lane's island, a bike lane's paint and outer line painted on beside it, see above, too)
 		if cw then
 			for _, side in { 1, -1 } do
-				for _, field in { "lineRanges", "shoulderGaps" } do
+				for _, field in (if slipSides[side] then { "lineRanges", "shoulderGaps", "bikeRanges", "bikeOuter" } else { "lineRanges", "shoulderGaps" }) do
 					add(field, side, { lo - zone - LEVEL_STEP, lo + LEVEL_STEP, "Gap" })
 					add(field, side, { hi - LEVEL_STEP, hi + zone + LEVEL_STEP, "Gap" })
 				end
@@ -13692,6 +13998,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					add("lineRanges", side, gap)
 					if endLayout.spans[side].out then
 						add("bikeLineGaps", side, table.clone(gap))
+					end
+					if slipSides[side] then
+						add("bikeOuter", side, table.clone(gap))
 					end
 				end
 			end
@@ -14319,7 +14628,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local opts: any = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
 			platformMouths = {}, follow = {}, turnRanges = {}, bayLines = {}, slab = openings and openings.slab,
-			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, ring = ctx.roundabout ~= nil,
+			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, ring = ctx.roundabout ~= nil,
 		}
 		-- an open end of the road's carrying on into another road, end to end (see resolveLinks): a stretch cut short by a
 		-- junction lays its piece there as the road laid out whole does (the other road was matched to that)
@@ -14463,6 +14772,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local reachOut = reachPast(skew, cw and not entry, stop)
 					-- (where a bike lane's dashes before the marks start, each side; see below)
 					local dashFrom: { [number]: number } = {}
+					-- (round a slip lane's corner, see Plan2.slipShape: where its island's nose lies along the stretch, and
+					-- how far out its side lies (by the turn lanes going on round it), each side)
+					local slipNose: { [number]: number } = {}
+					local slipCut: { [number]: number } = {}
 					for _, c in ap.corners do
 						local side = c.mSide * dir
 						local sT = alongEnd(c.tM, dir > 0)
@@ -14472,9 +14785,46 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local zoneAt = base + skew * side * (edgeLineAt(endLayout, side) + (if widen then widen[side] else 0))
 							- dir * (zone + reachOut)
 						local stopAt = if dir > 0 then math.min(sT, zoneAt) else math.max(sT, zoneAt)
+						-- (round a slip lane's corner the edge line and a bike lane inside the island's side (all of them, with no
+						-- turn lanes going on round it; else one between the lanes going on and the turn lanes: a bike pocket)
+						-- run on beside it to the marks; with none, traffic crosses them to the slip lane between where the curb
+						-- return leaves the edge and the island's nose, where they're in short dashes)
+						local shape = if c.slip == "minor" and not entry then Plan2.slipShape(ap, c) else nil
+						local inside, slipCross = false, nil
+						if shape then
+							slipNose[side] = alongEnd(shape.entry.p, dir > 0)
+							local turnW = c.turnW or 0
+							if turnW > 0.05 then
+								slipCut[side] = ctx.W / 2 + (if widen then widen[side] else 0) - turnW
+							end
+							inside = turnW <= 0.05
+								or (ctx.bike[side] == true and widen ~= nil and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW))
+							-- (up to the nose, or the marks where it lies past them)
+							local crossTo = if dir * (slipNose[side] - zoneAt) > 0 then zoneAt else slipNose[side]
+							if turnW <= 0.05 and dir * (crossTo - sT) > 1 then
+								slipCross = { math.min(sT, crossTo), math.max(sT, crossTo), "Dotted" }
+							end
+						end
+						local lineStop = if inside then zoneAt else stopAt
 						local lineGap: any = if dir > 0
-							then { stopAt - LEVEL_STEP, 1e9, "Gap" }
-							else { -1e9, stopAt + LEVEL_STEP, "Gap" }
+							then { lineStop - LEVEL_STEP, 1e9, "Gap" }
+							else { -1e9, lineStop + LEVEL_STEP, "Gap" }
+						-- (its paint goes with the emergency lane's gaps, which stop at the curb return: painted on past that)
+						if inside and ctx.bike[side] and dir * (lineStop - stopAt) > 0.05 then
+							opts.bikeRanges[side] = opts.bikeRanges[side] or {}
+							table.insert(opts.bikeRanges[side], { math.min(stopAt, lineStop), math.max(stopAt, lineStop), "Solid" })
+						end
+						if slipCross then
+							for _, field in (if ctx.bike[side] then bikeFields(side) else { "lineRanges" }) do
+								opts[field][side] = opts[field][side] or {}
+								table.insert(opts[field][side], table.clone(slipCross))
+							end
+							if ctx.bike[side] then
+								opts.bikeOuter[side] = opts.bikeOuter[side] or {}
+								table.insert(opts.bikeOuter[side], table.clone(slipCross))
+							end
+							dashFrom[side] = sT
+						end
 						-- (a bike lane where traffic comes in (both sides, one way): its line and paint in short dashes over Bike
 						-- Dash Length before the marks, traffic moving over into it to turn, but for one turning from an added
 						-- lane past it (a bike pocket); into a roundabout both sides' end before the crosswalk, the one coming in
@@ -14486,7 +14836,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								table.insert(opts[field][side], r)
 							end
 							local ringBike = entry ~= nil and ap.major.bike ~= nil and ap.major.bike[ap.side] == true
-							local bikeEnd = stopAt
+							local bikeEnd = lineStop
 							if entry and entry.walk and not ringBike then
 								local before = base - dir * (entry.walk[2] + LEVEL_STEP)
 								bikeEnd = if dir > 0 then math.min(before, stopAt) else math.max(before, stopAt)
@@ -14495,10 +14845,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 							end
 							local dash = math.max(S.BikeDashLength, 0)
-							-- (none beside a Protected Corner's separator, see below)
+							-- (none beside a Protected Corner's separator, see below; nor round a slip lane's corner: traffic
+							-- turns off there before the marks, see above)
 							local protected = turnHere ~= nil and turnHere.bike == "Protected Corner"
 								and side == (if S.TwoWay then dir else 1)
-							if (side == dir or not S.TwoWay) and dash > 0.05 and not ringBike and not protected
+							if (side == dir or not S.TwoWay) and dash > 0.05 and not ringBike and not protected and not shape
 								and not (widen and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW))
 							then
 								local near = bikeEnd - dir * LEVEL_STEP
@@ -14675,8 +15026,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								-- turn lane there, the line parting them left out)
 								local mixing = side == dir and turnHere ~= nil and turnHere.bike == "Mixing Zone"
 									and ctx.bike[side] == true and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW)
+								-- (round a slip lane's corner, the turn lanes going on round its island from its nose: their lines
+								-- end there, and a mixing zone's shared lane with them, the bike lane going on beside the island)
+								local nose = if side == dir and slipCut[side] then slipNose[side] else nil
 								if mixing then
-									mixingZone(opts, side, endS - dir * (h + bay.lens[side]), endS - dir * h, base - dir * zone)
+									mixingZone(opts, side, endS - dir * (h + bay.lens[side]), endS - dir * h, nose or base - dir * zone)
 									weaveAt[side] = endS - dir * (h + bay.lens[side])
 								elseif ctx.bike[side] and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW) then
 									local s0, s1 = endS - dir * (h + bay.lens[side]), endS - dir * h
@@ -14688,6 +15042,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									if bl.side == side and not (mixing and bl.group == "right" and bl.style == "Solid") then
 										-- (clear of the marks at a slant across its width, as the lines ending there are)
 										local stopAt = base - dir * (zone + reachOut) + skew * bl.off
+										if nose and bl.group == "right" and dir * (stopAt - nose) > 0 then
+											stopAt = nose
+										end
 										local hl = starts[bl.group] or h
 										local startAt = endS - dir * hl
 										if entry and entry.walk and hl - 1 - entry.walk[2] < 4 then
@@ -14717,7 +15074,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					end
 					table.insert(ends, {
 						ap = ap, dir = dir, base = base, skew = skew, cw = cw, stop = stop, turn = spans, widen = widen, entry = entry,
-						walked = walked, ramps = ramps, arrows = arrowSpans,
+						walked = walked, ramps = ramps, arrows = arrowSpans, slipCut = slipCut, slipNose = slipNose,
 					})
 				end
 			end
@@ -14728,6 +15085,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		-- length, narrowing over a taper before that (see buildGenerated), the lines between them solid and those among
 		-- them lane lines (legWiden[leg][k .. dir] = how far it widens each side there, for the marks across it)
 		local legTurns: { any } = {}
+		-- (legCut[leg][k .. dir]: round a slip lane's island its traffic turns right round first, how far out its side
+		-- lies each side, for the marks across it: see marks)
+		local legCut: any = {}
 		local legWiden: any = {}
 		for _, leg in legs do
 			for _, k in loops do
@@ -14748,6 +15108,22 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 					end
 					local spans = if mb and endS then bayTurns(leg.turn[dir], dir, mb.w, mb.lanes) else turnSpans(leg.turn[dir], dir)
+					-- (a slip lane round the corner its traffic reaches first, turning right: where its island's nose lies
+					-- along the stretch, and, with turn lanes going on round it, how far out its side lies, see Plan2.slipShape)
+					local slipNose: number?, slipCut: any, slipFrom: number? = nil, nil, nil
+					for _, a in leg.aps do
+						for _, c in a.corners do
+							local shape = if c.slip == "major" and c.sgn == -dir then Plan2.slipShape(a, c) else nil
+							if shape then
+								slipNose = alongMajor(a, shape.entry.p) - shiftBy + k
+								slipFrom = alongMajor(a, c.tJ) - shiftBy + k
+								if (c.turnW or 0) > 0.05 then
+									slipCut = { [a.side] = ctx.W / 2 + (if mb then mb.w[a.side] or 0 else 0) - c.turnW }
+								end
+							end
+						end
+					end
+					local nose = if slipCut then slipNose else nil
 					if spans and edge - dir * zone >= 0 and edge - dir * zone <= len then
 						if mb and endS then
 							spans.length = mb.length
@@ -14775,7 +15151,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									local mixing = s2 == dir and leg.turn[dir] ~= nil and leg.turn[dir].bike == "Mixing Zone"
 										and ctx.bike[s2] == true and Plan2.bikePocket(mb.lanes, mb.w, s2, dir, endLayout.laneW)
 									if mixing then
-										mixingZone(opts, s2, endS - dir * (h + l), endS - dir * h, edge - dir * zone)
+										mixingZone(opts, s2, endS - dir * (h + l), endS - dir * h, nose or edge - dir * zone)
 										weaveAt[s2] = endS - dir * (h + l)
 									elseif ctx.bike[s2] and Plan2.bikePocket(mb.lanes, mb.w, s2, dir, endLayout.laneW) then
 										pocketWeave(opts, s2, endS - dir * (h + l), endS - dir * h, w, laneBy, nil)
@@ -14787,8 +15163,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									local stopAt, startAt = edge - dir * zone, endS - dir * h
 									for _, bl in lines do
 										if bl.side == s2 and not (mixing and bl.group == "right" and bl.style == "Solid") then
+											-- (the turn lanes going on round a slip lane's island: theirs end at its nose)
+											local to = if nose and bl.group == "right" and dir * (stopAt - nose) > 0 then nose else stopAt
 											table.insert(opts.bayLines, {
-												off = bl.off, lo = math.min(stopAt, startAt), hi = math.max(stopAt, startAt), style = bl.style,
+												off = bl.off, lo = math.min(to, startAt), hi = math.max(to, startAt), style = bl.style,
 											})
 										end
 									end
@@ -14806,7 +15184,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 						table.insert(legTurns, {
 							spans = spans, back = edge - dir * (if leg.cw then cwDepth else 0), dir = dir, at = edge, aps = leg.aps,
+							nose = nose,
 						})
+					end
+					if slipCut then
+						legCut[leg] = legCut[leg] or {}
+						legCut[leg][tostring(k) .. dir] = slipCut
 					end
 					-- its bike lane design: a separator along the bike lane on the side its traffic keeps to, over the Turn Lane
 					-- Length up to the junction (to the dashes before it where traffic turns across, or where it weaves across
@@ -14822,6 +15205,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 						local dashed = not protected and mouth and S.BikeDashLength > 0.05 and not weaveAt[keepSide]
 						local near = weaveAt[keepSide] or edge - dir * (zone + (if dashed then S.BikeDashLength else 0))
+						-- (or before a slip lane its traffic turns off into across the bike lane, see the mouths above)
+						if not weaveAt[keepSide] and slipFrom and not slipCut then
+							near = slipFrom
+						end
 						near -= dir * 1
 						local L = math.max(leg.turn[dir].length or 60, 10)
 						separator(opts, keepSide, near - dir * L, near, len, protected and not weaveAt[keepSide])
@@ -14842,16 +15229,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		local geo = { pd = spd, hp = hp2, W = ctx.W }
 		local layout = info.layout
-		local function marks(edge: number, dir: number, cw: boolean, stop: boolean, skew: number?, widen: any?, across: any?)
+		local function marks(edge: number, dir: number, cw: boolean, stop: boolean, skew: number?, widen: any?, across: any?, cut: any?)
 			-- traffic moving `dir` along the stretch reaches the junction at `edge` (on the centerline; skew: see bar),
 			-- across the road widened by widen's bays (see junctionApproaches) each side (across: the geo to lay them on): the
-			-- crosswalk curb to curb (the edge lines stop short of it), the stop line across the lanes coming in
+			-- crosswalk curb to curb (the edge lines stop short of it), the stop line across the lanes coming in; cut
+			-- ({ [side] = how far out }, optional): a slip lane's island's side, where they stop instead (see Plan2.slipShape)
 			local geo = across or geo
 			local wl, wr = if widen then widen[-1] else 0, if widen then widen[1] else 0
 			local keepLo, keepHi = markLo, markHi
 			local back = edge - dir * (if cw then cwDepth else 0)
+			local cutLo, cutHi = if cut and cut[-1] then -cut[-1] else -math.huge, if cut and cut[1] then cut[1] else math.huge
 			if cw then
-				markLo, markHi = -ctx.W / 2 - wl + 0.05, ctx.W / 2 + wr - 0.05
+				markLo, markHi = math.max(-ctx.W / 2 - wl + 0.05, cutLo), math.min(ctx.W / 2 + wr - 0.05, cutHi)
 				stats.junction += crosswalk(geo, math.min(edge, back), math.max(edge, back), markLo, markHi, skew)
 			end
 			markLo, markHi = keepLo - wl, keepHi + wr
@@ -14865,7 +15254,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					end
 					local extLo = if a <= -layout.innerL + 1e-6 then over(-1) else 0
 					local extHi = if b >= layout.innerR - 1e-6 then over(1) else 0
-					markLo, markHi = keepLo - wl - extLo, keepHi + wr + extHi
+					markLo, markHi = math.max(keepLo - wl - extLo, cutLo), math.min(keepHi + wr + extHi, cutHi)
 					stats.junction += bar(geo, back - dir * (S.StopLineGap + S.StopLineWidth / 2), S.StopLineWidth,
 						a - wl - extLo, b + wr + extHi, "StopLine", skew)
 				end
@@ -14886,9 +15275,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				if src.platform then
 					stats.platform += emitCornerPlatform(model, src.platform, en.ap, c, S.Thickness)
 				end
-				-- (round a slip lane's corner, its island and yield line)
+				-- (round a slip lane's corner, its island, a crosswalk across it where the roads' are, and its yield line)
 				if c.slip then
-					stats.junction += Plan2.slipIsland(model, src, en.ap, c)
+					stats.junction += Plan2.slipIsland(model, src, en.ap, c, en.cw and cornerWalk(en.ap, c))
 				end
 			end
 			for _, rp in en.ramps do
@@ -14935,19 +15324,29 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 				markLo, markHi = keepLo, keepHi
 			else
-				marks(en.base, en.dir, en.cw, en.stop, en.skew, en.widen)
+				marks(en.base, en.dir, en.cw, en.stop, en.skew, en.widen, nil, en.slipCut)
 			end
 			if en.arrows then
 				-- (behind a roundabout's crosswalk, square across as that is, where they wouldn't clear it in front)
 				local behind = entry and entry.walk and entry.arrows >= entry.walk[2]
 				local back = if entry then en.base - en.dir * entry.arrows
 					else en.base - en.dir * (if en.cw then cwDepth else 0)
-				stats.junction += turnArrows(geo, en.arrows, back, en.dir, if behind then 0 else en.skew)
+				-- (right turn lanes going on round a slip lane's island: theirs before its nose, see Plan2.slipShape)
+				local nose = en.slipCut[en.dir] and en.slipNose[en.dir]
+				if nose and en.arrows.right > 0 and not en.arrows.entry then
+					local turning, others = table.clone(en.arrows), table.clone(en.arrows)
+					turning.left, others.right = 0, 0
+					stats.junction += turnArrows(geo, turning, nose + en.dir * (S.StopLineGap + S.StopLineWidth), en.dir, 0)
+					stats.junction += turnArrows(geo, others, back, en.dir, if behind then 0 else en.skew)
+				else
+					stats.junction += turnArrows(geo, en.arrows, back, en.dir, if behind then 0 else en.skew)
+				end
 			end
-			-- Guide Lines: from its turn lanes turning together (two or more, see guideLine) onto the road it stops at,
-			-- curving into that road's lanes going that way (the innermost of each into the one by its middle, left turns;
-			-- the outermost into the one by its edge, right turns), where its marks begin across its legs past every curb
-			-- return of this road's here (its lines going on past them, without crosswalks)
+			-- Guide Lines: from its turn lanes onto the road it stops at, a line from each boundary of theirs with a lane
+			-- either side (between two turning together, or between them and the lanes beside them: see guideLine)
+			-- curving into the boundary as many lanes over among that road's lanes going that way (counted from the one by
+			-- its middle, left turns; from the one by its edge, right turns), where its marks begin across its legs past
+			-- every curb return of this road's here (its lines going on past them, without crosswalks)
 			local J = en.ap.major
 			if guides and not entry and en.turn and not J.roundabout and J.rec.id ~= ctx.rec.id and J.layout then
 				local ap, sp = en.ap, en.turn
@@ -14972,7 +15371,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					then 0
 					else (tonumber(jset.StopLineGap) or DEFAULTS.StopLineGap) + (tonumber(jset.StopLineWidth) or DEFAULTS.StopLineWidth)
 				for _, turn in (if lo <= hi then { { sp.left, -1 }, { sp.right, 1 } } else {}) do
-					if turn[1] >= 2 then
+					-- (none for right turn lanes going on round a slip lane's island)
+					if turn[1] >= 1 and not (turn[2] > 0 and en.slipCut[en.dir]) then
 						local heading = Vector3.new(-d0.Z, 0, d0.X) * turn[2]
 						local _, jsg = J.hp.point(ap.sJ)
 						local dirJ = if heading:Dot(flatUnit(jsg.d)) >= 0 then 1 else -1
@@ -14980,7 +15380,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						if inner and outer then
 							local c1, sg1 = J.hp.point(if dirJ > 0 then hi + jzone else lo - jzone)
 							local r1, d1 = flatUnit(sg1.r), flatUnit(sg1.d) * dirJ
-							for k = 1, math.min(turn[1], nJ) - 1 do
+							for k = 1, math.min(turn[1], nJ - 1, sp.n - 1) do
 								local q = c1 + r1 * (if turn[2] < 0 then inner + dirJ * k * wJ else outer - dirJ * k * wJ)
 								stats.junction += guideLine(J, onSurface(geo, en.base, turnBoundary(sp, k, turn[2])), d0,
 									Vector3.new(q.X, 0, q.Z), d1, if turn[2] < 0 then 5 else 6)
@@ -14994,12 +15394,20 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 		for _, lt in legTurns do
-			stats.junction += turnArrows(acrossAt(geo, lt.at), lt.spans, lt.back, lt.dir)
-			-- Guide Lines: from this road's turn lanes turning together (see above) into the road joining it on that side,
-			-- where that road's marks begin
+			if lt.nose and lt.spans.right > 0 then
+				-- (right turn lanes going on round a slip lane's island: theirs before its nose, see Plan2.slipShape)
+				local turning, others = table.clone(lt.spans), table.clone(lt.spans)
+				turning.left, others.right = 0, 0
+				stats.junction += turnArrows(geo, turning, lt.nose + lt.dir * (S.StopLineGap + S.StopLineWidth), lt.dir)
+				stats.junction += turnArrows(acrossAt(geo, lt.at), others, lt.back, lt.dir)
+			else
+				stats.junction += turnArrows(acrossAt(geo, lt.at), lt.spans, lt.back, lt.dir)
+			end
+			-- Guide Lines: from this road's turn lanes (as above) into the road joining it on that side, where that road's
+			-- marks begin
 			for _, turn in (if guides then { { lt.spans.left, -1 }, { lt.spans.right, 1 } } else {}) do
 				local ap: any = nil
-				for _, a in (if turn[1] >= 2 then lt.aps or {} else {}) do
+				for _, a in (if turn[1] >= 1 and not (turn[2] > 0 and lt.nose) then lt.aps or {} else {}) do
 					if a.side == turn[2] * lt.dir and a.minor.rec.id ~= ctx.rec.id then
 						ap = a
 						break
@@ -15016,7 +15424,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local fwd = ap.dIn * ap.dirIn
 					local rM = Vector3.new(-fwd.Z, 0, fwd.X)
 					local e = Vector3.new(ap.e.X, 0, ap.e.Z) + away * marksBack(ap)
-					for k = 1, math.min(turn[1], nM) - 1 do
+					for k = 1, math.min(turn[1], nM - 1, lt.spans.n - 1) do
 						local l1 = if turn[2] < 0 then inner + -ap.dirIn * k * wM else outer - -ap.dirIn * k * wM
 						stats.junction += guideLine(ctx, onSurface(g, lt.at, turnBoundary(lt.spans, k, turn[2])), d0, e + rM * l1,
 							away, if turn[2] < 0 then 2 else 3)
@@ -15031,12 +15439,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local lo, hi = leg.lo - shiftBy + k, leg.hi - shiftBy + k
 				local reachOut = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
 				local widen = legWiden[leg]
+				local cuts = legCut[leg]
 				local drawn = { [1] = lo - reachOut >= 0 and lo <= len, [-1] = hi >= 0 and hi + reachOut <= len }
 				if drawn[1] then
-					marks(lo, 1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "1"], acrossAt(geo, lo))
+					marks(lo, 1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "1"], acrossAt(geo, lo),
+						cuts and cuts[tostring(k) .. "1"])
 				end
 				if drawn[-1] then
-					marks(hi, -1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "-1"], acrossAt(geo, hi))
+					marks(hi, -1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "-1"], acrossAt(geo, hi),
+						cuts and cuts[tostring(k) .. "-1"])
 				end
 				-- Guide Lines (Turns And Straight): its lines between lanes going on, across the junction from the one leg's
 				-- marks to the other's (moved over with its bays at either, see guideLine)
@@ -16337,13 +16748,33 @@ do
 	end
 end
 
--- A ramp (rec) whose free end (joining no road) lies on a roundabout's ring carries on into it as an entry (or out of
--- it, at its start): its last stretch, up to 40 studs (no more than half the ramp), becomes a short straight road of the
--- ramp's own look (its settings as the ramp lays out: see rampPlan) joining the ring as any road does, built with the
--- ramp and never stored, the ramp arriving at it along it. recs = the stored roads, ctxOf / rampCtx their contexts (see
--- buildNetwork). Returns { leg = that road's record (id = the ramp's .. "~ring", carrying on from the ramp end to end),
--- ring = the ring's id, at = the ramp's end there ("start" / "finish"), trimmed = the ramp's record without that stretch
--- (flushEnd = { at, t = the leg's heading }), plan = its rampPlan }, or nil.
+-- The roundabout whose ring ramp waypoint q (under the surface by its Height Offset) lies on, or just off its edge
+-- (within Plan2.RING_REACH studs: a click by its curb), at its level: its id, context and q's projection onto its
+-- ring; nil if none. recs = the stored roads, ctxOf(id) = a road's context (see buildNetwork).
+Plan2.RING_REACH = 6
+function Plan2.nearRing(q: any, recs: any, ctxOf: any): (any, any, any)
+	for id, r in recs do
+		local ctx = if r.roundabout then ctxOf(id) else nil
+		if ctx and ctx.join then
+			local pr = ctx.hp.project(q + Vector3.new(0, ctx.heightOffset, 0))
+			if pr.seg and math.abs(pr.lateral) <= ctx.W / 2 + Plan2.RING_REACH
+				and math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= math.max(ctx.reach, LEVEL_GAP)
+			then
+				return id, ctx, pr
+			end
+		end
+	end
+	return nil, nil, nil
+end
+
+-- A ramp (rec) whose free end (joining no road) lies on a roundabout's ring (or just off its edge, see Plan2.nearRing)
+-- carries on into it as an entry (or out of it, at its start): its last stretch, up to 40 studs (no more than half the
+-- ramp), becomes a short straight road of the ramp's own look (its settings as the ramp lays out: see rampPlan) joining
+-- the ring as any road does (its end moved onto the ring, a stud in from its edge, if it lay further out), built with
+-- the ramp and never stored, the ramp arriving at it along it. recs = the stored roads, ctxOf / rampCtx their contexts
+-- (see buildNetwork). Returns { leg = that road's record (id = the ramp's .. "~ring", carrying on from the ramp end to
+-- end), ring = the ring's id, at = the ramp's end there ("start" / "finish"), trimmed = the ramp's record without that
+-- stretch (flushEnd = { at, t = the leg's heading }), plan = its rampPlan }, or nil.
 function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 	local pts = rec.points
 	local n = #pts
@@ -16353,19 +16784,16 @@ function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 	for _, which in { "finish", "start" } do
 		local other = rec.ramp[which]
 		local q = if which == "finish" then pts[n] else pts[1]
-		local ringId: any = nil
+		local ringId: any, ring: any, pr: any = nil, nil, nil
 		if not (other and rampCtx(other)) then
-			for id, r in recs do
-				local ctx = if r.roundabout then ctxOf(id) else nil
-				if ctx and ctx.join then
-					local pr = ctx.hp.project(q + Vector3.new(0, ctx.heightOffset, 0))
-					if pr.seg and math.abs(pr.lateral) <= ctx.W / 2 + 1
-						and math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= math.max(ctx.reach, LEVEL_GAP)
-					then
-						ringId = id
-						break
-					end
-				end
+			ringId, ring, pr = Plan2.nearRing(q, recs, ctxOf)
+		end
+		if ringId and math.abs(pr.lateral) > ring.W / 2 - 1 then
+			-- (onto the ring, a stud in from its edge)
+			local out = Vector3.new(q.X - pr.foot.X, 0, q.Z - pr.foot.Z)
+			if out.Magnitude > 1e-6 then
+				local on = pr.foot + out.Unit * math.max(ring.W / 2 - 1, 0)
+				q = Vector3.new(on.X, q.Y, on.Z)
 			end
 		end
 		if ringId then
@@ -16660,6 +17088,7 @@ local function buildNetwork(target: any, recs: any)
 		local linked = rec.linked or {}
 		local opts = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, bikeRanges = {}, bikePast = {},
+			platformGaps = {},
 			linkStart = linked.start ~= nil, linkFinish = linked.finish ~= nil,
 			followStart = rec.lead ~= nil and rec.lead.start ~= nil, followFinish = rec.lead ~= nil and rec.lead.finish ~= nil,
 		}
@@ -16770,6 +17199,7 @@ local function buildNetwork(target: any, recs: any)
 				addOpenings(opts.sidewalkGaps, o.sidewalkGaps)
 				addOpenings(opts.bikeRanges, o.bikeRanges or {})
 				addOpenings(opts.bikePast, o.bikePast or {})
+				addOpenings(opts.platformGaps, o.platformGaps or {})
 			end
 		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
@@ -16905,13 +17335,21 @@ local function findRampRoads(points: any, lanes: any, recs: any, ctxOf: any?): (
 		end
 		return false
 	end
+	-- (an end on a roundabout, or just off its edge, joins no road: it comes into the ring as an entry, see Plan2.ringLeg)
+	local ctxFor = ctxOf or function(id: string): any
+		return if recs[id] then roadContext(recs[id]) else nil
+	end
+	local onRing = {
+		start = (Plan2.nearRing(points[1], recs, ctxFor)) ~= nil,
+		finish = (Plan2.nearRing(points[n], recs, ctxFor)) ~= nil,
+	}
 	for _, rec: any in recs do
 		if not rec.ramp and not rec.roundabout and near(rec) then
 			local ctx: any = if ctxOf then ctxOf(rec.id) else roadContext(rec)
 			if ctx then
 				local lift = Vector3.new(0, ctx.heightOffset, 0)
 				for _, e: any in { { "start", points[1], points[2] - points[1] }, { "finish", points[n], points[n] - points[n - 1] } } do
-					local att: any = meetRoad(ctx, e[2] + lift, e[3], lanes)
+					local att: any = if onRing[e[1]] then nil else meetRoad(ctx, e[2] + lift, e[3], lanes)
 					local edge: number = if att then math.abs(att.edge) else math.huge
 					if att and (not found[e[1]] or edge < found[e[1]].edge) then
 						found[e[1]] = { id = rec.id, edge = edge }
@@ -16930,6 +17368,10 @@ end
 -- lanes beside the edge, level with the road's edge there), heading (unit, along the road), width (the ramp's) }, or
 -- nil.
 local function rampSnap(q: any, lanes: number, recs: any, ctxOf: any, waypoint: boolean?): any
+	-- (on a roundabout, or just off its edge, it joins none: it comes into the ring, see Plan2.ringLeg)
+	if Plan2.nearRing(q, recs, ctxOf) then
+		return nil
+	end
 	local best, bestEdge = nil, math.huge
 	for id, rec in recs do
 		local ctx = if rec.ramp or rec.roundabout then nil else ctxOf(id)
@@ -18478,8 +18920,9 @@ function PanelParts.tutorial(ui: any): any
 			title = "The Road's Look",
 			tab = "Road",
 			generated = true,
-			text = "Thickness, Material and Color (outlined) are the road's own look; every Material list offers your own "
-				.. "MaterialVariants too, after the built-in ones (click to go on, right-click to go back). Lane Merge Taper "
+			text = "Thickness, Material and Color (outlined) are the road's own look. Click a Material for its list (the "
+				.. "built-in materials, then your own MaterialVariants): the Material Preview window shows each one you point "
+				.. "at, and a click picks it. Click a Color's swatch for the Color Picker. Lane Merge Taper "
 				.. "sets how gently a narrower road widens where it's joined end to end to a wider one.",
 			targets = function()
 				return T.rows("Road", { "Thickness", "Material", "Color (R, G, B)", "Lane Merge Taper (along per stud wider)" })
@@ -18652,8 +19095,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Guide Lines",
 			tab = "Intersections",
 			generated = true,
-			text = "Guide Lines (outlined) dash lines through an intersection where two or more lanes turn together (two left "
-				.. "turn lanes, say), curving into the lanes they turn into. Turns And Straight carries the lines between "
+			text = "Guide Lines (outlined) dash lines through an intersection from turn lanes (one or more), between them and "
+				.. "beside them, curving into the lanes they turn into. Turns And Straight carries the lines between "
 				.. "lanes going straight on across too.",
 			targets = function()
 				return T.rows("Intersections", { "Guide Lines" })
@@ -19052,7 +19495,7 @@ local function buildPanel()
 		local l = newLabel(text)
 		l.Size = UDim2.new(0.55, -6, 1, 0)
 		l.Parent = f
-		return add(f)
+		return add(f), l
 	end
 
 	local function control(parent, class)
@@ -19073,6 +19516,541 @@ local function buildPanel()
 	end
 
 	local refreshField = {}
+
+	-- The material fields' lists, with the Material Preview window showing each material in them, and the Color Picker
+	-- window opened by the color fields' swatches (each window made the first time it's wanted): see materialField and
+	-- colorField. (One table, for the panel's locals: a function has room for 200.)
+	local pickers: any = { preview = {}, color = { h = 0, s = 0, v = 0, rgb = { 0, 0, 0 }, original = { 0, 0, 0 } } }
+
+	-- A field's name in a window of its own: its label without a note in brackets, after the name of the tab being laid
+	-- out where that leaves one word (on Road, "Material" is "Road Material").
+	function pickers.name(text: string): string
+		local name = text:gsub("%s*%b()$", "")
+		return if name:find(" ") then name else tabs.at.Name .. " " .. name
+	end
+
+	-- The Material Preview window: a material on a sample (a slab, like a piece of road, and a ball) in its field's color.
+	-- show(field, name, open) shows material name (built-in, or custom: on its base material, as Materials.paint gives a
+	-- part) for field = { key, color, name } (its setting's key, its color setting's, and what it's called), opening the
+	-- window with open; changed(key) shows it again when the field's setting or its color changes. (Nothing listens to
+	-- the window itself: it's closed with its own X.)
+	do
+		local pv = pickers.preview
+		local function make()
+			local window = plugin:CreateDockWidgetPluginGui(
+				"RoadBuilderMaterialPreview",
+				DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 260, 300, 180, 200)
+			)
+			window.Title = "Material Preview"
+			local view = Instance.new("ViewportFrame")
+			view.Size = UDim2.new(1, 0, 1, -46)
+			view.BorderSizePixel = 0
+			theme(view, "BackgroundColor3", C.ViewPortBackground)
+			view.Ambient = Color3.fromRGB(140, 140, 140)
+			view.LightColor = Color3.fromRGB(255, 255, 255)
+			view.LightDirection = Vector3.new(-0.7, -1, -0.3)
+			local camera = Instance.new("Camera")
+			camera.FieldOfView = 40
+			camera.CFrame = CFrame.lookAt(Vector3.new(10, 8.5, 12.5), Vector3.new(0, -0.4, 0))
+			camera.Parent = view
+			view.CurrentCamera = camera
+			pv.sample = {}
+			for k, name in { "Slab", "Ball" } do
+				local p = Instance.new("Part")
+				p.Name = name
+				p.Anchored = true
+				if k == 1 then
+					p.Size = Vector3.new(8, 1, 8)
+					p.CFrame = CFrame.new(0, -0.5, 0)
+				else
+					p.Shape = Enum.PartType.Ball
+					p.Size = Vector3.one * 3.5
+					p.CFrame = CFrame.new(0.5, 1.75, 0.5)
+				end
+				p.Parent = view
+				pv.sample[k] = p
+			end
+			view.Parent = window
+			-- (below it: the material's name, and what kind it is)
+			local strip = Instance.new("Frame")
+			strip.AnchorPoint = Vector2.new(0, 1)
+			strip.Position = UDim2.fromScale(0, 1)
+			strip.Size = UDim2.new(1, 0, 0, 46)
+			strip.BorderSizePixel = 0
+			theme(strip, "BackgroundColor3", C.MainBackground)
+			strip.Parent = window
+			pv.label = newLabel("", true)
+			pv.kind = newLabel("", false, C.DimmedText)
+			for k, l in { pv.label, pv.kind } do
+				l.Position = UDim2.fromOffset(8, k * 20 - 16)
+				l.Size = UDim2.new(1, -16, 0, 18)
+				l.TextWrapped = false
+				l.TextTruncate = Enum.TextTruncate.AtEnd
+				l.Parent = strip
+			end
+			pv.window = window
+		end
+		function pv.show(field: any, name: string, open: boolean?)
+			if not pv.window then
+				if not open then
+					return
+				end
+				make()
+			end
+			pv.field, pv.name = field, name
+			local mat, variant, kind = Materials.builtin(name), "", "Built-in material"
+			if not mat then
+				for _, v in Materials.custom() do
+					if v.Name == name then
+						mat, variant = v.BaseMaterial, v.Name
+						kind = "Custom material: a MaterialVariant on " .. v.BaseMaterial.Name
+						break
+					end
+				end
+			end
+			if not mat then
+				mat = Materials.builtin(DEFAULTS[field.key])
+				kind = "Not found: builds as " .. DEFAULTS[field.key] .. ", the default"
+			end
+			local color = S[field.color]
+			for _, p in pv.sample do
+				-- (the material first, as Materials.paint: a custom material only shows on a part in its base material)
+				p.Material = mat
+				p.MaterialVariant = variant
+				p.Color = if type(color) == "table" then toColor(color) else Color3.fromRGB(163, 162, 165)
+			end
+			pv.window.Title = "Material Preview: " .. field.name
+			pv.label.Text = name
+			pv.kind.Text = kind
+			if open then
+				pv.window.Enabled = true
+			end
+		end
+		function pv.changed(key: string)
+			local field = pv.field
+			if field and (key == field.key or key == field.color) then
+				pv.show(field, if key == field.key then S[key] else pv.name)
+			end
+		end
+	end
+
+	-- A material field's control (see materialField): button b, in its row f (22 tall), shows the setting and, clicked,
+	-- drops a list of names() down under the row (the row growing round it, so the rows below move down), the setting's
+	-- highlighted; clicked again, or another field's list opened (pickers.close), it closes. The Material Preview shows
+	-- each name the mouse passes over, and the setting again once it leaves the list; clicking one picks it. field: see
+	-- pickers.preview. Returns the function showing the setting.
+	function pickers.dropdown(f: any, b: any, field: any, names: () -> { string }): () -> ()
+		local key = field.key
+		local LINE, MOST = 20, 8
+		b.Size = UDim2.new(0.45, 0, 0, 22)
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextTruncate = Enum.TextTruncate.AtEnd
+		local inset = Instance.new("UIPadding")
+		inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 6), UDim.new(0, 20)
+		inset.Parent = b
+		-- (in the padding on its right)
+		local arrow = Instance.new("TextLabel")
+		arrow.Name = "Arrow"
+		arrow.BackgroundTransparency = 1
+		arrow.Position = UDim2.new(1, 4, 0, 0)
+		arrow.Size = UDim2.new(0, 12, 1, 0)
+		arrow.Font = Enum.Font.SourceSans
+		arrow.TextSize = 10
+		arrow.Text = "\u{25BC}"
+		theme(arrow, "TextColor3", C.DimmedText)
+		arrow.Parent = b
+		local drop: any = nil
+		local function close()
+			if drop then
+				drop:Destroy()
+				drop = nil
+			end
+			arrow.Text = "\u{25BC}"
+			f.Size = UDim2.new(1, 0, 0, 22)
+			if pickers.close == close then
+				pickers.close = nil
+			end
+		end
+		local function open()
+			if pickers.close then
+				pickers.close()
+			end
+			local th = settings().Studio.Theme
+			local list = names()
+			local at = table.find(list, S[key])
+			drop = Instance.new("ScrollingFrame")
+			drop.Name = "List"
+			drop.Position = UDim2.fromOffset(0, 24)
+			drop.Size = UDim2.new(1, 0, 0, math.min(#list, MOST) * LINE)
+			drop.CanvasSize = UDim2.fromOffset(0, #list * LINE)
+			drop.ScrollBarThickness = 6
+			drop.ScrollingDirection = Enum.ScrollingDirection.Y
+			drop.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
+			drop.BorderSizePixel = 1
+			drop.BackgroundColor3 = th:GetColor(C.InputFieldBackground)
+			drop.BorderColor3 = th:GetColor(C.Border)
+			for i, name in list do
+				local e = Instance.new("TextButton")
+				e.Name = name
+				e.Position = UDim2.fromOffset(0, (i - 1) * LINE)
+				e.Size = UDim2.new(1, 0, 0, LINE)
+				e.BorderSizePixel = 0
+				e.Font = Enum.Font.SourceSans
+				e.TextSize = 14
+				e.TextXAlignment = Enum.TextXAlignment.Left
+				e.TextTruncate = Enum.TextTruncate.AtEnd
+				-- (the setting takes the plain name)
+				e.Text = name .. (if Materials.builtin(name) then "" else " (custom)")
+				e.BackgroundColor3 = th:GetColor(if i == at then C.DialogMainButton else C.InputFieldBackground)
+				e.TextColor3 = th:GetColor(if i == at then C.DialogMainButtonText else C.MainText)
+				local pad = Instance.new("UIPadding")
+				pad.PaddingLeft = UDim.new(0, 6)
+				pad.Parent = e
+				e.MouseEnter:Connect(function()
+					pickers.preview.show(field, name)
+				end)
+				e.MouseButton1Click:Connect(function()
+					S[key] = name
+					save()
+					close()
+					refreshField[key]()
+				end)
+				e.Parent = drop
+			end
+			drop.MouseLeave:Connect(function()
+				pickers.preview.show(field, S[key])
+			end)
+			drop.Parent = f
+			-- (the setting in sight, toward the middle where it can be)
+			drop.CanvasPosition = Vector2.new(0, math.clamp(((at or 1) - MOST / 2) * LINE, 0, math.max(#list - MOST, 0) * LINE))
+			arrow.Text = "\u{25B2}"
+			f.Size = UDim2.new(1, 0, 0, 24 + drop.Size.Y.Offset)
+			pickers.close = close
+			pickers.preview.show(field, S[key], true)
+		end
+		b.MouseButton1Click:Connect(function()
+			if drop then
+				close()
+			else
+				open()
+			end
+		end)
+		return function()
+			b.Text = S[key] .. (if table.find(names(), S[key]) then "" else " (not found)")
+			pickers.preview.changed(key)
+		end
+	end
+
+	-- The Color Picker window, opened by a color field's swatch (see colorField) and kept for whichever was clicked last.
+	-- A square of saturation (across) and value (up) in the hue picked on the bar beside it, both dragged on; the color
+	-- as HTML (hex) and as R, G and B, typed in; swatches of the new color and the original (as it was when the picker
+	-- opened for the field), Revert (to that) and Done. Each kept in step as any one changes, the setting and its field
+	-- too (saved as a drag ends, a box is left, on Revert and on Done). open(key, name) opens it for color setting key
+	-- (its field called name); changed(key) follows a change made elsewhere (each refreshField). The color is kept as
+	-- rgb (whole, 0-255) and h, s, v (0-1) apart, so the hue stays put through greys and black, which have none, and the
+	-- saturation through black; key: the setting it's picked for; win: the window's parts.
+	do
+		local cp = pickers.color
+		local win: any = {}
+		local function whole(rgb: any): { number }
+			local out = {}
+			for i = 1, 3 do
+				local n = tonumber(rgb[i]) or 0
+				out[i] = if n == n then math.clamp(math.round(n), 0, 255) else 0
+			end
+			return out
+		end
+		local function same(a: { number }, b: { number }): boolean
+			return a[1] == b[1] and a[2] == b[2] and a[3] == b[3]
+		end
+		local function fromHSV(): { number }
+			local c = Color3.fromHSV(cp.h, cp.s, cp.v)
+			return whole({ c.R * 255, c.G * 255, c.B * 255 })
+		end
+		-- (from R, G and B: only what they decide changes)
+		local function setRGB(rgb: any)
+			cp.rgb = whole(rgb)
+			if same(cp.rgb, fromHSV()) then
+				return
+			end
+			local h, s, v = Color3.fromRGB(cp.rgb[1], cp.rgb[2], cp.rgb[3]):ToHSV()
+			if v > 0 and s > 0 then
+				cp.h = h
+			end
+			if v > 0 then
+				cp.s = s
+			end
+			cp.v = v
+		end
+		-- the setting takes the color and its field shows it (saved, with commit)
+		local function apply(commit: boolean?)
+			S[cp.key] = table.clone(cp.rgb)
+			if commit then
+				save()
+			end
+			refreshField[cp.key]()
+		end
+		-- Everything shows the color but the box being typed in (left as typed), quietly: their own changes aren't
+		-- typing.
+		local function paint(typing: any?)
+			local rgb = cp.rgb
+			cp.quiet = true
+			win.square.BackgroundColor3 = Color3.fromHSV(cp.h, 1, 1)
+			win.dot.Position = UDim2.fromScale(cp.s, 1 - cp.v)
+			win.ring.Color = if cp.v > 0.6 and cp.s < 0.4 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1)
+			win.marker.Position = UDim2.fromScale(0.5, cp.h)
+			win.new.BackgroundColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+			win.old.BackgroundColor3 = toColor(cp.original)
+			if typing ~= win.hex then
+				win.hex.Text = string.format("#%02X%02X%02X", rgb[1], rgb[2], rgb[3])
+			end
+			for i, box in win.boxes do
+				if typing ~= box then
+					box.Text = tostring(rgb[i])
+				end
+			end
+			cp.quiet = false
+		end
+		-- "#RRGGBB" or "#RGB" (the # optional, in either case) as R, G and B; nil if it isn't one
+		local function hexColor(text: string): any
+			local digits = text:match("^%s*#?(%x+)%s*$")
+			if digits and #digits == 3 then
+				digits = digits:gsub("%x", "%0%0")
+			end
+			if not digits or #digits ~= 6 then
+				return nil
+			end
+			return { tonumber(digits:sub(1, 2), 16), tonumber(digits:sub(3, 4), 16), tonumber(digits:sub(5, 6), 16) }
+		end
+		local function make()
+			local window = plugin:CreateDockWidgetPluginGui(
+				"RoadBuilderColorPicker",
+				DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 372, 200, 372, 200)
+			)
+			window.Title = "Color Picker"
+			window.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			win.window = window
+			-- (all of it: a drag is followed over it, and ends on leaving it)
+			local root = Instance.new("Frame")
+			root.Name = "Root"
+			root.Size = UDim2.fromScale(1, 1)
+			root.BorderSizePixel = 0
+			theme(root, "BackgroundColor3", C.MainBackground)
+			root.Parent = window
+			local function frame(name: string, x: number, y: number, w: number, h: number): any
+				local fr = Instance.new("Frame")
+				fr.Name = name
+				fr.Position = UDim2.fromOffset(x, y)
+				fr.Size = UDim2.fromOffset(w, h)
+				fr.BorderSizePixel = 1
+				theme(fr, "BorderColor3", C.Border)
+				fr.Parent = root
+				return fr
+			end
+			-- saturation across and value up: the hue (its background) whitened toward the left, darkened toward the
+			-- bottom
+			local square = frame("Square", 10, 10, 180, 180)
+			for k, fade in { NumberSequence.new(0, 1), NumberSequence.new(1, 0) } do
+				local layer = Instance.new("Frame")
+				layer.Size = UDim2.fromScale(1, 1)
+				layer.BorderSizePixel = 0
+				layer.BackgroundColor3 = if k == 1 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
+				layer.ZIndex = k
+				local gradient = Instance.new("UIGradient")
+				gradient.Transparency = fade
+				gradient.Rotation = if k == 1 then 0 else 90
+				gradient.Parent = layer
+				layer.Parent = square
+			end
+			local dot = Instance.new("Frame")
+			dot.Name = "Dot"
+			dot.AnchorPoint = Vector2.new(0.5, 0.5)
+			dot.Size = UDim2.fromOffset(12, 12)
+			dot.BackgroundTransparency = 1
+			dot.ZIndex = 3
+			local round = Instance.new("UICorner")
+			round.CornerRadius = UDim.new(1, 0)
+			round.Parent = dot
+			local ring = Instance.new("UIStroke")
+			ring.Thickness = 2
+			ring.Parent = dot
+			dot.Parent = square
+			-- the hues down the bar: red, yellow, green, cyan, blue, magenta and red again
+			local bar = frame("Hue", 200, 10, 20, 180)
+			bar.BackgroundColor3 = Color3.new(1, 1, 1)
+			local keys = {}
+			for i = 0, 6 do
+				keys[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i % 6) / 6, 1, 1))
+			end
+			local hues = Instance.new("UIGradient")
+			hues.Color = ColorSequence.new(keys)
+			hues.Rotation = 90
+			hues.Parent = bar
+			local marker = Instance.new("Frame")
+			marker.Name = "Marker"
+			marker.AnchorPoint = Vector2.new(0.5, 0.5)
+			marker.Size = UDim2.new(1, 6, 0, 4)
+			marker.BorderSizePixel = 1
+			marker.BackgroundColor3 = Color3.new(1, 1, 1)
+			marker.BorderColor3 = Color3.new(0, 0, 0)
+			marker.Parent = bar
+			win.square, win.dot, win.ring, win.marker = square, dot, ring, marker
+
+			-- Dragging: begun on the square or the bar, followed over the window, ended on letting go or leaving it.
+			local function follow(input: any)
+				local at = cp.drag
+				if not at then
+					return
+				end
+				local size = at.AbsoluteSize
+				local x = math.clamp((input.Position.X - at.AbsolutePosition.X) / math.max(size.X, 1), 0, 1)
+				local y = math.clamp((input.Position.Y - at.AbsolutePosition.Y) / math.max(size.Y, 1), 0, 1)
+				if at == square then
+					cp.s, cp.v = x, 1 - y
+				else
+					cp.h = y
+				end
+				cp.rgb = fromHSV()
+				apply()
+				paint()
+			end
+			local function stop()
+				if cp.drag then
+					cp.drag = nil
+					save()
+				end
+			end
+			for _, g in { square, bar } do
+				g.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 then
+						cp.drag = g
+						follow(input)
+					end
+				end)
+			end
+			for _, g in { root, square, bar } do
+				g.InputChanged:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseMovement then
+						follow(input)
+					end
+				end)
+				g.InputEnded:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 then
+						stop()
+					end
+				end)
+			end
+			root.MouseLeave:Connect(stop)
+
+			-- down the right: the swatches, the boxes and the buttons
+			local function caption(text: string, y: number)
+				local l = newLabel(text)
+				l.Position = UDim2.fromOffset(230, y)
+				l.Size = UDim2.fromOffset(58, 22)
+				l.Parent = root
+			end
+			caption("New", 10)
+			win.new = frame("New", 290, 11, 72, 20)
+			caption("Original", 36)
+			win.old = frame("Original", 290, 37, 72, 20)
+			local function boxAt(name: string, text: string, y: number): any
+				caption(text, y)
+				local b = Instance.new("TextBox")
+				b.Name = name
+				b.Position = UDim2.fromOffset(290, y)
+				b.Size = UDim2.fromOffset(72, 22)
+				b.Font = Enum.Font.SourceSans
+				b.TextSize = 14
+				b.BorderSizePixel = 1
+				b.ClearTextOnFocus = false
+				theme(b, "TextColor3", C.MainText)
+				theme(b, "BorderColor3", C.Border)
+				theme(b, "BackgroundColor3", C.InputFieldBackground)
+				b.Parent = root
+				return b
+			end
+			-- typed: the color as soon as it's one (the box typed in left as it is), the box tidied once it's left
+			local function typed(b: any, rgb: any)
+				if cp.quiet or not rgb then
+					return
+				end
+				rgb = whole(rgb)
+				if not same(rgb, cp.rgb) then
+					setRGB(rgb)
+					apply()
+					paint(b)
+				end
+			end
+			local function left()
+				save()
+				paint()
+			end
+			local hex = boxAt("Hex", "HTML", 62)
+			hex:GetPropertyChangedSignal("Text"):Connect(function()
+				typed(hex, hexColor(hex.Text))
+			end)
+			hex.FocusLost:Connect(left)
+			win.hex, win.boxes = hex, {}
+			for i, name in { "R", "G", "B" } do
+				local b = boxAt(name, name, 62 + 26 * i)
+				b:GetPropertyChangedSignal("Text"):Connect(function()
+					local n = tonumber(b.Text)
+					if n and n == n then
+						local rgb = table.clone(cp.rgb)
+						rgb[i] = n
+						typed(b, rgb)
+					end
+				end)
+				b.FocusLost:Connect(left)
+				win.boxes[i] = b
+			end
+			local function action(text: string, x: number, main: boolean): any
+				local b = Instance.new("TextButton")
+				b.Name = text
+				b.Text = text
+				b.Position = UDim2.fromOffset(x, 168)
+				b.Size = UDim2.fromOffset(62, 22)
+				b.Font = Enum.Font.SourceSansSemibold
+				b.TextSize = 14
+				b.BorderSizePixel = 1
+				theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
+				theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
+				theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
+				b.Parent = root
+				return b
+			end
+			action("Revert", 230, false).MouseButton1Click:Connect(function()
+				setRGB(cp.original)
+				apply(true)
+				paint()
+			end)
+			action("Done", 300, true).MouseButton1Click:Connect(function()
+				cp.drag = nil
+				save()
+				window.Enabled = false
+			end)
+		end
+		function cp.open(key: string, name: string)
+			if not win.window then
+				make()
+			end
+			-- (opened again for the field it's open for, it keeps the original)
+			if key ~= cp.key or not win.window.Enabled then
+				cp.original = whole(S[key])
+			end
+			cp.key, cp.drag = key, nil
+			setRGB(S[key])
+			win.window.Title = "Color: " .. name
+			win.window.Enabled = true
+			paint()
+		end
+		function cp.changed(key: string)
+			if key == cp.key and win.window and not same(whole(S[key]), cp.rgb) then
+				setRGB(S[key])
+				paint()
+			end
+		end
+	end
 
 	local function numberField(text, key, min, max, integer, onChange)
 		local box = control(row(text), "TextBox")
@@ -19160,9 +20138,14 @@ local function buildPanel()
 		end)
 	end
 
-	-- A material setting: the built-in materials listed, then every custom material (MaterialVariant) in MaterialService.
+	-- A material setting: a button showing it, dropping a list down under its row of the built-in materials, then every
+	-- custom material (MaterialVariant) in MaterialService, each shown in the Material Preview window as the mouse
+	-- passes over it, in the matching color setting (see pickers.dropdown).
 	local function materialField(text, key, builtin)
-		choiceField(text, key, function()
+		local f, label = row(text)
+		label.Size = UDim2.new(0.55, -6, 0, 22)
+		local field = { key = key, color = (key:gsub("Material$", "Color")), name = pickers.name(text) }
+		refreshField[key] = pickers.dropdown(f, control(f, "TextButton"), field, function()
 			local names = table.clone(builtin)
 			if Materials.builtin(S[key]) and not table.find(names, S[key]) then
 				table.insert(names, S[key])
@@ -19177,13 +20160,18 @@ local function buildPanel()
 			table.move(custom, 1, #custom, #names + 1, names)
 			return names
 		end)
+		refreshField[key]()
 	end
 
+	-- A color setting: typed as R, G, B, or picked in the Color Picker window its swatch opens (see pickers.color).
 	local function colorField(text, key)
 		local f = row(text)
 		local box = control(f, "TextBox")
 		box.Size = UDim2.new(0.45, -26, 1, 0)
-		local swatch = Instance.new("Frame")
+		local swatch = Instance.new("TextButton")
+		swatch.Name = "Swatch"
+		swatch.Text = ""
+		swatch.AutoButtonColor = false
 		swatch.Size = UDim2.fromOffset(20, 20)
 		swatch.Position = UDim2.new(1, -20, 0, 1)
 		theme(swatch, "BorderColor3", C.Border)
@@ -19192,9 +20180,16 @@ local function buildPanel()
 			local c = S[key]
 			box.Text = string.format("%d, %d, %d", math.floor(c[1]), math.floor(c[2]), math.floor(c[3]))
 			swatch.BackgroundColor3 = toColor(c)
+			-- (the windows showing it follow)
+			pickers.color.changed(key)
+			pickers.preview.changed(key)
 		end
 		refreshField[key] = show
 		show()
+		local name = pickers.name(text)
+		swatch.MouseButton1Click:Connect(function()
+			pickers.color.open(key, name)
+		end)
 		box.FocusLost:Connect(function()
 			local r, g, b = box.Text:match("(%d+)%D+(%d+)%D+(%d+)")
 			if r then
@@ -19805,6 +20800,8 @@ local function buildPanel()
 				end
 			end
 			local index
+			-- (on a roundabout, or by its edge: the ramp comes into it there, see Plan2.ringLeg)
+			local ringEnd = not snap and #before > 0 and (Plan2.nearRing(hit.Position, recs, ctxOf)) ~= nil
 			record("Add Ramp Point", function()
 				index = addPoint(if snap then snap.point else hit.Position, {
 					RoadPointRamp = true,
@@ -19818,6 +20815,10 @@ local function buildPanel()
 					.. "before this point. Now click along the ramp in driving order, away from the highway."
 			elseif snap then
 				msg = string.format("Point %d is beside the highway's edge: the ramp joins it here.", index)
+				setPlacing(nil)
+			elseif ringEnd then
+				msg = string.format("Point %d is on a roundabout: the ramp ends there, coming into it as an entry of its own "
+					.. "(its last stretch straight, level with the ring).", index)
 				setPlacing(nil)
 			elseif index == 1 then
 				msg = note .. "Point 1 isn't beside a highway, so the ramp is an entrance: click along it in driving order and "
@@ -20469,8 +21470,11 @@ local function buildPanel()
 	toggleField("Cast Shadows (bridges)", "RoadShadows")
 	numberField("Lane Merge Taper (along per stud wider)", "MergeTaper", 0, 100)
 	note(
-		"Every Material list here also offers your custom materials (MaterialVariants made in the Material Manager, "
-			.. "kept in MaterialService), after the built-in ones. Click to cycle forward, right-click to go back."
+		"Click a Material to drop its list down: the built-in materials, then your custom materials (MaterialVariants "
+			.. "made in the Material Manager, kept in MaterialService). Point at one to see it in the Material Preview "
+			.. "window, on a sample in the matching Color; click it to pick it. Click a Color's swatch (beside its R, G, B) "
+			.. "for the Color Picker: drag in its square and along its hue bar, or type an HTML (hex) color or R, G and B; "
+			.. "Revert goes back to the color it opened with."
 	)
 	note(
 		"Lane merges: where a road is joined end to end to a wider one (say 2 lanes each way into 1), the narrower road "
@@ -20684,11 +21688,11 @@ local function buildPanel()
 	)
 	choiceField("Guide Lines", "GuideLines", { "None", "Turns", "Turns And Straight" })
 	note(
-		"Dashed lines through an intersection showing each lane its way across, where two or more lanes go together. "
-			.. "Turns: between turn lanes turning together (two left turn lanes, say: Turn Lanes, below), curving into the "
-			.. "lanes they turn into, both for a road stopping there and the road running through. Turns And Straight: the "
-			.. "lines between lanes going straight on are carried across too. None by default. Each road's own setting "
-			.. "marks the ways in along it."
+		"Dashed lines through an intersection showing each lane its way across. Turns: from turn lanes (Turn Lanes, below: "
+			.. "one or more, added or existing), from the lines between them and between them and a lane beside them, "
+			.. "curving into the lanes they turn into, both for a road stopping there and the road running through. Turns "
+			.. "And Straight: the lines between lanes going straight on are carried across too. None by default. Each "
+			.. "road's own setting marks the ways in along it."
 	)
 
 	-- Turn lanes, one approach at a time: the way into an intersection along one road, picked by clicking that road just
@@ -20890,8 +21894,10 @@ local function buildPanel()
 			"Each approach also has a Bike Lane Design (see the Bike Lanes tab: Separated, Pocket, Mixing Zone or "
 				.. "Protected Corner; Pocket and Mixing Zone add a right turn lane if it has none) and a Slip Lane: the corner on "
 				.. "its right rounded wide, a lane's width round a triangular island (Slip Lane Island: a raised curb, or "
-				.. "Painted as an outline) with a yield line where it meets the other road, so traffic turning right there "
-				.. "skips the intersection. Set them, then Apply (0 and 0 turn lanes keeps them on their own)."
+				.. "Painted as an outline) with a crosswalk across it and a yield line where it meets the other road, so "
+				.. "traffic turning right there skips the intersection. Added right turn lanes go on round the island as the "
+				.. "slip lane (the stop line then crosses only the lanes going on). Set them, then Apply (0 and 0 turn lanes "
+				.. "keeps them on their own)."
 		)
 	end
 
@@ -20985,7 +21991,8 @@ local function buildPanel()
 			.. "follows the road's own pieces instead (about as many parts as the road surface, plus a strip along each "
 			.. "edge for sidewalks or overhang, and never narrower than the road), so it never shows through, sticks out "
 			.. "or leaves a gap; intersection corners get one under them too. A ramp with it on gets one, carried "
-			.. "on under its lanes beside the highway and out under its sidewalks. Leave it off for roads on the ground."
+			.. "on under its lanes beside the highway and out under its sidewalks; the highway's own stops at its edge there "
+			.. "(or under its sidewalk) until the ramp is clear of its reach. Leave it off for roads on the ground."
 	)
 
 	tabs.open("Ramps")
@@ -21002,7 +22009,8 @@ local function buildPanel()
 			.. "before its first point, and an entrance as much after its last. The highway's edge line turns dashed beside "
 			.. "those lanes, and its edge barrier and emergency lane open for the ramp. The ramp copies the highway's look "
 			.. "and lane width; rebuilding the highway rebuilds its ramps. An exit's last point (or an entrance's first) "
-			.. "on a roundabout's ring takes the ramp into it as an entry (out of it as an exit), like any road coming "
+			.. "on a roundabout's ring, or clicked just off its edge (within 6 studs: it joins no other road there), takes the "
+			.. "ramp into it as an entry (out of it as an exit), like any road coming "
 			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line."
 	)
 
