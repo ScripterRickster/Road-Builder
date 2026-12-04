@@ -107,8 +107,9 @@
 	where traffic weaves across to reach it, on both sides once the turn lane opens up; Next To Sidewalk, it moves out
 	with the edge, the turn lanes inside it); Bike Crossings carries it across the mouth of each road joining it (curving
 	over where added turn lanes move it over at either side), and across a road it crosses (from its crosswalk on the
-	one side to the other's), in dashed lines and paint; wherever it's dashed, each dash of its lines lies beside one of
-	its paint, square across from it (round bends and roundabouts too); stop lines reach across it; into a roundabout it
+	one side to the other's, straight on to that road's edge before curving over), in dashed lines and paint; wherever
+	it's dashed, each dash of its lines lies beside one of its paint, square across from it (round bends and roundabouts
+	too); stop lines reach across it; into a roundabout it
 	ends before the crosswalk, unless the ring has a bike lane round its outer edge (the ring takes Right Bike Lane, like
 	the other right-side settings): then it runs on to the yield line, the ring's dashed across each road's mouth; at a
 	highway ramp it carries on past the ramp's lanes, which start outside it (dashed all along them, where traffic weaves
@@ -164,7 +165,8 @@
 	also have a slip lane (Pick Approach: Slip Lane): the corner on its right rounded wide enough for a lane round a
 	triangular island (Slip Lane Island: a raised curb, or painted as an outline; Slip Lane Radius: its curb return's
 	radius, 0 for automatic, larger for a bigger island; either grows as the island needs, round a corner wider than a
-	right angle, and to reach the crosswalk across the road whose way in it is - no slip lane where no island fits), a
+	right angle, and to reach the crosswalks across the roads - the one whose way in it is, and at a crossroads the
+	other's, which lies past the corner across from it too - no slip lane where no island fits), a
 	yield line where it meets the other road. Right turn lanes (added, or the road's own with Existing Lanes, as many
 	as are left beside those turning left) go on round the island as the slip lane, its side along their inner
 	line (their arrows before its nose, the lines among them ending there, the stop line across the lanes going on alone,
@@ -175,9 +177,10 @@
 	Position: Next To Sidewalk, the bike lane goes on round the island with them, ending where the curb return leaves
 	the edge, with no bike crossing past the island); with none, traffic leaves the outer lane for it, crossing a bike
 	lane in short dashes there. The crosswalks run to the island (those across both roads landing on it), and one
-	crosses the slip lane from it to the corner; with Detailed sidewalks a raised island has a ramp up onto it (with its
-	tactile pad) where each meets it. Beside the lanes leaving an intersection, lines and bike lanes run right up to its
-	crosswalk (the stop line's depth is kept clear beside the lanes coming in alone). A road crossing
+	crosses the slip lane from it to the corner, where the curb return has a run of its own for it; with Detailed
+	sidewalks a ramp down to it lies there (and none elsewhere round the return), and a raised island has one up onto it
+	(with its tactile pad) where each crosswalk meets it. Beside the lanes leaving an intersection, lines and bike lanes
+	run right up to its crosswalk (the stop line's depth is kept clear beside the lanes coming in alone). A road crossing
 	itself, or ending on its own side,
 	meets itself the same way (the pass that comes first carries on). Three or more roads crossing at one spot (the
 	narrower ones crossing one another inside the widest) make one intersection: the widest carries on and each of
@@ -11371,8 +11374,9 @@ local function junctionApproaches(j: any): { any }
 			local dirM = -ap.dIn
 			local radius = (ap.radius and ap.radius[sgn]) or TemplateRoad.cornerRadius(m, J, mSide * ap.dirIn, ap.side)
 			-- (a slip lane round this corner: a curb return wide enough for a lane round an island, see Plan2.slipIsland;
-			-- the junction's marks laid out as round the corner it would have without one, plain)
-			local slip = if m.layout and ((ap.slipM and mSide == 1) or ap.slipJ == sgn)
+			-- the junction's marks laid out as round the corner it would have without one, plain; none where no island would
+			-- take the crosswalks, see fitCorners)
+			local slip = if m.layout and ((ap.slipM and mSide == 1) or ap.slipJ == sgn) and not (ap.noSlip and ap.noSlip[sgn])
 				then (if ap.slipM and mSide == 1 then "minor" else "major")
 				else nil
 			local plain = math.min(radius, TemplateRoad.cornerRadius(m, J, mSide * ap.dirIn, ap.side))
@@ -11472,6 +11476,9 @@ local function junctionApproaches(j: any): { any }
 				local tPlain = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(plain / math.tan(beta / 2), CURB_CAP * plain) else 0
 				corner.markM, corner.markJ = x + dirM * math.min(tPlain, t), x + dirJ * math.min(tPlain, t)
 				corner.turnW = turnW
+				-- (at a crossroads, the other side's corner on this leg, which the crosswalk across the major road there lies
+				-- past too, see legReach)
+				corner.legReach = j.legReach and j.legReach[ap.dirIn] and j.legReach[ap.dirIn][sgn]
 			end
 			if t > 0.05 then
 				-- (a slip lane's wide one in more pieces, about one every 8 studs of curb)
@@ -11485,6 +11492,16 @@ local function junctionApproaches(j: any): { any }
 					arc[#arc] = onEdge.p
 				end
 				corner.o, corner.arc = o, arc
+				-- (a slip lane's laid out with a run of its own where the crosswalk across the slip lane lands, for the side
+				-- road's Crosswalk Width: its corner ramp there, see Plan2.slipWalkRun, emitCorner)
+				if slip then
+					local depth = tonumber(m.rec.settings.CrosswalkWidth) or DEFAULTS.CrosswalkWidth
+					local run = Plan2.slipWalkRun(ap, corner, depth)
+					if run then
+						arc = run.arc
+						corner.arc, corner.walkRun, corner.walkAngle, corner.walkDepth = arc, run.k, run.angle, depth
+					end
+				end
 				-- its pavement: from where the minor's edge meets the major's, along that out to the curb return, round it and
 				-- back along the minor's edge (by c, where its end starts)
 				local poly = {}
@@ -11571,6 +11588,37 @@ local function junctionApproaches(j: any): { any }
 						if short > 0.05 and r <= 4 * a.slipBase[c.sgn] then
 							a.radius = a.radius or {}
 							a.radius[c.sgn] = r
+							grown = true
+						end
+					end
+				end
+				if not grown then
+					break
+				end
+				a.corners = approachCorners(a)
+			end
+		end
+		-- And at a crossroads the major road's crosswalk on its leg, past the other side's corner there too (see legReach):
+		-- landing on the island with room for its ramp, its curb return bigger as for the minor's (up to 4 times); else no
+		-- slip lane there.
+		local wantJ, widthJ = Plan2.majorCrosswalk(a)
+		if wantJ and j.legReach and j.legReach[a.dirIn] then
+			for _ = 1, 24 do
+				local grown = false
+				for _, c in a.corners do
+					if c.slip and c.legReach and not c.between and Plan2.slipShape(a, c) then
+						local u, _, _, fit = Plan2.islandCross(a, c, widthJ)
+						if not (u and fit) then
+							a.slipBase = a.slipBase or {}
+							a.slipBase[c.sgn] = a.slipBase[c.sgn] or c.radius
+							local r = c.radius * 1.08
+							if r <= 4 * a.slipBase[c.sgn] then
+								a.radius = a.radius or {}
+								a.radius[c.sgn] = r
+							else
+								a.noSlip = a.noSlip or {}
+								a.noSlip[c.sgn] = true
+							end
 							grown = true
 						end
 					end
@@ -12210,13 +12258,45 @@ local function junctionApproaches(j: any): { any }
 		return out
 	end
 	j.relay = relay
-	local out = lay(nil)
+	-- At a crossroads (laid: its approaches, one each side), the crosswalk across the major road on a slip lane's leg lies
+	-- past the other side's corner there (where a plain curb return there leaves the major's edge, or the plain one a slip
+	-- lane's stands for) as well as on the slip lane's island: j.legReach[dirIn][sgn] = { p = that point, d = the way out
+	-- along the leg }, for the island to take it there (see fitCorners, Plan2.islandCross). Whether there are any.
+	local function legReach(laid: { any }): boolean
+		local found = false
+		for _, ap in laid do
+			for _, c in ap.corners do
+				for _, other in (if c.slip and not c.between then laid else {}) do
+					for _, o in (if other ~= ap then other.corners else {}) do
+						if o.dirJ:Dot(c.dirJ) > 0.5 then
+							j.legReach = j.legReach or {}
+							j.legReach[ap.dirIn] = j.legReach[ap.dirIn] or {}
+							j.legReach[ap.dirIn][c.sgn] = { p = flat(o.markJ or (o.between and o.between.Q) or o.tJ), d = c.dirJ }
+							found = true
+						end
+					end
+				end
+			end
+		end
+		return found
+	end
+	-- (laid out again with that, where there are any)
+	local function layAll(jBays: any?): { any }
+		j.legReach = nil
+		local laid = lay(jBays)
+		if j.kind == "X" and legReach(laid) then
+			laid = lay(jBays)
+		end
+		return laid
+	end
+	local out = layAll(nil)
+	local outReach = j.legReach
 	-- Laid out again with the major's bays (see majorBays; notes: on each way), where they meet it on the same sides as
 	-- without them (a bay with no corner at its end would end bare); else as without them.
 	local function withBays(bays: any, notes: any): { any }
 		j.majorBay, j.majorNote = {}, notes
 		if next(bays) then
-			local again = lay(bays)
+			local again = layAll(bays)
 			local before, after = {}, {}
 			for _, ap in out do
 				before[ap.side] = true
@@ -12236,6 +12316,7 @@ local function junctionApproaches(j: any): { any }
 				return again
 			end
 		end
+		j.legReach = outReach
 		return out
 	end
 	-- (where roads stop at the major at one spot, their junctions overlapping, the bays are worked out from all their
@@ -13351,7 +13432,9 @@ function Plan2.slipShape(ap: any, c: any): any?
 	if math.abs(sweep) < 1e-3 or toK2 <= 0 or toK2 >= 1 then
 		return nil
 	end
-	local n = math.max(2, math.ceil(math.abs(sweep) / math.rad(12)))
+	-- (in runs of up to 12 degrees, none straying more than about a third of a stud inside the curve: round a wide curb
+	-- return, more, the slip lane as wide all the way round)
+	local n = math.max(2, math.ceil(math.abs(sweep) / math.min(math.rad(12), 2 * math.acos(1 - 0.35 / Ri))))
 	local outline: { any } = { K2, mEnd.p }
 	for k = 0, n do
 		local ang = a0 + sweep * k / n
@@ -13374,29 +13457,85 @@ function Plan2.slipShape(ap: any, c: any): any?
 	return shape
 end
 
--- Where the crosswalk (depth wide) across the slip lane round corner c of approach ap lies (see Plan2.slipIsland): the
--- angle round the curb return's centre of its middle - at the middle of the curb return (where a Detailed sidewalk's
--- ramp lies, see emitCorner), within the island's reach half a stud in from its ends. Nil where there's no room for it.
-function Plan2.slipCrossing(ap: any, c: any, depth: number): number?
+-- Where the crosswalk (depth wide) across the slip lane round corner c of approach ap lands on its curb return (see
+-- Plan2.slipIsland), and the curb return laid out for it: a run of its own square across from it, as long as the
+-- crosswalk is wide less half a stud each side, where a Detailed sidewalk's ramp lies (see emitCorner), the rest of the
+-- return in runs about as long as c.arc's. As near the middle of the return as leaves the crosswalk within the island's
+-- reach half a stud in from its ends, and that run on the return (with no sliver of one beside it: out to the return's
+-- end instead, where that still leaves it on the island). Returns { arc (the return's plan points, from c.arc's first to
+-- its last), k (the run from arc[k] to arc[k + 1]), angle (its middle's, round the return's centre) }, or nil where
+-- there's no room for it.
+function Plan2.slipWalkRun(ap: any, c: any, depth: number): any?
 	local shape = Plan2.slipShape(ap, c)
-	local line = if shape then curbLine(ap, c) else nil
-	if not (shape and line and #line >= 2 and shape.width > 1.5) then
+	local arc = c.arc
+	if not (shape and arc and #arc >= 2 and shape.width > 2.5) then
 		return nil
 	end
-	local o = shape.o
+	local o, rho = shape.o, shape.rho
 	local function angleOf(p: any): number
 		return math.atan2(p.Z - o.Z, p.X - o.X)
 	end
+	local function wrap(a: number): number
+		return (a + math.pi) % (2 * math.pi) - math.pi
+	end
+	-- (round the return from its first point, and the island's curved side from its nose: g, f of the way along each)
+	local c0 = angleOf(arc[1])
+	local cs = wrap(angleOf(arc[#arc]) - c0)
 	local a0 = angleOf(shape.entry.q)
-	local sweep = (angleOf(shape.exit.q) - a0 + math.pi) % (2 * math.pi) - math.pi
-	local len = math.max(math.abs(sweep), 1e-3) * shape.Ri
-	if len <= depth + 1 then
+	local sweep = wrap(angleOf(shape.exit.q) - a0)
+	local len = math.abs(sweep) * shape.Ri
+	if math.abs(cs) < 1e-3 or math.abs(sweep) < 1e-3 or len <= depth + 1 then
 		return nil
 	end
-	local k = 1 + (#line - 2) // 2
-	local q = (line[k] + line[k + 1]) / 2
 	local edge = (depth / 2 + 0.5) / len
-	return a0 + sweep * math.clamp(((angleOf(q) - a0 + math.pi) % (2 * math.pi) - math.pi) / sweep, edge, 1 - edge)
+	local hg = math.asin(math.min((depth / 2 - 0.5) / rho, 0.9)) / math.abs(cs)
+	if hg >= 0.5 then
+		return nil
+	end
+	local function fOf(g: number): number
+		return wrap(c0 + cs * g - a0) / sweep
+	end
+	local function onIsland(g: number): boolean
+		local f = fOf(g)
+		return f >= edge - 1e-6 and f <= 1 - edge + 1e-6
+	end
+	local g = math.clamp(wrap(a0 + sweep * math.clamp(fOf(0.5), edge, 1 - edge) - c0) / cs, hg, 1 - hg)
+	local step = 1 / (#arc - 1)
+	if g - hg < 0.4 * step and onIsland(hg) then
+		g = hg
+	elseif 1 - g - hg < 0.4 * step and onIsland(1 - hg) then
+		g = 1 - hg
+	end
+	if not onIsland(g) then
+		return nil
+	end
+	local function at(t: number): any
+		local ang = c0 + cs * t
+		return Vector3.new(o.X + math.cos(ang) * rho, 0, o.Z + math.sin(ang) * rho)
+	end
+	local before, after = g - hg, 1 - g - hg
+	local n1 = if before > 1e-4 then math.max(1, math.round(before / step)) else 0
+	local n2 = if after > 1e-4 then math.max(1, math.round(after / step)) else 0
+	local out = { arc[1] }
+	for i = 1, n1 do
+		table.insert(out, at(before * i / n1))
+	end
+	local k = #out
+	for i = 0, n2 - 1 do
+		table.insert(out, at(g + hg + after * i / n2))
+	end
+	table.insert(out, arc[#arc])
+	return { arc = out, k = k, angle = c0 + cs * g }
+end
+
+-- Where the crosswalk (depth wide) across the slip lane round corner c of approach ap lies (see Plan2.slipIsland): the
+-- angle round the curb return's centre of its middle, on the run of the return laid out for it (see Plan2.slipWalkRun,
+-- approachCorners: for the side road's Crosswalk Width). Nil where there's no room for it.
+function Plan2.slipCrossing(ap: any, c: any, depth: number): number?
+	if not (c.walkAngle and math.abs((c.walkDepth or 0) - depth) < 1e-3 and Plan2.slipShape(ap, c)) then
+		return nil
+	end
+	return c.walkAngle
 end
 
 -- The notch for a ramp onto a slip lane's island (see Plan2.islandLandings) from the crosswalk w wide across the slip
@@ -13436,30 +13575,37 @@ end
 
 -- Where the crosswalk across the major road (cwDepth wide) by slip lane corner c of approach ap lands on the island (see
 -- Plan2.slipShape), or across the minor road (minor): how far along the island's side by that road, from its corner by
--- the junction, its side nearest the junction lies (and that corner, and the way along the side). As near where it would
--- lie round a plain corner (c.markJ, c.markM) as leaves it half a stud in from the side's ends with room for a ramp up
--- onto the island (see Plan2.islandLandings) - the island still its depth and a stud across behind it, clear of the slip
--- lane's crosswalk's, where a sidewalk runs round the corner; else as near as fits at all, or across the middle of a side
--- too short for it. Nil with no island. (The road the crosswalk crosses lays it and the minor road the island: both find
--- it here.)
-function Plan2.islandCross(ap: any, c: any, cwDepth: number, minor: boolean?): (number?, any, any)
+-- the junction, its side nearest the junction lies (and that corner, and the way along the side, and whether it fits
+-- there). As near where it would lie round a plain corner (c.markJ, c.markM) as leaves it half a stud in from the side's
+-- ends with room for a ramp up onto the island (see Plan2.islandLandings) - the island still its depth and a stud across
+-- behind it, clear of the slip lane's crosswalk's, where a sidewalk runs round the corner; and, across the major road at a
+-- crossroads, past the other side's corner on that leg (c.legReach = { p, d }: past p along d, see junctionApproaches'
+-- legReach), as the crosswalk is; else as near as fits at all, or across the middle of a side too short for it. Nil with
+-- no island. (The road the crosswalk crosses lays it and the minor road the island: both find it here.)
+function Plan2.islandCross(ap: any, c: any, cwDepth: number, minor: boolean?): (number?, any, any, boolean)
 	local shape = Plan2.slipShape(ap, c)
 	local mark = if minor then c.markM else c.markJ
 	if not (shape and mark) then
-		return nil, nil, nil
+		return nil, nil, nil, false
 	end
 	local K2 = shape.outline[1]
 	local v = (if minor then shape.mEnd else shape.jEnd).p - K2
 	local n = if minor then shape.nM else shape.nJ
 	local len = v.Magnitude
 	if len < 1e-3 then
-		return nil, nil, nil
+		return nil, nil, nil, false
 	end
 	local d = v / len
 	local want = (Vector3.new(mark.X, 0, mark.Z) - K2):Dot(d)
 	local last = len - 0.5 - cwDepth
-	if last < 0.5 then
-		return (len - cwDepth) / 2, K2, d
+	local least = 0.5
+	local reach = if minor then nil else c.legReach
+	if reach then
+		least = math.max(least, (reach.p - K2):Dot(reach.d) / math.max(d:Dot(reach.d), 0.2) + 0.02)
+		want = math.max(want, least)
+	end
+	if last < least then
+		return if reach then nil else (len - cwDepth) / 2, K2, d, false
 	end
 	local set = (ap.minor.rec and ap.minor.rec.settings) or {}
 	local w = tonumber(set.CrosswalkWidth) or DEFAULTS.CrosswalkWidth
@@ -13476,17 +13622,17 @@ function Plan2.islandCross(ap: any, c: any, cwDepth: number, minor: boolean?): (
 		local t = math.clamp((shape.o - box[4]):Dot(back) / math.max(back:Dot(back), 1e-9), 0, 1)
 		return (box[4] + back * t - shape.o).Magnitude >= shape.Ri + 1 and (not slip or Plan2.boxesApart(box, slip, 0.5))
 	end
-	local at = math.clamp(want, 0.5, last)
+	local at = math.clamp(want, least, last)
 	if not fits(at) then
 		local best: number? = nil
-		for u = 0.5, last, 0.25 do
+		for u = least, last, 0.25 do
 			if fits(u) and (not best or math.abs(u - want) < math.abs(best - want)) then
 				best = u
 			end
 		end
 		at = best or at
 	end
-	return at, K2, d
+	return at, K2, d, fits(at)
 end
 
 -- Whether the major road at approach ap lays a crosswalk across itself by the junction there (as it decides, by its own
@@ -13854,6 +14000,54 @@ function Plan2.guideCurve(J: any, p0: any, d0: any, p1: any, d1: any): { any }
 	return pts
 end
 
+-- A bike lane's crossing over road J between roads stopping either side of it (see buildJoined's Bike Crossings): from p0
+-- heading d0 (where the marks begin on the one side) straight on along that road to where its end meets J's edge (the
+-- line through e0 along along0, see junctionApproaches) all across the band w (optional) either side of it, from there
+-- along Plan2.guideCurve to where the other's does (e1, along1), then straight on along it to p1 (heading d1: its
+-- marks); points about every two studs, on J's surface. (Where the roads meet at a slant, the marks on the acute side lie
+-- well back from the edge: a curve from them to the other side, moving over from where it lies there, would run out
+-- over the corner's curb on the way.)
+function Plan2.crossingPath(J: any, p0: any, d0: any, e0: any, along0: any, p1: any, d1: any, e1: any, along1: any, w: number?): { any }
+	local function flat(v: any): any
+		return Vector3.new(v.X, 0, v.Z)
+	end
+	local function onJ(q: any): any
+		return Vector3.new(q.X, surfaceHeight(J, q), q.Z)
+	end
+	-- (from p heading d, how far on the end along that line lies, for all of the band: none behind it)
+	local function toEnd(p: any, d: any, e: any, along: any): number
+		local t = 0
+		for _, k in { -1, 1 } do
+			local x = flat(p) + Vector3.new(-d.Z, 0, d.X) * (k * (w or 0))
+			local q = Plan2.meet(x, d, flat(e), along)
+			if q then
+				t = math.max(t, (q - x):Dot(d))
+			end
+		end
+		return t
+	end
+	local x0, x1 = flat(p0), flat(p1)
+	local t0, t1 = toEnd(p0, d0, e0, along0), toEnd(p1, -d1, e1, along1)
+	local q0, q1 = x0 + d0 * t0, x1 - d1 * t1
+	local n0 = if t0 > 0.05 then math.ceil(t0 / 2) else 0
+	local n1 = if t1 > 0.05 then math.ceil(t1 / 2) else 0
+	local pts: { any } = {}
+	for i = 0, n0 - 1 do
+		table.insert(pts, onJ(x0:Lerp(q0, i / n0)))
+	end
+	local mid = Plan2.guideCurve(J, q0, d0, q1, d1)
+	if #mid == 0 then
+		mid = { onJ(q0), onJ(q1) }
+	end
+	for _, q in mid do
+		table.insert(pts, q)
+	end
+	for i = 1, n1 do
+		table.insert(pts, onJ(q1:Lerp(x1, i / n1)))
+	end
+	return pts
+end
+
 -- Where the edge barrier carried round corner c of approach ap (see Plan2.cornerBarrier) can't follow its curb return:
 -- the return (or none: a square corner) turning tighter than the barrier stands back from the curb (on a sidewalk, to its
 -- back edge), its runs gone once each is shortened at both ends by that times the tangent of half the turn there. Then the
@@ -14153,8 +14347,9 @@ end
 -- sidewalk along the curb, carrying on from either road's (a corner between two roads stopping side by side is laid by
 -- one of them, c.between.own), with an edge barrier carried on round it where both roads have one there (see
 -- Plan2.cornerBarrier). A Detailed sidewalk's ramp at its middle, unless walked (one where the minor road's crosswalk
--- meets it past the corner instead, see Plan2.walkRamp). Returns the part count.
-local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?): number
+-- meets it past the corner instead, see Plan2.walkRamp); round a slip lane's corner, on the run where the crosswalk
+-- across the slip lane lands (slipWalk: where it's laid, see Plan2.slipWalkRun), else none. Returns the part count.
+local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?, slipWalk: boolean?): number
 	local line = curbLine(ap, c)
 	if not line or (c.between and not c.between.own) then
 		return 0
@@ -14221,10 +14416,14 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		if (if c.between then c.between.walk else J.sidewalk[ap.side]) then
 			joins.finish = (onJ(c.tJ + c.dirJ * (1 + (if leadOut then TemplateRoad.LEAD else 0))) - line[#line]).Unit
 		end
-		-- Detailed sidewalks (see sidewalkTemplate): the curb return's middle run a ramp down to the road
+		-- Detailed sidewalks (see sidewalkTemplate): the curb return's middle run a ramp down to the road (round a slip lane's
+		-- corner, the run where the crosswalk across the slip lane lands, if it's laid: see Plan2.slipWalkRun)
 		local first, last = if leadIn then 2 else 1, #line - (if leadOut then 1 else 0)
-		if tpl.ramp and last > first and not walked then
-			local done = Plan2.cornerRamp(parent, tpl, line, first + (last - first - 1) // 2, c.o, joins, mirror, keep)
+		local at = if c.slip
+			then (if slipWalk and c.walkRun then c.walkRun + first - 1 else nil)
+			else first + (last - first - 1) // 2
+		if tpl.ramp and last > first and not walked and at then
+			local done = Plan2.cornerRamp(parent, tpl, line, at, c.o, joins, mirror, keep)
 			if done then
 				return made + done
 			end
@@ -16079,7 +16278,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		for _, en in ends do
 			for _, c in en.ap.corners do
-				stats.junction += emitCorner(model, src, en.ap, c, S.Thickness, en.walked[c])
+				stats.junction += emitCorner(model, src, en.ap, c, S.Thickness, en.walked[c],
+					en.cw and cornerWalk(en.ap, c) and not src.textured)
 				if src.platform then
 					stats.platform += emitCornerPlatform(model, src.platform, en.ap, c, S.Thickness)
 				end
@@ -16303,11 +16503,26 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 	end
+	-- (how far a bike lane on `side` lies moved over at road end en, for its crossing over the road it crosses, see the
+	-- Bike Crossings below: in past turn lanes by the curb swapping with it, see the minor ends above; or with its bays,
+	-- or past an emergency lane with the edge)
+	local function crossShift(en: any, side: number): number
+		if en.swap and en.swap[side] then
+			return -side * en.swap[side]
+		elseif not en.widen then
+			return 0
+		end
+		return if endLayout.spans[side].out
+			then side * en.widen[side]
+			else bayShiftAt(en.widen, en.dir, en.ap.bayLanes, side * edgeLineAt(endLayout, side))
+	end
 	-- Guide Lines (Turns And Straight): where this road crosses one at a junction, its lines between lanes going the
 	-- same way carried straight across it (see guideLine), from where its marks begin on the one side to the other
 	-- (moved over with its bays at either); not those among turn lanes going on round a slip lane's island on the way in
-	-- (past its side, slipCut: see the ends above)
+	-- (past its side, slipCut: see the ends above), nor one starting or ending where a bike crossing's line does (the
+	-- bike lane moved in past such turn lanes, its inner line where that between the lanes was), which it would lie along
 	if #throughLines > 0 and #crossing >= 2 then
+		local lw = S.LineWidth
 		for _, a in crossing do
 			for _, b in crossing do
 				if a.en.dir > 0 and b.en.dir < 0 and a.en.ap.j == b.en.ap.j then
@@ -16319,7 +16534,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local side = if not S.TwoWay or off > endLayout.center then 1 else -1
 						local into = if side > 0 then a.en else b.en
 						local cut = into.slipCut and into.slipCut[side]
-						if not (cut and side * (if into == a.en then offA else offB) > cut + 1e-3) then
+						local onBike = false
+						for _, bs in (if src.bike and S.BikeCrossings then { 1, -1 } else {}) do
+							local lo, hi = shoulderSpan(endLayout, bs, true)
+							local bin = if not S.TwoWay or bs > 0 then a.en else b.en
+							if ctx.bike[bs] and lo and hi and not (bin.slipEnd and bin.slipEnd[bs]) then
+								for _, at in { lo - lw / 2, hi - lw / 2 - LEVEL_STEP } do
+									onBike = onBike or math.abs(offA - (bs * at + crossShift(a.en, bs))) < lw
+										or math.abs(offB - (bs * at + crossShift(b.en, bs))) < lw
+								end
+							end
+						end
+						if not (cut and side * (if into == a.en then offA else offB) > cut + 1e-3) and not onBike then
 							stats.junction += guideLine(a.en.ap.major, onSurface(a.geo, a.en.base, offA), flatUnit(sa.d),
 								onSurface(b.geo, b.en.base, offB), flatUnit(sb.d), 4)
 						end
@@ -16330,27 +16556,43 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	end
 	-- Bike Crossings: where this road crosses one at a junction, each of its bike lanes carried across it as across a side
 	-- road's mouth, in dashed paint and lines (the inner one where the edge line or its own runs, the outer a level step
-	-- in from its outer side), from where its marks begin on the one side to the other's, along a curve (Plan2.guideCurve)
+	-- in from its outer side), from where its marks begin on the one side to the other's, along a curve (Plan2.crossingPath)
 	-- where its bays move it over at either (with the lanes beside it, or past an emergency lane with the edge). A hair
 	-- over the other road's crossing over this one's mouth and its guide lines, so none lie in one plane where they cross.
-	-- (one along curve(off), off = its unsigned offset across, lo..hi as shoulderSpan has it: the paint's top `top`, the
-	-- lines' lineTop; the lines dashed beside the paint's dashes, see emitDashed, where they lie whether painted or not)
-	local function bikeCrossing(curve: any, lo: number, hi: number, top: number, lineTop: number?)
+	-- (one along curve(off), off = its unsigned offset across, lo..hi as shoulderSpan has it, on road J's surface: the
+	-- paint's top `top`, the lines' lineTop; each of the lines' dashes beside one of the paint's, square to it, where they
+	-- lie whether painted or not: so they keep to its sides round its bends, as lines each along a curve of its own,
+	-- bending at its own places, wouldn't)
+	local function bikeCrossing(J: any, curve: any, lo: number, hi: number, top: number, lineTop: number?)
 		local lw = S.LineWidth
 		local paint = src.bike.surface
-		local mid = curve((lo + hi) / 2)
-		local sections: { any } = {}
-		if #mid >= 2 then
-			local made: number
-			made, sections = emitDashed(if paint then model else nil, paint, mid, false, hi - lo, 3.4, 2.6,
-				table.create(#mid, 0), nil, top, "BikeLane")
-			stats.bike += made
+		local m = (lo + hi) / 2
+		local mid = curve(m)
+		if #mid < 2 then
+			return
 		end
+		local made, sections = emitDashed(if paint then model else nil, paint, mid, false, hi - lo, 3.4, 2.6,
+			table.create(#mid, 0), nil, top, "BikeLane")
+		stats.bike += made
+		-- (a dash from a to b on J's surface, bent where it would stand off it by more than the fold gap)
+		local function dashOn(a: any, b: any, depth: number): number
+			local ha, hb = surfaceHeight(J, a), surfaceHeight(J, b)
+			local c = (a + b) / 2
+			local bow = surfaceHeight(J, c) - (ha + hb) / 2
+			if math.abs(bow) > FOLD_GAP and depth < 3 then
+				return dashOn(a, c, depth + 1) + dashOn(c, b, depth + 1)
+			end
+			local up = math.max(bow, 0)
+			return emitStrip(model, src.white, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), lw,
+				MARK_H + math.abs(bow), lineTop or MARK_TOP, "Dash")
+		end
+		-- (which way across the paint's dashes the offsets grow)
+		local sgn = if Plan2.cross(mid[2] - mid[1], curve(hi)[1] - mid[1]) >= 0 then 1 else -1
 		for _, off in { lo - lw / 2, hi - lw / 2 - LEVEL_STEP } do
-			local pts = curve(off)
-			if #pts >= 2 then
-				stats.bike += (emitDashed(model, src.white, pts, false, lw, 3, 3, table.create(#pts, 0), nil, lineTop, "Dash",
-					sections))
+			for _, sec in sections do
+				local c = Vector3.new(sec.at.X, 0, sec.at.Z) + sec.across * (sgn * (off - m))
+				local along = Vector3.new(sec.across.Z, 0, -sec.across.X) * 1.5
+				stats.bike += dashOn(c - along, c + along, 0)
 			end
 		end
 	end
@@ -16365,25 +16607,14 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						-- it ends where the curb return leaves the edge, see the minor ends above)
 						local into = if not S.TwoWay or side > 0 then a.en else b.en
 						if ctx.bike[side] and lo and hi and not (into.slipEnd and into.slipEnd[side]) then
-							local out = endLayout.spans[side].out
-							local function shiftAt(en: any): number
-								-- (moved in past turn lanes by the curb swapping with it, see the minor ends above)
-								if en.swap and en.swap[side] then
-									return -side * en.swap[side]
-								elseif not en.widen then
-									return 0
-								end
-								return if out
-									then side * en.widen[side]
-									else bayShiftAt(en.widen, en.dir, en.ap.bayLanes, side * edgeLineAt(endLayout, side))
-							end
 							local _, sa = roadPoint(a.geo, a.en.base)
 							local _, sb = roadPoint(b.geo, b.en.base)
 							local dA, dB = flatUnit(sa.d), flatUnit(sb.d)
-							local shA, shB = shiftAt(a.en), shiftAt(b.en)
-							bikeCrossing(function(off: number): { any }
-								return Plan2.guideCurve(J, onSurface(a.geo, a.en.base, side * off + shA), dA,
-									onSurface(b.geo, b.en.base, side * off + shB), dB)
+							local shA, shB = crossShift(a.en, side), crossShift(b.en, side)
+							bikeCrossing(J, function(off: number): { any }
+								return Plan2.crossingPath(J, onSurface(a.geo, a.en.base, side * off + shA), dA, a.en.ap.e,
+									a.en.ap.along, onSurface(b.geo, b.en.base, side * off + shB), dB, b.en.ap.e, b.en.ap.along,
+									(hi - lo) / 2 + S.LineWidth)
 							end, lo, hi, SHOULDER_TOP + 0.0075, MARK_TOP + 0.021)
 						end
 					end
@@ -16412,7 +16643,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			local _, sg0 = roadPoint(ctx, sm.s0)
 			local _, sg1 = roadPoint(ctx, sm.s1)
 			local d0, d1 = flatUnit(sg0.d), flatUnit(sg1.d)
-			bikeCrossing(function(off: number): { any }
+			bikeCrossing(ctx, function(off: number): { any }
 				return Plan2.guideCurve(ctx, onSurface(ctx, sm.s0, side * off + sh0), d0, onSurface(ctx, sm.s1, side * off + sh1),
 					d1)
 			end, lo, hi, SHOULDER_TOP + 0.0025, nil)
@@ -22806,11 +23037,13 @@ local function buildPanel()
 				.. "Protected Corner; Pocket and Mixing Zone add a right turn lane if it has none) and a Slip Lane: the corner on "
 				.. "its right rounded wide, a lane's width round a triangular island (Slip Lane Island: a raised curb, or "
 				.. "Painted as an outline) with a crosswalk across it and a yield line where it meets the other road, so "
-				.. "traffic turning right there skips the intersection (with Detailed sidewalks, a ramp up onto a raised "
-				.. "island where each crosswalk meets it). Slip Lane Radius: its curb return's radius (0: "
+				.. "traffic turning right there skips the intersection (with Detailed sidewalks, a ramp down to that "
+				.. "crosswalk where it lands on the corner, and up onto a raised island where each crosswalk meets it). "
+				.. "Slip Lane Radius: its curb return's radius (0: "
 				.. "automatic, twice the Corner Radius and at least 4.5 lanes wide); larger makes the island bigger, and "
-				.. "either grows as the island needs round a corner wider than a right angle (no slip lane where no island "
-				.. "fits). Right turn lanes go on round the island as the slip lane, added ones or the road's own (Existing "
+				.. "either grows as the island needs round a corner wider than a right angle, and to reach the crosswalks "
+				.. "across the roads (at a crossroads, the other road's too, past the corner across from it; no slip lane "
+				.. "where no island fits). Right turn lanes go on round the island as the slip lane, added ones or the road's own (Existing "
 				.. "Lanes; past a bike lane by the curb the bike lane moves in past them before the turn lanes, on between "
 				.. "them and the lanes going on, the road no wider; on the road running through they're added instead; "
 				.. "where all its lanes turn, the bike lane goes round with them, ending at the curb return), the stop "
@@ -22879,7 +23112,8 @@ local function buildPanel()
 			.. "road's edge, the turn lanes inside it. Bike Crossings "
 			.. "carries the lane across the mouth of each road joining it (curving over where added turn lanes move it over "
 			.. "on either side), and across a road it crosses (from its crosswalk "
-			.. "on the one side to the other's), in dashed lines and paint. Stop lines reach across the bike lane too. Into a "
+			.. "on the one side to the other's, straight on to that road's edge before curving over), in dashed lines and "
+			.. "paint, each dash of its lines beside one of its paint. Stop lines reach across the bike lane too. Into a "
 			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
 			.. "has a bike lane: then it runs on to the yield line and the ring's crosses each road's mouth. At a highway ramp "
 			.. "it carries on past the ramp's lanes, which start outside it: dashed all along them (taper and lane), so "
