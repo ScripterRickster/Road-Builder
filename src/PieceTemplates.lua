@@ -90,59 +90,92 @@ local function analyzeBarrier(inst: any): any
 	}
 end
 
--- The barrier settings as a template for emitBarrier: strips stretched along each run, repeats (posts) spaced along
--- it; x across the barrier (+ = away from the road), y up from the road surface. Blocks and posts reach down into the
--- road by BARRIER_SINK (no further than a level step above its bottom), and by the lift where it steps.
-local function barrierTemplate(): any
-	if S.BarrierType == "Custom" then
+-- The barrier settings as a template for emitBarrier, the median barrier's (median) or the edge barriers': strips
+-- stretched along each run, repeats (posts) spaced along it; x across the barrier (+ = away from the road), y up from the
+-- road surface. Blocks and posts reach down into the road by BARRIER_SINK (no further than a level step above its
+-- bottom), and by the lift where it steps.
+local function barrierTemplate(median: boolean?): any
+	local kind = if median then S.MedianBarrierType else S.BarrierType
+	if kind == "Custom" then
 		local inst: any = getTemplate("Barrier")
 		if not inst then
-			error("Barrier Type is Custom, but no barrier is set: select a part, mesh, union or model, then press "
-				.. "'Use Selected As Custom Barrier'.", 0)
+			error((if median then "Median" else "Edge") .. " Barrier Type is Custom, but no barrier is set: select a part, "
+				.. "mesh, union or model, then press 'Use Selected As Custom Barrier'.", 0)
 		end
 		return analyzeBarrier(inst)
 	end
 	local T, h = S.Thickness, S.BarrierHeight
 	local sink = math.max(math.min(Tuning.BARRIER_SINK, T - Tuning.LEVEL_STEP), 0.01)
-	local function part(name: string, size: any): any
+	local function part(name: string, size: any, materialKey: string, color: any): any
 		local p: any = Instance.new(if S.BarriersAs == "MeshPart" then "MeshPart" else "Part")
 		p.Name = name
 		p.Anchored = true
 		p.CanTouch = false
 		p.TopSurface = Enum.SurfaceType.Smooth
 		p.BottomSurface = Enum.SurfaceType.Smooth
-		Materials.paint(p, "BarrierMaterial")
-		p.Color = toColor(S.BarrierColor)
+		Materials.paint(p, materialKey)
+		p.Color = toColor(color)
 		p.Size = size
 		return p
 	end
-	local function strip(name: string, x: number, w: number, top: number, height: number, thicken: boolean): any
+	local function strip(name: string, x: number, w: number, top: number, height: number, thicken: boolean, materialKey: string, color: any): any
 		local size = Vector3.new(w, height, 1)
 		return {
-			base = part(name, size), x = x, y = top - height / 2, rot = CFrame.identity, size = size,
+			base = part(name, size, materialKey, color), x = x, y = top - height / 2, rot = CFrame.identity, size = size,
 			axis = 3, yAxis = 2, thicken = thicken, tile = false, lo = x - w / 2, hi = x + w / 2,
 		}
 	end
-	if S.BarrierType == "Guardrail" then
-		-- a rail facing the road on posts set behind it
-		local rail: number = math.max(0.5, h * 0.3)
+	if kind == "Guardrail" then
+		-- rails facing the road on posts set behind them, the top rail's top Barrier Height up: one W-beam, a deeper
+		-- thrie-beam, two beams a beam's depth apart, a square box beam; or three cables over Rail Height down from the top,
+		-- on slim posts. Rail Height: each rail's depth (0: by style, from the Barrier Height).
+		local style, given = S.GuardrailStyle, S.RailHeight
+		local function depth(auto: number): number
+			return if given > 0 then math.min(given, h) else auto
+		end
+		local strips: { any } = {}
+		local function rail(x: number, w: number, top: number, height: number)
+			table.insert(strips, strip("Guardrail", x, w, top, height, false, "RailMaterial", S.RailColor))
+		end
+		local postW, postX, postTop, lo, hi = 0.45, 0.125, h - 0.15, -0.45, 0.35
+		if style == "Cable" then
+			local c = 0.16
+			local band = math.clamp(depth(math.max(0.6, h * 0.4)), 0, math.max(h - c - 0.2, 0))
+			for k = 0, (if band >= 2 * c then 2 else 0) do
+				rail(-0.08, c, h - band * k / 2, c)
+			end
+			postW, postX, postTop, lo, hi = 0.2, 0.1, h, -0.16, 0.2
+		elseif style == "Box Beam" then
+			local b = depth(math.max(0.5, h * 0.25))
+			local w = math.min(b, 0.8)
+			rail(-0.1 - w / 2, w, h, b)
+			lo = -0.1 - w
+		elseif style == "Double Rail" then
+			local r = depth(math.max(0.35, h * 0.2))
+			rail(-0.275, 0.35, h, r)
+			-- (the second under it where it clears the road)
+			if h - 3 * r >= 0.1 then
+				rail(-0.275, 0.35, h - 2 * r, r)
+			end
+		else
+			rail(-0.275, 0.35, h, depth(if style == "Thrie-Beam" then math.max(0.8, h * 0.5) else math.max(0.5, h * 0.3)))
+		end
 		local repeats: { any } = {}
 		if S.PostSpacing > 0 then
-			local top = h - 0.15
 			table.insert(repeats, {
-				base = part("Post", Vector3.new(0.45, top + sink, 0.45)), isModel = false, partCount = 1,
-				x = 0.125, y = (top - sink) / 2, rot = CFrame.identity, thicken = true,
-				spacing = S.PostSpacing, phase = S.PostSpacing / 2, back = 0.225, front = 0.225,
+				base = part("Post", Vector3.new(postW, postTop + sink, postW), "PostMaterial", S.PostColor), isModel = false,
+				partCount = 1, x = postX, y = (postTop - sink) / 2, rot = CFrame.identity, thicken = true,
+				spacing = S.PostSpacing, phase = S.PostSpacing / 2, back = postW / 2, front = postW / 2,
 			})
 		end
 		return {
-			strips = { strip("Guardrail", -0.275, 0.35, h, rail, false) },
-			repeats = repeats, lo = -0.45, hi = 0.35, width = 0.8, length = 1, pullBack = 3 * Tuning.LEVEL_STEP, inset = Tuning.LEVEL_STEP,
+			strips = strips, repeats = repeats, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 3 * Tuning.LEVEL_STEP,
+			inset = Tuning.LEVEL_STEP,
 		}
 	end
 	local w = S.BarrierWidth
 	return {
-		strips = { strip("Barrier", 0, w, h, h + sink, true) },
+		strips = { strip("Barrier", 0, w, h, h + sink, true, "BarrierMaterial", S.BarrierColor) },
 		repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1, pullBack = 3 * Tuning.LEVEL_STEP, inset = Tuning.LEVEL_STEP,
 	}
 end
@@ -345,8 +378,25 @@ local function platformEdgeTemplate(w: number, rise: number?, under: number?): a
 	}
 end
 
+-- Which barriers the road has: edge barriers (either side), a median barrier (two-way), any.
+local function edgeBarriersOn(): boolean
+	return S.LeftBarrier or S.RightBarrier
+end
+
+local function medianBarrierOn(): boolean
+	return S.MedianBarrier and S.TwoWay
+end
+
 local function barriersOn()
-	return S.LeftBarrier or S.RightBarrier or (S.MedianBarrier and S.TwoWay)
+	return edgeBarriersOn() or medianBarrierOn()
+end
+
+-- The widths of the barriers in use, as laneLayout takes them: the edge barriers' and the median barrier's (nil where
+-- there are none).
+local function barrierWidths(): (number?, number?)
+	local edge = if edgeBarriersOn() then barrierTemplate().width else nil
+	local median = if medianBarrierOn() then barrierTemplate(true).width else nil
+	return edge, median
 end
 
 return {
@@ -357,4 +407,7 @@ return {
 	platformTemplate = platformTemplate,
 	platformEdgeTemplate = platformEdgeTemplate,
 	barriersOn = barriersOn,
+	edgeBarriersOn = edgeBarriersOn,
+	medianBarrierOn = medianBarrierOn,
+	barrierWidths = barrierWidths,
 }

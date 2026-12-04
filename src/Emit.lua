@@ -86,6 +86,16 @@ local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, th
 		return 0
 	end
 	local yAxis, zAxis = yv / ylen, zv / zlen
+	-- (squared up where f - p is clearly off right angles to f - q - a sliver's corners a float's width off, or a triangle
+	-- not quite right-angled - as a part's rotation can't be skewed: the side along f - q kept, the other made square to it)
+	if math.abs(yAxis:Dot(zAxis)) > 5e-4 then
+		local square = yv - zAxis * yv:Dot(zAxis)
+		ylen = square.Magnitude
+		if ylen < 1e-3 then
+			return 0
+		end
+		yAxis = square / ylen
+	end
 	local xAxis = yAxis:Cross(zAxis)
 	local down = if xAxis.Y > 0 then -xAxis else xAxis
 	local w = base:Clone()

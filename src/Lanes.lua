@@ -18,15 +18,15 @@ end
 
 -- Lane layout across the road, as offsets from the centerline (+ = right): edge lines at -innerL and innerR, lanes
 -- laneW wide between them and centred on `center`; on a two-way road with a median barrier each direction's lanes
--- start `median` from the centre, where its inner line runs. bw = width of the barriers in use (nil = none). On
--- each side, outward from the edge line: the bike lane (if any), the emergency lane (if any, its width clear of the
--- barrier), then the edge barrier at the road edge (with a little room when there's no emergency lane), unless a
--- sidewalk carries it outside the road; or (Bike Lane Position: Next To Sidewalk, with an emergency lane there) the
--- emergency lane, a line of the bike lane's own, then the bike lane at the road edge (by the barrier, where one stands in
--- the road). spans[side] = { out (the bike lane past the emergency lane), bike = { inner, outer }, shoulder = { inner,
--- outer }, line = the bike lane's own line's middle (past an emergency lane) }, unsigned (see shoulderSpan). Texture
--- markings need both sides alike, so they take the wider one.
-local function laneLayout(bw: number?): any
+-- start `median` from the centre, where its inner line runs. bw / mbw = width of the edge barriers / the median barrier
+-- in use (nil = none). On each side, outward from the edge line: the bike lane (if any), the emergency lane (if any, its
+-- width clear of the barrier), then the edge barrier at the road edge (with a little room when there's no emergency
+-- lane), unless a sidewalk carries it outside the road; or (Bike Lane Position: Next To Sidewalk, with an emergency lane
+-- there) the emergency lane, a line of the bike lane's own, then the bike lane at the road edge (by the barrier, where
+-- one stands in the road). spans[side] = { out (the bike lane past the emergency lane), bike = { inner, outer },
+-- shoulder = { inner, outer }, line = the bike lane's own line's middle (past an emergency lane) }, unsigned (see
+-- shoulderSpan). Texture markings need both sides alike, so they take the wider one.
+local function laneLayout(bw: number?, mbw: number?): any
 	local lw = S.LineWidth
 	local function bikeOn(side: number): boolean
 		return if side > 0 then S.RightBikeLane else S.LeftBikeLane
@@ -92,7 +92,7 @@ local function laneLayout(bw: number?): any
 	-- an island at least a stud wide, a turn lane's two lines each side clear, a barrier clear of the lines
 	local median = 0
 	local kind = if S.TwoWay then S.MedianType else "None"
-	local barrier = bw ~= nil and S.TwoWay and S.MedianBarrier and kind ~= "Turn Lane"
+	local barrier = mbw ~= nil and S.TwoWay and S.MedianBarrier and kind ~= "Turn Lane"
 	if kind ~= "None" or barrier then
 		local least = lw
 		if kind == "Raised" or kind == "Grass" then
@@ -101,7 +101,7 @@ local function laneLayout(bw: number?): any
 			least = 2.75 * lw
 		end
 		if barrier then
-			least = math.max(least, bw / 2 + lw / 2 + 0.25 + (if kind == "Raised" or kind == "Grass" then 0.25 else 0))
+			least = math.max(least, (mbw :: number) / 2 + lw / 2 + 0.25 + (if kind == "Raised" or kind == "Grass" then 0.25 else 0))
 		end
 		median = math.max(math.min(math.max(S.MedianWidth / 2, least), half - lw), 0)
 	end
@@ -125,10 +125,10 @@ end
 
 -- Lines as { offset, style, isCenterColor, edgeSide }, edgeSide = 1 / -1 for the right / left edge line; a bike lane's
 -- own line past an emergency lane (see laneLayout) has bike = its side and no edgeSide. Layouts are mirror-symmetric
--- across the lanes' centre. bw as for laneLayout.
-local function markingLines(bw: number?): (any, any)
+-- across the lanes' centre. bw, mbw as for laneLayout.
+local function markingLines(bw: number?, mbw: number?): (any, any)
 	local lw = S.LineWidth
-	local layout = laneLayout(bw)
+	local layout = laneLayout(bw, mbw)
 	local laneW, lanes, c = layout.laneW, layout.lanes, layout.center
 	local lines = {}
 	-- (a side with a bike lane beside it always has its edge line: the bike lane's, white)

@@ -34,12 +34,21 @@ local function junctionApproaches(j: any): { any }
 	local cross2, lineMeet, triangulate = Plan2.cross, Plan2.meet, Plan2.triangulate
 	local ahead = J.W / 2 / Tuning.MIN_JOIN_SIN + J.reach + 2
 	-- Whether road ctx bends by more than `limit` (radians) at one of its points between s0 and s1 (either way round, and
-	-- on round a loop).
-	local function sharpBetween(ctx: any, s0: number, s1: number, limit: number): boolean
+	-- on round a loop); or, with `out`, too sharply there for what widens out to that far from its centerline (turn lanes
+	-- added, see majorBays) to go on round it: the bend's mitre across it reaching further along than 0.45 of the piece
+	-- either side (see buildGenerated's flarePieces).
+	local function sharpBetween(ctx: any, s0: number, s1: number, limit: number, out: number?): boolean
 		local lo, hi = math.min(s0, s1), math.max(s0, s1)
 		local total, cum = ctx.hp.total, ctx.hp.cum
+		local segs = ctx.pd.segs
 		for v, phi in ctx.pd.turn do
-			if math.abs(phi) > limit then
+			local sharp = math.abs(phi) > limit
+			if not sharp and out and math.abs(phi) > 1e-4 then
+				local before, after = segs[if v > 1 then v - 1 else #segs], segs[v]
+				sharp = before ~= nil and after ~= nil
+					and out * math.tan(math.abs(phi) / 2) > 0.45 * math.min(before.len, after.len)
+			end
+			if sharp then
 				local s = cum[v]
 				if s then
 					for _, k in (if ctx.hp.closed then { -1, 0, 1 } else { 0 }) do
@@ -189,6 +198,17 @@ local function junctionApproaches(j: any): { any }
 			local x, dirJ, t, beta = c, ap.along * sgn, 0, 0
 			local back = 0
 			local wJ = if ap.jBay then ap.jBay[sgn] or 0 else 0
+			-- (the major's edge, as far along as this corner's curb return can reach: ap.edge reaches past a plain one's, see
+			-- layOut, but a slip lane's, far wider, can run on past that - round a curving major, the return then fitted to a
+			-- straight line on from its end instead)
+			local edge: any = ap.edge
+			if edge and #edge >= 2 then
+				local lo, hi = edge[1].s, edge[#edge].s
+				local far = ap.sJ + sgn * (half + 2 * wJ + Tuning.CURB_CAP * radius + 12)
+				if (far < lo or far > hi) and (not J.hp.closed or math.max(hi, far) - math.min(lo, far) < J.hp.total - 1) then
+					edge = Plan2.edge(J, ap.side, math.min(lo, far), math.max(hi, far)) or edge
+				end
+			end
 			-- (that edge, widened: round a curving major, where it runs)
 			local wEdge: { any }?, xBay: any = nil, nil
 			if wJ > 0.05 then
@@ -197,8 +217,8 @@ local function junctionApproaches(j: any): { any }
 					back = wJ / lean
 					x = c + dirM * back
 				end
-				if ap.edge and #ap.edge >= 2 then
-					wEdge = Plan2.edge({ hp = J.hp, pd = J.pd, W = J.W + 2 * wJ }, ap.side, ap.edge[1].s, ap.edge[#ap.edge].s)
+				if edge and #edge >= 2 then
+					wEdge = Plan2.edge({ hp = J.hp, pd = J.pd, W = J.W + 2 * wJ }, ap.side, edge[1].s, edge[#edge].s)
 					local hit = if wEdge then crossEdge(wEdge, c, dirM) else nil
 					local on = if hit then nearEdge(wEdge :: any, hit.p) else nil
 					if hit and on and (hit.p - c):Dot(dirM) > 0 then
@@ -209,17 +229,20 @@ local function junctionApproaches(j: any): { any }
 					end
 				end
 			end
+			local x0, dirJ0 = x, dirJ
 			for pass = 1, 4 do
 				beta = math.acos(math.clamp(dirM:Dot(dirJ), -1, 1))
 				t = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(radius / math.tan(beta / 2), Tuning.CURB_CAP * radius) else 0
-				local along = wEdge or (if back == 0 then ap.edge else nil)
+				local along = wEdge or (if back == 0 then edge else nil)
 				local near = if along and pass < 4 and t > 0.05 then nearEdge(along, x + dirJ * t) else nil
 				if not near then
 					break
 				end
 				local way = if near.d:Dot(dirJ) < 0 then -near.d else near.d
 				local hit = lineMeet(c, dirM, near.p, way)
-				if not hit or (hit - c).Magnitude > half + radius + back or (wEdge and (hit - c):Dot(dirM) <= 0) then
+				-- (a slip lane's wide return round a widened edge curving away: the line that edge runs along where the return
+				-- leaves it can meet the minor's edge short of where the widened edge does, xBay, even back in the major road)
+				if not hit or (hit - c).Magnitude > half + radius + back or (wEdge and not slip and (hit - c):Dot(dirM) <= 0) then
 					break
 				end
 				x, dirJ = hit, way
@@ -233,9 +256,14 @@ local function junctionApproaches(j: any): { any }
 				slip = slip,
 			}
 			if slip then
-				-- (where a plain curb return would leave each edge: the marks are laid out from there, see buildJoined)
-				local tPlain = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(plain / math.tan(beta / 2), Tuning.CURB_CAP * plain) else 0
-				corner.markM, corner.markJ = x + dirM * math.min(tPlain, t), x + dirJ * math.min(tPlain, t)
+				-- (where a plain curb return would leave each edge: the marks are laid out from there, see buildJoined; where
+				-- this one was fitted back past where the minor's edge meets the widened one, from there, as a plain one is)
+				local mx, mJ, mBeta = x, dirJ, beta
+				if xBay and back <= 0 then
+					mx, mJ, mBeta = x0, dirJ0, math.acos(math.clamp(dirM:Dot(dirJ0), -1, 1))
+				end
+				local tPlain = if mBeta > 1e-3 and mBeta < math.pi - 1e-3 then math.min(plain / math.tan(mBeta / 2), Tuning.CURB_CAP * plain) else 0
+				corner.markM, corner.markJ = mx + dirM * math.min(tPlain, t), mx + mJ * math.min(tPlain, t)
 				corner.turnW = turnW
 				-- (at a crossroads, the other side's corner on this leg, which the crosswalk across the major road there lies
 				-- past too, see legReach)
@@ -247,7 +275,7 @@ local function junctionApproaches(j: any): { any }
 				local o, arc = roundOff(x, dirM, dirJ, t, beta, segments)
 				-- (ending right on the major's edge, or the widened one: where that bends right by the return, the fit to it
 				-- can settle a little off it)
-				local onEdge = if wEdge then nearEdge(wEdge, corner.tJ) elseif ap.edge and back == 0 then nearEdge(ap.edge, corner.tJ) else nil
+				local onEdge = if wEdge then nearEdge(wEdge, corner.tJ) elseif edge and back == 0 then nearEdge(edge, corner.tJ) else nil
 				if onEdge and onEdge.dist < math.clamp(0.15 * t, 0.25, 1) then
 					corner.tJ = onEdge.p
 					arc[#arc] = onEdge.p
@@ -267,7 +295,7 @@ local function junctionApproaches(j: any): { any }
 				-- back along the minor's edge (by c, where its end starts)
 				local poly = {}
 				local meet = corner.meet
-				if back > 0 then
+				if back > 0 or xBay then
 					-- (from where the minor's edge meets the widened one, along that to where the return leaves it)
 					table.insert(poly, xBay or x)
 					local from = if wEdge and onEdge then nearEdge(wEdge, xBay or x) else nil
@@ -288,7 +316,7 @@ local function junctionApproaches(j: any): { any }
 				elseif meet and onEdge then
 					table.insert(poly, meet.p)
 					local between = {}
-					for _, q in ap.edge do
+					for _, q in edge do
 						if (q.s - meet.s) * (q.s - onEdge.s) < 0 then
 							table.insert(between, q)
 						end
@@ -642,7 +670,9 @@ local function junctionApproaches(j: any): { any }
 					while d < math.min(into + wanted, limit) - 1e-6 do
 						local nxt = math.min(d + 2, into + wanted, limit)
 						local q = roadPoint(J, mid - dir * nxt)
-						if math.abs(surfaceHeight(J, q) - h0) > 1e-4 or sharpBetween(J, mid - dir * d, mid - dir * nxt, sharpest) then
+						if math.abs(surfaceHeight(J, q) - h0) > 1e-4
+							or sharpBetween(J, mid - dir * d, mid - dir * nxt, sharpest, J.W / 2 + most)
+						then
 							break
 						end
 						d = nxt
@@ -888,14 +918,19 @@ local function junctionApproaches(j: any): { any }
 							fitCorners(ap)
 						end
 					end
-					-- (how far back from the junction, up to `most`, the road runs level without bending sharply)
-					local function followRun(most: number): number
+					-- (how far back from the junction, up to `most`, the road runs level without bending sharply: past `from`,
+					-- where the run straight in ends, nor too sharply for the bays to widen on round, see sharpBetween)
+					local function followRun(most: number, from: number?): number
 						local sharpest = math.rad(math.min(45, tonumber(m.rec.settings.MiterLimit) or DEFAULTS.MiterLimit))
+						local out = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
 						local d = 0
 						while d < most - 1e-6 do
 							local nxt = math.min(d + 2, most)
 							local q = roadPoint(m, cut - dirIn * nxt)
-							if math.abs(surfaceHeight(m, q) - ap.e.Y) > 1e-4 or sharpBetween(m, cut - dirIn * d, cut - dirIn * nxt, sharpest) then
+							if math.abs(surfaceHeight(m, q) - ap.e.Y) > 1e-4 or sharpBetween(m, cut - dirIn * d, cut - dirIn * nxt, sharpest)
+								or (from ~= nil and nxt > from
+									and sharpBetween(m, cut - dirIn * math.max(d, from), cut - dirIn * nxt, sharpest, out))
+							then
 								break
 							end
 							d = nxt
@@ -913,7 +948,7 @@ local function junctionApproaches(j: any): { any }
 						end
 						local h0 = ap.e.Y
 						if ap.bayFollow then
-							if followRun(reach) < reach - 1e-3 then
+							if followRun(reach, ap.room) < reach - 1e-3 then
 								return false
 							end
 						else
@@ -957,7 +992,7 @@ local function junctionApproaches(j: any): { any }
 						-- Where it bends before running that far straight: round its bends (see buildGenerated), straight in
 						-- just past the junction's marks, the bays back along the road itself where that's level and doesn't
 						-- bend sharply.
-						local round = followRun(math.min(wanted, limit))
+						local round = followRun(math.min(wanted, limit), fixed)
 						if round > run + 1 then
 							ap.bayFollow = true
 							layOut()

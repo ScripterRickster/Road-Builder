@@ -77,11 +77,12 @@
 	    level across a junction (they can't twist to meet a road climbing along its edge).
 
 	Barriers (Generated): a median barrier between two solid lines, and edge barriers on either side (the shoulder
-	widens to keep them off the edge lines). Concrete, Guardrail (rail + posts), or any part, MeshPart, union or
-	Model ("Use Selected As Custom Barrier"): it stands on its lowest point and runs along its longer side; parts
-	spanning its length stretch along each straight run (or tile), shorter parts and nested Models repeat (the same
-	attributes as a template's; what has RoadMode = Ignore takes no room). "Insert Example Barrier" puts a working one
-	in the Workspace, labelled the same way.
+	widens to keep them off the edge lines), each of its own type: Concrete, Guardrail (rails on posts, in their own
+	rail and post looks: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam, the rails as deep as Rail Height or by
+	style), or any part, MeshPart, union or Model ("Use Selected As Custom Barrier"): it stands on its lowest point
+	and runs along its longer side; parts spanning its length stretch along each straight run (or tile), shorter
+	parts and nested Models repeat (the same attributes as a template's; what has RoadMode = Ignore takes no room).
+	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way.
 
 	Emergency lanes (Generated): an empty lane on either side between the edge line and the road edge. "Same As
 	Road" only moves the edge line in (no parts); "Custom" lays one thin surface part per straight run over it, in

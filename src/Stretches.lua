@@ -196,26 +196,78 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		end
 		return out
 	end
-	local pts: { any } = { if st.start then st.start.e else eased(st.s0, (roadPoint(ctx, st.s0))) }
-	for _, p in twistJoints(st.start, st.s0, roomA, kA, -1) do
-		table.insert(pts, p)
-	end
 	-- (none just short of where a straight run starts: what runs along the road's inside there, a sidewalk say, would fold
 	-- back over the bend between them)
 	local clear = math.clamp(ctx.W / 4, 1e-3, 6)
+	local own: { any } = {}
 	for _, shift in (if ctx.hp.closed then { 0, total } else { 0 }) do
 		for v, p in ctx.pd.path do
 			local s = ctx.hp.cum[v] + shift
 			if s > lo + (if st.start then clear else 1e-3) and s < hi - (if st.finish then clear else 1e-3) then
-				table.insert(pts, eased(s, p))
+				table.insert(own, eased(s, p))
 			end
 		end
 	end
+	-- (past a straight run that turn lanes added at its junction go on from round the road's own bends, ap.bayFollow: none
+	-- so near it that the bays couldn't widen round the bend there, see buildGenerated's flarePieces - its mitre across
+	-- them reaching further along than 0.4 of the pieces either side - at the run's end `at` (before it, `from`) or at the
+	-- point the run then goes straight on to; how many of the road's own points that leaves out, on through `list` from
+	-- index k by step, or all of them where the road's own free end, `beyond`, is the first point it can go on to)
+	local function bayClear(ap: any?, from: any, at: any, list: { any }, k: number, step: number, beyond: any?): number
+		if not (ap and ap.bay and ap.bayFollow) then
+			return 0
+		end
+		local out = ctx.W / 2 + math.max(ap.bay[1] or 0, ap.bay[-1] or 0)
+		local function gentle(a: any, b: any, c: any?): boolean
+			if not c then
+				return true
+			end
+			local u, v = Vector3.new(b.X - a.X, 0, b.Z - a.Z), Vector3.new(c.X - b.X, 0, c.Z - b.Z)
+			if u.Magnitude < 1e-3 or v.Magnitude < 1e-3 then
+				return true
+			end
+			local phi = math.acos(math.clamp(u.Unit:Dot(v.Unit), -1, 1))
+			return out * math.tan(phi / 2) <= 0.4 * math.min(u.Magnitude, v.Magnitude)
+		end
+		if Vector3.new(at.X - from.X, 0, at.Z - from.Z).Magnitude < 1e-3 then
+			return 0
+		end
+		local skip = 0
+		while list[k] or beyond do
+			local p = list[k] or beyond
+			if gentle(from, at, p) and (p == beyond or gentle(at, p, list[k + step] or beyond)) then
+				return skip
+			end
+			-- (no further than the bays could reach: else as it was, the bays shortened to the run, see junctionApproaches)
+			if p == beyond or Vector3.new(p.X - at.X, 0, p.Z - at.Z).Magnitude > (ap.bayNeed or 0) + out then
+				return 0
+			end
+			skip += 1
+			k += step
+		end
+		return 0
+	end
+	local pts: { any } = { if st.start then st.start.e else eased(st.s0, (roadPoint(ctx, st.s0))) }
+	for _, p in twistJoints(st.start, st.s0, roomA, kA, -1) do
+		table.insert(pts, p)
+	end
 	local toFinish = twistJoints(st.finish, st.s1, roomB, kB, 1)
+	local finishAt = if st.finish then st.finish.e else eased(st.s1, (roadPoint(ctx, st.s1)))
+	-- (the road's own free end past the other end of the stretch, where it has one: not one joined to another's)
+	local freeStart = if not st.start and not ctx.hp.closed and not joined.start and st.s0 <= 1e-6 then pts[1] else nil
+	local freeFinish = if not st.finish and not ctx.hp.closed and not joined.finish and st.s1 >= ctx.hp.total - 1e-6
+		then finishAt
+		else nil
+	local first = 1 + bayClear(st.start, pts[#pts - 1], pts[#pts], own, 1, 1, if #toFinish == 0 then freeFinish else nil)
+	local last = #own - bayClear(st.finish, if #toFinish > 1 then toFinish[#toFinish - 1] else finishAt, toFinish[#toFinish] or finishAt,
+		own, #own, -1, if #pts == 1 then freeStart else nil)
+	for v = first, last do
+		table.insert(pts, own[v])
+	end
 	for j = #toFinish, 1, -1 do
 		table.insert(pts, toFinish[j])
 	end
-	table.insert(pts, if st.finish then st.finish.e else eased(st.s1, (roadPoint(ctx, st.s1))))
+	table.insert(pts, finishAt)
 	-- (a straight run's start where it doesn't twist goes where the road runs straight on through it anyway)
 	local function straightThrough(i: number): boolean
 		local a, p, b = pts[i - 1], pts[i], pts[i + 1]
