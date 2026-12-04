@@ -36,6 +36,7 @@ local STYLES = Config.STYLES
 local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
 local TEMPLATE_TAGS = Config.TEMPLATE_TAGS
 local BARRIER_TYPES = Config.BARRIER_TYPES
+local GUARDRAIL_STYLES = Config.GUARDRAIL_STYLES
 local BARRIER_FITS = Config.BARRIER_FITS
 local BARRIER_MATERIALS = Config.BARRIER_MATERIALS
 local SHOULDER_LOOKS = Config.SHOULDER_LOOKS
@@ -2427,33 +2428,31 @@ local function buildPanel()
 	toggleField("Median Barrier (two-way)", "MedianBarrier")
 	toggleField("Left Edge Barrier", "LeftBarrier")
 	toggleField("Right Edge Barrier", "RightBarrier")
-	local STOCK_LOOKS = {
-		Concrete = { "Concrete", { 190, 190, 185 } },
-		Guardrail = { "Metal", { 150, 152, 158 } },
-	}
-	choiceField("Barrier Type", "BarrierType", BARRIER_TYPES, function()
-		-- switching between the stock barriers swaps their stock look, but never a look you picked yourself
-		for _, look in STOCK_LOOKS do
-			local mine = STOCK_LOOKS[S.BarrierType]
-			if mine and S.BarrierMaterial == look[1] and table.concat(S.BarrierColor, ",") == table.concat(look[2], ",") then
-				S.BarrierMaterial, S.BarrierColor = mine[1], table.clone(mine[2])
-				save()
-				refreshField.BarrierMaterial()
-				refreshField.BarrierColor()
-				break
-			end
-		end
-	end)
+	choiceField("Median Barrier Type", "MedianBarrierType", BARRIER_TYPES)
+	choiceField("Edge Barrier Type", "BarrierType", BARRIER_TYPES)
 	numberField("Barrier Height", "BarrierHeight", 0.2, 100)
 	numberField("Barrier Width (concrete)", "BarrierWidth", 0.1, 50)
-	materialField("Barrier Material", "BarrierMaterial", BARRIER_MATERIALS)
-	colorField("Barrier Color", "BarrierColor")
+	materialField("Barrier Material (concrete)", "BarrierMaterial", BARRIER_MATERIALS)
+	colorField("Barrier Color (concrete)", "BarrierColor")
+	choiceField("Guardrail Style", "GuardrailStyle", GUARDRAIL_STYLES)
+	numberField("Rail Height (0 = auto)", "RailHeight", 0, 100)
+	materialField("Rail Material", "RailMaterial", BARRIER_MATERIALS)
+	colorField("Rail Color", "RailColor")
+	materialField("Post Material", "PostMaterial", BARRIER_MATERIALS)
+	colorField("Post Color", "PostColor")
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
 	templateButton("Barrier", "Custom Barrier", function(inst)
 		return inst:IsA("BasePart") or inst:IsA("Model")
 	end, function()
-		S.BarrierType = "Custom"
+		-- (the barriers in use take it: the edges' (or, with none of them on but a median barrier, just the median's)
+		if S.MedianBarrier and S.TwoWay then
+			S.MedianBarrierType = "Custom"
+		end
+		if S.LeftBarrier or S.RightBarrier or not (S.MedianBarrier and S.TwoWay) then
+			S.BarrierType = "Custom"
+		end
 		save()
+		refreshField.MedianBarrierType()
 		refreshField.BarrierType()
 	end)
 	button("Insert Example Barrier", function()
@@ -2465,8 +2464,13 @@ local function buildPanel()
 	note(
 		"Barriers are stretched along each straight run of the road: one part per bend (guardrail posts add one each). "
 			.. "Edge barriers stand at the road edge, and the shoulder widens to keep them off the edge lines. A median "
-			.. "barrier sits between two solid lines (Center Color) at least Median Width apart (see Median). Custom: "
-			.. "select any part, "
+			.. "barrier sits between two solid lines (Center Color) at least Median Width apart (see Median). Median "
+			.. "Barrier Type and Edge Barrier Type set each kind: Concrete, a wall Barrier Height tall in the concrete "
+			.. "width, material and color; Guardrail, rails facing the road on posts every Guardrail Post Spacing, the top "
+			.. "rail's top Barrier Height up, in the Rail and Post Material and Color. Guardrail Style: W-Beam, one rail; "
+			.. "Thrie-Beam, a deeper one; Double Rail, two, one under the other; Cable, three cables on slim posts; Box "
+			.. "Beam, a square tube. Rail Height sets how deep each rail is (a cable barrier's spread, top to bottom); 0 "
+			.. "picks one to suit the Barrier Height. Custom: select any part, "
 			.. "MeshPart, union or Model and press 'Use Selected As Custom Barrier'. It stands on its lowest point and runs "
 			.. "along its longer side; parts spanning its whole length stretch along the road (or repeat at their own "
 			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "

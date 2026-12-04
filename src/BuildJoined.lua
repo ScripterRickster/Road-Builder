@@ -58,7 +58,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local total, closed = ctx.hp.total, ctx.hp.closed
 	local cwDepth, stopDepth = S.CrosswalkWidth, S.StopLineGap + S.StopLineWidth
 	-- (the lanes across the road, as buildGenerated lays them out)
-	local endLayout = laneLayout(src.barrier and src.barrier.width)
+	local endLayout = laneLayout(src.barrier and src.barrier.width, src.medianBarrier and src.medianBarrier.width)
 	-- (the ranges restyling a bike lane's line on `side` with its paint: beside the edge line, that line's (lineRanges)
 	-- and the paint's (bikeRanges); past an emergency lane its own line goes with its paint, see buildGenerated)
 	local function bikeFields(side: number): { string }
@@ -1050,7 +1050,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- between lanes going the same way)
 	local crossing: { any } = {}
 	local throughLines: { number } = {}
-	for _, line in (if guides and S.GuideLines == "Turns And Straight" then markingLines(src.barrier and src.barrier.width) else {}) do
+	for _, line in (if guides and S.GuideLines == "Turns And Straight" then markingLines(src.barrier and src.barrier.width,
+		src.medianBarrier and src.medianBarrier.width) else {}) do
 		if not line[3] and not line[4] and not line.bike then
 			table.insert(throughLines, line[1])
 		end
@@ -1481,7 +1482,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local centerBy, laneBy = bayShifts(widen, dir, ap.bayLanes)
 						local bay: any = {
 							w = widen, hold = { [1] = 0, [-1] = 0 }, lens = { [1] = 0, [-1] = 0 }, lo = a, hi = b, endS = endS,
-							centerBy = centerBy, laneBy = laneBy,
+							centerBy = centerBy, laneBy = laneBy, least = { [1] = 0, [-1] = 0 },
 							pocket = {
 								[1] = Plan2.bikePocket(ap.bayLanes, widen, 1, dir, endLayout.laneW),
 								[-1] = Plan2.bikePocket(ap.bayLanes, widen, -1, dir, endLayout.laneW),
@@ -1519,6 +1520,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									end
 								end
 								bay.hold[side], bay.lens[side] = h, (ap.bayRatio or math.max(S.MergeTaper, 2)) * w
+								-- (at full width at least that far, however the road bends: see buildGenerated's flares)
+								bay.least[side] = least
 								-- (a bike pocket: traffic for the turn lane weaves across the bike lane where the bay widens, its
 								-- lines and paint in short dashes there; the line past it the bay's one parting the turn lanes
 								-- off, which starts at its group's start; or with a Mixing Zone, the bike lane merging into the
@@ -1697,7 +1700,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local centerBy, laneBy = bayShifts(mb.w, dir, mb.lanes)
 							local bay: any = {
 								w = mb.w, hold = { [1] = 0, [-1] = 0 }, lens = { [1] = 0, [-1] = 0 }, cuts = {},
-								lo = a, hi = b, endS = endS, centerBy = centerBy, laneBy = laneBy,
+								lo = a, hi = b, endS = endS, centerBy = centerBy, laneBy = laneBy, least = { [1] = 0, [-1] = 0 },
 								pocket = {
 									[1] = Plan2.bikePocket(mb.lanes, mb.w, 1, dir, endLayout.laneW),
 									[-1] = Plan2.bikePocket(mb.lanes, mb.w, -1, dir, endLayout.laneW),
@@ -1711,15 +1714,17 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								if w > 0.05 then
 									local least = math.abs(endS - edge) + zone + 1
 									local h, l = least + mb.length, mb.ratio * w
-									-- (on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there)
+									-- (on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there,
+									-- however short the stretch: see buildGenerated's flares)
 									if slipFrom and s2 == dir then
-										h = math.max(h, dir * (endS - slipFrom) + 1)
+										least = math.max(least, dir * (endS - slipFrom) + 1)
+										h = math.max(h, least)
 									end
 									if h + l > room then
 										l = math.max(room - h, w)
 										h = math.max(room - l, least)
 									end
-									bay.hold[s2], bay.lens[s2] = h, l
+									bay.hold[s2], bay.lens[s2], bay.least[s2] = h, l, least
 									-- (a bike pocket: its lines and paint in short dashes where traffic weaves across to the bay; or with
 									-- a Mixing Zone, the bike lane merging into the turn lane, the line parting them left out)
 									local mixing = s2 == dir and leg.turn[dir] ~= nil and leg.turn[dir].bike == "Mixing Zone"

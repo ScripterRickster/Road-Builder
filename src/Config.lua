@@ -68,6 +68,9 @@ local TEMPLATE_TAGS = {
 	Barrier = "RoadBuilder_Barrier",
 }
 local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
+-- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
+-- cables, or a square tube
+local GUARDRAIL_STYLES = { "W-Beam", "Thrie-Beam", "Double Rail", "Cable", "Box Beam" }
 local BARRIER_FITS = { "Stretch", "Tile" }
 local BARRIER_MATERIALS = {
 	"Concrete", "Metal", "DiamondPlate", "CorrodedMetal", "Brick", "Granite", "Slate", "Wood", "WoodPlanks",
@@ -139,11 +142,22 @@ local DEFAULTS = {
 	MedianBarrier = false,
 	LeftBarrier = false,
 	RightBarrier = false,
+	-- the edge barriers' type (Concrete, Guardrail or Custom), and the median barrier's
 	BarrierType = "Concrete",
+	MedianBarrierType = "Concrete",
 	BarrierHeight = 2.8,
+	-- a concrete barrier's width and look
 	BarrierWidth = 1.5,
 	BarrierMaterial = "Concrete",
 	BarrierColor = { 190, 190, 185 },
+	-- a guardrail: its style (see GUARDRAIL_STYLES), how deep each rail is (0: by style, from the Barrier Height, the
+	-- top rail's top), the look of its rails and of its posts, a post every Post Spacing studs (0: none)
+	GuardrailStyle = "W-Beam",
+	RailHeight = 0,
+	RailMaterial = "Metal",
+	RailColor = { 150, 152, 158 },
+	PostMaterial = "Metal",
+	PostColor = { 150, 152, 158 },
 	PostSpacing = 10,
 	MedianWidth = 6,
 	-- a two-way road's median: "None" (just the center line), "Painted" (two lines Median Width apart), "Raised" /
@@ -319,6 +333,16 @@ do
 		if saved.TuningVersion == nil and saved.SmoothStep == 0.02 then
 			S.SmoothStep = DEFAULTS.SmoothStep
 		end
+		-- (saved before the median barrier had a type of its own: the one the edges have; and before a guardrail had a look
+		-- of its own, its rails and posts in the Barrier Material and Color, then a concrete barrier's stock look)
+		if saved.MedianBarrierType == nil and table.find(BARRIER_TYPES, S.BarrierType) then
+			S.MedianBarrierType = S.BarrierType
+		end
+		if saved.RailMaterial == nil and S.BarrierType == "Guardrail" then
+			S.RailMaterial, S.PostMaterial = S.BarrierMaterial, S.BarrierMaterial
+			S.RailColor, S.PostColor = table.clone(S.BarrierColor), table.clone(S.BarrierColor)
+			S.BarrierMaterial, S.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
+		end
 	end
 end
 
@@ -374,6 +398,7 @@ return {
 	TEMPLATES_FOLDER = TEMPLATES_FOLDER,
 	TEMPLATE_TAGS = TEMPLATE_TAGS,
 	BARRIER_TYPES = BARRIER_TYPES,
+	GUARDRAIL_STYLES = GUARDRAIL_STYLES,
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,

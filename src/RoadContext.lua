@@ -24,7 +24,8 @@ local Ring = RingPaving.Ring
 local currentTemplate = Templates.currentTemplate
 local barrierTemplate = PieceTemplates.barrierTemplate
 local sidewalkTemplate = PieceTemplates.sidewalkTemplate
-local barriersOn = PieceTemplates.barriersOn
+local edgeBarriersOn = PieceTemplates.edgeBarriersOn
+local medianBarrierOn = PieceTemplates.medianBarrierOn
 local TemplateRoad = TemplateRoads.TemplateRoad
 local withSettings = RoadData.withSettings
 local Tuning = Config.Tuning
@@ -113,8 +114,10 @@ local function roadContext(rec: any): any
 		local pd = computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
 		-- how its pieces are laid (triangulated bends, heights), for following its surface
 		roadSurface(pd, halfW)
-		local bt = if barriersOn() then barrierTemplate() else nil
-		local lines, layout = markingLines(bt and bt.width)
+		-- (its edge barriers' template, and as its lanes are laid out the median barrier's width too)
+		local bt = if edgeBarriersOn() then barrierTemplate() else nil
+		local mbw = if medianBarrierOn() then barrierTemplate(true).width else nil
+		local lines, layout = markingLines(bt and bt.width, mbw)
 		local shoulderSurface = S.ShoulderLook == "Custom"
 		-- (its center lines, as offsets from the middle of its lanes)
 		local centers = {}

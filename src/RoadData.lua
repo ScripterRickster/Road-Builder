@@ -81,6 +81,19 @@ local function readRoad(model)
 	if kept.TwoWay == false and kept.OneWayLeftEdge == nil then
 		kept.OneWayLeftEdge = "Line Color"
 	end
+	-- (built before the median barrier had a type of its own and a guardrail a look of its own: as built, the median's
+	-- the edges' type, and the rails and posts in the Barrier Material and Color; a guardrail's then a concrete barrier's
+	-- stock look, as on the panel, see Config)
+	if kept.MedianBarrierType == nil then
+		kept.MedianBarrierType = kept.BarrierType or DEFAULTS.BarrierType
+	end
+	if kept.RailMaterial == nil then
+		local material, color = kept.BarrierMaterial or DEFAULTS.BarrierMaterial, kept.BarrierColor or DEFAULTS.BarrierColor
+		kept.RailMaterial, kept.RailColor, kept.PostMaterial, kept.PostColor = material, color, material, color
+		if kept.BarrierType == "Guardrail" and kept.MedianBarrierType == "Guardrail" then
+			kept.BarrierMaterial, kept.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
+		end
+	end
 	-- (where each way into a junction with turn lanes lay, see Plan2.junctionSlots: moved with it)
 	local turns: any = if type(data.turns) == "table" then data.turns else nil
 	if turns and moved ~= CFrame.identity then

@@ -17,16 +17,15 @@ local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local laneLayout = Lanes.laneLayout
 local markingLines = Lanes.markingLines
-local barrierTemplate = PieceTemplates.barrierTemplate
-local barriersOn = PieceTemplates.barriersOn
+local barrierWidths = PieceTemplates.barrierWidths
 
 local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
 
 -- What a marking texture shows across the road (see bakeMarkingImage): bands { lo, hi (lateral offsets, + right), color,
--- dashed }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw as for laneLayout.
-function Materials.markingContent(bw: number?): { any }
+-- dashed }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw, mbw as for laneLayout.
+function Materials.markingContent(bw: number?, mbw: number?): { any }
 	local lw = S.LineWidth
-	local lines: any, layout: any = markingLines(bw)
+	local lines: any, layout: any = markingLines(bw, mbw)
 	local out: { any } = {}
 	if S.BikeLanesInTexture and S.BikeLanePaint then
 		for _, side in { 1, -1 } do
@@ -48,11 +47,11 @@ function Materials.markingContent(bw: number?): { any }
 	return out
 end
 
--- bw = width of the barriers in use (they can move the lines; see laneLayout). symbols: the key of the bike symbols'
--- image instead (Bike Lanes In Texture, see bakeMarkingImage).
-local function markingTextureKey(bw: number?, symbols: boolean?): string
+-- bw, mbw = width of the edge and median barriers in use (they can move the lines; see laneLayout). symbols: the key of
+-- the bike symbols' image instead (Bike Lanes In Texture, see bakeMarkingImage).
+local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): string
 	if symbols then
-		local layout: any = laneLayout(if barriersOn() then bw else nil)
+		local layout: any = laneLayout(bw, mbw)
 		local parts = { "bike symbols", S.Width, math.max(S.BikeSymbolSpacing, 10), tostring(S.TwoWay), table.concat(S.MarkingColor, ",") }
 		for _, side in { 1, -1 } do
 			local b = layout.spans[side].bike
@@ -71,13 +70,13 @@ local function markingTextureKey(bw: number?, symbols: boolean?): string
 	if not S.TwoWay and S.OneWayLeftEdge == "Center Color" then
 		key ..= "|left edge in center color"
 	end
-	if (bw and barriersOn()) or S.LeftShoulder or S.RightShoulder or S.LeftBikeLane or S.RightBikeLane then
-		local layout: any = laneLayout(if barriersOn() then bw else nil)
+	if bw or mbw or S.LeftShoulder or S.RightShoulder or S.LeftBikeLane or S.RightBikeLane then
+		local layout: any = laneLayout(bw, mbw)
 		key ..= string.format("|%.4f|%.4f", layout.innerR :: number, layout.median :: number)
 	end
 	if S.LeftBikeLane or S.RightBikeLane then
 		key ..= string.format("|bike %s %s", tostring(S.LeftBikeLane), tostring(S.RightBikeLane))
-		local content = Materials.markingContent(if barriersOn() then bw else nil)
+		local content = Materials.markingContent(bw, mbw)
 		if S.BikeLanePosition ~= DEFAULTS.BikeLanePosition or S.BikeLanesInTexture then
 			-- (where its lines and paint lie: past an emergency lane, or painted in)
 			local bands = {}
@@ -90,7 +89,7 @@ local function markingTextureKey(bw: number?, symbols: boolean?): string
 	-- (not the same mirrored: drawn as the face shows it, since this was put right; see bakeMarkingImage)
 	local function seen(mirror: boolean): string
 		local list = {}
-		for _, c in Materials.markingContent(if barriersOn() then bw else nil) do
+		for _, c in Materials.markingContent(bw, mbw) do
 			local lo, hi = if mirror then -c.hi else c.lo, if mirror then -c.lo else c.hi
 			table.insert(list, string.format("%.3f %.3f %s %s", lo, hi, c.color:ToHex(), tostring(c.dashed)))
 		end
@@ -103,9 +102,9 @@ local function markingTextureKey(bw: number?, symbols: boolean?): string
 	return key
 end
 
-local function cachedMarkingTexture(bw: number?, symbols: boolean?)
+local function cachedMarkingTexture(bw: number?, mbw: number?, symbols: boolean?)
 	local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-	return if type(cache) == "table" then cache[markingTextureKey(bw, symbols)] else nil
+	return if type(cache) == "table" then cache[markingTextureKey(bw, mbw, symbols)] else nil
 end
 
 -- One tile = full road width x one dash period: across from the road's right edge to its left, as a Front-face Texture
@@ -113,10 +112,10 @@ end
 -- the dashes centred in it (so either way along suits). symbols: instead the bike symbols' image (Bike Lanes In
 -- Texture): one tile = full road width x Symbol Every studs, a bicycle in each bike lane in the middle of it, upright to
 -- its traffic (see buildGenerated's bikeSymbols: white strokes and wheel rings, the paint showing through the rest).
-local function bakeMarkingImage(bw: number?, symbols: boolean?): any
+local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): any
 	local W: number = S.Width
 	local period: number = S.DashLength + S.GapLength
-	local content: { any } = if symbols then {} else Materials.markingContent(bw)
+	local content: { any } = if symbols then {} else Materials.markingContent(bw, mbw)
 	local dashed = false
 	for _, c in content do
 		dashed = dashed or c.dashed
@@ -138,7 +137,7 @@ local function bakeMarkingImage(bw: number?, symbols: boolean?): any
 		img:DrawRectangle(Vector2.new(x0, y0), Vector2.new(x1 - x0, y1 - y0), c.color, 0, Enum.ImageCombineType.Overwrite)
 	end
 	if symbols then
-		local layout: any = laneLayout(bw)
+		local layout: any = laneLayout(bw, mbw)
 		local tile = math.max(S.BikeSymbolSpacing, 10)
 		local white = toColor(S.MarkingColor)
 		-- (as bikeSymbols draws them, in units: wheels' middles at x = -1 and 1, y up the bicycle; strokes 0.2 wide)
@@ -205,9 +204,9 @@ end
 -- Bakes and uploads the marking texture for the settings (and, with bike symbols painted in, theirs too), keeping each
 -- by its settings' key. Returns their asset URIs.
 local function uploadMarkingTexture(): (string, string?)
-	local bw = if barriersOn() then barrierTemplate().width else nil
+	local bw, mbw = barrierWidths()
 	local function upload(symbols: boolean?): string
-		local img = bakeMarkingImage(bw, symbols)
+		local img = bakeMarkingImage(bw, mbw, symbols)
 		local ok, result, idOrError = pcall(function()
 			return AssetService:CreateAssetAsync(img, Enum.AssetType.Image, {
 				Name = if symbols then "RoadBuilder Bike Symbols" else "RoadBuilder Markings",
@@ -222,7 +221,7 @@ local function uploadMarkingTexture(): (string, string?)
 		local uri = "rbxassetid://" .. tostring(idOrError)
 		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
 		cache = if type(cache) == "table" then cache else {}
-		cache[markingTextureKey(bw, symbols)] = uri
+		cache[markingTextureKey(bw, mbw, symbols)] = uri
 		plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
 		return uri
 	end

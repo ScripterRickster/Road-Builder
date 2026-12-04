@@ -150,10 +150,17 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				last.tB += nxt.len
 				own += nxt.len
 			else
-				-- (each piece cut back to the bend's bisector across what widens: no more than 0.45 of it at either end)
+				-- (each piece cut back to the bend's bisector across what widens: no more than 0.45 of it at either end; but a
+				-- bay's first piece before a junction the road runs through is only what lies past that road's edge, the bay's
+				-- end there at a slant fl.lead studs along it, see widenAlong: only its far end cut back, a hair clear of the
+				-- slant, and not at all where the bend lies within it)
 				local tau = math.tan(math.abs(phi) / 2)
 				local reach = (halfW + wide) * tau / math.max(nxt.flat or 1, 0.2)
-				if nxt.tri or nxt.faces or roundAt[v] or math.abs(phi) > math.rad(45) or reach > 0.45 * math.min(own, nxt.len) then
+				local tight = reach > 0.45 * math.min(own, nxt.len)
+				if tight and #list == 1 and fl.lead then
+					tight = reach > 0.45 * nxt.len or (own > fl.lead and reach > own - fl.lead - 0.05)
+				end
+				if nxt.tri or nxt.faces or roundAt[v] or math.abs(phi) > math.rad(45) or tight then
 					break
 				end
 				last.joint = { tau = tau, sign = phi }
@@ -259,13 +266,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 	-- A flare's full width and its taper (hold, len) made to end right on a bend they'd end just short of or past (its
 	-- bisector crossing near where they do, see widenAlong: the bit of taper between would turn in at a slant several
-	-- times its own), for what widens by up to w.
-	local function settleFlare(pieces: { any }, w: number, hold: number, len: number): (number, number)
+	-- times its own), for what widens by up to w; its full width never ending short of `keep`.
+	local function settleFlare(pieces: { any }, w: number, hold: number, len: number, keep: number?): (number, number)
 		for _, pc in pieces do
 			local jt = pc.joint
 			if jt then
 				local reach = 3 * (halfW + w) * jt.tau / math.max(pc.sg.flat or 1, 0.2) + 0.5
-				if hold > 1e-6 and math.abs(hold - pc.tB) < reach then
+				if hold > 1e-6 and math.abs(hold - pc.tB) < reach and pc.tB >= (keep or 0) - 1e-6 then
 					hold = pc.tB
 				end
 				if math.abs(hold + len - pc.tB) < reach and pc.tB > hold + 1e-3 then
@@ -338,7 +345,17 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local sg = segs[i]
 		if sg and not (sg.tri or sg.faces) then
 			local key = "mid" .. k
-			flares[key] = { bay = mb.bay, sg = sg, i = i, at = sg.a + sg.d * (mb.s - from), into = sg.d * mb.toward, toward = mb.toward }
+			-- (how far along from s its end's slant reaches, on the sides it widens: see flarePieces)
+			local lead = 0
+			for side, c in mb.bay.cuts do
+				if mb.bay.w[side] > 0.05 then
+					lead = math.max(lead, c[1], c[2])
+				end
+			end
+			flares[key] = {
+				bay = mb.bay, sg = sg, i = i, at = sg.a + sg.d * (mb.s - from), into = sg.d * mb.toward, toward = mb.toward,
+				lead = lead,
+			}
 			table.insert(flareKeys, key)
 		end
 	end
@@ -359,11 +376,14 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local w = fl.bay.w[side]
 				if w > 0.05 then
 					local hold, len = fl.bay.hold[side], fl.bay.lens[side]
+					-- (never short of where the junction lays it out at full width, bay.least: past its marks, and where a slip
+					-- lane's curb return leaves it, its curb meeting it there; the taper squeezed into what's left instead)
+					local keep = math.min(if fl.bay.least then fl.bay.least[side] or 0 else 0, hold, far)
 					if hold + len > far then
 						len = math.max(far - hold, math.min(w, far))
-						hold = math.min(hold, far - len)
+						hold = math.max(math.min(hold, far - len), keep)
 					end
-					hold, len = settleFlare(pieces, w, hold, len)
+					hold, len = settleFlare(pieces, w, hold, len, keep)
 					fl.bay.hold[side], fl.bay.lens[side] = hold, math.max(math.min(len, far - hold), 0)
 				end
 			end
@@ -664,8 +684,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		return dip, heads
 	end
-	local bt = src.barrier
-	local lines, layout = markingLines(bt and bt.width)
+	-- (the edge barriers' template and the median barrier's, each of its own type)
+	local bt, mbt = src.barrier, src.medianBarrier
+	local lines, layout = markingLines(bt and bt.width, mbt and mbt.width)
 	-- this road's center lines (not a one-way road's left edge line in that color), as offsets from the middle of its lanes
 	local ownCenters: { number } = {}
 	for _, line in lines do
@@ -1403,13 +1424,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end)
 	end
 
-	if bt and not opts.noBarriers then
-		local function barrier(off: number, mirror: boolean, side: number?, raise: number?)
+	if (bt or mbt) and not opts.noBarriers then
+		local function barrier(tpl: any, off: number, mirror: boolean, side: number?, raise: number?)
 			local gaps: any = if side then opts.barrierGaps and opts.barrierGaps[side] else opts.medianGaps
 			-- (an edge barrier moves out with the edge, cut along the joint where the other road's stands there too)
 			local onWalk = side ~= nil and walk ~= nil and sidewalkOn(side)
-			stats.barrier += along(off, bt.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
-				return emitBarrier(model, bt, poly, lift, isClosed, mirror, endJoins(gaps, from, to, atStart, atFinish))
+			stats.barrier += along(off, tpl.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+				return emitBarrier(model, tpl, poly, lift, isClosed, mirror, endJoins(gaps, from, to, atStart, atFinish))
 			end, raise, nil, function(fl: any): (number, boolean)
 				if fl.bay then
 					return if side then side * fl.bay.w[side] else fl.bay.centerBy, false
@@ -1426,15 +1447,15 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		-- the outer side of an edge barrier lines up with the road edge, or stands on the sidewalk's outer edge (and
 		-- emitBarrier sets it bt.inset in from there, so its side doesn't lie in the side of what it stands on)
 		for _, side in { 1, -1 } do
-			if if side > 0 then S.RightBarrier else S.LeftBarrier then
+			if bt and (if side > 0 then S.RightBarrier else S.LeftBarrier) then
 				local onWalk = walk ~= nil and sidewalkOn(side)
 				local edge = if onWalk then halfW + S.SidewalkWidth else halfW
-				barrier(side * (edge - bt.hi), side < 0, side, if onWalk then S.CurbHeight else 0)
+				barrier(bt, side * (edge - bt.hi), side < 0, side, if onWalk then S.CurbHeight else 0)
 			end
 		end
-		if S.MedianBarrier and S.TwoWay and S.MedianType ~= "Turn Lane" then
+		if mbt and S.MedianType ~= "Turn Lane" then
 			-- (centred: its line set out by the inset emitBarrier takes it back in by; on a raised median, on its island)
-			barrier(layout.center - (bt.lo + bt.hi) / 2 + (bt.inset or 0), false, nil, if src.median then S.CurbHeight else nil)
+			barrier(mbt, layout.center - (mbt.lo + mbt.hi) / 2 + (mbt.inset or 0), false, nil, if src.median then S.CurbHeight else nil)
 		end
 	end
 

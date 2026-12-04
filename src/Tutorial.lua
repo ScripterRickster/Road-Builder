@@ -773,12 +773,14 @@ function PanelParts.tutorial(ui: any): any
 			title = "Barriers",
 			tab = "Barriers",
 			generated = true,
-			text = "Median Barrier, Left Edge Barrier and Right Edge Barrier (outlined) add barriers along the road. Barrier "
-				.. "Type: Concrete, Guardrail (a post every Guardrail Post Spacing) or Custom; the fields under it set their "
-				.. "size and look. At an intersection an edge barrier follows the corner round where both roads have one.",
+			text = "Median Barrier, Left Edge Barrier and Right Edge Barrier (outlined) add barriers along the road. Median "
+				.. "Barrier Type and Edge Barrier Type: Concrete, Guardrail (rails on a post every Guardrail Post Spacing, in "
+				.. "the Guardrail Style: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam) or Custom, each its own; the "
+				.. "fields under them set their size and look. At an intersection an edge barrier follows the corner round "
+				.. "where both roads have one.",
 			targets = function()
-				return T.rows("Barriers",
-					{ "Median Barrier (two-way)", "Left Edge Barrier", "Right Edge Barrier", "Barrier Type" })
+				return T.rows("Barriers", { "Median Barrier (two-way)", "Left Edge Barrier", "Right Edge Barrier",
+					"Median Barrier Type", "Edge Barrier Type" })
 			end,
 		},
 		{

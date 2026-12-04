@@ -19,8 +19,7 @@ local Materials = CustomMaterials.Materials
 local computePath = Path.computePath
 local laneLayout = Lanes.laneLayout
 local roadSurface = RoadSurface.roadSurface
-local barrierTemplate = PieceTemplates.barrierTemplate
-local barriersOn = PieceTemplates.barriersOn
+local barrierWidths = PieceTemplates.barrierWidths
 local TemplateRoad = TemplateRoads.TemplateRoad
 local withSettings = RoadData.withSettings
 local pathHelper = RoadContext.pathHelper
@@ -138,8 +137,7 @@ local Connect: any = (function(): any
 	-- one-way road can carry on from either half of an end (or into it): from there to the edge on that side.
 	local function halves(rec: any): (number, number)
 		return withSettings(rec.settings, function(): (number, number)
-			local bt = if barriersOn() then barrierTemplate() else nil
-			return laneLayout(bt and bt.width).center, S.Width
+			return laneLayout(barrierWidths()).center, S.Width
 		end)
 	end
 	-- (half `side` (1 = right, -1 = left) of a road whose lanes' middle is c, W wide: its middle, studs right of the

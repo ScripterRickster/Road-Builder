@@ -22,7 +22,8 @@ local platformPart = PieceTemplates.platformPart
 local platformOverlap = PieceTemplates.platformOverlap
 local platformTemplate = PieceTemplates.platformTemplate
 local platformEdgeTemplate = PieceTemplates.platformEdgeTemplate
-local barriersOn = PieceTemplates.barriersOn
+local edgeBarriersOn = PieceTemplates.edgeBarriersOn
+local medianBarrierOn = PieceTemplates.medianBarrierOn
 local cachedMarkingTexture = MarkingTexture.cachedMarkingTexture
 local Tuning = Config.Tuning
 
@@ -134,7 +135,10 @@ local function prepareSources(): any
 	if textured and S.RoadMesh then
 		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Unions / MeshParts tab).", 0)
 	end
-	local barrier: any = if barriersOn() then barrierTemplate() else nil
+	-- (the edge barriers' and the median barrier's, each of its own type)
+	local barrier: any = if edgeBarriersOn() then barrierTemplate() else nil
+	local medianBarrier: any = if medianBarrierOn() then barrierTemplate(true) else nil
+	local bw, mbw = barrier and barrier.width, medianBarrier and medianBarrier.width
 	local markMat, markVariant = Materials.forKey("MarkingMaterial")
 	local markTemplate: any = getTemplate("Marking")
 	local roadMat, roadVariant = Materials.forKey("RoadMaterial")
@@ -143,7 +147,7 @@ local function prepareSources(): any
 	if textured then
 		local uri: string? = if S.MarkingTextureId ~= ""
 			then assetUri(S.MarkingTextureId)
-			else cachedMarkingTexture(barrier and barrier.width)
+			else cachedMarkingTexture(bw, mbw)
 		if not uri then
 			error("No marking texture for these settings yet: press 'Create Marking Texture' or paste a texture ID.", 0)
 		end
@@ -161,7 +165,7 @@ local function prepareSources(): any
 		road.faceUp, road.period = true, S.DashLength + S.GapLength
 		-- (bike lanes painted in too: their symbols a texture of their own, one tile Symbol Every studs long, over it)
 		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
-			local symbolsUri: string? = cachedMarkingTexture(barrier and barrier.width, true)
+			local symbolsUri: string? = cachedMarkingTexture(bw, mbw, true)
 			if not symbolsUri then
 				error("No bike symbol texture for these settings yet: press 'Create Marking Texture' (Markings tab).", 0)
 			end
@@ -187,7 +191,7 @@ local function prepareSources(): any
 	-- tops cross further from the joint than they overlap).
 	local median: any = nil
 	if S.TwoWay and (S.MedianType == "Raised" or S.MedianType == "Grass") then
-		local half = laneLayout(barrier and barrier.width).median - S.LineWidth / 2 - 0.25
+		local half = laneLayout(bw, mbw).median - S.LineWidth / 2 - 0.25
 		if half >= 0.25 then
 			local h = S.CurbHeight
 			local depth = h + math.min(Tuning.BARRIER_SINK, math.max(S.Thickness - Tuning.LEVEL_STEP, 0.01))
@@ -229,6 +233,7 @@ local function prepareSources(): any
 		textured = textured,
 		corner = partBase(road.base.Color, road.base.Material, false, Enum.PartType.Cylinder, road.base.MaterialVariant),
 		barrier = barrier,
+		medianBarrier = medianBarrier,
 		sidewalk = if S.LeftSidewalk or S.RightSidewalk then sidewalkTemplate() else nil,
 		median = median,
 		-- (functions: emitPlatform works out the platform's span across the road)
