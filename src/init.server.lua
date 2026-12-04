@@ -1,9 +1,8 @@
 --[[
 	Road Builder - Roblox Studio plugin
 
-	Install: run build.ps1 -Install (it builds RoadBuilder.rbxmx from src/ and copies it into Studio's Plugins folder),
-	then restart Studio. The code is split into ModuleScripts (this script's children: see README.md for what each
-	holds); build.ps1 (or Rojo, default.project.json) puts them back together as one plugin model.
+	Install: get it from the Creator Store (the link is in README.md). The code is split into ModuleScripts (this
+	script's children: see README.md for what each holds).
 
 	Use:
 	  * Select waypoint parts in order (Ctrl+Click), or a single Model/Folder whose parts are numbered,

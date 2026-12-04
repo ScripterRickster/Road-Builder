@@ -1,4 +1,8 @@
+# Local only, never pushed: the build, the tests, and the tools and scripts that build and test the plugin
 /build/
-/tools/bin/
-/tests/output/
 /legacy/
+/tests/
+/tools/
+/build.ps1
+/test.ps1
+/default.project.json
