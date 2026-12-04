@@ -1,0 +1,160 @@
+--[[
+	RoadData: Stored roads: every road keeps its waypoints and settings in attributes (readRoad, writeRoad, storedRoads);
+	withSettings builds with a road's own settings.
+]]
+
+local Config = require(script.Parent.Config)
+
+local ROADS_FOLDER = Config.ROADS_FOLDER
+local DEFAULTS = Config.DEFAULTS
+local S = Config.S
+local applyTuning = Config.applyTuning
+
+--------------------------------------------------------------------------------
+-- Stored roads and highway ramps
+--------------------------------------------------------------------------------
+
+local HttpService = game:GetService("HttpService")
+local ID_ATTR, DATA_ATTR = "RoadBuilderId", "RoadBuilderData"
+
+-- Runs fn with the settings replaced by values (defaults for anything missing or mistyped), then restores the
+-- panel's settings. Returns fn's results.
+local function withSettings(values: any, fn: any): ...any
+	local saved = table.clone(S)
+	table.clear(S)
+	for k, v in DEFAULTS do
+		local given = values[k]
+		S[k] = if given ~= nil and type(given) == type(v) then given else v
+	end
+	applyTuning()
+	local results = table.pack(pcall(fn))
+	table.clear(S)
+	for k, v in saved do
+		S[k] = v
+	end
+	applyTuning()
+	if not results[1] then
+		error(results[2], 0)
+	end
+	return table.unpack(results, 2, results.n)
+end
+
+local function settingsSnapshot()
+	local t = {}
+	for k in DEFAULTS do
+		t[k] = S[k]
+	end
+	return t
+end
+
+-- Every built road keeps its waypoints and settings (a ramp: its lanes and the ids of the roads it joins) in
+-- attributes, so ramps can find and follow the road they join, and anything can be rebuilt exactly. The model's
+-- pivot is kept too, so a road that was moved or rotated since is read where it now is.
+local function readRoad(model)
+	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
+	if type(id) ~= "string" or type(raw) ~= "string" then
+		return nil
+	end
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+	if not ok or type(data) ~= "table" or type(data.points) ~= "table" then
+		return nil
+	end
+	local moved = CFrame.identity
+	if type(data.pivot) == "table" and #data.pivot == 12 then
+		local okPivot, built = pcall(CFrame.new, table.unpack(data.pivot))
+		if okPivot then
+			moved = model:GetPivot() * built:Inverse()
+		end
+	end
+	local points = {}
+	for _, p in data.points do
+		if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
+			table.insert(points, moved * Vector3.new(p[1], p[2], p[3]))
+		end
+	end
+	local kept = if type(data.settings) == "table" then data.settings else {}
+	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show)
+	if kept.TuningVersion == nil and kept.SmoothStep == 0.02 then
+		kept.SmoothStep = DEFAULTS.SmoothStep
+	end
+	-- (a one-way road built before its left edge line could take the Center Color: in the Line Color, as built)
+	if kept.TwoWay == false and kept.OneWayLeftEdge == nil then
+		kept.OneWayLeftEdge = "Line Color"
+	end
+	-- (where each way into a junction with turn lanes lay, see Plan2.junctionSlots: moved with it)
+	local turns: any = if type(data.turns) == "table" then data.turns else nil
+	if turns and moved ~= CFrame.identity then
+		for key, t in turns do
+			if type(t) == "table" and type(t.at) == "table" and type(t.way) == "table" then
+				local at = moved * Vector3.new(tonumber(t.at[1]) or 0, tonumber(t.at[2]) or 0, tonumber(t.at[3]) or 0)
+				local way = moved:VectorToWorldSpace(Vector3.new(tonumber(t.way[1]) or 0, 0, tonumber(t.way[2]) or 0))
+				local copy = table.clone(t)
+				copy.at, copy.way = { at.X, at.Y, at.Z }, { way.X, way.Z }
+				turns[key] = copy
+			end
+		end
+	end
+	return {
+		id = id,
+		model = model,
+		points = points,
+		settings = kept,
+		ramp = if type(data.ramp) == "table" then data.ramp else nil,
+		joins = if type(data.joins) == "table" then data.joins else nil,
+		links = if type(data.links) == "table" then data.links else nil,
+		turns = turns,
+		roundabout = if data.roundabout == true then true else nil,
+	}
+end
+
+local function writeRoad(model, rec)
+	local points = table.create(#rec.points)
+	for i, p in rec.points do
+		points[i] = { p.X, p.Y, p.Z }
+	end
+	-- an explicit pivot (at the first waypoint), so it only ever changes when the road is moved
+	model.WorldPivot = CFrame.new(rec.points[1] or Vector3.zero)
+	model:SetAttribute(ID_ATTR, rec.id)
+	model:SetAttribute(DATA_ATTR, HttpService:JSONEncode({
+		v = 1,
+		points = points,
+		pivot = { model:GetPivot():GetComponents() },
+		settings = rec.settings,
+		ramp = rec.ramp,
+		joins = rec.joins,
+		links = rec.links,
+		turns = rec.turns,
+		roundabout = rec.roundabout,
+	}))
+end
+
+-- Every road built into the Roads folder that kept its data, by id (a duplicated road gets an id of its own).
+local function storedRoads()
+	local recs = {}
+	local folder = workspace:FindFirstChild(ROADS_FOLDER)
+	if folder then
+		for _, m in folder:GetDescendants() do
+			if m:IsA("Model") then
+				local rec = readRoad(m)
+				if rec then
+					if recs[rec.id] then
+						rec.id = HttpService:GenerateGUID(false)
+					end
+					recs[rec.id] = rec
+				end
+			end
+		end
+	end
+	return recs
+end
+
+return {
+	HttpService = HttpService,
+	ID_ATTR = ID_ATTR,
+	DATA_ATTR = DATA_ATTR,
+	withSettings = withSettings,
+	settingsSnapshot = settingsSnapshot,
+	readRoad = readRoad,
+	writeRoad = writeRoad,
+	storedRoads = storedRoads,
+}

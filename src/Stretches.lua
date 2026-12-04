@@ -1,0 +1,277 @@
+--[[
+	Stretches: Intersections: the stretches of road between junctions, curb lines and a junction's pavement.
+]]
+
+local CurveFit = require(script.Parent.CurveFit)
+local Emit = require(script.Parent.Emit)
+local Platform = require(script.Parent.Platform)
+local RoadContext = require(script.Parent.RoadContext)
+
+local smoothBend = CurveFit.smoothBend
+local fitOptions = CurveFit.fitOptions
+local emitTriangle = Emit.emitTriangle
+local lowerTriangle = Platform.lowerTriangle
+local roadPoint = RoadContext.roadPoint
+local surfaceHeight = RoadContext.surfaceHeight
+
+-- The stretches of road ctx between the junctions where it is the minor road (approaches cuts, see roadJoins):
+-- { s0, s1 (distances along it, past its ends where a T carries it on), start / finish = the approach at that end }.
+local function roadStretches(ctx: any, cuts: { any }): { any }
+	local total = ctx.hp.total
+	local events = table.clone(cuts)
+	table.sort(events, function(x, y)
+		return x.cut < y.cut
+	end)
+	local out: { any } = {}
+	if not ctx.hp.closed then
+		local open: any = { s0 = 0 }
+		for _, ap in events do
+			if ap.dirIn > 0 then
+				if open then
+					open.s1, open.finish = ap.cut, ap
+					table.insert(out, open)
+					open = nil
+				end
+			else
+				open = { s0 = ap.cut, start = ap }
+			end
+		end
+		if open then
+			open.s1 = total
+			table.insert(out, open)
+		end
+		return out
+	end
+	-- round a loop: from each way out of a junction to the next way into one
+	local n = #events
+	for i, ap in events do
+		if ap.dirIn < 0 then
+			for k = 1, n do
+				local nxt = events[(i - 1 + k) % n + 1]
+				if nxt.dirIn > 0 then
+					table.insert(out, { s0 = ap.cut, s1 = nxt.cut + (if nxt.cut <= ap.cut then total else 0), start = ap, finish = nxt })
+					break
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- The centerline of stretch st of road ctx: the road's own vertices between its ends, none within the straight run
+-- each junction end needs (as far back as its corners reach, and its marks past them: see junctionApproaches), its
+-- heights eased to meet the major road at each such end. Where the major road falls across a junction end (it climbs
+-- along there), the minor road twists into that over a few short pieces before the straight run (each within the Max
+-- Bend) and lies on the major's surface along the run itself, so its edge meets the curb returns flush. Returns the
+-- points and the twisting joints ({ at = point, ap = approach, share = how much of the major's fall its cross-section
+-- takes }), or nil if it's too short. rigid: a template road's (its pieces can't twist: none are added for it).
+local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any })
+	local function room(ap: any?): number
+		if not ap then
+			return 0
+		end
+		local t = 0
+		for _, c in ap.corners do
+			t = math.max(t, c.t + (c.back or 0))
+		end
+		local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
+		return ap.room or math.max(ctx.W / 2 * cot + t + 2, 4)
+	end
+	-- (the least a run must have: to the corner furthest back, or its curb return's length)
+	local function least(ap: any?): number
+		if not ap then
+			return 0
+		elseif ap.least then
+			return ap.least
+		end
+		local t = 0
+		for _, c in ap.corners do
+			t = math.max(t, c.t + (c.back or 0))
+		end
+		local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
+		return math.max(ctx.W / 2 * cot + 1, t + 2, 4)
+	end
+	-- How a junction end twists: -1 not at all (the major lies level across it); 0 into the straight run's start over
+	-- the stretch before it, which takes the whole fall within the Max Bend; else over that many pieces twice the
+	-- road's width long, each within it (a piece twisting by a share c of the fall over length L folds by about
+	-- c * sqrt(1 + (W / L)^2)).
+	local function twists(ap: any?): number
+		if not ap or rigid then
+			return -1
+		end
+		local _, sg = roadPoint(ctx, ap.cut)
+		local m = if ap.along:Dot(sg.r) < 0 then -ap.along else ap.along
+		local reach = ctx.W / 2 / math.max(m:Dot(sg.r), 0.25)
+		local l, r = ap.e - m * reach, ap.e + m * reach
+		local slope = math.abs(surfaceHeight(ap.major, l) - surfaceHeight(ap.major, r)) / math.max((r - l).Magnitude, 1e-6)
+		if slope < 2e-4 then
+			return -1
+		end
+		local limit = fitOptions(ctx.W / 2) or smoothBend()
+		if math.atan(slope) <= limit then
+			return 0
+		end
+		return math.clamp(math.ceil(math.atan(slope * math.sqrt(1.25)) / limit - 1e-6), 1, 6)
+	end
+	local roomA, roomB = room(st.start), room(st.finish)
+	local kA, kB = twists(st.start), twists(st.finish)
+	local piece = 2 * ctx.W
+	local spare = st.s1 - st.s0 - roomA - roomB
+	if spare < 0 then
+		-- (junctions close together: the runs cut back toward the least they must have)
+		local needA, needB = math.min(least(st.start), roomA), math.min(least(st.finish), roomB)
+		local length = st.s1 - st.s0
+		if length < needA + needB then
+			-- (a stub out to the road's own end, shorter than its junction end would have: one straight piece, its curb
+			-- returns made to fit it, see junctionApproaches)
+			local ap = if st.start and not st.finish then st.start elseif st.finish and not st.start then st.finish else nil
+			if ap and not ctx.hp.closed and length > 0.5 then
+				local far = roadPoint(ctx, if st.start then st.s1 else st.s0)
+				return if st.start then { ap.e, far } else { far, ap.e }, {}
+			end
+			return nil, {}
+		end
+		local f = (length - needA - needB) / math.max(roomA - needA + roomB - needB, 1e-6)
+		roomA, roomB = needA + f * (roomA - needA), needB + f * (roomB - needB)
+		spare = 0
+	end
+	-- shorter twisting pieces where the stretch is short
+	local count = math.max(kA, 0) + math.max(kB, 0)
+	if count * piece > 0.8 * spare then
+		piece = 0.8 * spare / count
+		if piece < 2 then
+			kA, kB = math.min(kA, 0), math.min(kB, 0)
+		end
+	end
+	local lo, hi = st.s0 + roomA + math.max(kA, 0) * piece, st.s1 - roomB - math.max(kB, 0) * piece
+	local total = ctx.hp.total
+	local span = math.max(30, 4 * ctx.W)
+	-- (an end of the road joined to another's stays as the road laid out whole has it, the other road having been matched
+	-- to that: eased off before its last few pieces, where there's room)
+	local joined = if ctx.hp.closed then {} else ctx.pd.joined or {}
+	local cum, nv = ctx.hp.cum, #ctx.pd.path
+	local keepStart = if joined.start then cum[math.min(4, nv)] else 0
+	local keepFinish = if joined.finish then total - cum[math.max(nv - 3, 1)] else 0
+	local function eased(s: number, p: any): any
+		local y = p.Y
+		for _, info in { { st.start, st.s0, 1, roomA }, { st.finish, st.s1, -1, roomB } } do
+			local ap, sEnd, dir, rm = info[1], info[2], info[3], info[4]
+			if ap then
+				local reach = span
+				if dir > 0 and joined.finish and not st.finish then
+					local room = (st.s1 or total) - sEnd
+					reach = math.min(reach, if room - keepFinish > 2 then room - keepFinish else room)
+				elseif dir < 0 and joined.start and not st.start then
+					local room = sEnd - st.s0
+					reach = math.min(reach, if room - keepStart > 2 then room - keepStart else room)
+				end
+				-- (from where its straight run, lying on the major's surface, ends: as far off the road's own heights as that
+				-- leaves it there, easing back to them by reach; a road climbing away from the junction comes down to the run
+				-- before it, not all at once after it)
+				local q = roadPoint(ctx, sEnd + dir * rm)
+				local len = math.max(reach - rm, 1)
+				local d = math.max(math.abs(s - sEnd) - rm, 0)
+				if d < len then
+					y += (surfaceHeight(ap.major, q) - q.Y) * 0.5 * (1 + math.cos(math.pi * d / len))
+				end
+			end
+		end
+		return Vector3.new(p.X, y, p.Z)
+	end
+	local twisting: { any } = {}
+	-- the straight run's start (lying on the major's surface) and the twist's joints back from it, from the junction
+	-- out
+	local function twistJoints(ap: any, sEnd: number, rm: number, k: number, dir: number): { any }
+		local out = {}
+		if not ap then
+			return out
+		end
+		for j = 0, math.max(k, 0) do
+			local s = sEnd - dir * (rm + j * piece)
+			local p = eased(s, (roadPoint(ctx, s)))
+			table.insert(out, p)
+			if j > 0 and j < k then
+				table.insert(twisting, { at = p, ap = ap, share = 1 - j / k })
+			end
+		end
+		return out
+	end
+	local pts: { any } = { if st.start then st.start.e else eased(st.s0, (roadPoint(ctx, st.s0))) }
+	for _, p in twistJoints(st.start, st.s0, roomA, kA, -1) do
+		table.insert(pts, p)
+	end
+	-- (none just short of where a straight run starts: what runs along the road's inside there, a sidewalk say, would fold
+	-- back over the bend between them)
+	local clear = math.clamp(ctx.W / 4, 1e-3, 6)
+	for _, shift in (if ctx.hp.closed then { 0, total } else { 0 }) do
+		for v, p in ctx.pd.path do
+			local s = ctx.hp.cum[v] + shift
+			if s > lo + (if st.start then clear else 1e-3) and s < hi - (if st.finish then clear else 1e-3) then
+				table.insert(pts, eased(s, p))
+			end
+		end
+	end
+	local toFinish = twistJoints(st.finish, st.s1, roomB, kB, 1)
+	for j = #toFinish, 1, -1 do
+		table.insert(pts, toFinish[j])
+	end
+	table.insert(pts, if st.finish then st.finish.e else eased(st.s1, (roadPoint(ctx, st.s1))))
+	-- (a straight run's start where it doesn't twist goes where the road runs straight on through it anyway)
+	local function straightThrough(i: number): boolean
+		local a, p, b = pts[i - 1], pts[i], pts[i + 1]
+		local ab = b - a
+		local t = math.clamp((p - a):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
+		return (a + ab * t - p).Magnitude < 0.02
+	end
+	if st.finish and kB < 0 and #pts >= 3 and straightThrough(#pts - 1) then
+		table.remove(pts, (#pts - 1))
+	end
+	if st.start and kA < 0 and #pts >= 3 and straightThrough(2) then
+		table.remove(pts, 2)
+	end
+	return pts, twisting
+end
+
+-- The curb return at corner c of approach ap: plan points round it from the minor road's edge to the major's, at the
+-- major road's surface carried out past its edge (as the minor's last piece lies too); nil for a square corner.
+local function curbLine(ap: any, c: any): { any }?
+	if not c.arc then
+		return nil
+	end
+	local pts = {}
+	for _, q in c.arc do
+		table.insert(pts, Vector3.new(q.X, surfaceHeight(ap.major, q), q.Z))
+	end
+	return pts
+end
+
+-- Whether a sidewalk runs round corner c of approach ap: either road has one on that side (for a corner between two
+-- roads stopping side by side, c.between: see roadJoins, the other of those).
+local function cornerWalk(ap: any, c: any): boolean
+	return ap.minor.sidewalk[c.mSide * ap.dirIn] or (if c.between then c.between.walk else ap.major.sidewalk[ap.side])
+end
+
+-- Plan triangles tris (see junctionApproaches) laid on the major road's surface at approach ap (carried out past its
+-- edge): as wedges `thickness` deep, or (lower) their copies a road's thickness down, `depth` deep. Returns the part count.
+local function emitJunctionFill(parent: any, base: any, ap: any, tris: { any }, thickness: number, name: string, lower: boolean?, depth: number?): number
+	local J, made = ap.major, 0
+	local function lift(q: any): any
+		return Vector3.new(q.X, surfaceHeight(J, q), q.Z)
+	end
+	for _, t in tris do
+		local a, b, c = lift(t[1]), lift(t[2]), lift(t[3])
+		if lower then
+			a, b, c = lowerTriangle({ a, b, c }, thickness)
+		end
+		made += emitTriangle(parent, base, a, b, c, depth or thickness, name)
+	end
+	return made
+end
+
+return {
+	roadStretches = roadStretches,
+	stretchPath = stretchPath,
+	curbLine = curbLine,
+	cornerWalk = cornerWalk,
+	emitJunctionFill = emitJunctionFill,
+}

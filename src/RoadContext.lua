@@ -1,0 +1,336 @@
+--[[
+	RoadContext: A built road's context (roadContext): its path, edges and surface, for ramps and intersections to find and
+	follow it; and a template road's (TemplateRoad.context).
+]]
+
+local Config = require(script.Parent.Config)
+local OffsetPath = require(script.Parent.OffsetPath)
+local Path = require(script.Parent.Path)
+local Lanes = require(script.Parent.Lanes)
+local RoadSurface = require(script.Parent.RoadSurface)
+local RingPaving = require(script.Parent.RingPaving)
+local Templates = require(script.Parent.Templates)
+local PieceTemplates = require(script.Parent.PieceTemplates)
+local TemplateRoads = require(script.Parent.TemplateRoads)
+local RoadData = require(script.Parent.RoadData)
+
+local DEFAULTS = Config.DEFAULTS
+local S = Config.S
+local pieceHeight = OffsetPath.pieceHeight
+local computePath = Path.computePath
+local markingLines = Lanes.markingLines
+local roadSurface = RoadSurface.roadSurface
+local Ring = RingPaving.Ring
+local currentTemplate = Templates.currentTemplate
+local barrierTemplate = PieceTemplates.barrierTemplate
+local sidewalkTemplate = PieceTemplates.sidewalkTemplate
+local barriersOn = PieceTemplates.barriersOn
+local TemplateRoad = TemplateRoads.TemplateRoad
+local withSettings = RoadData.withSettings
+local Tuning = Config.Tuning
+
+-- and how far into it (s wraps around a loop, else clamps); point(s) = that point, segment, index and distance;
+-- project(q) = nearest centerline point to q in plan: { s, lateral (+ = right of the road), seg, foot }.
+local function pathHelper(pd: any): any
+	local segs, closed = pd.segs, pd.closed
+	local count = #segs
+	local cum: { number } = table.create(count + 1, 0)
+	for i, sg in segs do
+		cum[i + 1] = cum[i] + sg.len
+	end
+	local total = cum[count + 1]
+	local function at(s)
+		s = if closed then s % total else math.clamp(s, 0, total)
+		local lo, hi = 1, count
+		while lo < hi do
+			local mid = (lo + hi + 1) // 2
+			if cum[mid] <= s then
+				lo = mid
+			else
+				hi = mid - 1
+			end
+		end
+		return lo, math.min(s - cum[lo], segs[lo].len)
+	end
+	local function point(s)
+		local i, t = at(s)
+		local sg = segs[i]
+		return sg.a + sg.d * t, sg, i, t
+	end
+	local function project(q)
+		local best = { s = 0, lateral = 0, dist = math.huge }
+		for i, sg in segs do
+			local fx, fz = sg.d.X, sg.d.Z
+			local fl2 = fx * fx + fz * fz
+			if fl2 > 1e-12 then
+				local t = math.clamp(((q.X - sg.a.X) * fx + (q.Z - sg.a.Z) * fz) / fl2, 0, sg.len)
+				local foot = sg.a + sg.d * t
+				local dx, dz = q.X - foot.X, q.Z - foot.Z
+				local dist = math.sqrt(dx * dx + dz * dz)
+				if dist < best.dist then
+					best = { s = cum[i] + t, lateral = dx * sg.r.X + dz * sg.r.Z, dist = dist, seg = i, foot = foot }
+				end
+			end
+		end
+		return best
+	end
+	return { pd = pd, segs = segs, closed = closed, cum = cum, total = total, at = at, point = point, project = project }
+end
+
+-- Calls fn(i, t0, t1, s0) for each piece of the centerline between distances lo <= hi: segment i from t0 to t1
+-- along it, s0 = distance of its start in the range's terms (on a loop the range may run past either end).
+local function eachSegment(hp: any, lo: number, hi: number, fn: any)
+	local count: number, total: number, cum: { number } = #hp.segs, hp.total, hp.cum
+	local j: number
+	if hp.closed then
+		local laps = math.floor(lo / total)
+		j = hp.at(lo - laps * total) + laps * count
+	else
+		j = hp.at(lo)
+	end
+	while hp.closed or j <= count do
+		local w = (j - 1) % count
+		local s0 = cum[w + 1] + total * ((j - 1 - w) // count)
+		if s0 >= hi then
+			break
+		end
+		local len = hp.segs[w + 1].len
+		local t0, t1 = math.max(lo - s0, 0), math.min(hi - s0, len)
+		if t1 - t0 > 1e-6 then
+			fn(w + 1, t0, t1, s0)
+		end
+		j += 1
+	end
+end
+
+-- A road a ramp can join: its path and lane layout from its stored settings (nil unless Generated with part markings).
+local function roadContext(rec: any): any
+	return withSettings(rec.settings, function()
+		if S.Style ~= "Generated" or S.MarkingStyle ~= "Parts" or #rec.points < 2 then
+			return nil
+		end
+		local halfW = S.Width / 2
+		local pd = computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+		-- how its pieces are laid (triangulated bends, heights), for following its surface
+		roadSurface(pd, halfW)
+		local bt = if barriersOn() then barrierTemplate() else nil
+		local lines, layout = markingLines(bt and bt.width)
+		local shoulderSurface = S.ShoulderLook == "Custom"
+		-- (its center lines, as offsets from the middle of its lanes)
+		local centers = {}
+		for _, line in lines do
+			if line[3] and not line[4] then
+				table.insert(centers, line[1] - layout.center)
+			end
+		end
+		table.sort(centers)
+		return {
+			rec = rec,
+			pd = pd,
+			hp = pathHelper(pd),
+			layout = layout,
+			centers = centers,
+			perDir = S.LanesPerDirection,
+			twoWay = S.TwoWay,
+			W = S.Width,
+			T = S.Thickness,
+			lw = S.LineWidth,
+			edgeLines = S.EdgeLines,
+			heightOffset = S.HeightOffset,
+			bt = bt,
+			barrier = { [1] = S.RightBarrier and bt ~= nil, [-1] = S.LeftBarrier and bt ~= nil },
+			shoulder = { [1] = S.RightShoulder, [-1] = S.LeftShoulder },
+			-- bike lanes (see shoulderSpan): which sides, and how wide
+			bike = { [1] = S.RightBikeLane, [-1] = S.LeftBikeLane },
+			bikeW = math.max(S.BikeLaneWidth, 0.5),
+			-- (past an emergency lane on that side, at the road's edge: see laneLayout)
+			bikeOut = { [1] = layout.spans[1].out, [-1] = layout.spans[-1].out },
+			-- sidewalks (outside the road's edge, where a ramp's pavement goes: they open for it)
+			sidewalk = { [1] = S.RightSidewalk, [-1] = S.LeftSidewalk },
+			sidewalkW = S.SidewalkWidth,
+			platform = S.Platform,
+			-- intersections with other roads (see roadJunctions)
+			join = S.AutoIntersections,
+			reach = S.JoinDistance,
+			corner = { radius = math.max(S.CornerRadius, 0.5), segments = math.clamp(math.round(S.CornerSegments), 1, 12) },
+			-- emergency lanes with their own surface (parts that ramps have to open)
+			shoulderParts = { [1] = S.RightShoulder and shoulderSurface, [-1] = S.LeftShoulder and shoulderSurface },
+			-- a roundabout's ring: { center (at its surface), radius (its outer edge's reach), inner (its inner edge's,
+			-- square to its pieces) }, see Ring
+			roundabout = if rec.roundabout
+				then (function(): any
+					local shape = Ring.shape(rec)
+					local rc, n = shape.rc, math.max(shape.sides, 3)
+					return {
+						center = shape.center + Vector3.new(0, S.HeightOffset, 0), radius = rc + halfW / math.cos(math.pi / n),
+						inner = rc * math.cos(math.pi / n) - halfW,
+					}
+				end)()
+				else nil,
+		}
+	end)
+end
+
+-- Template road rec's context where it meets other roads, as roadContext's for a Generated road (its settings in
+-- force): pd its centerline raised to its deck's top (pieces at the heights the template lays them: raise), buildPd as
+-- the template is swept along it, W its deck's width, template its profile (see TemplateRoad.profile), tpl the template,
+-- sidewalk[side] whether it has a verge that side (laid round a corner, verge[side]); no lanes, lines or barriers of a
+-- Generated road's. Nil unless it is a template road whose template has a deck (or can be found).
+function TemplateRoad.context(rec: any): any
+	return withSettings(rec.settings, function(): any
+		if S.Style ~= "Model Template" or #rec.points < 2 then
+			return nil
+		end
+		local ok, tpl = pcall(TemplateRoad.analyze)
+		local prof = ok and tpl.profile
+		if not prof then
+			return nil
+		end
+		local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth)
+		if not okPath then
+			return nil
+		end
+		local level = TemplateRoad.levels(pd)
+		local lift = Vector3.new(0, prof.top, 0)
+		local path, segs = table.create(#pd.path), table.create(#pd.segs)
+		for i, p in pd.path do
+			path[i] = p + lift
+		end
+		for i, sg in pd.segs do
+			local c = table.clone(sg)
+			c.a, c.b, c.raise = sg.a + lift, sg.b + lift, level[i] * Tuning.LEVEL_STEP
+			segs[i] = c
+		end
+		local surface = { path = path, closed = pd.closed, segs = segs, turn = pd.turn }
+		local halfW, no = prof.halfW, { [1] = false, [-1] = false }
+		return {
+			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
+			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
+			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
+			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, bikeOut = no, platform = false,
+			sidewalk = { [1] = prof.verge[1] ~= nil, [-1] = prof.verge[-1] ~= nil },
+			sidewalkW = math.max(prof.vergeW[1], prof.vergeW[-1]), verge = prof.verge,
+			join = S.AutoIntersections, reach = S.JoinDistance,
+			-- (round enough that its verges swept round a corner never fold: see emitCorner)
+			corner = {
+				radius = math.max(S.CornerRadius, 0.5, if prof.verge[1] then prof.vergeW[1] + 2 else 0,
+					if prof.verge[-1] then prof.vergeW[-1] + 2 else 0),
+				segments = math.clamp(math.round(S.CornerSegments), 1, 12),
+			},
+		}
+	end)
+end
+
+-- The sidewalk laid round a junction's corner from road ctx's side `side`: its Sidewalk settings', or a template road's
+-- verge that side (see TemplateRoad.profile); walkWidth: how wide that is.
+function TemplateRoad.walk(ctx: any, side: number): any
+	if ctx.verge then
+		return ctx.verge[side] or ctx.verge[-side]
+	end
+	return withSettings(ctx.rec.settings, sidewalkTemplate)
+end
+function TemplateRoad.walkWidth(ctx: any, side: number): number
+	if ctx.verge then
+		local bt = ctx.verge[side] or ctx.verge[-side]
+		return if bt then bt.hi else 0
+	end
+	return tonumber(ctx.rec.settings.SidewalkWidth) or 0
+end
+
+-- The curb return's radius at a junction's corner where road m stops at road J (on J's side `side`), m's side
+-- walkSide there: m's Corner Radius, or more, round enough not to fold a template road's verge swept round it (m's own,
+-- or J's where m has no sidewalk there: see emitCorner).
+function TemplateRoad.cornerRadius(m: any, J: any, walkSide: number, side: number): number
+	local bt = if m.sidewalk[walkSide] then m.verge and m.verge[walkSide] elseif J.sidewalk[side] then J.verge and J.verge[side] else nil
+	return if bt then math.max(m.corner.radius, bt.hi + 2) else m.corner.radius
+end
+
+-- How far a road with stored settings `set` reaches either side of its centerline, roughly, for telling which roads
+-- come near one another: half its Width (a template road: as far as its template's parts reach).
+function TemplateRoad.reach(set: any): number
+	local half = (tonumber(set.Width) or DEFAULTS.Width) / 2
+	if set.Style ~= "Model Template" then
+		return half
+	end
+	local ok, tpl = pcall(withSettings, set, TemplateRoad.analyze)
+	return if ok and tpl then math.max(tpl.halfWidth, 1) else half
+end
+
+-- Settings set (as stored with a road), with the custom template in force named in them (TemplateName) where they're a
+-- template road's built with it: roads built with custom templates of other names never carry one another on (see
+-- Connect.sameLook). A copy where that's added.
+function TemplateRoad.named(set: any): any
+	if set.Style ~= "Model Template" or set.Template ~= "Custom" then
+		return set
+	end
+	local ok, model = pcall(withSettings, set, currentTemplate)
+	local copy = table.clone(set)
+	copy.TemplateName = if ok and model then model.Name else nil
+	return copy
+end
+
+-- Road piece sg's own surface (without its raise) at its edge on `side` (1 = right, -1 = left), t studs along it and
+-- square to it: on its plane, or for a piece laid as triangles, along its edge from corner to corner.
+local function edgePoint(sg, t, side, halfW)
+	local base = sg.a + sg.d * t
+	local p = base + sg.r * (side * halfW)
+	if not sg.quad then
+		return p
+	end
+	local c0, c1 = sg.quad[if side > 0 then 2 else 1], sg.quad[if side > 0 then 3 else 4]
+	local f = Vector3.new(sg.d.X, 0, sg.d.Z).Unit
+	local x0 = Vector3.new(c0.X - sg.a.X, 0, c0.Z - sg.a.Z):Dot(f)
+	local x1 = Vector3.new(c1.X - sg.a.X, 0, c1.Z - sg.a.Z):Dot(f)
+	local x = Vector3.new(base.X - sg.a.X, 0, base.Z - sg.a.Z):Dot(f)
+	local k = if math.abs(x1 - x0) > 1e-6 then math.clamp((x - x0) / (x1 - x0), 0, 1) else 0
+	return Vector3.new(p.X, c0.Y + (c1.Y - c0.Y) * k, p.Z)
+end
+
+-- Height of road ctx's surface at its edge on `side`, centerline distance s along it (see edgePoint).
+local function edgeHeight(ctx: any, s: number, side: number): number
+	local i, t = ctx.hp.at(s)
+	return edgePoint(ctx.pd.segs[i], t, side, ctx.W / 2).Y
+end
+
+local function flatUnit(v: any): any
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 1e-9 then f.Unit else Vector3.zero
+end
+
+-- The point at distance s along road ctx's centerline (carried on straight past an open road's ends) and its piece.
+local function roadPoint(ctx: any, s: number): (any, any)
+	if not ctx.hp.closed then
+		local segs = ctx.pd.segs
+		if s < 0 then
+			return segs[1].a + segs[1].d * s, segs[1]
+		elseif s > ctx.hp.total then
+			local last = segs[#segs]
+			return last.a + last.d * (last.len + s - ctx.hp.total), last
+		end
+	end
+	local p, sg = ctx.hp.point(s)
+	return p, sg
+end
+
+-- The top of road ctx's surface at plan point q (past its edge: level with the edge beside it). ctx may be any
+-- { pd (laid out by roadSurface), hp, W }.
+local function surfaceHeight(ctx: any, q: any): number
+	local pr = ctx.hp.project(q)
+	local sg = ctx.pd.segs[pr.seg or 1]
+	local raise = if sg.quad then 0 else sg.raise or 0
+	if math.abs(pr.lateral) <= ctx.W / 2 then
+		return pieceHeight(sg, q) + raise
+	end
+	return edgeHeight(ctx, pr.s, if pr.lateral > 0 then 1 else -1) + raise
+end
+
+return {
+	pathHelper = pathHelper,
+	eachSegment = eachSegment,
+	roadContext = roadContext,
+	edgePoint = edgePoint,
+	edgeHeight = edgeHeight,
+	flatUnit = flatUnit,
+	roadPoint = roadPoint,
+	surfaceHeight = surfaceHeight,
+}
