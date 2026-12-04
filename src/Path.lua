@@ -1,0 +1,309 @@
+--[[
+	Path: The path a road follows through its waypoints (computePath).
+]]
+
+local Config = require(script.Parent.Config)
+local CurveFit = require(script.Parent.CurveFit)
+
+local S = Config.S
+local frameFor = CurveFit.frameFor
+local smoothSlopes = CurveFit.smoothSlopes
+local fitOptions = CurveFit.fitOptions
+local sampleSpline = CurveFit.sampleSpline
+local fitPath = CurveFit.fitPath
+local splitLong = CurveFit.splitLong
+local filletSharp = CurveFit.filletSharp
+
+--------------------------------------------------------------------------------
+-- Path
+--------------------------------------------------------------------------------
+
+-- Waypoints raised by the Height Offset, without repeats.
+local function liftedPoints(rawPoints)
+	local lift = Vector3.new(0, S.HeightOffset, 0)
+	local pts = {}
+	for _, p in rawPoints do
+		p += lift
+		if #pts == 0 or (p - pts[#pts]).Magnitude > 0.05 then
+			table.insert(pts, p)
+		end
+	end
+	return pts
+end
+
+-- Centerline polyline -> per-segment frames and the signed turn at each vertex (left > 0). reach = the most a
+-- piece may be extended past each end at a bend; long pieces are split to stay under MAX_PART. filletRadius
+-- (templates) rounds corners over 90 degrees.
+local function pathData(path, closed, reach, filletRadius): any
+	if closed and #path < 3 then
+		closed = false
+	end
+	if filletRadius then
+		path = filletSharp(path, closed, math.rad(90), filletRadius)
+	end
+	path = splitLong(path, closed, reach or 0)
+
+	local n = #path
+	local segCount = if closed then n else n - 1
+	local segs = table.create(segCount)
+	for i = 1, segCount do
+		local a, b = path[i], path[i % n + 1]
+		local d = (b - a).Unit
+		local r, u = frameFor(d)
+		-- flat = horizontal share of the length; bend extensions are horizontal, so they get divided by it
+		local flat = math.max(math.sqrt(d.X * d.X + d.Z * d.Z), 0.2)
+		segs[i] = { a = a, b = b, d = d, r = r, u = u, len = (b - a).Magnitude, flat = flat, e0 = 0, e1 = 0 }
+	end
+
+	local turn = table.create(n, 0)
+	local function turnAt(v, s1, s2)
+		local f1 = Vector3.new(s1.d.X, 0, s1.d.Z)
+		local f2 = Vector3.new(s2.d.X, 0, s2.d.Z)
+		if f1.Magnitude > 1e-3 and f2.Magnitude > 1e-3 then
+			f1, f2 = f1.Unit, f2.Unit
+			local theta = math.acos(math.clamp(f1:Dot(f2), -1, 1))
+			turn[v] = if f1:Cross(f2).Y > 0 then theta else -theta
+		end
+	end
+	for v = 2, segCount do
+		turnAt(v, segs[v - 1], segs[v])
+	end
+	if closed then
+		turnAt(1, segs[segCount], segs[1])
+	end
+	return { path = path, closed = closed, segs = segs, turn = turn }
+end
+
+-- Waypoints -> simplified centerline (see pathData). halfWidth bounds the edge step on climbing curves (unless
+-- Smooth Slopes fills them with wedges, which needs no extra pieces). lead (optional, an open road joined end to end
+-- with others, see resolveLinks): lead.start / lead.finish = the way it runs at its first / last point (unit, along
+-- it): the curve leaves (arrives) that way, its first (last) piece running exactly that way; lead.beyond.start /
+-- .finish = the next waypoint (lifted) of the road carrying on from that end: the heights run on into it as if the
+-- two were one road; lead.rise.start / .finish = studs the path is raised by at that end (to meet the other road's
+-- surface there), easing off to the other end; lead.straight.start / .finish = studs its first (last) piece runs
+-- straight at least (where it widens to meet a wider road: see buildGenerated).
+local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?, lead: any?): any
+	-- how far the road reaches out from its centerline (its sidewalks too): a bend tighter than that folds it over
+	local outer = halfWidth
+		+ math.max(if S.LeftSidewalk then S.SidewalkWidth else 0, if S.RightSidewalk then S.SidewalkWidth else 0)
+	-- The fitted open path with ends carrying on from other roads: its first (last) piece runs exactly the way such an
+	-- end must, so the two roads meet straight on. Where the fitted path doesn't already, the end is laid again: a
+	-- straight piece that way out to a point on it, then on to one of the next few vertices (those between go), as
+	-- keeps the road from folding, turning least, closest to the curve, its bends level and with the fewest pieces.
+	local function leadIn(path: { any }, ends: any): { any }
+		local function flat(v: any): any
+			return Vector3.new(v.X, 0, v.Z)
+		end
+		-- the turn in plan from way a to way b (left > 0)
+		local function turnOf(a: any, b: any): number
+			a, b = flat(a), flat(b)
+			if a.Magnitude < 1e-6 or b.Magnitude < 1e-6 then
+				return 0
+			end
+			a, b = a.Unit, b.Unit
+			local theta = math.acos(math.clamp(a:Dot(b), -1, 1))
+			return if a:Cross(b).Y > 0 then theta else -theta
+		end
+		-- distance in plan from p to the segment a-b
+		local function off(p: any, a: any, b: any): number
+			p, a, b = flat(p), flat(a), flat(b)
+			local ab = b - a
+			local t = math.clamp((p - a):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
+			return (a + ab * t - p).Magnitude
+		end
+		-- how far a bend's inside edge is cut back along each piece beside it, on side (1 = left): 0 on its outside
+		local function cut(turn: number, side: number): number
+			return if turn * side > 0 then outer * math.tan(math.min(math.abs(turn), 3) / 2) else 0
+		end
+		-- list[1] = the joint, d = the way the road must leave it; the last `keep` vertices before the end stay; least
+		-- (optional) = studs the straight piece runs at least (an end widening to meet a wider road, see resolveLinks)
+		local function fix(list: { any }, d: any, keep: number, least: number?): { any }
+			local m = #list
+			local p0 = list[1]
+			local first = list[2] - p0
+			local plan = flat(d)
+			if plan.Magnitude < 1e-6 or (first.Magnitude > 1e-3 and first.Unit:Dot(d.Unit) >= 1 - 1e-9
+				and flat(first).Magnitude >= (least or 0) - 1e-3)
+			then
+				return list
+			end
+			local way = plan.Unit
+			local tol = math.max(S.CurveTolerance, 0.05)
+			local bestCost, bestK, bestQ = math.huge, nil, nil
+			local kMax = math.min(m - keep, 6)
+			if least then
+				-- (on to a few vertices past where it may turn)
+				local k = 2
+				while k < m - keep and flat(list[k] - p0):Dot(way) < least do
+					k += 1
+				end
+				kMax = math.max(kMax, math.min(k + 3, m - keep))
+			end
+			for k = 2, kMax do
+				local target = list[k]
+				local ahead = flat(target - p0):Dot(way)
+				-- where the new point may go along the straight piece: short of the target where that lies ahead (pieces of 2
+				-- studs at least, where there's room: shorter ones leave too little for what runs along), or on past it to
+				-- where the road has room to turn back to it
+				local taus = {}
+				if ahead > 0.6 then
+					local margin = math.min(2, 0.3 * ahead)
+					for step = 0, 24 do
+						local tau = margin + (ahead - 2 * margin) * step / 24
+						if tau >= (least or 0) then
+							table.insert(taus, tau)
+						end
+					end
+				end
+				local from = math.max(ahead, 1, least or 0)
+				for step = 0, 12 do
+					table.insert(taus, from + (2 * outer + 2) * step / 12)
+				end
+				do
+					local nextWay = if k < m then list[k + 1] - target else nil
+					local nextLen = if k < m then flat(list[k + 1] - target).Magnitude else math.huge
+					local nextTurn = if k + 1 < m then turnOf(list[k + 1] - target, list[k + 2] - list[k + 1]) else 0
+					for _, tau in taus do
+						local q = p0 + d * (tau / plan.Magnitude)
+						local leg = target - q
+						local legLen = flat(leg).Magnitude
+						local gamma = turnOf(way, leg)
+						local delta = if nextWay then turnOf(leg, nextWay) else 0
+						local fold = 0
+						for _, side in { 1, -1 } do
+							fold = math.max(fold, cut(gamma, side) / tau,
+								(cut(gamma, side) + cut(delta, side)) / math.max(legLen, 1e-6),
+								if nextWay then (cut(delta, side) + cut(nextTurn, side)) / math.max(nextLen, 1e-6) else 0)
+						end
+						-- (the grade changing at the new point)
+						local crease = math.abs(math.atan2(d.Y, plan.Magnitude) - math.atan2(leg.Y, math.max(legLen, 1e-6)))
+						-- how far it strays from the fitted curve: the new point, and the vertices left out
+						local dev = math.huge
+						for j = 1, k - 1 do
+							dev = math.min(dev, off(q, list[j], list[j + 1]))
+						end
+						for j = 2, k - 1 do
+							dev = math.max(dev, math.min(off(list[j], p0, q), off(list[j], q, target)))
+						end
+						-- bends too sharp for their pieces to be laid level (a hair step there, see roadSurface)
+						local steps = 0
+						if halfWidth * math.tan(math.min(math.abs(gamma), 2.8) / 2) > 0.45 * math.min(tau, legLen) then
+							steps += 1
+						end
+						if nextWay and halfWidth * math.tan(math.min(math.abs(delta), 2.8) / 2) > 0.45 * math.min(legLen, nextLen) then
+							steps += 1
+						end
+						local cost = 1000 * math.max(fold - 0.95, 0)
+							+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
+							+ 4 * math.max(dev - tol, 0) + 3 * steps + 2 * (3 - k)
+						if cost < bestCost then
+							bestCost, bestK, bestQ = cost, k, q
+						end
+					end
+				end
+			end
+			if not bestK then
+				-- (nothing to make for: a straight piece first all the same, as long as the corner at its end needs)
+				local tau = 1
+				for _ = 1, 4 do
+					local turn = math.abs(turnOf(way, list[2] - (p0 + d * (tau / plan.Magnitude))))
+					tau = math.max(outer * math.tan(math.min(turn, 2.8) / 2) + 0.5, 1)
+				end
+				tau = math.max(tau, least or 0)
+				bestK, bestQ = 2, p0 + d * (tau / plan.Magnitude)
+			end
+			local out = { p0, bestQ }
+			table.move(list, bestK, m, 3, out)
+			return out
+		end
+		local out = path
+		local least = ends.least or {}
+		if ends.start then
+			out = fix(out, ends.start, 0, least.start)
+		end
+		if ends.finish then
+			local last = out[#out] - out[#out - 1]
+			if ends.start and #out == 2 and not (last.Magnitude > 1e-3 and last.Unit:Dot(ends.finish.Unit) >= 1 - 1e-9) then
+				-- (one straight piece, already the start's way: split, so the finish's straight piece leaves it be)
+				out = { out[1], (out[1] + out[2]) / 2, out[2] }
+			end
+			local rev = {}
+			for i = #out, 1, -1 do
+				table.insert(rev, out[i])
+			end
+			-- (the start's straight piece stays)
+			rev = fix(rev, -ends.finish, if ends.start then 1 else 0, least.finish)
+			out = {}
+			for i = #rev, 1, -1 do
+				table.insert(out, rev[i])
+			end
+		end
+		return out
+	end
+
+	local pts = liftedPoints(rawPoints)
+	local closed = S.Closed
+	if #pts > 3 and (pts[1] - pts[#pts]).Magnitude <= 0.05 then
+		table.remove(pts)
+		closed = true
+	end
+	if #pts < 2 then
+		error("Need at least 2 distinct points.", 0)
+	end
+	closed = closed and #pts >= 3
+	if closed then
+		lead = nil
+	end
+	local leads = lead ~= nil and (lead.start ~= nil or lead.finish ~= nil)
+
+	local stepHalfWidth = if smoothSlopes() then nil else halfWidth
+	local bend, simple = fitOptions(halfWidth)
+	local path = if S.Smooth and (#pts >= 3 or lead)
+		then fitPath(
+			sampleSpline(pts, closed, if lead
+				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond }
+				else nil),
+			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
+		)
+		else fitPath(pts, closed, 0.01, false)
+	if leads then
+		-- (exactly on the waypoints it carries on from)
+		path[1], path[#path] = pts[1], pts[#pts]
+		-- an end widening to meet a wider road runs straight as far as it widens (see resolveLinks), but no more than most
+		-- of the way to the next waypoint
+		local least = {}
+		for e, len in lead.straight or {} do
+			local a, b = if e == "start" then pts[1] else pts[#pts], if e == "start" then pts[2] else pts[#pts - 1]
+			if lead[e] and b then
+				least[e] = math.min(len, 0.6 * Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude)
+			end
+		end
+		path = leadIn(path, { start = lead.start, finish = lead.finish, least = least })
+	end
+	if lead and lead.rise and #path >= 2 then
+		local along, total = { 0 }, 0
+		for i = 2, #path do
+			local v = path[i] - path[i - 1]
+			total += math.sqrt(v.X * v.X + v.Z * v.Z)
+			along[i] = total
+		end
+		local rs, rf = lead.rise.start or 0, lead.rise.finish or 0
+		for i = 1, #path do
+			local f = along[i] / math.max(total, 1e-3)
+			path[i] += Vector3.new(0, rs * (1 - f) + rf * f, 0)
+		end
+	end
+	local pd = pathData(path, closed, reach, filletRadius)
+	if lead and not closed then
+		-- (which ends meet another road's, carrying on from it or carried on from: see roadSurface)
+		local beyond = lead.beyond or {}
+		pd.joined = { start = lead.start ~= nil or beyond.start ~= nil, finish = lead.finish ~= nil or beyond.finish ~= nil }
+	end
+	return pd
+end
+
+return {
+	liftedPoints = liftedPoints,
+	pathData = pathData,
+	computePath = computePath,
+}

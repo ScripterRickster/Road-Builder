@@ -1,0 +1,679 @@
+--[[
+	Network: Building roads among the stored ones (buildNetwork): rebuilding the roads a build meets, ramps ending on
+	roundabouts or steeply on roads.
+]]
+
+local Config = require(script.Parent.Config)
+local Path = require(script.Parent.Path)
+local Lanes = require(script.Parent.Lanes)
+local TemplateRoads = require(script.Parent.TemplateRoads)
+local RoadData = require(script.Parent.RoadData)
+local RoadContext = require(script.Parent.RoadContext)
+local PlanGeometry = require(script.Parent.PlanGeometry)
+local RampGeometry = require(script.Parent.RampGeometry)
+local Ramps = require(script.Parent.Ramps)
+local Junctions = require(script.Parent.Junctions)
+local RoadJoins = require(script.Parent.RoadJoins)
+local TemplateJoined = require(script.Parent.TemplateJoined)
+local Connections = require(script.Parent.Connections)
+
+local DEFAULTS = Config.DEFAULTS
+local S = Config.S
+local computePath = Path.computePath
+local edgeLineAt = Lanes.edgeLineAt
+local TemplateRoad = TemplateRoads.TemplateRoad
+local withSettings = RoadData.withSettings
+local writeRoad = RoadData.writeRoad
+local pathHelper = RoadContext.pathHelper
+local roadContext = RoadContext.roadContext
+local surfaceHeight = RoadContext.surfaceHeight
+local Plan2 = PlanGeometry.Plan2
+local joinWindow = RampGeometry.joinWindow
+local meetRoad = RampGeometry.meetRoad
+local rampPlan = Ramps.rampPlan
+local emitRamp = Ramps.emitRamp
+local roadJunctions = Junctions.roadJunctions
+local roadJoins = RoadJoins.roadJoins
+local buildRoadModel = TemplateJoined.buildRoadModel
+local Connect = Connections.Connect
+local Tuning = Config.Tuning
+
+-- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
+-- it as a script running too long: only between roads, every setting as the panel has it.
+local breathe: () -> ()
+do
+	local last = os.clock()
+	function breathe()
+		if task and os.clock() - last > 1 then
+			task.wait()
+			last = os.clock()
+		end
+	end
+end
+
+-- The roundabout whose ring ramp waypoint q (under the surface by its Height Offset) lies on, or just off its edge
+-- (within Plan2.RING_REACH studs: a click by its curb), at its level: its id, context and q's projection onto its
+-- ring; nil if none. recs = the stored roads, ctxOf(id) = a road's context (see buildNetwork).
+Plan2.RING_REACH = 6
+function Plan2.nearRing(q: any, recs: any, ctxOf: any): (any, any, any)
+	for id, r in recs do
+		local ctx = if r.roundabout then ctxOf(id) else nil
+		if ctx and ctx.join then
+			local pr = ctx.hp.project(q + Vector3.new(0, ctx.heightOffset, 0))
+			if pr.seg and math.abs(pr.lateral) <= ctx.W / 2 + Plan2.RING_REACH
+				and math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= math.max(ctx.reach, Tuning.LEVEL_GAP)
+			then
+				return id, ctx, pr
+			end
+		end
+	end
+	return nil, nil, nil
+end
+
+-- The road ramp rec's end `which` lies by the edge of (where a ramp end joining it would: see meetRoad, its window and
+-- level), meeting it too steeply to peel off (or merge) along it - the road it names there, or else the nearest one -
+-- for an intersection of its own with it (see Plan2.ringLeg; only where both make intersections, Auto Intersections):
+-- its id, context and the end's projection onto it (the end lifted by its Height Offset); nil where it meets one the
+-- usual way, or none. recs = the stored roads, rampCtx(id) = a road's context if a ramp can join it.
+function Plan2.steepEnd(rec: any, which: string, recs: any, rampCtx: any): (any, any, any)
+	local pts = rec.points
+	local n = #pts
+	local lanes = math.clamp(math.round(tonumber(rec.ramp.lanes) or 1), 1, 6)
+	local q = if which == "finish" then pts[n] else pts[1]
+	local o = if which == "finish" then pts[n - 1] else pts[2]
+	local dir = if which == "finish" then q - o else o - q
+	local named = rec.ramp[which]
+	local best: any, bestEdge = nil, math.huge
+	for id, r in recs do
+		if not r.ramp and not r.roundabout and (named == nil or named == id) and #r.points >= 2 then
+			-- (only roads whose waypoints come anywhere near: see findRampRoads)
+			local width = tonumber(r.settings.Width) or DEFAULTS.Width
+			local margin = width / 2 + lanes * width / 2 + 40
+			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+			for _, p in r.points do
+				x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+			end
+			local ctx = if q.X >= x0 - margin and q.X <= x1 + margin and q.Z >= z0 - margin and q.Z <= z1 + margin
+				then rampCtx(id)
+				else nil
+			if ctx and ctx.join then
+				local lq = q + Vector3.new(0, ctx.heightOffset, 0)
+				local pr = ctx.hp.project(lq)
+				if pr.seg then
+					local edge = math.abs(pr.lateral) - ctx.W / 2
+					local lo, hi = joinWindow(ctx, if pr.lateral >= 0 then 1 else -1, lanes)
+					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= Tuning.LEVEL_GAP then
+						if meetRoad(ctx, lq, dir, lanes) then
+							return nil, nil, nil
+						elseif math.abs(edge) < bestEdge then
+							best, bestEdge = { id, ctx, pr }, math.abs(edge)
+						end
+					end
+				end
+			end
+		end
+	end
+	if best then
+		return best[1], best[2], best[3]
+	end
+	return nil, nil, nil
+end
+
+-- A ramp (rec) whose free end (joining no road) lies on a roundabout's ring (or just off its edge, see Plan2.nearRing)
+-- carries on into it as an entry (or out of it, at its start): its last stretch, up to 40 studs (no more than half the
+-- ramp), becomes a short straight road of the ramp's own look (its settings as the ramp lays out: see rampPlan) joining
+-- the ring as any road does (its end moved onto the ring, a stud in from its edge, if it lay further out), built with
+-- the ramp and never stored, the ramp arriving at it along it. The same where its end lies by a road's edge but meets
+-- it too steeply to peel off along it (see Plan2.steepEnd): that stretch joins the road at an intersection of its own.
+-- recs = the stored roads, ctxOf / rampCtx their contexts (see buildNetwork). Returns { leg = that road's record (id =
+-- the ramp's .. "~ring" / "~road", carrying on from the ramp end to end), ring = the id of the ring (or road) it joins,
+-- kind = "ring" / "road", at = the ramp's end there ("start" / "finish"), trimmed = the ramp's record without that
+-- stretch (flushEnd = { at, t = the leg's heading }), plan = its rampPlan }, or nil.
+function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
+	local pts = rec.points
+	local n = #pts
+	if not rec.ramp or n < 2 then
+		return nil
+	end
+	for _, which in { "finish", "start" } do
+		local other = rec.ramp[which]
+		local q = if which == "finish" then pts[n] else pts[1]
+		local ringId: any, ring: any, pr: any = nil, nil, nil
+		if not (other and rampCtx(other)) then
+			ringId, ring, pr = Plan2.nearRing(q, recs, ctxOf)
+		end
+		local kind = "ring"
+		if not ringId then
+			ringId, ring, pr = Plan2.steepEnd(rec, which, recs, rampCtx)
+			kind = "road"
+		end
+		if ringId and math.abs(pr.lateral) > ring.W / 2 - 1 then
+			-- (onto the ring, a stud in from its edge)
+			local out = Vector3.new(q.X - pr.foot.X, 0, q.Z - pr.foot.Z)
+			if out.Magnitude > 1e-6 then
+				local on = pr.foot + out.Unit * math.max(ring.W / 2 - 1, 0)
+				q = Vector3.new(on.X, q.Y, on.Z)
+			end
+		end
+		if ringId then
+			-- (the ramp's waypoints lie under its surface by the Height Offset of the road whose look it takes)
+			local lookId = rec.ramp.start or rec.ramp.finish
+			local look = if lookId then rampCtx(lookId) else nil
+			if not look then
+				return nil
+			end
+			-- walk back from that end (right on the ring's surface) along the ramp's points to where the leg starts
+			local total = 0
+			for k = 2, n do
+				total += (pts[k] - pts[k - 1]).Magnitude
+			end
+			local want = math.min(40, total / 2)
+			local order = table.create(n)
+			for k = 1, n do
+				order[k] = if which == "finish" then pts[n + 1 - k] else pts[k]
+			end
+			order[1] = Vector3.new(q.X, surfaceHeight(ctxOf(ringId), q) - look.heightOffset, q.Z)
+			local walked, split, cut = 0, nil, nil
+			for k = 2, n do
+				local len = (order[k] - order[k - 1]).Magnitude
+				if walked + len >= want and len > 1e-6 then
+					split, cut = order[k - 1]:Lerp(order[k], (want - walked) / len), k
+					break
+				end
+				walked += len
+			end
+			if not split or want < 10 then
+				return nil
+			end
+			-- (level with the ring there: the leg's straight run in to it lies on the ring's surface, see stretchPath)
+			split = Vector3.new(split.X, order[1].Y, split.Z)
+			-- (order[1..cut-1] lie on the leg, from the ring out; the ramp keeps split and order[cut..n]); the leg runs straight
+			-- from the ramp's end to the ring, the ramp arriving there along it (rec.flushEnd, see rampPlan)
+			local legPts, rampPts = { order[1], split }, { split }
+			for k = cut, n do
+				table.insert(rampPts, order[k])
+			end
+			local function reversed(list: { any }): { any }
+				local out = table.create(#list)
+				for k = #list, 1, -1 do
+					table.insert(out, list[k])
+				end
+				return out
+			end
+			-- (each in the ramp's own direction of travel)
+			if which == "finish" then
+				legPts, rampPts = reversed(legPts), reversed(rampPts)
+			end
+			local way = legPts[2] - legPts[1]
+			if way.Magnitude < 1e-3 then
+				return nil
+			end
+			local trimmed = table.clone(rec)
+			trimmed.points = rampPts
+			trimmed.flushEnd = { at = which, t = way.Unit }
+			local ok, plan = pcall(rampPlan, trimmed, rampCtx)
+			if not ok or not plan then
+				return nil
+			end
+			local set = table.clone(plan.SR)
+			set.Style, set.AutoIntersections, set.MarkingStyle = "Generated", true, "Parts"
+			set.LeftBarrier, set.RightBarrier = plan.bt ~= nil, plan.bt ~= nil
+			-- (carrying on from the ramp there: leaving it its way, its height there kept, see computePath and stretchPath)
+			local joint = if which == "finish" then "start" else "finish"
+			local leg = {
+				id = rec.id .. "~" .. kind,
+				points = legPts,
+				settings = set,
+				linked = { [joint] = rec.id },
+				lead = { [joint] = way.Unit },
+			}
+			return { leg = leg, ring = ringId, kind = kind, at = which, trimmed = trimmed, plan = plan }
+		end
+	end
+	return nil
+end
+
+-- Builds target (a road or ramp record: id, points, settings, ramp params, model it replaces, links) and rebuilds what
+-- it connects to: a road's ramps follow it, the roads a ramp joins get their openings, the roads a road meets (or met
+-- before) rebuild their intersections, and the roads it carries on from or into end to end (see resolveLinks) meet it
+-- there, those carrying on from it moving with it. recs = every stored road by id. Returns { { rec, model, stats } }
+-- for each new model (target first), not yet parented.
+local function buildNetwork(target: any, recs: any)
+	-- (each template analyzed once for all of it)
+	if not TemplateRoad.kept then
+		return TemplateRoad.batch(buildNetwork, target, recs)
+	end
+	local before = recs[target.id]
+	-- how each road is laid out before (see Connect.key; worked out on copies, leaving the records as they are), to tell
+	-- which change with the target: those it carries on from (their heights run on into it), those carrying on from it,
+	-- and so on
+	local laidOut = {}
+	do
+		local copies = {}
+		for id, rec in recs do
+			copies[id] = table.clone(rec)
+		end
+		Connect.resolve(copies)
+		for id, rec in copies do
+			laidOut[id] = Connect.key(rec)
+		end
+	end
+	breathe()
+	recs[target.id] = target
+	Connect.resolve(recs)
+	-- (each road's turn lanes found at its junctions afresh, see Plan2.matchTurns)
+	for _, rec in recs do
+		rec.turnsBy, rec.turnsTaken = nil, nil
+	end
+	breathe()
+	local contexts = {}
+	-- (a road's context where it meets others: a Generated road's, or a template road's)
+	local function ctxOf(id)
+		if contexts[id] == nil then
+			local rec = recs[id]
+			contexts[id] = if rec and not rec.ramp then roadContext(rec) or TemplateRoad.context(rec) or false else false
+		end
+		return contexts[id] or nil
+	end
+	-- (one a ramp can join: a Generated road's)
+	local function rampCtx(id)
+		local ctx = ctxOf(id)
+		return if ctx and not ctx.template then ctx else nil
+	end
+	local roads, ramps = {}, {}
+	-- intersections: each road's with every other (worked out once per pair)
+	local joinCache, joinsOf = {}, {}
+	local function joinsFor(id: string): any
+		if joinsOf[id] == nil then
+			joinsOf[id] = roadJoins(id, recs, ctxOf, joinCache)
+		end
+		return joinsOf[id]
+	end
+	-- ramps ending on a roundabout carry on into it as an entry of their own, built with them (see Plan2.ringLeg), as do
+	-- those ending by a road too steeply to peel off along it: those roads stand among the others while this builds
+	-- (never stored), for the ring (or road) to open for them
+	local legs, legIds = {}, {}
+	for id, rec in recs do
+		if rec.ramp then
+			local info = Plan2.ringLeg(rec, recs, ctxOf, rampCtx)
+			if info then
+				legs[id], legIds[info.leg.id] = info, true
+			end
+		end
+	end
+	for _, info in legs do
+		recs[info.leg.id] = info.leg
+	end
+	if target.ramp then
+		ramps[target.id] = true
+		for _, which in { "start", "finish" } do
+			local id = target.ramp[which]
+			if id and rampCtx(id) then
+				roads[id] = true
+			end
+		end
+	else
+		roads[target.id] = true
+		for id, rec in recs do
+			if rec.ramp and (rec.ramp.start == target.id or rec.ramp.finish == target.id) then
+				ramps[id] = true
+				for _, which in { "start", "finish" } do
+					local other = rec.ramp[which]
+					if other and rampCtx(other) then
+						roads[other] = true
+					end
+				end
+			end
+		end
+		-- the roads it meets now, and those it met before (whose openings for it go)
+		for other in joinsFor(target.id).partners do
+			roads[other] = true
+		end
+		for _, other in (before and before.joins) or {} do
+			if recs[other] and not recs[other].ramp then
+				roads[other] = true
+			end
+		end
+		-- the roads it carries on from or into end to end, now or before (their ends change), and the roads carrying on
+		-- from it (and from those, and so on), which move with it
+		for _, e in { "start", "finish" } do
+			local partner = target.linked and target.linked[e]
+			if partner and recs[partner] then
+				roads[partner] = true
+			end
+			-- (and both one-way roads carrying its halves on there)
+			for _, id in (target.halves and target.halves[e]) or {} do
+				if recs[id] then
+					roads[id] = true
+				end
+			end
+			local link = before and before.links and before.links[e]
+			if type(link) == "table" and recs[link.id] and not recs[link.id].ramp then
+				roads[link.id] = true
+			end
+		end
+		local moving = { [target.id] = true }
+		for id, rec in recs do
+			if laidOut[id] ~= nil and laidOut[id] ~= Connect.key(rec) and not rec.ramp then
+				moving[id], roads[id] = true, true
+			end
+		end
+		local grew = true
+		while grew do
+			grew = false
+			for id, rec in recs do
+				if not moving[id] and rec.linked and rec.links then
+					for _, e in { "start", "finish" } do
+						local link = rec.links[e]
+						if type(link) == "table" and moving[link.id] and rec.linked[e] then
+							moving[id], roads[id], grew = true, true, true
+						end
+					end
+				end
+			end
+		end
+		-- and what those meet: the roads they meet (or met), their ramps (and the roads those join), the roads they carry
+		-- on from or into
+		for id in moving do
+			local rec = recs[id]
+			if id ~= target.id and rec then
+				for other in joinsFor(id).partners do
+					roads[other] = true
+				end
+				for _, other in rec.joins or {} do
+					if recs[other] and not recs[other].ramp then
+						roads[other] = true
+					end
+				end
+				for _, partner in rec.linked or {} do
+					if recs[partner] then
+						roads[partner] = true
+					end
+				end
+				for _, ids in rec.halves or {} do
+					for _, partner in ids do
+						if recs[partner] then
+							roads[partner] = true
+						end
+					end
+				end
+				for rampId, ramp in recs do
+					if ramp.ramp and (ramp.ramp.start == id or ramp.ramp.finish == id) then
+						ramps[rampId] = true
+						for _, which in { "start", "finish" } do
+							local other = ramp.ramp[which]
+							if other and rampCtx(other) then
+								roads[other] = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	-- (a ramp with an entry into a roundabout (or a road) rebuilds with that ring, the ring with it: it opens for the entry)
+	for id, info in legs do
+		if ramps[id] or roads[info.ring] then
+			ramps[id], roads[info.ring] = true, true
+		end
+	end
+	-- every ramp on a road being rebuilt shapes that road's openings, rebuilt itself or not
+	local all = {}
+	for id in roads do
+		ctxOf(id)
+	end
+	local plans = {}
+	for id, rec in recs do
+		if rec.ramp and (ramps[id] or roads[rec.ramp.start or false] or roads[rec.ramp.finish or false]) then
+			-- (one carrying on into a roundabout: without its entry, its end there flush with that entry's)
+			local plan = if legs[id] then legs[id].plan else rampPlan(rec, rampCtx)
+			if plan then
+				if legs[id] then
+					plan.flush = { [legs[id].at] = true }
+				end
+				plans[id] = plan
+			elseif id == target.id then
+				error("The ramp doesn't meet the edge of a Generated road (with part markings) at either end.", 0)
+			end
+		end
+	end
+	local function addOpenings(into, from)
+		for side, list in from do
+			into[side] = into[side] or {}
+			table.move(list, 1, #list, #into[side] + 1, into[side])
+		end
+	end
+	local function emitRoad(id)
+		local rec = recs[id]
+		local linked = rec.linked or {}
+		local opts = {
+			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, bikeRanges = {}, bikePast = {},
+			platformGaps = {},
+			linkStart = linked.start ~= nil, linkFinish = linked.finish ~= nil,
+			followStart = rec.lead ~= nil and rec.lead.start ~= nil, followFinish = rec.lead ~= nil and rec.lead.finish ~= nil,
+		}
+		-- the road it carries on into end to end there, as seen from this one (its right on this one's right), for meeting
+		-- a wider one (see buildGenerated)
+		for _, e in { "start", "finish" } do
+			local other = if linked[e] and recs[linked[e]] then ctxOf(linked[e]) else nil
+			local link = rec.links and rec.links[e]
+			local half = if type(link) == "table" and link.id == linked[e] then link.half else nil
+			local ownCtx = if rec.halves and rec.halves[e] then ctxOf(id) else nil
+			if ownCtx then
+				-- one-way roads carry its halves on there: center lines without a median between them part (or move) to
+				-- meet their left edge lines, where those lie (with a median, those meet its lines instead: see below)
+				local L, cs = ownCtx.layout, ownCtx.centers
+				if #cs >= 1 and L.median <= 1e-3 then
+					local function meets(side: number): number
+						-- (the partner's edge line toward this road's middle, from the middle of its lanes, at least half a
+						-- line's width out; this road's own line there without one)
+						local pc = rec.halves[e][side] and ctxOf(rec.halves[e][side])
+						for pe, l in (pc and pc.rec.links) or {} do
+							if type(l) == "table" and l.id == id and l.at == e and l.half == side then
+								local sp = if (pe == "start") == (e == "finish") then 1 else -1
+								local _, Wh = Connect.halfSpan(L.center, ownCtx.W, side)
+								return math.max(Wh / 2 - edgeLineAt(pc.layout, -sp * side), ownCtx.lw / 2)
+							end
+						end
+						return if #cs >= 2 then (if side > 0 then cs[#cs] else -cs[1]) else 0
+					end
+					opts.merge = opts.merge or {}
+					opts.merge[e] = {
+						W = ownCtx.W, edge = { [1] = L.innerR, [-1] = L.innerL }, center = L.center, median = 0, laneW = L.laneW,
+						centers = { -meets(-1), meets(1) }, perDir = ownCtx.perDir, twoWay = true, fixed = true,
+						sidewalk = ownCtx.sidewalk, barrier = ownCtx.barrier, shoulder = ownCtx.shoulderParts, bike = ownCtx.bike,
+						bikeOut = ownCtx.bikeOut,
+						platform = ownCtx.platform,
+					}
+				end
+			elseif other and half and other.twoWay and ctxOf(id) then
+				-- this one-way road carries on half `half` of a two-way road there (from the middle of it, see
+				-- Connect.halves): that half, as a one-way road seen from this one: its edge line on the outside, and on the
+				-- side toward that road's middle its median's line (without one, its center line parts to meet this one's
+				-- own edge line there, see above); its lanes theirs
+				local own0, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
+				local function apart(q: any): number
+					return Vector3.new(q.X - own0.X, 0, q.Z - own0.Z).Magnitude
+				end
+				local s = if (e == "start") == (apart(path[#path]) <= apart(path[1])) then 1 else -1
+				local L = other.layout
+				local c, inner = L.center, edgeLineAt(L, half)
+				local mid = (c + half * other.W / 2) / 2
+				local P = s * (half * inner - mid)
+				-- (k: the side its edge line lies on, as seen from this one)
+				local k = if P > 0 then 1 else -1
+				local edge = { [k] = math.abs(P) }
+				edge[-k] = if L.median > 1e-3
+					then math.abs(s * (c + half * L.median - mid))
+					else edgeLineAt(ctxOf(id).layout, -k)
+				local function outer(t: any): any
+					return { [k] = t[half] == true, [-k] = false }
+				end
+				opts.merge = opts.merge or {}
+				opts.merge[e] = {
+					W = other.W / 2 - half * c, edge = edge, center = s * ((c + half * (L.median + inner)) / 2 - mid), median = 0,
+					laneW = L.laneW, centers = {}, perDir = other.perDir, twoWay = false, fixed = true,
+					sidewalk = outer(other.sidewalk), barrier = outer(other.barrier), shoulder = outer(other.shoulderParts),
+					bike = outer(other.bike), bikeOut = outer(other.bikeOut or {}), platform = other.platform,
+				}
+			elseif other then
+				local own, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
+				local function apart(q: any): number
+					return Vector3.new(q.X - own.X, 0, q.Z - own.Z).Magnitude
+				end
+				-- (running the same way: one's start on the other's finish)
+				local s = if (e == "start") == (apart(path[#path]) <= apart(path[1])) then 1 else -1
+				local L = other.layout
+				opts.merge = opts.merge or {}
+				opts.merge[e] = {
+					W = other.W,
+					edge = { [1] = edgeLineAt(L, s), [-1] = edgeLineAt(L, -s) },
+					center = s * L.center,
+					median = L.median,
+					laneW = L.laneW,
+					centers = (function(): { number }
+						local list = {}
+						for _, c in other.centers do
+							table.insert(list, s * c)
+						end
+						table.sort(list)
+						return list
+					end)(),
+					perDir = other.perDir,
+					twoWay = other.twoWay,
+					sidewalk = { [1] = other.sidewalk[s], [-1] = other.sidewalk[-s] },
+					barrier = { [1] = other.barrier[s], [-1] = other.barrier[-s] },
+					shoulder = { [1] = other.shoulderParts[s], [-1] = other.shoulderParts[-s] },
+					bike = { [1] = other.bike[s], [-1] = other.bike[-s] },
+					bikeOut = { [1] = (other.bikeOut or {})[s] == true, [-1] = (other.bikeOut or {})[-s] == true },
+					platform = other.platform,
+				}
+			end
+		end
+		for _, plan in plans do
+			local o = plan.openings[id]
+			if o then
+				addOpenings(opts.lineRanges, o.lineRanges)
+				addOpenings(opts.barrierGaps, o.barrierGaps)
+				addOpenings(opts.shoulderGaps, o.shoulderGaps)
+				addOpenings(opts.sidewalkGaps, o.sidewalkGaps)
+				addOpenings(opts.bikeRanges, o.bikeRanges or {})
+				addOpenings(opts.bikePast, o.bikePast or {})
+				addOpenings(opts.platformGaps, o.platformGaps or {})
+			end
+		end
+		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
+		return model, stats
+	end
+	-- a ramp with its entry into a roundabout (or a road it meets too steeply to peel off along) inside it (see
+	-- Plan2.ringLeg)
+	local function emitRampWithLeg(id: string): (any, any)
+		local model, stats = emitRamp(plans[id])
+		local info = legs[id]
+		if info then
+			local legModel, legStats = emitRoad(info.leg.id)
+			legModel.Name = if info.kind == "road" then "RoadEntry" else "RingEntry"
+			legModel.Parent = model
+			for k, v in legStats do
+				if type(v) == "number" and type(stats[k]) == "number" then
+					stats[k] += v
+				end
+			end
+		end
+		return model, stats
+	end
+	if not target.ramp then
+		local model, stats = emitRoad(target.id)
+		table.insert(all, { rec = recs[target.id], model = model, stats = stats })
+	else
+		local model, stats = emitRampWithLeg(target.id)
+		table.insert(all, { rec = target, model = model, stats = stats })
+	end
+	for id in roads do
+		if id ~= target.id and not legIds[id] then
+			breathe()
+			local model, stats = emitRoad(id)
+			table.insert(all, { rec = recs[id], model = model, stats = stats })
+		end
+	end
+	for id in ramps do
+		if id ~= target.id and plans[id] then
+			breathe()
+			local model, stats = emitRampWithLeg(id)
+			table.insert(all, { rec = recs[id], model = model, stats = stats })
+		end
+	end
+	-- (the entries stand among the roads no longer)
+	for legId in legIds do
+		recs[legId] = nil
+	end
+	for _, b in all do
+		-- remember who a road meets, so rebuilding it later rebuilds them too even after it has moved away
+		if not b.rec.ramp then
+			local ids = {}
+			for other in joinsFor(b.rec.id).partners do
+				if not legIds[other] then
+					table.insert(ids, other)
+				end
+			end
+			table.sort(ids)
+			b.rec.joins = ids
+			-- (and its turn lanes as they now lie: see Plan2.settleTurns)
+			Plan2.settleTurns(b.rec)
+		end
+		writeRoad(b.model, b.rec)
+	end
+	-- The roads the target (a road) crosses or ends on with no intersection there, as roadJunctions would find one were
+	-- Auto Intersections on for both: they overlap (it's off for one of them, or one can't make them: a Generated road
+	-- with texture markings). Counted, for the panel to say so.
+	local overlaps = 0
+	if not target.ramp then
+		local function box(rec: any): (number, number, number, number)
+			local pad = TemplateRoad.reach(rec.settings) + (tonumber(rec.settings.JoinDistance) or 4) + 4
+			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+			for _, p in rec.points do
+				x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+			end
+			return x0 - pad, z0 - pad, x1 + pad, z1 + pad
+		end
+		-- (its layout as one taking part in intersections, whether it does or not)
+		local function shape(rec: any): any
+			local c = ctxOf(rec.id)
+			if not c and #rec.points >= 2 then
+				c = withSettings(rec.settings, function(): any
+					if S.Style ~= "Generated" then
+						return nil
+					end
+					local halfW = S.Width / 2
+					local ok, pd = pcall(computePath, rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+					return if ok then { rec = rec, pd = pd, hp = pathHelper(pd), W = S.Width, reach = S.JoinDistance } else nil
+				end)
+			end
+			return if c then setmetatable({ join = true }, { __index = c }) else nil
+		end
+		local own, mine = ctxOf(target.id), nil
+		local ax0, az0, ax1, az1 = box(target)
+		local linked = target.linked or {}
+		for id, rec in recs do
+			if id ~= target.id and not rec.ramp and #rec.points >= 2 and linked.start ~= id and linked.finish ~= id
+				and not (rec.linked and (rec.linked.start == target.id or rec.linked.finish == target.id))
+			then
+				local bx0, bz0, bx1, bz1 = box(rec)
+				local real = if bx1 >= ax0 and ax1 >= bx0 and bz1 >= az0 and az1 >= bz0 then ctxOf(id) else false
+				if real ~= false and not (own and own.join and real and real.join) then
+					mine = mine or shape(target)
+					local other = shape(rec)
+					if mine and other and #roadJunctions(mine, other) > 0 then
+						overlaps += 1
+					end
+				end
+			end
+		end
+	end
+	return all, overlaps
+end
+
+return {
+	breathe = breathe,
+	buildNetwork = buildNetwork,
+}

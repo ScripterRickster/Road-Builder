@@ -1,0 +1,563 @@
+--[[
+	Emit: Piece emission: strips, wedges and triangles, and lines (solid, dashed, split round gaps) laid along a
+	polyline.
+]]
+
+local Config = require(script.Parent.Config)
+local CurveFit = require(script.Parent.CurveFit)
+
+local ROT_X = Config.ROT_X
+local S = Config.S
+local frameFor = CurveFit.frameFor
+local levelOf = CurveFit.levelOf
+local Tuning = Config.Tuning
+
+--------------------------------------------------------------------------------
+-- Piece emission
+--------------------------------------------------------------------------------
+
+local function withLength(size: any, axis: number, len: number): any
+	return if axis == 1
+		then Vector3.new(len, size.Y, size.Z)
+		elseif axis == 2 then Vector3.new(size.X, len, size.Z)
+		else Vector3.new(size.X, size.Y, len)
+end
+
+-- One box (or tiled mesh pieces) from a to b whose top face sits `top` studs above the a-b line; normal (optional):
+-- the surface it lies on, which it is banked to where that also slopes across it.
+local function emitStrip(parent: any, src: any, a: any, b: any, width: number, height: number, top: number, name: string, normal: any?): number
+	local v = b - a
+	local len = v.Magnitude
+	if len < 1e-3 then
+		return 0
+	end
+	local d = v / len
+	local r, u = frameFor(d)
+	if normal then
+		local up = normal - d * normal:Dot(d)
+		if up.Magnitude > 1e-6 then
+			u = up.Unit
+			r = d:Cross(u)
+		end
+	end
+	local pieces = if src.tile > 0 then math.max(1, math.round(len / src.tile)) else 1
+	local pieceLen = len / pieces
+	local base = src.base
+	base.Name = name
+	for k = 0, pieces - 1 do
+		local pos = a + d * (pieceLen * (k + 0.5)) + u * (top - height / 2)
+		local p = base:Clone()
+		if src.faceUp then
+			-- Front face up: a Front-face Texture maps like an upright decal, U across and V along the road
+			p.Size = Vector3.new(width, pieceLen, height)
+			p.CFrame = CFrame.fromMatrix(pos, r, -d, -u)
+			-- whole dash periods per piece keep the pattern symmetric, so either tiling corner lines up
+			p:FindFirstChild("Markings").StudsPerTileV = pieceLen / math.max(1, math.round(pieceLen / src.period))
+			-- (bike symbols painted in: as many as Symbol Every divides the piece into, none where they'd be stretched or
+			-- squeezed by more than a third, see prepareSources)
+			local sym = p:FindFirstChild("BikeSymbols")
+			if sym then
+				local n = math.round(pieceLen / src.symbolTile)
+				local fit = if n >= 1 then pieceLen / (n * src.symbolTile) else 0
+				if fit >= 0.75 and fit <= 4 / 3 then
+					sym.StudsPerTileV = pieceLen / n
+				else
+					sym:Destroy()
+				end
+			end
+		elseif src.axisX then
+			p.Size = Vector3.new(pieceLen, height, width)
+			p.CFrame = CFrame.fromMatrix(pos, r, u, -d) * ROT_X
+		else
+			p.Size = Vector3.new(width, height, pieceLen)
+			p.CFrame = CFrame.fromMatrix(pos, r, u, -d)
+		end
+		p.Parent = parent
+	end
+	return pieces
+end
+
+-- One WedgePart whose top face is the right triangle (f, p, q), right angle at f, `thickness` deep below it. A
+-- WedgePart's cross-section (its YZ plane) is the right triangle (-Y/2, +Z/2), (+Y/2, +Z/2), (-Y/2, -Z/2).
+local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, thickness: number, name: string): number
+	local yv, zv = p - f, f - q
+	local ylen, zlen = yv.Magnitude, zv.Magnitude
+	if ylen < 1e-3 or zlen < 1e-3 then
+		return 0
+	end
+	local yAxis, zAxis = yv / ylen, zv / zlen
+	local xAxis = yAxis:Cross(zAxis)
+	local down = if xAxis.Y > 0 then -xAxis else xAxis
+	local w = base:Clone()
+	w.Name = name
+	w.Size = Vector3.new(thickness, ylen, zlen)
+	w.CFrame = CFrame.fromMatrix(f + yAxis * (ylen / 2) - zAxis * (zlen / 2) + down * (thickness / 2), xAxis, yAxis, zAxis)
+	w.Parent = parent
+	return 1
+end
+
+-- Fills triangle (a, b, c) with two WedgeParts, split at the foot of its altitude onto its longest side.
+local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thickness: number, name: string): number
+	local ab, bc, ca = (b - a).Magnitude, (c - b).Magnitude, (a - c).Magnitude
+	-- make bc the longest side, so a (the apex) is opposite it
+	if ab >= bc and ab >= ca then
+		a, b, c = c, a, b
+	elseif ca >= bc and ca >= ab then
+		a, b, c = b, c, a
+	end
+	local side = c - b
+	local len2 = side:Dot(side)
+	if len2 < 1e-9 then
+		return 0
+	end
+	local foot = b + side * math.clamp((a - b):Dot(side) / len2, 0, 1)
+	return emitRightWedge(parent, base, foot, a, b, thickness, name) + emitRightWedge(parent, base, foot, a, c, thickness, name)
+end
+
+-- Calls fn(i, runs, a, b) for each straight run of a polyline, extended so neighbouring runs (width wide) meet
+-- without a notch on the outside of the bend. Only bends in plan need that: each run is extended along its own
+-- slope by what closes the notch in plan (a run's slope changing at a crest leaves no notch worth filling, and
+-- extending steep runs where a line rides over overlapping road pieces would push their ends into the road).
+local function eachRun(poly: any, closed: boolean, width: number, fn: any)
+	local m = #poly
+	local runs = if closed then m else m - 1
+	local dirs, plans = table.create(runs), table.create(runs)
+	for i = 1, runs do
+		local v = poly[i % m + 1] - poly[i]
+		local f = Vector3.new(v.X, 0, v.Z)
+		dirs[i] = if v.Magnitude > 1e-4 then v.Unit else false
+		plans[i] = if f.Magnitude > 1e-4 then f.Unit else false
+	end
+	local function miter(i1, i2, d)
+		local f1, f2 = plans[i1], plans[i2]
+		if not (f1 and f2) then
+			return 0
+		end
+		local e = width / 2 * math.min(math.tan(math.acos(math.clamp(f1:Dot(f2), -1, 1)) / 2), 4)
+		return e / math.max(Vector3.new(d.X, 0, d.Z).Magnitude, 0.2)
+	end
+	for i = 1, runs do
+		local d = dirs[i]
+		if d then
+			local prev = if i > 1 then i - 1 elseif closed then runs else nil
+			local nxt = if i < runs then i + 1 elseif closed then 1 else nil
+			local e0 = if prev then miter(prev, i, d) else 0
+			local e1 = if nxt then miter(i, nxt, d) else 0
+			fn(i, runs, poly[i] - d * e0, poly[i % m + 1] + d * e1)
+		end
+	end
+end
+
+-- poly (and its lifts) without the points where it carries straight on (a joint without a bend, such as where a ramp is
+-- split at the road's edge), so each straight run is one part; a point stays where the run's reach (the larger lift at
+-- its ends) wouldn't cover its own.
+local function straightRuns(poly: any, lift: any): (any, any)
+	local m = #poly
+	if m < 3 then
+		return poly, lift
+	end
+	local pts, lifts = { poly[1] }, { lift[1] }
+	for k = 2, m - 1 do
+		local a, p, b = pts[#pts], poly[k], poly[k + 1]
+		local ab = b - a
+		local len = ab.Magnitude
+		local straight = len > 1e-6
+			and (p - a):Cross(ab).Magnitude / len < 1e-3
+			and (p - a):Dot(ab) > 0
+			and (b - p):Dot(ab) > 0
+			and lift[k] <= math.max(lifts[#lifts], lift[k + 1]) + 1e-6
+		if not straight then
+			table.insert(pts, p)
+			table.insert(lifts, lift[k])
+		end
+	end
+	table.insert(pts, poly[m])
+	table.insert(lifts, lift[m])
+	return pts, lifts
+end
+
+-- lift (from offsetPath) = how far each point sits above the lower road piece there; strips reach down by it.
+-- top (default MARK_TOP) = how far their tops sit above the line, name the parts' name (default "Line").
+local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, width: number, lift: any, top: number?, name: string?): number
+	poly, lift = straightRuns(poly, lift)
+	local m, made = #poly, 0
+	eachRun(poly, closed, width, function(i, runs, a, b)
+		local runTop = (top or Tuning.MARK_TOP) + levelOf(i, runs, closed) * 0.005
+		local reach = math.max(lift[i], lift[i % m + 1])
+		made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
+	end)
+	return made
+end
+
+-- Walks a polyline from offsetPath: returns its length and piece(s0, s1), the ends of a straight piece spanning
+-- distances s0..s1 along it plus how far that piece must reach down. A straight piece cuts under the bend of a
+-- crest and floats over a dip, so it is raised to clear the corners it spans and reaches down to the lowest of
+-- them, as well as by the lift where it touches. chordDip (from offsetPath) also raises it where it cuts across
+-- the inside of a sharp corner on a slope, whose road can stand higher than the line there.
+local function walker(poly, closed, lift, chordDip): (number, any)
+	local pts, lifts = table.clone(poly), table.clone(lift)
+	if closed then
+		table.insert(pts, poly[1])
+		table.insert(lifts, lift[1])
+	end
+	local m = #pts
+	local csegm = table.create(m, 0)
+	for i = 2, m do
+		csegm[i] = csegm[i - 1] + (pts[i] - pts[i - 1]).Magnitude
+	end
+
+	local idx = 1
+	local function at(s)
+		while idx > 1 and csegm[idx] > s do
+			idx -= 1
+		end
+		while idx < m - 1 and csegm[idx + 1] < s do
+			idx += 1
+		end
+		local segLen = csegm[idx + 1] - csegm[idx]
+		return pts[idx]:Lerp(pts[idx + 1], if segLen > 0 then (s - csegm[idx]) / segLen else 0)
+	end
+
+	local function piece(s0, s1)
+		local a = at(s0)
+		local first = idx
+		local b = at(s1)
+		local reach = 0
+		for i = first, idx + 1 do
+			reach = math.max(reach, lifts[i])
+		end
+		local ab = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+		local rise, dip = 0, 0
+		-- where every bend it spans is a crest, a dip or a gentle turn (no connector stepping between pieces at different
+		-- heights), the one it strays furthest from: distance along the line and by how much
+		local worst, worstAt, regular = 0, nil, true
+		if ab.Magnitude > 1e-3 then
+			for i = first + 1, idx do
+				local t = math.clamp(Vector3.new(pts[i].X - a.X, 0, pts[i].Z - a.Z):Dot(ab) / ab:Dot(ab), 0, 1)
+				local above = pts[i].Y - (a.Y + (b.Y - a.Y) * t)
+				rise, dip = math.max(rise, above), math.max(dip, -above)
+				if csegm[i] > s0 + 1e-3 and csegm[i] < s1 - 1e-3 then
+					local inA, outA = pts[i] - pts[i - 1], if i < m then pts[i + 1] - pts[i] else Vector3.zero
+					local inP, outP = Vector3.new(inA.X, 0, inA.Z), Vector3.new(outA.X, 0, outA.Z)
+					regular = regular
+						and inP.Magnitude > 0.05
+						and outP.Magnitude > 0.05
+						and inP.Unit:Dot(outP.Unit) > 0.866
+						and math.abs(inA.Y) < inP.Magnitude
+						and math.abs(outA.Y) < outP.Magnitude
+					if math.abs(above) > worst then
+						worst, worstAt = math.abs(above), csegm[i]
+					end
+				end
+			end
+		end
+		-- (nor over pieces overlapping by more than a climbing bend's step, where its points sit on the higher one)
+		for i = first, math.min(idx + 1, m) do
+			regular = regular and lifts[i] <= Tuning.SMOOTH_STEP
+		end
+		if not regular then
+			worst, worstAt = 0, nil
+		end
+		local up = Vector3.new(0, rise, 0)
+		if chordDip then
+			local over = chordDip(a + up, b + up, first, if idx + 1 > #poly then 1 else idx + 1) - Tuning.MARK_SINK
+			if over > 0 then
+				rise += over
+				up = Vector3.new(0, rise, 0)
+			end
+		end
+		return a + up, b + up, reach + rise + dip, worst, worstAt
+	end
+	return csegm[m], piece
+end
+
+-- Dashes `dash` studs long and `gap` apart along poly, centred on it (round a closed line, stretched slightly to fit it
+-- whole); top, name as for emitStrip (default MARK_TOP, "Dash"). cross (optional): instead one dash centred where the
+-- line crosses each of those cross-sections of another line's dashes (as this returns), none where it doesn't within
+-- their reach, so lines dashed side by side (a bike lane's paint and its lines) have their dashes side by side, round
+-- bends too. Returns how many parts it made and the cross-section through the middle of each dash: { at, across, reach }
+-- = a point on it, the plan direction square to the dash, how far beside it another line may cross; parent nil: none
+-- made, those alone.
+local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?): (number, { any })
+	local total, piece = walker(poly, closed, lift, chordDip)
+	local period = dash + gap
+	-- (where each dash starts along the line)
+	local starts: { number } = {}
+	if cross then
+		local pts = table.clone(poly)
+		if closed then
+			table.insert(pts, poly[1])
+		end
+		for _, sec in cross do
+			local best, bestT, run = nil, math.huge, 0
+			for i = 1, #pts - 1 do
+				local a, b = pts[i], pts[i + 1]
+				local len = (b - a).Magnitude
+				local e = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+				local den = sec.across.X * e.Z - sec.across.Z * e.X
+				if math.abs(den) > 1e-9 then
+					local w = Vector3.new(a.X - sec.at.X, 0, a.Z - sec.at.Z)
+					local t = (w.X * e.Z - w.Z * e.X) / den
+					local f = (w.X * sec.across.Z - w.Z * sec.across.X) / den
+					if f >= -1e-6 and f <= 1 + 1e-6 and math.abs(t) < math.abs(bestT) then
+						best, bestT = run + math.clamp(f, 0, 1) * len, t
+					end
+				end
+				run += len
+			end
+			if best and math.abs(bestT) <= sec.reach then
+				table.insert(starts, best - dash / 2)
+			end
+		end
+	else
+		local count, start
+		if closed then
+			-- stretch the pattern slightly so a loop has no half-dash at the seam
+			count = math.max(1, math.round(total / period))
+			local scale = total / (count * period)
+			dash, period, start = dash * scale, period * scale, 0
+		else
+			count = math.floor((total + gap) / period)
+			start = (total - (count * period - gap)) / 2
+		end
+		for k = 0, count - 1 do
+			table.insert(starts, start + k * period)
+		end
+	end
+
+	-- a dash straight across a crest or dip stands off the road there; where that would show (more than the Line Fold
+	-- Gap), it bends with the road at the bend it strays furthest from, and so on
+	local function dashPart(s0: number, s1: number, depth: number): number
+		local a, b, reach, off, bendAt = piece(s0, s1)
+		if off > Tuning.FOLD_GAP and bendAt and depth < 4 then
+			return dashPart(s0, bendAt, depth + 1) + dashPart(bendAt, s1, depth + 1)
+		end
+		return emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, top or Tuning.MARK_TOP, name or "Dash")
+	end
+	local made, sections = 0, {}
+	for _, s0 in starts do
+		local s1 = s0 + dash
+		if cross then
+			-- (a line running on past the other's ends, or stopping short of them, has its dash there cut short)
+			s0, s1 = math.max(s0, 0), math.min(s1, total)
+		end
+		if not cross or s1 - s0 > 0.25 then
+			if not cross then
+				local a, b = piece(s0, s1)
+				local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+				if d.Magnitude > 1e-6 then
+					d = d.Unit
+					table.insert(sections, {
+						at = (a + b) / 2, across = Vector3.new(-d.Z, 0, d.X), reach = width / 2 + S.LineWidth + 1,
+					})
+				end
+			end
+			if parent then
+				made += dashPart(s0, s1, 0)
+			end
+		end
+	end
+	return made, sections
+end
+
+-- Splits a line from offsetPath (points poly, lifts lift, centerline distances along, with along.runs when it has
+-- them; total = centerline length)
+-- by centerline distance: ranges = { { s0, s1, style } } restyle those stretches (style "Gap" leaves them out; later
+-- ranges win where they overlap), the rest keeps style. Returns open pieces { poly, lift, style, map } (map[j] =
+-- index of the line point at or before piece point j), or nil if no range touches the line.
+local function splitLine(poly, lift, along, closed, total, style, ranges): any
+	local pts, lifts, map, at = table.clone(poly), table.clone(lift), table.create(#poly), table.create(#poly)
+	for k = 1, #poly do
+		-- running max: points on a tight inner bend can project slightly out of order
+		at[k] = if k == 1 then along[1] else math.max(at[k - 1], along[k])
+		map[k] = k
+	end
+	if closed then
+		table.insert(pts, poly[1])
+		table.insert(lifts, lift[1])
+		table.insert(at, at[1] + total)
+		table.insert(map, 1)
+	end
+	local m = #pts
+	local lo, hi = at[1], at[m]
+	local function inside(x, r)
+		if closed and total > 0 and r[2] - r[1] < total then
+			return (x - r[1]) % total <= r[2] - r[1]
+		end
+		return x >= r[1] and x <= r[2]
+	end
+	local cuts = { lo, hi }
+	for _, r in ranges do
+		for _, s in { r[1], r[2] } do
+			for shift = if closed then -1 else 0, if closed then 1 else 0 do
+				local x = s + shift * total
+				if x > lo and x < hi then
+					table.insert(cuts, x)
+				end
+			end
+		end
+	end
+	table.sort(cuts)
+	local spans = {}
+	for i = 1, #cuts - 1 do
+		local p, q = cuts[i], cuts[i + 1]
+		if q - p > 1e-6 then
+			local mid, st = (p + q) / 2, style
+			for _, r in ranges do
+				if inside(mid, r) then
+					st = r[3]
+				end
+			end
+			local last = spans[#spans]
+			if last and last[3] == st then
+				last[2] = q
+			else
+				table.insert(spans, { p, q, st })
+			end
+		end
+	end
+	if #spans <= 1 and (not spans[1] or spans[1][3] == style) then
+		return nil
+	end
+
+	-- point at centerline distance x (k = the run it lies on): on the run beside the piece whose stretch holds x, where
+	-- runs are measured (see offsetPath), else the nearest end of a run (the inside of a bend)
+	local runs: any = along.runs
+	local function cutAt(x: number): (any, number, number)
+		-- (round a closed line, its end is back on its first point, past the run closing it)
+		if closed and x >= hi - 1e-9 then
+			return pts[m], lifts[m], m - 1
+		end
+		if runs then
+			local bestK, bestT, bestD = 1, 0, math.huge
+			for k = 1, m - 1 do
+				local a0, a1 = runs.from[k], runs.to[k]
+				local lo2, hi2 = math.min(a0, a1), math.max(a0, a1)
+				if math.max(lo2, runs.lo[k]) <= math.min(hi2, runs.hi[k]) then
+					lo2, hi2 = math.max(lo2, runs.lo[k]), math.min(hi2, runs.hi[k])
+				end
+				local d = if x < lo2 then lo2 - x elseif x > hi2 then x - hi2 else 0
+				if d < bestD - 1e-9 then
+					bestK, bestD = k, d
+					bestT = if math.abs(a1 - a0) > 1e-9 then math.clamp((x - a0) / (a1 - a0), 0, 1) else 0
+				end
+			end
+			return pts[bestK]:Lerp(pts[bestK + 1], bestT), math.max(lifts[bestK], lifts[bestK + 1]), bestK
+		end
+		local k = 1
+		while k < m - 1 and at[k + 1] < x do
+			k += 1
+		end
+		local span = at[k + 1] - at[k]
+		local t = if span > 1e-9 then math.clamp((x - at[k]) / span, 0, 1) else 0
+		return pts[k]:Lerp(pts[k + 1], t), math.max(lifts[k], lifts[k + 1]), k
+	end
+	local pieces = {}
+	for _, sp in spans do
+		if sp[3] ~= "Gap" then
+			local a, liftA, kA = cutAt(sp[1])
+			local b, liftB, kB = cutAt(sp[2])
+			local piecePts, pieceLift, pieceMap = { a }, { liftA }, { map[kA] }
+			for k = kA + 1, kB do
+				local keep = if runs then (pts[k] - a).Magnitude > 1e-6 and (pts[k] - b).Magnitude > 1e-6
+					else at[k] > sp[1] and at[k] < sp[2]
+				if keep then
+					table.insert(piecePts, pts[k])
+					table.insert(pieceLift, lifts[k])
+					table.insert(pieceMap, map[k])
+				end
+			end
+			table.insert(piecePts, b)
+			table.insert(pieceLift, liftB)
+			table.insert(pieceMap, map[kB])
+			local len = 0
+			for j = 2, #piecePts do
+				len += (piecePts[j] - piecePts[j - 1]).Magnitude
+			end
+			if len > 0.05 then
+				table.insert(pieces, { poly = piecePts, lift = pieceLift, style = sp[3], map = pieceMap, from = sp[1], to = sp[2] })
+			end
+		end
+	end
+	-- (round a closed line, the piece running to its end and the one starting it carry on into each other: one piece)
+	local first, last = pieces[1], pieces[#pieces]
+	if closed and #pieces >= 2 and first.from <= lo + 1e-9 and last.to >= hi - 1e-9 and first.style == last.style then
+		local poly2, lift2, map2 = table.clone(last.poly), table.clone(last.lift), table.clone(last.map)
+		for k = if (first.poly[1] - poly2[#poly2]).Magnitude < 1e-6 then 2 else 1, #first.poly do
+			table.insert(poly2, first.poly[k])
+			table.insert(lift2, first.lift[k])
+			table.insert(map2, first.map[k])
+		end
+		pieces[#pieces] = { poly = poly2, lift = lift2, style = last.style, map = map2, from = last.from, to = first.to + total }
+		table.remove(pieces, 1)
+	end
+	return pieces
+end
+
+-- The headings of barriers in other models that a piece of a line (centerline distances from..to, see splitLine) runs
+-- on into at the ends of gaps: a ramp's barrier carrying on from the road's (see rampOpenings), or a junction corner's
+-- (and where that joint is, startAt / finishAt: see buildJoined). For emitBarrier.
+local function gapJoins(gaps: any, from: number?, to: number?, closed: boolean, total: number): any
+	local joins: any = nil
+	local function near(s: number, x: number): boolean
+		local d = s - x
+		return math.abs(if closed and total > 0 then (d + total / 2) % total - total / 2 else d) < 1e-3
+	end
+	for _, g: any in gaps or {} do
+		if g.joinLo and to and near(to, g[1]) then
+			joins = joins or {}
+			joins.finish, joins.finishAt = g.joinLo, g.joinLoAt
+		end
+		if g.joinHi and from and near(from, g[2]) then
+			joins = joins or {}
+			joins.start, joins.startAt = g.joinHi, g.joinHiAt
+		end
+	end
+	return joins
+end
+
+-- A Solid, Dashed or Dotted line along poly (see offsetPath): Dashed with the dash settings, Dotted in short dashes 3
+-- studs long and apart (where traffic crosses a bike lane, and lines guiding turns through an intersection; cross: beside
+-- the dashes of those cross-sections, see emitDashed). top (optional): how far a solid line's top sits above the line
+-- (default MARK_TOP).
+local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?, cross: { any }?): number
+	if style == "Gap" then
+		return 0
+	elseif style == "Dashed" then
+		return (emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip))
+	elseif style == "Dotted" then
+		return (emitDashed(parent, src, poly, closed, width, 3, 3, lift, chordDip, nil, nil, cross))
+	end
+	return emitPolyline(parent, src, poly, closed, width, lift, top)
+end
+
+-- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine); cross: as for emitLine.
+local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any, cross: { any }?): number
+	local pieces = ranges and splitLine(poly, lift, along, closed, total, style, ranges)
+	if not pieces then
+		return emitLine(parent, src, poly, closed, width, style, lift, chordDip, nil, cross)
+	end
+	local made = 0
+	for _, pc in pieces do
+		local dip = chordDip and function(a, b, k1, k2)
+			return chordDip(a, b, pc.map[k1], pc.map[k2])
+		end
+		made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross)
+	end
+	return made
+end
+
+return {
+	withLength = withLength,
+	emitStrip = emitStrip,
+	emitRightWedge = emitRightWedge,
+	emitTriangle = emitTriangle,
+	eachRun = eachRun,
+	emitPolyline = emitPolyline,
+	walker = walker,
+	emitDashed = emitDashed,
+	splitLine = splitLine,
+	gapJoins = gapJoins,
+	emitLine = emitLine,
+	emitLineRanges = emitLineRanges,
+}

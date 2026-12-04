@@ -1,0 +1,159 @@
+--[[
+	Unions: Merging a road's plain parts into unions (Materials.unionModel), and which kinds of piece are built as what
+	(Materials.KINDS, Materials.unionFilter).
+]]
+
+local Config = require(script.Parent.Config)
+local CustomMaterials = require(script.Parent.CustomMaterials)
+
+local DEFAULTS = Config.DEFAULTS
+local Materials = CustomMaterials.Materials
+
+-- Union Parts: model's plain parts (blocks, wedges, cylinders; not MeshParts, nor parts carrying anything such as a decal
+-- or texture) merged into unions, model by model (sub-models and folders each on their own): those of one look
+-- (material, variant, transparency, reflectance, collision, shadows; each keeps its own color) in batches of up to 40
+-- lying near one another, each batch's union taking the name most of them had. A batch whose union fails stays as parts.
+-- op(first, others) makes a union (default first:UnionAsync(others), precise collisions where they collide); keep
+-- (optional): which plain parts to take (a function of the part, see Materials.unionFilter; else every one). Returns
+-- the parts taken in and the unions made.
+function Materials.unionModel(model: any, op: any?, keep: any?): (number, number)
+	local unite: any = op
+		or function(first: any, others: { any }): any
+			return first:UnionAsync(others, if first.CanCollide
+				then Enum.CollisionFidelity.PreciseConvexDecomposition
+				else Enum.CollisionFidelity.Box)
+		end
+	local taken, made = 0, 0
+	local function visit(container: any)
+		local groups: { [string]: { any } } = {}
+		for _, c in container:GetChildren() do
+			if c:IsA("Model") or c:IsA("Folder") then
+				visit(c)
+			elseif (c.ClassName == "Part" or c.ClassName == "WedgePart" or c.ClassName == "CornerWedgePart")
+				and #c:GetChildren() == 0
+				and (not keep or keep(c))
+			then
+				local key = table.concat({
+					tostring(c.Material), tostring(c.MaterialVariant), tostring(c.Transparency), tostring(c.Reflectance),
+					tostring(c.CanCollide), tostring(c.CastShadow), tostring(c.CanQuery), tostring(c.CanTouch),
+				}, "|")
+				groups[key] = groups[key] or {}
+				table.insert(groups[key], c)
+			end
+		end
+		for _, list in groups do
+			if #list >= 2 then
+				-- (near one another: in order along the way they spread furthest)
+				local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+				for _, p in list do
+					lo, hi = lo:Min(p.CFrame.Position), hi:Max(p.CFrame.Position)
+				end
+				local span = hi - lo
+				local axis = if span.X >= span.Z then Vector3.xAxis else Vector3.zAxis
+				table.sort(list, function(a: any, b: any): boolean
+					return a.CFrame.Position:Dot(axis) < b.CFrame.Position:Dot(axis)
+				end)
+				for first = 1, #list, 40 do
+					local batch = table.move(list, first, math.min(first + 39, #list), 1, {})
+					if #batch >= 2 then
+						local names: { [string]: number } = {}
+						local name, most = batch[1].Name, 0
+						for _, p in batch do
+							names[p.Name] = (names[p.Name] or 0) + 1
+							if names[p.Name] > most then
+								name, most = p.Name, names[p.Name]
+							end
+						end
+						local ok, union = pcall(unite, batch[1], table.move(batch, 2, #batch, 1, {}))
+						if ok and union then
+							union.Name = name
+							union.UsePartColor = false
+							union.Anchored = true
+							union.Material, union.MaterialVariant = batch[1].Material, batch[1].MaterialVariant
+							union.CanCollide, union.CanTouch, union.CanQuery = batch[1].CanCollide, batch[1].CanTouch, batch[1].CanQuery
+							union.CastShadow = batch[1].CastShadow
+							union.Parent = container
+							for _, p in batch do
+								p:Destroy()
+							end
+							taken += #batch
+							made += 1
+						end
+					end
+				end
+			end
+		end
+	end
+	visit(model)
+	return taken, made
+end
+
+-- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union" or "MeshPart", see RoadAs): the
+-- names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the name Part), its
+-- markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with the median:
+-- see Materials.unionFilter), the median, custom emergency lanes, bike lanes' paint and the platform. What's no kind's
+-- (islands, bike lane separators, a roundabout's apron, a custom barrier's own parts) only Union Parts merges.
+Materials.KINDS = {
+	RoadAs = { "Road", "RoadTaper", "Part" },
+	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
+	BarriersAs = { "Barrier", "Guardrail", "Post" },
+	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
+	MedianAs = { "Median" },
+	ShouldersAs = { "Shoulder" },
+	BikeLanesAs = { "BikeLane" },
+	PlatformAs = { "Platform" },
+}
+
+-- Which of a road's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
+-- it was built with: every one (true) with Union Parts; else on a Generated road those of the kinds of piece set to
+-- "Union" (a function of the part, see Materials.KINDS); or none (nil).
+function Materials.unionFilter(set: any): any
+	if set.UnionParts then
+		return true
+	end
+	if (set.Style or DEFAULTS.Style) ~= "Generated" then
+		return nil
+	end
+	local united: { [string]: boolean } = {}
+	for key, names in Materials.KINDS do
+		if set[key] == "Union" then
+			for _, name in names do
+				united[name] = true
+			end
+		end
+	end
+	if not next(united) then
+		return nil
+	end
+	-- a raised median's curbs (named Curb, as a sidewalk's are) go with the median: told apart by the Median part each
+	-- runs beside (in the same run, lying along it, as far across from its middle as half their widths together);
+	-- medians: each container's Median parts, found once
+	local median = set.MedianAs == "Union"
+	local medians: { [any]: { any } } = {}
+	return function(p: any): boolean
+		if p.Name ~= "Curb" or median == (united.Curb == true) then
+			return united[p.Name] == true
+		end
+		local list = medians[p.Parent]
+		if not list then
+			list = {}
+			for _, m in p.Parent:GetChildren() do
+				if m.Name == "Median" and m:IsA("BasePart") then
+					table.insert(list, m)
+				end
+			end
+			medians[p.Parent] = list
+		end
+		for _, m in list do
+			local q = m.CFrame:PointToObjectSpace(p.CFrame.Position)
+			if math.abs(p.CFrame.LookVector:Dot(m.CFrame.LookVector)) > 0.999 and math.abs(q.Z) <= (m.Size.Z + p.Size.Z) / 2
+				and math.abs(q.X) <= (m.Size.X + p.Size.X) / 2 + 0.01
+			then
+				return median
+			end
+		end
+		return united.Curb == true
+	end
+end
+
+return {}

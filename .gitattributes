@@ -1,0 +1,4 @@
+* text=auto
+# The tests compare these byte for byte: keep them as they were written, whatever core.autocrlf says.
+tests/golden/*.txt text eol=lf
+*.png binary
