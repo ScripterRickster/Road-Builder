@@ -76,7 +76,8 @@
 	    junction, and leaves out what repeats along it there. Templates should be symmetric about the pivot, and keep
 	    level across a junction (they can't twist to meet a road climbing along its edge).
 
-	Barriers (Generated): a median barrier between two solid lines, and edge barriers on either side (the shoulder
+	Barriers (Generated): a median barrier between two solid lines (Median Barrier Position: one along each side of the
+	median, facing its lanes, or one down its middle), and edge barriers on either side (the shoulder
 	widens to keep them off the edge lines), each of its own type: Concrete, Guardrail (rails on posts, in their own
 	rail and post looks: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam, the rails as deep as Rail Height or by
 	style), or any part, MeshPart, union or Model ("Use Selected As Custom Barrier"): it stands on its lowest point
@@ -254,7 +255,9 @@
 	    Bend of each other, which only adds pieces on crests, dips and climbing bends: flat roads and even grades
 	    stay one part per straight run. Otherwise such curves are re-fitted with the longest chords that keep every
 	    step within the Slope Step (each chord turns only as much as its grade allows). Markings and template lines
-	    ride over the surface instead of sinking into it.
+	    ride over the surface instead of sinking into it, and strips along the road wide enough to show a step there
+	    (sidewalks, a raised median's island, bike lane paint, emergency lanes) are laid as triangles too, level across
+	    the same bisectors, so they meet without one.
 	  * Bends use mitered overlaps (zero extra parts); only turns sharper than the Miter Limit get one filler cylinder,
 	    and lines arc around it with as few chords as weave within the Curve Tolerance. On the flat, "Level Flat
 	    Bends" (Advanced Settings, on by default) instead cuts both pieces back to the inside of the bend and fills

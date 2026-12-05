@@ -10,6 +10,12 @@ local Emit = require(script.Parent.Emit)
 local MAX_PART = Config.MAX_PART
 local frameFor = CurveFit.frameFor
 local withLength = Emit.withLength
+local wedgeOf = Emit.wedgeOf
+local plainBlock = Emit.plainBlock
+local twistedJoints = Emit.twistedJoints
+local sectionPoint = Emit.sectionPoint
+local emitTwisted = Emit.emitTwisted
+local capReach = Emit.capReach
 local Tuning = Config.Tuning
 
 -- Sweeps barrier bt along poly, a line from offsetPath riding the road surface: each strip once per straight run
@@ -290,6 +296,29 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				or (joins.followFinish == true and (not joins.flushStart or mid >= total / 2))
 		end
 	end
+	-- Strips laid as triangles where the road climbs round a bend (see Emit.twistedJoints): a plain block across a
+	-- straight template, at least as wide as it is deep, not under the road (a platform's lies in the road's slab), nor
+	-- tiled but in grooved tiles (a sidewalk's). Each one's joints that step: twists[s][k].
+	local twists: { [any]: { [number]: boolean } } = {}
+	if not bt.fixed then
+		for _, s: any in bt.strips do
+			local lo: number, hi: number = s.lo or bt.lo, s.hi or bt.hi
+			local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
+			if not s.whole and (not s.tile or s.groove) and s.axis == 3 and s.yAxis == 2 and s.rot == CFrame.identity
+				and hi - lo >= math.max(h, 1) and plainBlock(s.base)
+			then
+				local t = twistedJoints(dirs, closed, math.max(math.abs(lo), math.abs(hi)))
+				if next(t) then
+					twists[s] = t
+				end
+			end
+		end
+	end
+	local levelOfRun: { number } = table.create(runs, 0)
+	for i = 1, runs do
+		local step: number = bt.levelStep or 0.005
+		levelOfRun[i] = levels[i] * step + (if shift[i] then math.max(0.3 * step, 0.0025) else 0) + (levelBase or 0)
+	end
 	for i = 1, runs do
 		local d: any = dirs[i]
 		if d then
@@ -305,20 +334,66 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			-- stands bt.inset in from its line
 			-- (a run nearer an end carrying on from another road: a fraction of a step more, at least 0.0025 studs, enough not
 			-- to flicker: off every level of that road's strips, and of a platform's edge strips, half a step off its own)
-			local step: number = bt.levelStep or 0.005
-			local level = levels[i] * step + (if shift[i] then math.max(0.3 * step, 0.0025) else 0) + (levelBase or 0)
+			local level = levelOfRun[i]
 			local inward: number = (if bt.fixed then 0 else level) + (bt.inset or 0)
 			local grow: number = if bt.fixed then levels[i] * (bt.levelStep or 0.005) / 2 else 0
 			-- an open end (no join) stops short of the end of what it stands on
 			local pull: number = bt.pullBack or 0
+			local prevRun: number? = if i > 1 then i - 1 elseif closed then runs else nil
+			local nextRun: number? = if i < runs then i + 1 elseif closed then 1 else nil
 			for _, s: any in bt.strips do
+				local extra: number = if s.thicken then down else 0
+				local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
+				local tw = twists[s]
+				-- (laid as triangles where either of its joints steps)
+				local function twisted(j: number): boolean
+					local e = if j < runs then j + 1 elseif closed then 1 else nil
+					return tw ~= nil and (tw[j] == true or (e ~= nil and tw[e] == true))
+				end
+				if twisted(i) then
+					-- its top between the cross-sections at its ends, each along the bisector with the run beyond (square at an
+					-- open end, pulled back as a box's is), level across: shared with a run beyond laid as triangles too, at the
+					-- higher of their levels (and in toward the road by as much as that is); one meeting a box ends on the
+					-- bisector at its own, the box reaching past it as boxes do
+					local function section(p: any, other: number?, otherDir: any?): (any, any)
+						local lv = levelOfRun[i]
+						if other and dirs[other] and twisted(other) then
+							lv = math.max(lv, levelOfRun[other])
+						end
+						local inw = lv + (bt.inset or 0)
+						local up = s.y + h / 2 + lv
+						return sectionPoint(p, d, otherDir, sx * ((s.lo or bt.lo) - inw), up),
+							sectionPoint(p, d, otherDir, sx * ((s.hi or bt.hi) - inw), up)
+					end
+					local pA: any, pB: any = line[i], line[i % m + 1]
+					if before == nil and not (i == 1 and joins and joins.flushStart) then
+						pA += d * pull
+					end
+					if after == nil and not (i == runs and joins and joins.flushFinish) then
+						pB -= d * pull
+					end
+					local a0, a1 = section(pA, if before then prevRun else nil, before or nil)
+					local b0, b1 = section(pB, if after then nextRun else nil, after or nil)
+					local len: number = math.max((pB - pA):Dot(d), 0.05)
+					local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
+					local wedge = wedgeOf(s.base)
+					for k = 0, pieces - 1 do
+						-- (grooved tiles: a groove apart; a strip a hair short of each end of the run: its shrink)
+						local c0 = if k > 0 then (s.groove or 0) / 2 else s.shrink or 0
+						local c1 = if k < pieces - 1 then (s.groove or 0) / 2 else s.shrink or 0
+						local f0, f1 = (len * k / pieces + c0) / len, (len * (k + 1) / pieces - c1) / len
+						if f1 - f0 > 1e-4 then
+							made += emitTwisted(parent, wedge, a0:Lerp(b0, f0), a1:Lerp(b1, f0), a1:Lerp(b1, f1), a0:Lerp(b0, f1),
+								h + extra, s.base.Name)
+						end
+					end
+					continue
+				end
 				-- the strip's span across the run, toward r
 				local la: number = sx * ((s.lo or bt.lo) - inward - grow)
 				local lb: number = sx * ((s.hi or bt.hi) - inward + grow)
 				local e0: number? = if t0 then miterOf(t0, side0, la, lb) else nil
 				local e1: number? = if t1 then miterOf(t1, side1, la, lb) else nil
-				local extra: number = if s.thicken then down else 0
-				local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
 				-- both runs at a joint must aim at the same height: the strip's span above the line (not its reach down),
 				-- or all of it for a strip lying wholly under the road (a platform: its bottom must close at a dip too)
 				local yHi: number = s.y + h / 2
@@ -326,8 +401,8 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				-- (bt.overreach: further on at a joint, hidden in the next run, so its end doesn't lie in another strip's
 				-- along the same line)
 				local over: number = bt.overreach or 0
-				local a: any = line[i] - d * (if e0 then reach(d, before, e0, yLo, yHi, false) + over else 0)
-				local b: any = line[i % m + 1] + d * (if e1 then reach(d, after, e1, yLo, yHi, true) + over else 0)
+				local a: any = line[i] - d * (if e0 then capReach(reach(d, before, e0, yLo, yHi, false), d) + over else 0)
+				local b: any = line[i % m + 1] + d * (if e1 then capReach(reach(d, after, e1, yLo, yHi, true), d) + over else 0)
 				if before == nil and not (i == 1 and joins and joins.flushStart) then
 					a += d * pull
 				end

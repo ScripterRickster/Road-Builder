@@ -10,6 +10,8 @@ local ROT_X = Config.ROT_X
 local S = Config.S
 local frameFor = CurveFit.frameFor
 local levelOf = CurveFit.levelOf
+local smoothSlopes = CurveFit.smoothSlopes
+local jointStep = CurveFit.jointStep
 local Tuning = Config.Tuning
 
 --------------------------------------------------------------------------------
@@ -124,6 +126,98 @@ local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thic
 	return emitRightWedge(parent, base, foot, a, b, thickness, name) + emitRightWedge(parent, base, foot, a, c, thickness, name)
 end
 
+-- Strips laid along a road (sidewalks, a raised median, bike lane paint) are boxes, level across, one per straight run.
+-- Where the road climbs round a bend, two such runs meet with a step (their tops tilt apart toward their sides, as the
+-- road's own pieces would: see jointStep); wherever that is more than the road allows itself (Smooth Step, with Smooth
+-- Climbing Bends), a run is laid as triangles instead, between cross-sections level across along the bisector of each
+-- bend, which the runs either side share: so they meet without a step, as the road's surface does there. Only a plain
+-- block strip at least as wide as it is deep (a wall's or a rail's top is too narrow for its step to show).
+
+-- A WedgePart in block part p's look, for laying it as triangles (one per part, reused).
+local wedgeCache: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+local function wedgeOf(p: any): any
+	local w = wedgeCache[p]
+	if not w then
+		w = Instance.new("WedgePart")
+		w.Name = p.Name
+		w.Anchored = true
+		w.Material, w.MaterialVariant, w.Color = p.Material, p.MaterialVariant, p.Color
+		w.Transparency, w.Reflectance = p.Transparency, p.Reflectance
+		w.CanCollide, w.CanQuery, w.CanTouch, w.CastShadow = p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow
+		w.CollisionGroup = p.CollisionGroup
+		w.TopSurface, w.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		wedgeCache[p] = w
+	end
+	return w
+end
+
+-- Whether part p is a plain block (a Part, or a MeshPart brick with no mesh of its own) with nothing on it, so a wedge
+-- in its look can stand in for it.
+local function plainBlock(p: any): boolean
+	if #p:GetChildren() > 0 then
+		return false
+	end
+	if p:IsA("Part") then
+		return p.Shape == Enum.PartType.Block
+	end
+	return p:IsA("MeshPart") and p.MeshId == ""
+end
+
+-- Which joints of a line (runs heading dirs[i], from point i to i + 1) step by more than Smooth Step for a strip
+-- reaching `extent` studs to either side of the line: twist[k] for the joint at point k (between runs k - 1 and k; on a
+-- closed line, joint 1 between the last run and the first). None without Smooth Climbing Bends.
+local function twistedJoints(dirs: { any }, closed: boolean, extent: number): { [number]: boolean }
+	local twist: { [number]: boolean } = {}
+	if not smoothSlopes() then
+		return twist
+	end
+	local runs = #dirs
+	for k = if closed then 1 else 2, runs do
+		local prev = if k > 1 then k - 1 else runs
+		local d1, d2 = dirs[prev], dirs[k]
+		if d1 and d2 and prev ~= k and jointStep(d1, d2, extent) > Tuning.SMOOTH_STEP then
+			twist[k] = true
+		end
+	end
+	return twist
+end
+
+-- Where the cross-section at point p of a run heading d (along the bisector of its turn to or from the run heading
+-- `other`; square across d where there's none) lies x studs toward the run's right, level with p and up studs above it.
+local function sectionPoint(p: any, d: any, other: any?, x: number, up: number): any
+	local r = frameFor(d)
+	local m = r
+	if other then
+		local r2 = frameFor(other)
+		local sum = Vector3.new(r.X + r2.X, 0, r.Z + r2.Z)
+		if sum.Magnitude > 1e-3 then
+			m = sum.Unit
+		end
+	end
+	return p + m * (x / math.max(m:Dot(r), 0.25)) + Vector3.new(0, up, 0)
+end
+
+-- A strip's run as triangles: its top the quad a0, a1 (across its start), b1, b0 (across its end; b0 along from a0),
+-- split along the shorter diagonal, `thickness` deep below it.
+local function emitTwisted(parent: any, wedge: any, a0: any, a1: any, b1: any, b0: any, thickness: number, name: string): number
+	if (b1 - a0).Magnitude <= (b0 - a1).Magnitude then
+		return emitTriangle(parent, wedge, a0, a1, b1, thickness, name) + emitTriangle(parent, wedge, a0, b1, b0, thickness, name)
+	end
+	return emitTriangle(parent, wedge, a0, a1, b0, thickness, name) + emitTriangle(parent, wedge, a1, b1, b0, thickness, name)
+end
+
+-- How far a run heading d may reach past a joint along its own slope: a run steeper than 45 degrees (only where a line
+-- turns a bend's inside corner tighter than its offset, up the road's slope there) no further than takes it 1.5 studs
+-- up or down, so its end can't reach far off the road.
+local function capReach(e: number, d: any): number
+	local steep = math.abs(d.Y)
+	if steep > 0.7 then
+		local cap = 1.5 / steep
+		return math.clamp(e, -cap, cap)
+	end
+	return e
+end
+
 -- Calls fn(i, runs, a, b) for each straight run of a polyline, extended so neighbouring runs (width wide) meet
 -- without a notch on the outside of the bend. Only bends in plan need that: each run is extended along its own
 -- slope by what closes the notch in plan (a run's slope changing at a crest leaves no notch worth filling, and
@@ -144,7 +238,7 @@ local function eachRun(poly: any, closed: boolean, width: number, fn: any)
 			return 0
 		end
 		local e = width / 2 * math.min(math.tan(math.acos(math.clamp(f1:Dot(f2), -1, 1)) / 2), 4)
-		return e / math.max(Vector3.new(d.X, 0, d.Z).Magnitude, 0.2)
+		return capReach(e / math.max(Vector3.new(d.X, 0, d.Z).Magnitude, 0.2), d)
 	end
 	for i = 1, runs do
 		local d = dirs[i]
@@ -187,14 +281,48 @@ local function straightRuns(poly: any, lift: any): (any, any)
 end
 
 -- lift (from offsetPath) = how far each point sits above the lower road piece there; strips reach down by it.
--- top (default MARK_TOP) = how far their tops sit above the line, name the parts' name (default "Line").
+-- top (default MARK_TOP) = how far their tops sit above the line, name the parts' name (default "Line"). A strip wide
+-- enough to step where the road climbs round a bend is laid as triangles there (see twistedJoints).
 local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, width: number, lift: any, top: number?, name: string?): number
 	poly, lift = straightRuns(poly, lift)
 	local m, made = #poly, 0
+	local runs = if closed then m else m - 1
+	local dirs: { any } = table.create(runs)
+	for i = 1, runs do
+		local v = poly[i % m + 1] - poly[i]
+		dirs[i] = if v.Magnitude > 1e-4 then v.Unit else false
+	end
+	local twist: { [number]: boolean } = if width >= 1 and src.tile == 0 and not src.faceUp and plainBlock(src.base)
+		then twistedJoints(dirs, closed, width / 2)
+		else {}
+	local function levelAt(i: number): number
+		return levelOf(i, runs, closed) * 0.005
+	end
+	-- (a run is laid as triangles where either of its joints steps; two such runs share the cross-section between them,
+	-- at the higher of their levels; one meeting a box ends on the bisector at its own, the box reaching past as boxes do)
+	local function twisted(i: number): boolean
+		local e = if i < runs then i + 1 elseif closed then 1 else nil
+		return twist[i] == true or (e ~= nil and twist[e] == true)
+	end
 	eachRun(poly, closed, width, function(i, runs, a, b)
-		local runTop = (top or Tuning.MARK_TOP) + levelOf(i, runs, closed) * 0.005
+		local runTop = (top or Tuning.MARK_TOP) + levelAt(i)
 		local reach = math.max(lift[i], lift[i % m + 1])
-		made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
+		if twisted(i) then
+			local d = dirs[i]
+			local prev = if i > 1 then i - 1 elseif closed then runs else nil
+			local nxt = if i < runs then i + 1 elseif closed then 1 else nil
+			local function section(p: any, other: number?): (any, any)
+				local shared = other ~= nil and twisted(other)
+				local up = (top or Tuning.MARK_TOP) + (if shared then math.max(levelAt(i), levelAt(other :: number)) else levelAt(i))
+				local od = if other then dirs[other] or nil else nil
+				return sectionPoint(p, d, od, -width / 2, up), sectionPoint(p, d, od, width / 2, up)
+			end
+			local a0, a1 = section(poly[i], prev)
+			local b0, b1 = section(poly[i % m + 1], nxt)
+			made += emitTwisted(parent, wedgeOf(src.base), a0, a1, b1, b0, Tuning.MARK_H + reach, name or "Line")
+		else
+			made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
+		end
 	end)
 	return made
 end
@@ -562,6 +690,12 @@ return {
 	emitStrip = emitStrip,
 	emitRightWedge = emitRightWedge,
 	emitTriangle = emitTriangle,
+	wedgeOf = wedgeOf,
+	plainBlock = plainBlock,
+	twistedJoints = twistedJoints,
+	sectionPoint = sectionPoint,
+	emitTwisted = emitTwisted,
+	capReach = capReach,
 	eachRun = eachRun,
 	emitPolyline = emitPolyline,
 	walker = walker,

@@ -73,9 +73,13 @@ local function readRoad(model)
 		end
 	end
 	local kept = if type(data.settings) == "table" then data.settings else {}
-	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show)
+	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show; and
+	-- Barrier Joint Hole's, 0.008, slits a close look shows where barriers on a slope bend)
 	if kept.TuningVersion == nil and kept.SmoothStep == 0.02 then
 		kept.SmoothStep = DEFAULTS.SmoothStep
+	end
+	if (tonumber(kept.TuningVersion) or 1) < 3 and kept.JointHole == 0.008 then
+		kept.JointHole = DEFAULTS.JointHole
 	end
 	-- (a one-way road built before its left edge line could take the Center Color: in the Line Color, as built)
 	if kept.TwoWay == false and kept.OneWayLeftEdge == nil then
@@ -86,6 +90,10 @@ local function readRoad(model)
 	-- stock look, as on the panel, see Config)
 	if kept.MedianBarrierType == nil then
 		kept.MedianBarrierType = kept.BarrierType or DEFAULTS.BarrierType
+	end
+	-- (built before a median barrier could stand along the median's sides: in its middle, as built)
+	if kept.MedianBarrierPosition == nil then
+		kept.MedianBarrierPosition = "Center"
 	end
 	if kept.RailMaterial == nil then
 		local material, color = kept.BarrierMaterial or DEFAULTS.BarrierMaterial, kept.BarrierColor or DEFAULTS.BarrierColor

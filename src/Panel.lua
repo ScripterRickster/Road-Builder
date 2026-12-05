@@ -37,6 +37,8 @@ local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
 local TEMPLATE_TAGS = Config.TEMPLATE_TAGS
 local BARRIER_TYPES = Config.BARRIER_TYPES
 local GUARDRAIL_STYLES = Config.GUARDRAIL_STYLES
+local MEDIAN_TYPES = Config.MEDIAN_TYPES
+local MEDIAN_BARRIER_POSITIONS = Config.MEDIAN_BARRIER_POSITIONS
 local BARRIER_FITS = Config.BARRIER_FITS
 local BARRIER_MATERIALS = Config.BARRIER_MATERIALS
 local SHOULDER_LOOKS = Config.SHOULDER_LOOKS
@@ -1845,7 +1847,8 @@ local function buildPanel()
 		note(
 			"Level Step: how far apart pieces that overlap are set (sharp corners and bends with Level Flat Bends off, "
 				.. "textured roads). Smooth Step: the biggest step a climbing bend may leave before its pieces are laid as "
-				.. "triangles. Most Strips: how finely those triangles may be cut across the road. Flat Below Grade: "
+				.. "triangles (and a strip along it, a sidewalk, a raised median, bike lane paint, before its runs are too). "
+				.. "Most Strips: how finely those triangles may be cut across the road. Flat Below Grade: "
 				.. "pieces climbing less than this (rise over run) count as flat. Separate Levels Beyond: road "
 				.. "surfaces further apart in height than this are separate levels (bridges, spirals, overpasses)."
 		)
@@ -2351,6 +2354,13 @@ local function buildPanel()
 	numberField("Lanes Per Direction", "LanesPerDirection", 1, 8, true)
 	choiceField("Center Line", "CenterLine", CENTER_STYLES)
 	colorField("Center Color", "CenterColor")
+	note(
+		"Center Line (two-way): Dashed or Solid, one line; Double, two solid lines side by side; Solid | Dashed and "
+			.. "Dashed | Solid, two lines with one of them dashed (left | right as you look along the road from its first "
+			.. "point; traffic on the dashed line's side may pass); Double Double, two double solid lines with a narrow painted "
+			.. "median between them (on a road with a Painted, Raised, Grass or Open median, each of its lines doubled "
+			.. "instead). Otherwise a median's lines (see Median) stand in for the center line."
+	)
 	choiceField("Lane Lines", "LaneLines", LANE_STYLES)
 	toggleField("Edge Lines", "EdgeLines")
 	choiceField("Left Edge Line (one-way)", "OneWayLeftEdge", { "Center Color", "Line Color" })
@@ -2394,7 +2404,7 @@ local function buildPanel()
 
 	tabs.open("Median")
 	table.insert(generatedSections, section("Median"))
-	choiceField("Median Type (two-way)", "MedianType", { "None", "Painted", "Raised", "Grass", "Turn Lane" }, function()
+	choiceField("Median Type (two-way)", "MedianType", MEDIAN_TYPES, function()
 		-- (switching between a raised median and a grass one swaps their stock look, never one you picked)
 		local looks = { Raised = { "Concrete", { 170, 170, 165 } }, Grass = { "Grass", { 86, 125, 70 } } }
 		local mine = looks[S.MedianType]
@@ -2416,11 +2426,15 @@ local function buildPanel()
 		"What separates the two directions of a two-way road, Median Width apart between the middles of its lines (the "
 			.. "lanes share what's left): None, just the Center Line; Painted, two solid lines (Center Color); Raised, a "
 			.. "curbed island between them, Curb Height tall, in the Median Material (curbs of Curb Width along it in the "
-			.. "Curb Material); Grass, the same in grass; Turn Lane, a lane both ways turn left from, a solid line and a "
-			.. "dashed one each side (about a lane wide, 10 studs or so). A Median Barrier (Barriers) stands in the "
-			.. "middle of any but a turn lane, on the island of a raised one. Medians open across intersections, and "
-			.. "where a road with one carries on into one without, its lines bend over to meet. An island costs one part "
-			.. "per bend (three with curbs)."
+			.. "Curb Material); Grass, the same in grass; Open, nothing at all between them: the road stops past each line "
+			.. "as it does past its edge lines (Edge Line Inset), so terrain (or whatever you put there) shows through, "
+			.. "paved over across intersections and where the lanes move over (added turn lanes, a road it carries on into); "
+			.. "Turn Lane, a lane both ways turn left from, a solid line and a dashed one each side (about a lane wide, 10 "
+			.. "studs or so). A Median Barrier (Barriers) stands along both sides of any but a turn lane, facing its lanes (on "
+			.. "a raised one's island, by its curbs; an open one's at the pavement's edge), or with Median Barrier Position: "
+			.. "Center, one down its middle. Medians open across intersections, and where a road with one carries on into "
+			.. "one without, its lines bend over to meet. An island costs one part per bend (three with curbs); an open "
+			.. "median, a few more parts for the road on bends. Open needs Parts markings (Markings As)."
 	)
 
 	tabs.open("Barriers")
@@ -2429,6 +2443,7 @@ local function buildPanel()
 	toggleField("Left Edge Barrier", "LeftBarrier")
 	toggleField("Right Edge Barrier", "RightBarrier")
 	choiceField("Median Barrier Type", "MedianBarrierType", BARRIER_TYPES)
+	choiceField("Median Barrier Position", "MedianBarrierPosition", MEDIAN_BARRIER_POSITIONS)
 	choiceField("Edge Barrier Type", "BarrierType", BARRIER_TYPES)
 	numberField("Barrier Height", "BarrierHeight", 0.2, 100)
 	numberField("Barrier Width (concrete)", "BarrierWidth", 0.1, 50)
@@ -2464,7 +2479,10 @@ local function buildPanel()
 	note(
 		"Barriers are stretched along each straight run of the road: one part per bend (guardrail posts add one each). "
 			.. "Edge barriers stand at the road edge, and the shoulder widens to keep them off the edge lines. A median "
-			.. "barrier sits between two solid lines (Center Color) at least Median Width apart (see Median). Median "
+			.. "barrier stands between two solid lines (Center Color) at least Median Width apart (see Median): Median "
+			.. "Barrier Position Sides puts one along each side of the median, facing its lanes (on a raised median's "
+			.. "island, a little in from its curbs; along an open median, at the pavement's edge), Center one down its "
+			.. "middle (an open median always takes Sides). Median "
 			.. "Barrier Type and Edge Barrier Type set each kind: Concrete, a wall Barrier Height tall in the concrete "
 			.. "width, material and color; Guardrail, rails facing the road on posts every Guardrail Post Spacing, the top "
 			.. "rail's top Barrier Height up, in the Rail and Post Material and Color. Guardrail Style: W-Beam, one rail; "

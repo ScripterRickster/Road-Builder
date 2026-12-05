@@ -135,6 +135,9 @@ local function prepareSources(): any
 	if textured and S.RoadMesh then
 		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Unions / MeshParts tab).", 0)
 	end
+	if textured and S.TwoWay and S.MedianType == "Open" then
+		error("An Open median needs Parts markings: set Markings As to Parts (Markings tab), or pick another Median Type.", 0)
+	end
 	-- (the edge barriers' and the median barrier's, each of its own type)
 	local barrier: any = if edgeBarriersOn() then barrierTemplate() else nil
 	local medianBarrier: any = if medianBarrierOn() then barrierTemplate(true) else nil
@@ -191,7 +194,7 @@ local function prepareSources(): any
 	-- tops cross further from the joint than they overlap).
 	local median: any = nil
 	if S.TwoWay and (S.MedianType == "Raised" or S.MedianType == "Grass") then
-		local half = laneLayout(bw, mbw).median - S.LineWidth / 2 - 0.25
+		local half = laneLayout(bw, mbw).island or 0
 		if half >= 0.25 then
 			local h = S.CurbHeight
 			local depth = h + math.min(Tuning.BARRIER_SINK, math.max(S.Thickness - Tuning.LEVEL_STEP, 0.01))

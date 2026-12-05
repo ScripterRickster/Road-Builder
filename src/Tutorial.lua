@@ -751,7 +751,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Line Styles",
 			tab = "Markings",
 			generated = true,
-			text = "Center Line, Lane Lines and Edge Lines (outlined) set each line's style (dashed, solid, double or none); "
+			text = "Center Line, Lane Lines and Edge Lines (outlined) set each line's style (dashed, solid, double, a passing "
+				.. "pair dashed on one side, double double, or none); "
 				.. "Line Width, Dash Length, Gap Length and Line Color their look. Markings As: Parts, or Texture (painted onto "
 				.. "the road: no parts for its lines at all, but no intersections or ramps either).",
 			targets = function()
@@ -763,7 +764,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Median",
 			generated = true,
 			text = "On a two-way road, Median Type (outlined) sets what divides the two ways: None (just the center line), "
-				.. "Painted (two solid lines), Raised (a curbed island), Grass, or a Turn Lane both ways turn left from. "
+				.. "Painted (two solid lines), Raised (a curbed island), Grass, Open (nothing between them: no road there, so "
+				.. "terrain shows through), or a Turn Lane both ways turn left from. "
 				.. "Median Width sets how far apart; Median Material and Color, an island's look.",
 			targets = function()
 				return T.rows("Median", { "Median Type (two-way)", "Median Width (between its lines)" })
@@ -773,14 +775,15 @@ function PanelParts.tutorial(ui: any): any
 			title = "Barriers",
 			tab = "Barriers",
 			generated = true,
-			text = "Median Barrier, Left Edge Barrier and Right Edge Barrier (outlined) add barriers along the road. Median "
-				.. "Barrier Type and Edge Barrier Type: Concrete, Guardrail (rails on a post every Guardrail Post Spacing, in "
+			text = "Median Barrier, Left Edge Barrier and Right Edge Barrier (outlined) add barriers along the road; Median "
+				.. "Barrier Position stands a median barrier along each side of the median (Sides) or down its middle (Center). "
+				.. "Median Barrier Type and Edge Barrier Type: Concrete, Guardrail (rails on a post every Guardrail Post Spacing, in "
 				.. "the Guardrail Style: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam) or Custom, each its own; the "
 				.. "fields under them set their size and look. At an intersection an edge barrier follows the corner round "
 				.. "where both roads have one.",
 			targets = function()
 				return T.rows("Barriers", { "Median Barrier (two-way)", "Left Edge Barrier", "Right Edge Barrier",
-					"Median Barrier Type", "Edge Barrier Type" })
+					"Median Barrier Type", "Median Barrier Position", "Edge Barrier Type" })
 			end,
 		},
 		{

@@ -392,8 +392,8 @@ function PanelParts.exampleRoads(ui: any): string
 		end
 		return s
 	end
-	local highway = look({ Width = 74, LanesPerDirection = 2, MedianBarrier = true, LeftBarrier = true, RightBarrier = true,
-		LeftShoulder = true, RightShoulder = true })
+	local highway = look({ Width = 74, LanesPerDirection = 2, MedianBarrier = true, MedianBarrierPosition = "Center",
+		LeftBarrier = true, RightBarrier = true, LeftShoulder = true, RightShoulder = true })
 	-- (on the frontage road's side the ramps join, an emergency lane and a barrier as on the highway: a ramp takes on
 	-- those of the side it leaves, so each end meets the same)
 	local frontage = look({ Width = 35, TwoWay = false, LanesPerDirection = 2, RightSidewalk = true, LeftShoulder = true,

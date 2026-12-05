@@ -246,10 +246,13 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 	-- Likewise a sharp corner on the flat (past the Miter Limit, where a cylinder would fill the outside below the road):
 	-- both boxes are cut back to the inside corner, a wedge each fills out to where the round would start, and a
 	-- triangle bevels the outside (tangent to that round, so lines arcing round it stay on the road): 4 level parts for
-	-- the 1. Only where the pieces lie level enough for their planes to meet across all that.
+	-- the 1. Only where the pieces lie level enough for their planes to meet across all that; not on a road with an open
+	-- median (its lines arcing round the corner either side of the gap, the road there is the cylinder's rings, see
+	-- buildGenerated).
+	local openMedian = S.TwoWay and S.MedianType == "Open"
 	local function flatCorner(v: number): boolean
 		local a, b = joint(v)
-		if not (levelBends and S.CornerFill and a and b and roundAt[v] and not tri[a] and not tri[b]) then
+		if openMedian or not (levelBends and S.CornerFill and a and b and roundAt[v] and not tri[a] and not tri[b]) then
 			return false
 		end
 		local sa, sb = segs[a], segs[b]
