@@ -705,6 +705,8 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 		-- a trimmed piece too short for triangles stays a box, a level under the road it overlaps
 		local under = if clipped[i] and not tri[i] then Tuning.LEVEL_STEP else 0
 		sg.raise = bias + levelSign * (if tri[i] then 0 else level[i]) * Tuning.LEVEL_STEP - under
+		-- (how far it stands above the road's own height: what lies along it sits that much higher, see offsetPath)
+		sg.above = math.max(sg.raise - bias, 0)
 	end
 
 	local function onPlane(sg, q, raise)

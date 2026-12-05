@@ -10,6 +10,11 @@ local MAX_PART = Config.MAX_PART
 local S = Config.S
 local Tuning = Config.Tuning
 
+-- A road's heights round a bend tight for its width (see sampleSpline): stretches whose inner edge runs less than
+-- FREE_EDGE of the centerline's length climb less, down to MIN_SHARE of the road's grade.
+local FREE_EDGE = 0.5
+local MIN_SHARE = 0.02
+
 --------------------------------------------------------------------------------
 -- Geometry
 --------------------------------------------------------------------------------
@@ -56,8 +61,10 @@ local function fitOptions(halfWidth: number): (number?, any)
 end
 
 -- lead (optional, see computePath): lead.start / lead.finish = the way an open curve must leave its first point / arrive
--- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly.
-local function sampleSpline(pts: any, closed: boolean, lead: any?): (any, any)
+-- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly. reach
+-- (optional) = how far the road reaches out to either side of the curve (its sidewalks too): a climb is kept off bends
+-- too tight for that (see the heights below).
+local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?): (any, any)
 	local n = #pts
 	local spans = if closed then n else n - 1
 	-- Open ends use p3 mirrored across the end span's bisector, so end spans curve like arcs without an S-wiggle.
@@ -479,12 +486,47 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?): (any, any)
 	-- a bridge after them, would dip into the ground first). So they are redone as a shape-preserving cubic (PCHIP)
 	-- over the distance along the road in plan: each span stays between the heights of its two waypoints, and a
 	-- waypoint higher or lower than both neighbours is the top or bottom, levelling out there.
+	-- With reach, that distance runs along the road's inner edge where a bend is tight for the road: that edge runs
+	-- shorter than the centerline there (on a bend tighter than reach it folds over itself into a sharp corner), so a
+	-- climb round it would stand the edge up steep, the pieces along it tilting into thin steep slivers. A stretch whose
+	-- inner edge runs less than FREE_EDGE of its length counts for that share of FREE_EDGE (at least MIN_SHARE): the road
+	-- climbs less round the bend and more on straighter ground either side, its inner edge never more than 1 / FREE_EDGE
+	-- as steep as the road. Waypoints keep their heights, and roads without such bends are laid just the same.
+	local count = #out
+	local turnAt = table.create(count, 0)
+	if reach then
+		for k = 1, count do
+			local before = if k > 1 then k - 1 elseif closed then count else nil
+			local after = if k < count then k + 1 elseif closed then 1 else nil
+			if before and after then
+				local a, b, c = out[before], out[k], out[after]
+				local d1, d2 = Vector3.new(b.X - a.X, 0, b.Z - a.Z), Vector3.new(c.X - b.X, 0, c.Z - b.Z)
+				if d1.Magnitude > 1e-6 and d2.Magnitude > 1e-6 then
+					turnAt[k] = turnBetween(d1.Unit, d2.Unit)
+				end
+			end
+		end
+	end
+	-- the share of the stretch ds long from sample ka to kb that counts towards the climb
+	local function share(ka: number, kb: number, ds: number): number
+		if not reach or ds < 1e-6 then
+			return 1
+		end
+		local ta, tb = turnAt[ka], turnAt[kb]
+		local function cut(t: number): number
+			return math.tan(math.min(math.max(t, 0), 3) / 2)
+		end
+		local inner = ds - reach * math.max(cut(ta) + cut(tb), cut(-ta) + cut(-tb))
+		return math.clamp(inner / ds / FREE_EDGE, MIN_SHARE, 1)
+	end
 	local spanLen, dist = table.create(spans, 0), table.create(#out, 0)
 	for i = 1, spans do
 		local first, last = spanStart[i], if i < spans then spanStart[i + 1] else (if closed then #out + 1 else #out)
 		for k = first + 1, last do
-			local a, b = out[k - 1], out[if k > #out then 1 else k]
-			dist[k] = dist[k - 1] + math.sqrt((b.X - a.X) ^ 2 + (b.Z - a.Z) ^ 2)
+			local kb = if k > #out then 1 else k
+			local a, b = out[k - 1], out[kb]
+			local ds = math.sqrt((b.X - a.X) ^ 2 + (b.Z - a.Z) ^ 2)
+			dist[k] = dist[k - 1] + ds * share(k - 1, kb, ds)
 		end
 		spanLen[i] = dist[last] - dist[first]
 		-- distance within the span, from its first sample
@@ -530,17 +572,23 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?): (any, any)
 		end
 	end
 	if lead and not closed then
+		-- (grades at the ends run along the road, the tangents along the distance counted, see share)
+		local function endShare(ka: number, kb: number): number
+			local a, b = out[ka], out[kb]
+			return share(ka, kb, math.sqrt((b.X - a.X) ^ 2 + (b.Z - a.Z) ^ 2))
+		end
+		local startShare, finishShare = endShare(1, math.min(2, count)), endShare(math.max(count - 1, 1), count)
 		-- an end carrying on from another road leaves at its grade, as far as the heights stay between the waypoints
-		local function grade(d: any, secant: number): number
+		local function grade(d: any, secant: number, w: number): number
 			local flat = math.sqrt(d.X * d.X + d.Z * d.Z)
-			local g = if flat > 1e-3 then d.Y / flat else 0
+			local g = if flat > 1e-3 then d.Y / flat / w else 0
 			return if g * secant <= 0 then 0 else math.sign(g) * math.min(math.abs(g), 3 * math.abs(secant))
 		end
 		if lead.start then
-			tangent[1] = grade(lead.start, slope[1])
+			tangent[1] = grade(lead.start, slope[1], startShare)
 		end
 		if lead.finish then
-			tangent[n] = grade(lead.finish, slope[spans])
+			tangent[n] = grade(lead.finish, slope[spans], finishShare)
 		end
 		-- an end another road carries on from: its grade there as if the two were one road (levelling out between them
 		-- where one climbs and the other falls)
@@ -551,11 +599,11 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?): (any, any)
 		end
 		if beyond.start and not lead.start then
 			local s, h = onward(pts[1], beyond.start)
-			tangent[1] = pchip(s, slope[1], h, spanLen[1])
+			tangent[1] = pchip(s / startShare, slope[1], h * startShare, spanLen[1])
 		end
 		if beyond.finish and not lead.finish then
 			local s, h = onward(beyond.finish, pts[n])
-			tangent[n] = pchip(slope[spans], s, spanLen[spans], h)
+			tangent[n] = pchip(slope[spans], s / finishShare, spanLen[spans], h * finishShare)
 		end
 	end
 	for i = 1, spans do

@@ -88,11 +88,11 @@ function Materials.unionModel(model: any, op: any?, keep: any?): (number, number
 	return taken, made
 end
 
--- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union" or "MeshPart", see RoadAs): the
--- names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the name Part), its
--- markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with the median:
--- see Materials.unionFilter), the median, custom emergency lanes, bike lanes' paint and the platform. What's no kind's
--- (islands, bike lane separators, a roundabout's apron, a custom barrier's own parts) only Union Parts merges.
+-- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union", "MeshPart" or "Generated Mesh",
+-- see RoadAs): the names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the
+-- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
+-- the median: see Materials.kindFilter), the median, custom emergency lanes, bike lanes' paint and the platform. What's no
+-- kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's own parts) only Union Parts merges.
 Materials.KINDS = {
 	RoadAs = { "Road", "RoadTaper", "Part" },
 	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
@@ -104,35 +104,31 @@ Materials.KINDS = {
 	PlatformAs = { "Platform" },
 }
 
--- Which of a road's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
--- it was built with: every one (true) with Union Parts; else on a Generated road those of the kinds of piece set to
--- "Union" (a function of the part, see Materials.KINDS); or none (nil).
-function Materials.unionFilter(set: any): any
-	if set.UnionParts then
-		return true
-	end
+-- Which of a Generated road's parts are of the kinds of piece set to `as` ("Union", "Generated Mesh") in the settings
+-- set it was built with: a function of the part (see Materials.KINDS), or nil where none is.
+function Materials.kindFilter(set: any, as: string): any
 	if (set.Style or DEFAULTS.Style) ~= "Generated" then
 		return nil
 	end
-	local united: { [string]: boolean } = {}
+	local chosen: { [string]: boolean } = {}
 	for key, names in Materials.KINDS do
-		if set[key] == "Union" then
+		if set[key] == as then
 			for _, name in names do
-				united[name] = true
+				chosen[name] = true
 			end
 		end
 	end
-	if not next(united) then
+	if not next(chosen) then
 		return nil
 	end
 	-- a raised median's curbs (named Curb, as a sidewalk's are) go with the median: told apart by the Median part each
 	-- runs beside (in the same run, lying along it, as far across from its middle as half their widths together);
 	-- medians: each container's Median parts, found once
-	local median = set.MedianAs == "Union"
+	local median = set.MedianAs == as
 	local medians: { [any]: { any } } = {}
 	return function(p: any): boolean
-		if p.Name ~= "Curb" or median == (united.Curb == true) then
-			return united[p.Name] == true
+		if p.Name ~= "Curb" or median == (chosen.Curb == true) then
+			return chosen[p.Name] == true
 		end
 		local list = medians[p.Parent]
 		if not list then
@@ -152,8 +148,18 @@ function Materials.unionFilter(set: any): any
 				return median
 			end
 		end
-		return united.Curb == true
+		return chosen.Curb == true
 	end
+end
+
+-- Which of a road's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
+-- it was built with: every one (true) with Union Parts; else on a Generated road those of the kinds of piece set to
+-- "Union" (a function of the part, see Materials.kindFilter); or none (nil).
+function Materials.unionFilter(set: any): any
+	if set.UnionParts then
+		return true
+	end
+	return Materials.kindFilter(set, "Union")
 end
 
 return {}

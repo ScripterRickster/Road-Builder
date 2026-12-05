@@ -20,6 +20,7 @@ local Network = require(script.Parent.Network)
 local RampChecks = require(script.Parent.RampChecks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
+local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -42,6 +43,8 @@ local MEDIAN_BARRIER_POSITIONS = Config.MEDIAN_BARRIER_POSITIONS
 local BARRIER_FITS = Config.BARRIER_FITS
 local BARRIER_MATERIALS = Config.BARRIER_MATERIALS
 local SHOULDER_LOOKS = Config.SHOULDER_LOOKS
+local PIECE_CLASSES = Config.PIECE_CLASSES
+local MESH_COLLISIONS = Config.MESH_COLLISIONS
 local STOP_LINE_MODES = Config.STOP_LINE_MODES
 local CROSSWALK_MODES = Config.CROSSWALK_MODES
 local CROSSWALK_STYLES = Config.CROSSWALK_STYLES
@@ -970,7 +973,8 @@ local function buildPanel()
 	end
 
 	-- Left click cycles forward, right click backward. options: the list, or a function giving it (asked on each click,
-	-- for lists that change; a value missing from such a list is kept and shown as missing).
+	-- for lists that change; a value missing from such a list is kept and shown as missing). onChange(before) is told
+	-- what it was.
 	local function choiceField(text, key, options, onChange)
 		local live = type(options) == "function"
 		local function list()
@@ -987,12 +991,13 @@ local function buildPanel()
 		refreshField[key]()
 		local function step(dir)
 			local opts = list()
+			local before = S[key]
 			local at = table.find(opts, S[key]) or (if dir > 0 then 0 else 1)
 			S[key] = opts[(at + dir - 1) % #opts + 1]
 			save()
 			refreshField[key]()
 			if onChange then
-				onChange()
+				onChange(before)
 			end
 		end
 		b.MouseButton1Click:Connect(function()
@@ -1226,6 +1231,9 @@ local function buildPanel()
 			target.ramp = rampParams
 		end
 		local built: any, overlaps: number = buildNetwork(target, recs)
+		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
+		-- see GeneratedMeshes)
+		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
 		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made)
 		local unitedParts, unions = 0, 0
 		record(if rampParams then "Build Ramp" elseif ring then "Build Roundabout" else "Build Road", function()
@@ -1327,6 +1335,9 @@ local function buildPanel()
 		end
 		if unions > 0 then
 			joined ..= string.format(" Unions: %d parts merged into %d union(s).", unitedParts, unions)
+		end
+		if meshed then
+			joined ..= GeneratedMeshes.describe(meshed)
 		end
 		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams then "ramp, " elseif ring then "roundabout, " else "",
 			st.total, what, others, joined))
@@ -1811,7 +1822,10 @@ local function buildPanel()
 				.. "the most: their inner edge climbs much steeper than the outer, and the triangles are cut into strips to "
 				.. "follow that); raise it for fewer. Flat roads and even grades get no extra parts. With it off, and for "
 				.. "templates, custom-mesh roads and texture markings, Slope Step is the largest step allowed where flat parts "
-				.. "meet. Heights between waypoints never swing past them, so a road on the ground stays on it up to a bridge."
+				.. "meet. Heights between waypoints never swing past them, so a road on the ground stays on it up to a bridge; "
+				.. "and round a bend too tight for the road's width (its inside, sidewalks too, running less than half as far "
+				.. "as its middle, or folding into a sharp corner) a Smooth Curves road climbs less and climbs more on the "
+				.. "straighter ground either side instead, so the inside never stands up steep."
 		)
 		note(
 			"Simplify Curves & Inclines: far fewer parts (often a third to half), still without gaps or steps. Each piece "
@@ -3019,15 +3033,143 @@ local function buildPanel()
 			.. "or parts carrying a decal or texture stay as they are, as does any batch whose union fails. Off, a "
 			.. "Generated road's kinds of piece set to Union below are merged all the same, the rest left as parts."
 	)
-	table.insert(generatedSections, section("Part, Union Or MeshPart"))
+	table.insert(generatedSections, section("Part, Union, MeshPart Or Generated Mesh"))
 	do
+		-- The Generated Meshes warning, a window of its own (made the first time it's wanted): what can go wrong (see
+		-- GeneratedMeshes.WARNING), shown before any kind of piece is set to Generated Mesh. ask(answer) shows it and calls
+		-- answer(true) once it's accepted, answer(false) once it's cancelled or closed (every answer waiting, when asked again
+		-- while it's open); at once answer(true) after it was accepted with "Don't show this again" ticked. show() shows it
+		-- to read (accepted unticked, it shows again from then on).
+		local warning: any = { answers = {}, dont = false }
+		local MESH_WARNING_OFF = "RoadBuilder_MeshWarningOff"
+		local function settle(yes: boolean)
+			local answers = warning.answers
+			warning.answers = {}
+			if yes then
+				plugin:SetSetting(MESH_WARNING_OFF, warning.dont)
+			end
+			warning.window.Enabled = false
+			for _, answer in answers do
+				answer(yes)
+			end
+		end
+		local function make()
+			local window = plugin:CreateDockWidgetPluginGui(
+				"RoadBuilderMeshWarning",
+				DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 460, 560, 340, 320)
+			)
+			window.Title = "Generated Meshes: Read This First"
+			window.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			warning.window = window
+			local root = Instance.new("Frame")
+			root.Name = "Root"
+			root.Size = UDim2.fromScale(1, 1)
+			root.BorderSizePixel = 0
+			theme(root, "BackgroundColor3", C.MainBackground)
+			root.Parent = window
+			local body = Instance.new("ScrollingFrame")
+			body.Name = "Body"
+			body.Size = UDim2.new(1, 0, 1, -86)
+			body.BorderSizePixel = 0
+			body.BackgroundTransparency = 1
+			body.ScrollBarThickness = 6
+			body.CanvasSize = UDim2.new()
+			body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			body.ScrollingDirection = Enum.ScrollingDirection.Y
+			body.Parent = root
+			local layout = Instance.new("UIListLayout")
+			layout.SortOrder = Enum.SortOrder.LayoutOrder
+			layout.Padding = UDim.new(0, 8)
+			layout.Parent = body
+			local inset = Instance.new("UIPadding")
+			inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 12), UDim.new(0, 16)
+			inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 10), UDim.new(0, 10)
+			inset.Parent = body
+			local paragraphs = {
+				"Before you use Generated Meshes",
+				"Generated Mesh makes a kind of piece into meshes after every build: its parts are laid out as triangles, "
+					.. "uploaded to Roblox as Mesh assets and put in as MeshParts in their place. What can go wrong:",
+			}
+			for _, text in GeneratedMeshes.WARNING do
+				table.insert(paragraphs, "- " .. text)
+			end
+			for i, text in paragraphs do
+				local l = newLabel(text, i == 1)
+				l.Name = "Paragraph" .. i
+				l.Size = UDim2.new(1, 0, 0, 0)
+				l.AutomaticSize = Enum.AutomaticSize.Y
+				l.LayoutOrder = i
+				l.Parent = body
+			end
+			local function action(name: string, text: string, main: boolean, at: any, size: any): any
+				local b = Instance.new("TextButton")
+				b.Name = name
+				b.Text = text
+				b.AnchorPoint = Vector2.new(0, 1)
+				b.Position = at
+				b.Size = size
+				b.Font = Enum.Font.SourceSansSemibold
+				b.TextSize = 15
+				b.BorderSizePixel = 1
+				theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
+				theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
+				theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
+				b.Parent = root
+				return b
+			end
+			local dont = action("DontShow", "", false, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 26))
+			dont.TextXAlignment = Enum.TextXAlignment.Left
+			function warning.paint()
+				dont.Text = (if warning.dont then "  [x]" else "  [  ]") .. " Don't show this again"
+			end
+			dont.MouseButton1Click:Connect(function()
+				warning.dont = not warning.dont
+				warning.paint()
+			end)
+			local cancel = action("Cancel", "Cancel", false, UDim2.new(0, 12, 1, -10), UDim2.new(0.5, -16, 0, 28))
+			cancel.MouseButton1Click:Connect(function()
+				settle(false)
+			end)
+			local accept = action("Accept", "I Understand: Use Generated Meshes", true, UDim2.new(0.5, 4, 1, -10),
+				UDim2.new(0.5, -16, 0, 28))
+			accept.MouseButton1Click:Connect(function()
+				settle(true)
+			end)
+			-- (closed with its X: as Cancel)
+			window:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if not window.Enabled and #warning.answers > 0 then
+					settle(false)
+				end
+			end)
+		end
+		function warning.show()
+			if not warning.window then
+				make()
+			end
+			warning.dont = false
+			warning.paint()
+			warning.window.Enabled = true
+		end
+		function warning.ask(answer: (boolean) -> ())
+			if plugin:GetSetting(MESH_WARNING_OFF) == true then
+				answer(true)
+				return
+			end
+			table.insert(warning.answers, answer)
+			warning.show()
+		end
+
 		note(
 			"What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that kind's "
-				.. "plain parts, as Union Parts above merges every kind's); or plain MeshParts (a MeshPart brick, no mesh of "
+				.. "plain parts, as Union Parts above merges every kind's); plain MeshParts (a MeshPart brick, no mesh of "
 				.. "its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
-				.. "bends, sharp corners, corner fills, roundabout islands) stay parts). A raised median's curbs go with the "
-				.. "median; a custom barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron "
-				.. "are no kind's (only Union Parts merges them)."
+				.. "bends, sharp corners, corner fills, roundabout islands) stay parts); or Generated Mesh: that kind's "
+				.. "plain parts made into meshes after each build, those of one look (material, color) together, up to "
+				.. "20,000 triangles a mesh, uploaded to Roblox as Mesh assets and put in as MeshParts in their place (a "
+				.. "warning first: the uploads go to your account, Roblox limits how many you can upload, and builds take "
+				.. "longer; what can't be uploaded stays as parts). A raised median's curbs go with the median; a custom "
+				.. "barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron are no kind's "
+				.. "(only Union Parts merges them)."
 		)
 		local PIECES = {
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
@@ -3035,22 +3177,61 @@ local function buildPanel()
 			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" }, { "Platform", "PlatformAs" },
 		}
 		for _, piece in PIECES do
-			choiceField(piece[1], piece[2], { "Part", "Union", "MeshPart" })
-		end
-		for _, class in { "MeshPart", "Union", "Part" } do
-			button("Set All To " .. class, function()
-				for _, piece in PIECES do
-					S[piece[2]] = class
-					refreshField[piece[2]]()
+			local key = piece[2]
+			-- (set to Generated Mesh, the warning first: cancelled, it goes back to what it was)
+			choiceField(piece[1], key, PIECE_CLASSES, function(before)
+				if S[key] == "Generated Mesh" and before ~= "Generated Mesh" then
+					warning.ask(function(yes)
+						if not yes and S[key] == "Generated Mesh" then
+							S[key] = before
+							save()
+							refreshField[key]()
+							setStatus(string.format("%s stays built from %s (Generated Mesh cancelled).", piece[1], tostring(before)))
+						end
+					end)
 				end
-				save()
-				setStatus(string.format("Every kind of piece is built from %s now. Rebuild Last Road (Build tab) to rebuild "
-					.. "with them.", if class == "MeshPart"
-						then "MeshParts (wedges and cylinders stay parts)"
-						elseif class == "Union" then "Parts (merged into unions after each build)"
-						else "Parts"))
 			end)
 		end
+		for _, class in { "Generated Mesh", "MeshPart", "Union", "Part" } do
+			button("Set All To " .. class, function()
+				local function apply()
+					for _, piece in PIECES do
+						S[piece[2]] = class
+						refreshField[piece[2]]()
+					end
+					save()
+					setStatus(string.format("Every kind of piece is built from %s now. Rebuild Last Road (Build tab) to rebuild "
+						.. "with them.", if class == "Generated Mesh"
+							then "Parts made into meshes after each build (uploaded to Roblox)"
+							elseif class == "MeshPart" then "MeshParts (wedges and cylinders stay parts)"
+							elseif class == "Union" then "Parts (merged into unions after each build)"
+							else "Parts"))
+				end
+				if class ~= "Generated Mesh" then
+					apply()
+					return
+				end
+				warning.ask(function(yes)
+					if yes then
+						apply()
+					else
+						setStatus("Nothing was set to Generated Mesh (the warning was cancelled).")
+					end
+				end)
+			end)
+		end
+		choiceField("Generated Mesh Collision", "GeneratedMeshCollision", MESH_COLLISIONS)
+		note(
+			"Generated Mesh Collision: what a Generated Mesh of pieces that collide (road, sidewalks, barriers, median, "
+				.. "platform) collides with. Invisible Parts (the default): its parts stay underneath, invisible, colliding "
+				.. "exactly as before (the meshes only show; the road keeps as many instances). Mesh: the parts go and the "
+				.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
+				.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
+				.. "either way."
+		)
+		button("Read The Generated Mesh Warning", function()
+			warning.show()
+		end)
 	end
 	header("Custom Meshes")
 	toggleField("Road Uses Custom Mesh", "RoadMesh")
@@ -3072,9 +3253,9 @@ local function buildPanel()
 	choiceField("Mesh Collision (ID only)", "MeshCollision", COLLISIONS)
 	note(
 		"A custom mesh (from a mesh ID, or a selected MeshPart as a template) for the road or its lines, in place of "
-			.. "the Part, Union or MeshPart above. A template wins over a Mesh ID and keeps its own look. Meshes are "
-			.. "stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a road mesh "
-			.. "texture and setting lines to None gives one part per road piece."
+			.. "the Part, Union, MeshPart or Generated Mesh above. A template wins over a Mesh ID and keeps its own look. "
+			.. "Meshes are stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a "
+			.. "road mesh texture and setting lines to None gives one part per road piece."
 	)
 
 	updateStyle = function()
