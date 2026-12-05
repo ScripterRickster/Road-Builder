@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="SR Road Builder logo" width="256"></p>
+
 # Road-Builder
 A Roblox plugin for auto-road generation.
 
@@ -19,8 +21,17 @@ Made with Claude's OPUS 5.5 Max
   it in your Studio Plugins folder (Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the
   newest release's file. If you have both copies, turn one off (Plugins tab > Manage Plugins).
 
-Every push to `main` builds the plugin and publishes it as a new release, `build-<n>`
-([.github/workflows/release.yml](.github/workflows/release.yml); pull requests are built too, to check them).
+## Versions
+
+Each version of the plugin is published as a release named after it, and the panel's title shows which one you have:
+
+- **V X** (the first number goes up): significant changes, as V 1.4 to V 2.
+- **V 1.X** (the second number): major features, as V 1.4 to V 1.5.
+- **V 1.0.X** (the third number): minor changes and fixes, as V 1.0.7 to V 1.0.8.
+
+The version is `VERSION` in [src/Config.lua](src/Config.lua). A pull request that changes the plugin must raise it
+(its check fails otherwise); once it's merged, [.github/workflows/release.yml](.github/workflows/release.yml) builds the
+plugin and publishes the new version (tagged `v<MAJOR.MINOR.PATCH>`). Pull requests are built too, to check them.
 
 ## License
 
@@ -39,7 +50,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | --- | --- |
 | `init.server.lua` | The plugin's main Script: the license, the documentation, then every module required in order, then the panel. |
 | `PluginRef` | The running Plugin object, for the modules that use it (only the main script gets the `plugin` global). |
-| `Config` | Services, constants, option lists, the default settings (`DEFAULTS`), the panel's settings (`S`), the tuning values (`Tuning`, see below). |
+| `Config` | Services, constants, option lists, the plugin's version (`VERSION`) and toolbar icon, the default settings (`DEFAULTS`), the panel's settings (`S`), the tuning values (`Tuning`, see below). |
 | `CustomMaterials` | Custom materials (MaterialVariants) for any Material setting: the `Materials` table. |
 | `CurveFit` | Spline sampling of the waypoints and fitting it with the fewest chords (`fitPath`). |
 | `OffsetPath` | Piece faces and heights, and `offsetPath` (lines to either side of a road's centerline). |

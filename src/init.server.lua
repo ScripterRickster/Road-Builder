@@ -390,8 +390,9 @@ concern, contact:
 	Road Builder - Roblox Studio plugin
 
 	Install: get it from the Creator Store, or download RoadBuilder.rbxmx from the GitHub releases into your Plugins
-	folder (links in README.md; the license above covers both). The code is split into ModuleScripts (this script's
-	children: see README.md for what each holds).
+	folder (links in README.md; the license above covers both). Each release is named after the plugin's version
+	(Config.VERSION: V 2 for significant changes, V 1.5 for major features, V 1.0.8 for minor ones), which the panel's
+	title shows. The code is split into ModuleScripts (this script's children: see README.md for what each holds).
 
 	Use:
 	  * Select waypoint parts in order (Ctrl+Click), or a single Model/Folder whose parts are numbered,

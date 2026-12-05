@@ -91,14 +91,15 @@ local PanelParts = Examples.PanelParts
 -- The panel, built in a function of its own: its many locals get registers of their own (a chunk has 200).
 local function buildPanel()
 	local toolbar = plugin:CreateToolbar("Road Builder")
-	local openButton = toolbar:CreateButton("RoadBuilder", "Open the Road Builder panel", "", "Road Builder")
+	local openButton = toolbar:CreateButton("RoadBuilder", "Open the Road Builder panel (" .. Config.VERSION_NAME .. ")",
+		Config.ICON, "Road Builder")
 	openButton.ClickableWhenViewportHidden = true
 
 	local widget = plugin:CreateDockWidgetPluginGui(
 		"RoadBuilderPanel",
 		DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, false, false, 320, 640, 260, 300)
 	)
-	widget.Title = "Road Builder"
+	widget.Title = "Road Builder " .. Config.VERSION_NAME
 	openButton:SetActive(widget.Enabled)
 	openButton.Click:Connect(function()
 		widget.Enabled = not widget.Enabled
