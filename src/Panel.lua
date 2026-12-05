@@ -3245,7 +3245,8 @@ local function buildPanel()
 			note(
 				"Generated Mesh Collision: what a Generated Mesh of pieces that collide (road, sidewalks, barriers, median, "
 					.. "platform) collides with. Invisible Parts (the default): its parts stay underneath, invisible, colliding "
-					.. "exactly as before (the meshes only show; the road keeps as many instances). Mesh: the parts go and the "
+					.. "exactly as before (the meshes only show; the road keeps those instances, fewer where pieces can be one "
+					.. "without changing that, as a bend's wedges and a sidewalk's tiles). Mesh: the parts go and the "
 					.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
 					.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
 					.. "either way."

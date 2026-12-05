@@ -3,17 +3,22 @@
 	built (convertBuilt): their plain parts, by look, laid as triangles into EditableMeshes of up to 20,000 triangles
 	each, uploaded to Roblox as Mesh assets (AssetService:CreateAssetAsync) and put in in their place as MeshParts made
 	from those. Faces hidden inside the road's other parts (a line's underside in the road, the ends where pieces butt
-	together, a curb's rounded edge inside the curb, ...) are left out (see coverOf), but not from a mesh that collides.
+	together, a curb's rounded edge inside the curb, ...), in one of them or several together, are left out (see
+	coverOf), but not from a mesh that collides; faces two of its pieces share back to back go from every mesh (they're
+	inside the two). Faces lying in one plane are merged (see simplify: a road's pieces and the wedges filling its bends
+	make one surface of a few big triangles, not each piece's own), so meshes have far fewer triangles than the parts,
+	the same shape. A mesh that only shows takes as many pieces as fit once merged (fewer meshes, fewer uploads).
 	A mesh with the very same triangles as one uploaded before is not uploaded again (see the cache).
-	Pieces that collide keep colliding as the parts did (Invisible Parts: they stay underneath, invisible) or as the mesh
-	does (Mesh). Whatever can't be made a mesh (an upload refused, Roblox's upload limit reached, ...) stays as parts,
-	so the road is never left with pieces missing. WARNING: what can go wrong, for the panel to show before any kind
-	is set to it.
+	Pieces that collide keep colliding as the parts did (Invisible Parts: they stay underneath, invisible, made fewer
+	where that changes nothing: see Colliders) or as the mesh does (Mesh). Whatever can't be made a mesh (an upload
+	refused, Roblox's upload limit reached, ...) stays as parts, so the road is never left with pieces missing. WARNING:
+	what can go wrong, for the panel to show before any kind is set to it.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Colliders = require(script.Parent.Colliders)
 require(script.Parent.Unions)
 
 local plugin = PluginRef.plugin
@@ -32,6 +37,10 @@ local ROUND_TOLERANCE, MIN_SIDES, MAX_SIDES = 0.02, 8, 96
 -- how far outside a part a point may lie and still count as in it (so a face flush against a part counts as covered),
 -- and the size of the cells the solid parts are found by
 local COVER_GAP, COVER_SLACK, COVER_CELL = 0.01, 0.001, 16
+-- Faces in one plane are merged (see simplify): corners closer than WELD (studs, each way) are one vertex; a vertex goes
+-- where the faces round it lie within FLAT (studs) of one plane, their normals within SAME_PLANE (cosine) of each
+-- other; no triangle is made less than THIN (studs) high
+local WELD, FLAT, SAME_PLANE, THIN = 5e-4, 2e-4, 1 - 1e-8, 1e-5
 -- texture coordinates: studs times this, each face seen square on (a material tiles on a MeshPart by its own size as on
 -- a part, whatever they are; they're there for textures)
 local UV_SCALE = 1 / 8
@@ -62,18 +71,20 @@ GeneratedMeshes.WARNING = {
 		.. "signed in to Studio and allowed to upload. If Roblox refuses, nothing is uploaded and the road stays as parts.",
 	"Slower builds: each upload takes a moment (much longer while waiting out a limit), so building is slower, and the "
 		.. "panel is busy until the meshes are in.",
-	"Collision: with Generated Mesh Collision on Invisible Parts (the default) the parts stay underneath, invisible, so "
-		.. "cars and players collide just as before, but the road has as many instances as before. On Mesh the parts go "
-		.. "and the meshes collide themselves, but Roblox only approximates a mesh's shape with convex pieces: cars and "
-		.. "players may bump, float, snag or fall through in places, worst round curves.",
+	"Collision: with Generated Mesh Collision on Invisible Parts (the default) the parts that collide stay underneath, "
+		.. "invisible, so cars and players collide just as before, but the road keeps those instances (fewer: pieces that "
+		.. "can be one without changing that are made one, such as a bend's wedges with the pieces either side and a "
+		.. "sidewalk's tiles). On Mesh the parts go and the meshes collide themselves, but Roblox only approximates a "
+		.. "mesh's shape with convex pieces: cars and players may bump, float, snag or fall through in places, worst "
+		.. "round curves.",
 	"Editing: a mesh can't be edited piece by piece; change the settings and rebuild instead. Undo puts the road back as "
 		.. "it was, but uploads can't be undone: the meshes stay on your account.",
 	"Looks: meshes are the same shapes, materials and colors as the parts they replace (round pieces get many flat "
 		.. "sides), less the faces hidden inside other parts (a line's underside in the road, the ends where pieces butt "
-		.. "together), so they have fewer triangles than the parts. Parts carrying a texture or decal (texture "
-		.. "markings), custom meshes and unions stay as they are.",
-	"Size: a mesh holds at most 20,000 triangles, so a big road is split into several meshes, by look (material and "
-		.. "color).",
+		.. "together) and with faces lying in one plane merged, so they have far fewer triangles than the parts. Parts "
+		.. "carrying a texture or decal (texture markings), custom meshes and unions stay as they are.",
+	"Size: a mesh holds at most 20,000 triangles, so a big road is split into several meshes (as few as hold it), by "
+		.. "look (material and color).",
 	"Saving and sharing: the place keeps only the meshes' asset IDs, so it stays small, but the meshes load from Roblox "
 		.. "for everyone. If one fails to load (moderated, or not allowed in someone else's experience), that piece "
 		.. "of road is missing there until it's rebuilt.",
@@ -161,9 +172,10 @@ end
 
 -- What hides faces in a road: its opaque solid parts (blocks, wedges and cylinders of every kind of piece, made into
 -- meshes or not). Returns covers(a, b, c, n, own): whether the space just in front of triangle abc (n: its outward unit
--- normal) lies inside one of them other than part own, so that nothing can see the triangle. (Each part being convex,
--- a triangle whose corners lie in one lies in it whole; a cylinder counts by the polygon inside its round with the
--- fewest sides it could be drawn with.)
+-- normal) lies inside them, other than part own, so that nothing can see the triangle: in one of them (each part being
+-- convex, a triangle whose corners lie in one lies in it whole), or else in several together (the triangle, in its
+-- plane, cut by each in turn until none of it is left: the side of a piece of a climbing bend against the two halves
+-- of the next, say). A cylinder counts by a polygon inside its round with the fewest sides it could be drawn with.
 local function coverOf(model: any): (any, any, any, any, any) -> boolean
 	local cells: { [number]: { any } } = {}
 	local function key(x: number, y: number, z: number): number
@@ -180,6 +192,7 @@ local function coverOf(model: any): (any, any, any, any, any) -> boolean
 				solid.round = r * math.cos(math.pi / MIN_SIDES)
 			end
 			local lo, hi = boundsOf(solid.cf, solid.half)
+			solid.lo, solid.hi = lo, hi
 			for x = math.floor(lo.X / COVER_CELL), math.floor(hi.X / COVER_CELL) do
 				for y = math.floor(lo.Y / COVER_CELL), math.floor(hi.Y / COVER_CELL) do
 					for z = math.floor(lo.Z / COVER_CELL), math.floor(hi.Z / COVER_CELL) do
@@ -209,12 +222,164 @@ local function coverOf(model: any): (any, any, any, any, any) -> boolean
 		-- (a wedge: under its slope, which rises from its front bottom edge to its back top one)
 		return s.shape ~= "Wedge" or l.Y * h.Z - l.Z * h.Y <= COVER_SLACK * math.sqrt(h.Y * h.Y + h.Z * h.Z)
 	end
+	-- a solid's sides as planes { n (outward unit), d }: inside it, n:Dot(p) <= d (a cylinder's round by the polygon
+	-- inside the one inside tests by)
+	local function sidesOf(s: any): { any }
+		if s.planes then
+			return s.planes
+		end
+		local cf, h = s.cf, s.half
+		local c = cf.Position
+		local ex, ey, ez = cf:VectorToWorldSpace(Vector3.xAxis), cf:VectorToWorldSpace(Vector3.yAxis),
+			cf:VectorToWorldSpace(Vector3.zAxis)
+		local planes = {}
+		local function add(n: any, reach: number)
+			table.insert(planes, { n, n:Dot(c) + reach })
+		end
+		add(ex, h.X)
+		add(-ex, h.X)
+		if s.shape == "Cylinder" then
+			local reach = s.round * math.cos(math.pi / MIN_SIDES)
+			for k = 0, MIN_SIDES - 1 do
+				local a = k * 2 * math.pi / MIN_SIDES
+				add(ey * math.cos(a) + ez * math.sin(a), reach)
+			end
+		else
+			add(-ey, h.Y)
+			add(ez, h.Z)
+			if s.shape == "Wedge" then
+				add((ey * h.Z - ez * h.Y).Unit, 0)
+			else
+				add(ey, h.Y)
+				add(-ez, h.Z)
+			end
+		end
+		s.planes = planes
+		return planes
+	end
+	-- convex polygon poly (2D points { x, y }) where a x + b y <= g, or nil if none of it
+	local function clip(poly: { any }, a: number, b: number, g: number): { any }?
+		local out, m = {}, #poly
+		for i = 1, m do
+			local p, q = poly[i], poly[i % m + 1]
+			local fp, fq = a * p[1] + b * p[2] - g, a * q[1] + b * q[2] - g
+			if fp <= 0 then
+				table.insert(out, p)
+			end
+			if (fp < 0 and fq > 0) or (fp > 0 and fq < 0) then
+				local t = fp / (fp - fq)
+				table.insert(out, { p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t })
+			end
+		end
+		return if #out >= 3 then out else nil
+	end
+	local function area(poly: { any }): number
+		local sum, m = 0, #poly
+		for i = 1, m do
+			local p, q = poly[i], poly[i % m + 1]
+			sum += p[1] * q[2] - p[2] * q[1]
+		end
+		return math.abs(sum) / 2
+	end
+	-- whether triangle pa, pb, pc (normal n; each corner in one solid or another) lies in the solids together
+	local function together(pa: any, pb: any, pc: any, n: any, solids: { any }): boolean
+		-- (first a few more of its points, each in one of them, which mostly settles it)
+		for _, p in { (pa + pb + pc) / 3, (pa + pb) / 2, (pb + pc) / 2, (pc + pa) / 2 } do
+			local held = false
+			for _, s in solids do
+				if inside(s, p) then
+					held = true
+					break
+				end
+			end
+			if not held then
+				return false
+			end
+		end
+		local ab = pb - pa
+		if ab.Magnitude < 1e-9 then
+			return false
+		end
+		local u = ab.Unit
+		local w = n:Cross(u)
+		local tri = { { 0, 0 }, { ab:Dot(u), ab:Dot(w) }, { (pc - pa):Dot(u), (pc - pa):Dot(w) } }
+		local whole = area(tri)
+		-- the solids reaching into it, with the part of it each holds (and that part's bounds), most first
+		local reach, held = {}, 0
+		for _, s in solids do
+			local cuts, part = {}, tri
+			for _, plane in sidesOf(s) do
+				local pn = plane[1]
+				local a, b = pn:Dot(u), pn:Dot(w)
+				local g = plane[2] + COVER_SLACK - pn:Dot(pa)
+				if math.abs(a) < 1e-9 and math.abs(b) < 1e-9 then
+					if g < 0 then
+						part = nil
+						break
+					end
+				else
+					table.insert(cuts, { a, b, g })
+					part = clip(part, a, b, g)
+					if not part then
+						break
+					end
+				end
+			end
+			local size = if part then area(part) else 0
+			if part and size > 1e-7 then
+				local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+				for _, p in part do
+					x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2])
+				end
+				table.insert(reach, { cuts = cuts, size = size, x0 = x0, y0 = y0, x1 = x1, y1 = y1 })
+				held += size
+			end
+		end
+		if held < whole - 1e-6 then
+			return false
+		end
+		table.sort(reach, function(p: any, q: any): boolean
+			return p.size > q.size
+		end)
+		local pieces = { tri }
+		for _, r in reach do
+			local left = {}
+			for _, piece in pieces do
+				local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+				for _, p in piece do
+					x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2])
+				end
+				if x0 > r.x1 or x1 < r.x0 or y0 > r.y1 or y1 < r.y0 then
+					table.insert(left, piece)
+				else
+					local cur: { any }? = piece
+					for _, cut in r.cuts do
+						local out = clip(cur :: any, -cut[1], -cut[2], -cut[3])
+						if out and area(out) > 1e-7 then
+							table.insert(left, out)
+						end
+						cur = clip(cur :: any, cut[1], cut[2], cut[3])
+						if not cur then
+							break
+						end
+					end
+				end
+			end
+			pieces = left
+			if #pieces == 0 then
+				return true
+			end
+		end
+		return false
+	end
 	local stamp = 0
 	return function(a: any, b: any, c: any, n: any, own: any): boolean
 		local off = n * COVER_GAP
 		local pa, pb, pc = a + off, b + off, c + off
 		local lo, hi = pa:Min(pb):Min(pc), pa:Max(pb):Max(pc)
+		lo, hi = lo - Vector3.one * COVER_SLACK, hi + Vector3.one * COVER_SLACK
 		stamp += 1
+		local near, heldA, heldB, heldC = {}, false, false, false
 		for x = math.floor(lo.X / COVER_CELL), math.floor(hi.X / COVER_CELL) do
 			for y = math.floor(lo.Y / COVER_CELL), math.floor(hi.Y / COVER_CELL) do
 				for z = math.floor(lo.Z / COVER_CELL), math.floor(hi.Z / COVER_CELL) do
@@ -223,8 +388,16 @@ local function coverOf(model: any): (any, any, any, any, any) -> boolean
 						for _, s in list do
 							if s.seen ~= stamp then
 								s.seen = stamp
-								if s.part ~= own and inside(s, pa) and inside(s, pb) and inside(s, pc) then
-									return true
+								local slo, shi = s.lo, s.hi
+								if s.part ~= own and slo.X <= hi.X and shi.X >= lo.X and slo.Y <= hi.Y and shi.Y >= lo.Y
+									and slo.Z <= hi.Z and shi.Z >= lo.Z
+								then
+									local ia, ib, ic = inside(s, pa), inside(s, pb), inside(s, pc)
+									if ia and ib and ic then
+										return true
+									end
+									heldA, heldB, heldC = heldA or ia, heldB or ib, heldC or ic
+									table.insert(near, s)
 								end
 							end
 						end
@@ -232,23 +405,317 @@ local function coverOf(model: any): (any, any, any, any, any) -> boolean
 				end
 			end
 		end
-		return false
+		-- (where every corner lies in one or another)
+		return heldA and heldB and heldC and #near >= 2 and together(pa, pb, pc, n, near)
 	end
+end
+
+--------------------------------------------------------------------------------
+-- Faces in one plane merged
+--------------------------------------------------------------------------------
+
+-- Vertices by position, those within WELD of one another each way (from different parts' corners, a float's width
+-- apart) being one: idOf(p) gives p's number, pts each number's position. Positions are hashed relative to origin.
+local function newWelder(origin: any): any
+	local cells: { [number]: { number } } = {}
+	local pts: { any } = {}
+	local function near(list: { number }?, p: any): number?
+		if list then
+			for _, id in list do
+				local d = pts[id] - p
+				if math.abs(d.X) <= WELD and math.abs(d.Y) <= WELD and math.abs(d.Z) <= WELD then
+					return id
+				end
+			end
+		end
+		return nil
+	end
+	local function idOf(p: any): number
+		local l = p - origin
+		local x, y, z = math.floor(l.X / WELD), math.floor(l.Y / WELD), math.floor(l.Z / WELD)
+		local own = x * 73856093 + y * 19349663 + z * 83492791
+		local found = near(cells[own], p)
+		if found then
+			return found
+		end
+		for dx = -1, 1 do
+			for dy = -1, 1 do
+				for dz = -1, 1 do
+					if dx ~= 0 or dy ~= 0 or dz ~= 0 then
+						found = near(cells[(x + dx) * 73856093 + (y + dy) * 19349663 + (z + dz) * 83492791], p)
+						if found then
+							return found
+						end
+					end
+				end
+			end
+		end
+		table.insert(pts, p)
+		local list = cells[own]
+		if not list then
+			list = {}
+			cells[own] = list
+		end
+		table.insert(list, #pts)
+		return #pts
+	end
+	return { idOf = idOf, pts = pts }
+end
+
+-- A simple polygon (xs, ys: its corners, counterclockwise) cut into triangles (corner numbers, counterclockwise) by
+-- clipping ears, none less than THIN high nor with another corner on it; nil where that fails.
+local function earClip(xs: { number }, ys: { number }): { { number } }?
+	local idx = table.create(#xs)
+	for i = 1, #xs do
+		idx[i] = i
+	end
+	local function proper(i0: number, i1: number, i2: number): boolean
+		local ax, ay = xs[i0], ys[i0]
+		local bx, by, cx, cy = xs[i1] - ax, ys[i1] - ay, xs[i2] - ax, ys[i2] - ay
+		local cr = bx * cy - by * cx
+		local longest = math.max(bx * bx + by * by, cx * cx + cy * cy, (cx - bx) * (cx - bx) + (cy - by) * (cy - by))
+		return cr > THIN * math.sqrt(longest)
+	end
+	-- whether corner q lies in triangle i0, i1, i2 or on its sides (or a hair outside them)
+	local function on(i0: number, i1: number, i2: number, q: number): boolean
+		local px, py = xs[q], ys[q]
+		for _, e in { { i0, i1 }, { i1, i2 }, { i2, i0 } } do
+			local ax, ay = xs[e[1]], ys[e[1]]
+			local ex, ey = xs[e[2]] - ax, ys[e[2]] - ay
+			local len = math.sqrt(ex * ex + ey * ey)
+			if len > 0 and (ex * (py - ay) - ey * (px - ax)) / len < -THIN then
+				return false
+			end
+		end
+		return true
+	end
+	local out = {}
+	while #idx > 3 do
+		local n, cut = #idx, nil
+		for k = 1, n do
+			local i0, i1, i2 = idx[(k - 2) % n + 1], idx[k], idx[k % n + 1]
+			if proper(i0, i1, i2) then
+				local clear = true
+				for _, q in idx do
+					if q ~= i0 and q ~= i1 and q ~= i2 and on(i0, i1, i2, q) then
+						clear = false
+						break
+					end
+				end
+				if clear then
+					cut = k
+					break
+				end
+			end
+		end
+		if not cut then
+			return nil
+		end
+		table.insert(out, { idx[(cut - 2) % n + 1], idx[cut], idx[cut % n + 1] })
+		table.remove(idx, cut)
+	end
+	if not proper(idx[1], idx[2], idx[3]) then
+		return nil
+	end
+	table.insert(out, { idx[1], idx[2], idx[3] })
+	return out
+end
+
+-- Merges the triangles (vertex numbers ta, tb, tc, counterclockwise seen from outside; outward unit normals tn) of
+-- faces in one plane: wherever every face round a vertex lies flat in a plane (all the way round it, or along a
+-- straight edge, in each plane it's in), the vertex goes and the polygon round it is laid as fewer triangles. So the
+-- shape stays just as it was, and no vertex any face still needs is left in the middle of another's edge (no cracks).
+-- Vertices in `locked` (a cylinder's rounded sides, shaded smooth) stay. Adds the new triangles to the lists; returns
+-- which are left (alive[t]).
+local function simplify(pts: { any }, ta: { number }, tb: { number }, tc: { number }, tn: { any }, locked: { [number]: boolean }): { boolean }
+	local alive: { boolean } = table.create(#ta, true)
+	local round: { [number]: { number } } = {}
+	local function attach(t: number)
+		for _, v in { ta[t], tb[t], tc[t] } do
+			local list = round[v]
+			if not list then
+				list = {}
+				round[v] = list
+			end
+			table.insert(list, t)
+		end
+	end
+	for t = 1, #ta do
+		attach(t)
+	end
+	-- the triangles ts (normal n) round vertex v laid again without it: { a, b, c } each, or nil if it can't go there
+	local function refan(v: number, ts: { number }, n: any): { { number } }?
+		-- each triangle as v, x, y counterclockwise: the fan runs from x to y round v
+		local from, to = {}, {}
+		for _, t in ts do
+			local a, b, c = ta[t], tb[t], tc[t]
+			local x, y = a, b
+			if a == v then
+				x, y = b, c
+			elseif b == v then
+				x, y = c, a
+			end
+			if from[x] or to[y] then
+				return nil
+			end
+			from[x], to[y] = y, x
+		end
+		-- (round v the fan closes on itself; along an edge it starts where nothing ends)
+		local start, count = nil, 0
+		for x in from do
+			count += 1
+			if not to[x] then
+				if start then
+					return nil
+				end
+				start = x
+			end
+		end
+		local open = start ~= nil
+		local ring = { start or next(from) }
+		local q = from[ring[1]]
+		while q ~= nil and q ~= ring[1] and #ring <= count do
+			table.insert(ring, q)
+			q = from[q]
+		end
+		if #ring ~= (if open then count + 1 else count) or (q ~= nil) == open then
+			return nil
+		end
+		-- flat round v, every triangle of the fan turning the same way, a full turn round or half along a line
+		local o = pts[v]
+		local u = (if math.abs(n.X) < 0.9 then Vector3.xAxis else Vector3.yAxis):Cross(n).Unit
+		local w = n:Cross(u)
+		local xs, ys = table.create(#ring), table.create(#ring)
+		for i, id in ring do
+			local d = pts[id] - o
+			if math.abs(d:Dot(n)) > FLAT then
+				return nil
+			end
+			xs[i], ys[i] = d:Dot(u), d:Dot(w)
+		end
+		local m = #ring
+		local turn, area = 0, 0
+		for i = 1, if open then m - 1 else m do
+			local j = i % m + 1
+			local cr = xs[i] * ys[j] - ys[i] * xs[j]
+			if cr <= 0 then
+				return nil
+			end
+			turn += math.atan2(cr, xs[i] * xs[j] + ys[i] * ys[j])
+			area += cr
+		end
+		local gap = 0
+		if open then
+			local ex, ey = xs[m] - xs[1], ys[m] - ys[1]
+			gap = math.sqrt(ex * ex + ey * ey)
+			if math.abs(turn - math.pi) > 1e-3 or gap < 1e-9 or math.abs(ey * xs[1] - ex * ys[1]) / gap > FLAT then
+				return nil
+			end
+		elseif math.abs(turn - 2 * math.pi) > 1e-3 then
+			return nil
+		end
+		local ears = earClip(xs, ys)
+		if not ears then
+			return nil
+		end
+		local got = 0
+		for _, e in ears do
+			got += (xs[e[2]] - xs[e[1]]) * (ys[e[3]] - ys[e[1]]) - (ys[e[2]] - ys[e[1]]) * (xs[e[3]] - xs[e[1]])
+		end
+		if math.abs(got - area) > 1e-6 * area + 4 * FLAT * gap + 1e-9 then
+			return nil
+		end
+		local out = table.create(#ears)
+		for k, e in ears do
+			out[k] = { ring[e[1]], ring[e[2]], ring[e[3]] }
+		end
+		return out
+	end
+	local queue, queued = table.create(#pts), table.create(#pts, true)
+	for v = 1, #pts do
+		queue[v] = v
+	end
+	local head = 1
+	while head <= #queue do
+		local v = queue[head]
+		head += 1
+		queued[v] = false
+		local list = round[v]
+		if not locked[v] and list then
+			local live = {}
+			for _, t in list do
+				if alive[t] then
+					table.insert(live, t)
+				end
+			end
+			round[v] = live
+			-- (by plane: v goes only if it can go from every one it's in)
+			local groups: { any } = {}
+			for _, t in live do
+				local n, group = tn[t], nil
+				for _, g in groups do
+					if g.n:Dot(n) > SAME_PLANE then
+						group = g
+						break
+					end
+				end
+				if not group then
+					group = { n = n, ts = {} }
+					table.insert(groups, group)
+				end
+				table.insert(group.ts, t)
+			end
+			local plans: { any } = {}
+			for _, g in groups do
+				local plan = #g.ts >= 2 and refan(v, g.ts, g.n)
+				if not plan then
+					plans = nil :: any
+					break
+				end
+				table.insert(plans, plan)
+			end
+			if plans and #plans > 0 then
+				for _, t in live do
+					alive[t] = false
+				end
+				round[v] = nil
+				for k, plan in plans do
+					for _, tri in plan do
+						table.insert(ta, tri[1])
+						table.insert(tb, tri[2])
+						table.insert(tc, tri[3])
+						table.insert(tn, groups[k].n)
+						alive[#ta] = true
+						attach(#ta)
+						for _, q in tri do
+							if not queued[q] then
+								queued[q] = true
+								table.insert(queue, q)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return alive
 end
 
 -- Lays a chunk's pieces out as triangles about the middle of their vertices' bounds: positions (relative to it),
 -- triangles (3 vertex numbers each, turned to face outward: counterclockwise seen from outside), each triangle
 -- corner's texture coordinates (by their number in uvs), and that middle and the bounds' size. (A MeshPart's mesh is
 -- centred on its vertices' bounds, so it's placed by that middle.) With covers (see coverOf), triangles nothing can
--- see are left out, and the vertices only they used.
+-- see are left out, and the vertices only they used. Faces lying in one plane are merged (see simplify).
 local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolean)?): any
 	local pos: { any }, tris: { number }, triUV: { number } = {}, {}, {}
 	-- (each texture coordinate's point and the axis its face is seen along: 1 Y, 2 X, 3 Z)
 	local uvAt: { any }, uvAxis: { number } = {}, {}
+	-- the flat faces' triangles: { a, b, c, outward unit normal }
+	local flat: { any } = {}
 	-- polygon ps (world points in order round it, of part own) facing away from `inside`: a fan of triangles from its
 	-- first corner, or (fromMiddle: a cylinder's end, which other parts may hide some of) from its middle where that
 	-- leaves fewer, less those covered; ids (optional) = vertex numbers it shares with its neighbours (a cylinder's
-	-- sides: smooth)
+	-- sides: smooth), else it's flat
 	local function polygon(ps: { any }, inside: any, own: any, ids: { number }?, fromMiddle: boolean?)
 		local n = (ps[2] - ps[1]):Cross(ps[3] - ps[1])
 		if n.Magnitude < 1e-10 then
@@ -282,18 +749,20 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 			polygon(ps, inside, own, ids)
 			return
 		end
+		if not ids then
+			-- (merged with the faces in its plane once all are in: see below)
+			for _, t in kept do
+				table.insert(flat, { at(t[1]), at(t[2]), at(t[3]), unit })
+			end
+			return
+		end
 		local ax, ay, az = math.abs(n.X), math.abs(n.Y), math.abs(n.Z)
 		local axis = if ay >= ax and ay >= az then 1 elseif ax >= az then 2 else 3
 		local vid, uvid = {}, {}
 		for _, t in kept do
 			for _, j in t do
 				if not uvid[j] then
-					if ids and j <= count then
-						vid[j] = ids[j]
-					else
-						table.insert(pos, at(j))
-						vid[j] = #pos
-					end
+					vid[j] = ids[j]
 					table.insert(uvAt, at(j))
 					table.insert(uvAxis, axis)
 					uvid[j] = #uvAt
@@ -303,6 +772,11 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 			end
 		end
 	end
+	-- the flat faces, { corners, inside, part, fromMiddle }: laid once those two parts share back to back are out
+	local faces: { any } = {}
+	local welder = newWelder(if pieces[1] then pieces[1].cf.Position else Vector3.zero)
+	-- (the vertices of rounded sides, shaded smooth: they stay, see simplify)
+	local locked: { [number]: boolean } = {}
 	for _, pc in pieces do
 		local cf, h, own = pc.cf, pc.half, pc.part
 		if pc.shape == "Cylinder" then
@@ -320,6 +794,7 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 				for k, q in ends[e] do
 					table.insert(pos, q)
 					ring[e][k] = #pos
+					locked[welder.idOf(q)] = true
 				end
 			end
 			for k = 1, m do
@@ -327,18 +802,106 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 				polygon({ ends[1][k], ends[2][k], ends[2][k2], ends[1][k2] }, inside, own,
 					{ ring[1][k], ring[2][k], ring[2][k2], ring[1][k2] })
 			end
-			polygon(ends[1], inside, own, nil, covers ~= nil)
-			polygon(ends[2], inside, own, nil, covers ~= nil)
+			table.insert(faces, { ends[1], inside, own, covers ~= nil })
+			table.insert(faces, { ends[2], inside, own, covers ~= nil })
 		else
-			local faces = if pc.shape == "Wedge" then WEDGE_FACES else BLOCK_FACES
+			local shape = if pc.shape == "Wedge" then WEDGE_FACES else BLOCK_FACES
 			-- (a point inside it: a wedge's slope runs through its box's middle)
 			local inside = if pc.shape == "Wedge" then cf * Vector3.new(0, -h.Y / 3, h.Z / 3) else cf.Position
-			for _, face in faces do
+			for _, face in shape do
 				local ps = {}
 				for k, c in face do
 					ps[k] = cf * Vector3.new(c[1] * h.X, c[2] * h.Y, c[3] * h.Z)
 				end
-				polygon(ps, inside, own)
+				table.insert(faces, { ps, inside, own, false })
+			end
+		end
+	end
+	-- Two parts' faces with the same corners, facing each other (where a piece butts against the next, or a wedge
+	-- against the one completing its triangle), lie inside the two: both go, from a mesh that collides too (what it
+	-- encloses is just as it was, no hole).
+	local byCorners: { [string]: { number } } = {}
+	local normals: { any } = table.create(#faces)
+	for i, f in faces do
+		local ps = f[1]
+		local n = (ps[2] - ps[1]):Cross(ps[3] - ps[1])
+		local mid = Vector3.zero
+		for _, q in ps do
+			mid += q
+		end
+		if n.Magnitude >= 1e-10 then
+			normals[i] = if n:Dot(mid / #ps - f[2]) < 0 then -n.Unit else n.Unit
+			local ids = table.create(#ps)
+			for k, q in ps do
+				ids[k] = welder.idOf(q)
+			end
+			table.sort(ids)
+			local key = table.concat(ids, ",")
+			byCorners[key] = byCorners[key] or {}
+			table.insert(byCorners[key], i)
+		end
+	end
+	local shared: { [number]: boolean } = {}
+	for _, list in byCorners do
+		for k, i in list do
+			if not shared[i] then
+				for j = k + 1, #list do
+					local o = list[j]
+					if not shared[o] and faces[o][3] ~= faces[i][3] and normals[i]:Dot(normals[o]) < -SAME_PLANE then
+						shared[i], shared[o] = true, true
+						break
+					end
+				end
+			end
+		end
+	end
+	for i, f in faces do
+		if not shared[i] then
+			polygon(f[1], f[2], f[3], nil, f[4])
+		end
+	end
+	-- The flat faces merged plane by plane (see simplify), the vertices of rounded sides staying; each vertex shared by
+	-- the triangles of one plane only (faces at an angle have their own, so each is shaded flat).
+	if #flat > 0 then
+		local ta, tb, tc, tn = table.create(#flat), table.create(#flat), table.create(#flat), table.create(#flat)
+		for _, f in flat do
+			local a, b, c = welder.idOf(f[1]), welder.idOf(f[2]), welder.idOf(f[3])
+			if a ~= b and b ~= c and c ~= a then
+				table.insert(ta, a)
+				table.insert(tb, b)
+				table.insert(tc, c)
+				table.insert(tn, f[4])
+			end
+		end
+		local alive = simplify(welder.pts, ta, tb, tc, tn, locked)
+		local outOf: { [number]: { [number]: number } }, uvOf: { [number]: number } = {}, {}
+		local B = 200001
+		for t = 1, #ta do
+			if alive[t] then
+				local n = tn[t]
+				local plane = ((math.round(n.X * 1e5) + 100000) * B + math.round(n.Y * 1e5) + 100000) * B + math.round(n.Z * 1e5)
+					+ 100000
+				local ax, ay, az = math.abs(n.X), math.abs(n.Y), math.abs(n.Z)
+				local axis = if ay >= ax and ay >= az then 1 elseif ax >= az then 2 else 3
+				for _, id in { ta[t], tb[t], tc[t] } do
+					local per = outOf[id]
+					if not per then
+						per = {}
+						outOf[id] = per
+					end
+					local k = per[plane]
+					if not k then
+						local q = welder.pts[id]
+						table.insert(pos, q)
+						k = #pos
+						per[plane] = k
+						table.insert(uvAt, q)
+						table.insert(uvAxis, axis)
+						uvOf[k] = #uvAt
+					end
+					table.insert(tris, k)
+					table.insert(triUV, uvOf[k])
+				end
 			end
 		end
 	end
@@ -523,10 +1086,12 @@ end
 --------------------------------------------------------------------------------
 
 -- A build's uploading, shared by every road it makes meshes of: stop (once set, nothing more is uploaded; see upload)
--- and why, and the totals so far; cloud: how many roads a copy from the Creator Store left as parts (see convertBuilt).
+-- and why, and the totals so far (fewer: parts left underneath to collide taken out, see Colliders); cloud: how many
+-- roads a copy from the Creator Store left as parts (see convertBuilt).
 local function newSession(): any
 	return {
 		stop = nil, why = nil, parts = 0, meshes = 0, uploaded = 0, reused = 0, kept = 0, waited = 0, unloaded = 0, cloud = 0,
+		fewer = 0,
 	}
 end
 GeneratedMeshes.newSession = newSession
@@ -538,11 +1103,13 @@ function GeneratedMeshes.filter(set: any): any
 end
 
 -- Makes model's plain parts that `keep` takes (blocks, wedges, cylinders, carrying nothing such as a texture) into
--- meshes, those of one look (material, color, ...) together, in chunks along the way they spread furthest as many as
--- an EditableMesh holds (and no more than MAX_EXTENT studs across), less the faces the road's other parts hide (see
--- coverOf; a chunk hidden whole needs no mesh). collision: "Mesh" (the meshes collide where the parts did, the parts
--- gone) or else the parts that collide stay, invisible, under meshes that don't (the rest go). session (see
--- newSession) keeps count; progress(text) tells how it's going. model needn't be in the place yet.
+-- meshes, those of one look (material, color, ...) together, in chunks along the way they spread furthest (no more than
+-- MAX_EXTENT studs across), less the faces the road's other parts hide (see coverOf; a chunk hidden whole needs no
+-- mesh) and with faces in one plane merged (see lay): a mesh that only shows takes as many pieces as an EditableMesh
+-- holds once laid so; one that collides, as many as their own faces would fill. collision: "Mesh" (the meshes collide
+-- where the parts did, the parts gone) or else the parts that collide stay, invisible, under meshes that don't (the
+-- rest go). session (see newSession) keeps count; progress(text) tells how it's going. model needn't be in the place
+-- yet.
 function GeneratedMeshes.convert(model: any, keep: any, collision: string?, session: any, progress: (string) -> ())
 	local hide = collision ~= "Mesh"
 	-- the parts by the container they're in, then by look
@@ -572,7 +1139,23 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 	end
 	visit(model)
 
+	-- (what hides faces, as the road is before any of it is made into meshes: what's made of it looks the same)
+	progress("Laying out road meshes...")
+	local covers = coverOf(model)
 	local chunks: { any } = {}
+	-- pieces (of one look, in order along the way they spread) laid as a mesh that only shows, split in two (and so on)
+	-- where they make more triangles or vertices than an EditableMesh holds
+	local function place(container: any, pieces: { any })
+		breathe()
+		local laid = lay(pieces, covers)
+		if (#laid.tris > 3 * MAX_TRIS or #laid.pos > MAX_VERTS) and #pieces > 1 then
+			local half = #pieces // 2
+			place(container, table.move(pieces, 1, half, 1, {}))
+			place(container, table.move(pieces, half + 1, #pieces, 1, {}))
+		else
+			table.insert(chunks, { container = container, pieces = pieces, laid = laid })
+		end
+	end
 	for _, entry in containers do
 		local names = {}
 		for look in entry.looks do
@@ -596,15 +1179,24 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 				end
 				return a.order < b.order
 			end)
+			-- (a mesh that collides keeps to what its parts make, so Roblox's shape for its collision stays as fine; one
+			-- that only shows takes as many as fit once laid, see place)
+			local collides = list[1].part.CanCollide and not hide
 			local current: any = nil
+			local function close()
+				if current and not collides then
+					place(current.container, current.pieces)
+				end
+				current = nil
+			end
 			for _, pc in list do
 				if current then
 					local clo, chi = current.lo:Min(pc.lo), current.hi:Max(pc.hi)
 					local extent = chi - clo
-					if current.tris + pc.tris > MAX_TRIS or current.verts + pc.verts > MAX_VERTS
+					if (collides and (current.tris + pc.tris > MAX_TRIS or current.verts + pc.verts > MAX_VERTS))
 						or math.max(extent.X, extent.Y, extent.Z) > MAX_EXTENT
 					then
-						current = nil
+						close()
 					else
 						current.lo, current.hi = clo, chi
 						current.tris += pc.tris
@@ -614,15 +1206,18 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 				end
 				if not current then
 					current = { container = entry.container, pieces = { pc }, lo = pc.lo, hi = pc.hi, tris = pc.tris, verts = pc.verts }
-					table.insert(chunks, current)
+					if collides then
+						table.insert(chunks, current)
+					end
 				end
 			end
+			close()
 		end
 	end
 
 	local cache = readCache()
-	-- (what hides faces, as the road is before any of it is made into meshes: what's made of it looks the same)
-	local covers = coverOf(model)
+	-- (the parts left underneath to collide)
+	local underneath: { any } = {}
 	for n, chunk in chunks do
 		breathe()
 		local first = chunk.pieces[1].part
@@ -640,7 +1235,7 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 		progress(string.format("Making road meshes: %s, %d of %d...", name, n, #chunks))
 		local collides = first.CanCollide and not hide
 		-- (a mesh that collides keeps every face, so Roblox's shape for its collision has no holes)
-		local laid = lay(chunk.pieces, if collides then nil else covers)
+		local laid = chunk.laid or lay(chunk.pieces, if collides then nil else covers)
 		local mp: any = nil
 		if #laid.tris > 0 then
 			local key = keyOf(laid, laid.size)
@@ -699,6 +1294,7 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 				if first.CanCollide and hide then
 					pc.part.Transparency = 1
 					pc.part.CastShadow = false
+					table.insert(underneath, pc.part)
 				else
 					pc.part:Destroy()
 				end
@@ -707,6 +1303,10 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 		else
 			session.kept += #chunk.pieces
 		end
+	end
+	-- (those left underneath to collide made fewer where that changes nothing: see Colliders)
+	if #underneath > 0 then
+		session.fewer += Colliders.simplify(underneath)
 	end
 end
 
@@ -740,6 +1340,9 @@ function GeneratedMeshes.describe(session: any): string
 	end
 	local text = string.format(" Generated meshes: %d part(s) made into %d mesh(es) (%d uploaded, %d reused).", session.parts,
 		session.meshes, session.uploaded, session.reused)
+	if session.fewer > 0 then
+		text ..= string.format(" %d fewer part(s) left underneath to collide.", session.fewer)
+	end
 	if session.waited > 0 then
 		text ..= string.format(" Waited %d s for Roblox's upload limit.", session.waited)
 	end

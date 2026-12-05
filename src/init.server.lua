@@ -673,12 +673,17 @@ concern, contact:
 	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
 	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
 	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
-	    meshes. Faces hidden inside the road's other parts are left out (a line's underside in the road, the ends where
-	    pieces butt together, a curb's rounded edge inside the curb), except in meshes that collide, and a small round
-	    gets only as many sides as it needs to stay within 0.02 studs of its circle. A mesh with the very same triangles
-	    as one uploaded before (kept in the plugin's settings) isn't uploaded
+	    meshes. Faces hidden inside the road's other parts, in one or several together, are left out (a line's underside
+	    in the road, the ends where pieces butt together, a curb's rounded edge inside the curb), except in meshes that
+	    collide; faces two pieces share back to back go from every mesh; faces lying in one plane are merged (a road's
+	    pieces and its bends' filling wedges one surface of a few big triangles), so the shape stays exactly as it was in
+	    far fewer triangles; and a small round gets only as many sides as it needs to stay within 0.02 studs of its
+	    circle. A mesh that only shows takes as many pieces as fit once laid so (fewer meshes, fewer uploads). A mesh with
+	    the very same triangles as one uploaded before (kept in the plugin's settings) isn't uploaded
 	    again. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
-	    unless set to Mesh (the meshes collide, Roblox approximating them). Roblox's upload limit reached, the build waits
+	    made fewer where nothing they collide with changes (a bend's wedges run over by the pieces either side, a
+	    sidewalk's tiles one slab: see Colliders), unless set to Mesh (the meshes collide, Roblox approximating them).
+	    Roblox's upload limit reached, the build waits
 	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts. Roblox only lets a plugin
 	    installed locally upload, so a copy installed from the Creator Store (its Plugin object named cloud_<asset id>)
 	    hides Generated Mesh, and builds the kinds a road has set to it as parts.
@@ -719,6 +724,7 @@ require(script.TemplateAnalysis)
 require(script.PieceTemplates)
 require(script.TemplateRoads)
 require(script.Unions)
+require(script.Colliders)
 require(script.GeneratedMeshes)
 require(script.Tidy)
 require(script.MarkingTexture)

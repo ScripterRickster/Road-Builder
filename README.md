@@ -3,18 +3,18 @@
 # Road-Builder
 A Roblox plugin for auto-road generation.
 
-This repo contains the plugin source code and releases.
+This repo contains the source code for the plugin.
 
 Project is currently **WIP**.
 
-## [Link To Plugin](https://create.roblox.com/store/asset/98668275983605/road-builder) || This Plugin Cannot Be Obtained Due To Roblox Disabling Distribution For This Plugin.
+## [Link To Plugin](https://create.roblox.com/store/asset/98668275983605/road-builder)
 
 Made with Claude's OPUS 5.5 Max
 
 ## Install
 
 - **Creator Store:** [Road Builder](https://create.roblox.com/store/asset/98668275983605/road-builder). Roblox doesn't
-  let a plugin installed from the store upload assets, so that copy hides Generated Mesh and Create Marking Texture. **This method does not work since ROBLOX turned off distribution for my plugin.**
+  let a plugin installed from the store upload assets, so that copy hides Generated Mesh and Create Marking Texture.
 - **Local plugin (every feature):** download `RoadBuilder.rbxmx` from the
   [latest release](https://github.com/ScripterRickster/Road-Builder/releases/latest)
   ([direct link](https://github.com/ScripterRickster/Road-Builder/releases/latest/download/RoadBuilder.rbxmx)) and put
@@ -67,7 +67,8 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
 | `TemplateRoads` | Model Template roads (the `TemplateRoad` table, `buildFromTemplate`). |
 | `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts (`Materials.kindFilter`). |
-| `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. Only in a copy installed locally: Roblox lets a plugin installed from the Creator Store upload nothing, so that copy hides it (`Config.CLOUD_PLUGIN`). |
+| `Colliders` | The parts a road's meshes leave underneath to collide (Generated Mesh Collision: Invisible Parts) made fewer where nothing they collide with changes: a bend's wedges run over by the pieces either side, a sidewalk's tiles made one slab (`Colliders.simplify`). |
+| `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. Faces hidden inside other parts are left out and faces lying in one plane merged, so a mesh has far fewer triangles than its parts, the same shape (`coverOf`, `simplify`). Only in a copy installed locally: Roblox lets a plugin installed from the Creator Store upload nothing, so that copy hides it (`Config.CLOUD_PLUGIN`). |
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |

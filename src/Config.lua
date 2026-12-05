@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.0.0"
+local VERSION = "1.0.1"
 -- (as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off)
 local VERSION_NAME = (function(): string
 	local major, minor, patch = string.match(VERSION, "^(%d+)%.(%d+)%.(%d+)$")
