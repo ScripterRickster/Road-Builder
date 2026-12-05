@@ -25,9 +25,9 @@ Every push to `main` builds the plugin and publishes it as a new release, `build
 ## License
 
 Road Builder is released under the SR Studios Creative Asset License: see [LICENSE.md](LICENSE.md) (the same text
-opens [src/init.server.lua](src/init.server.lua), so it comes with every copy of the plugin). In short: use it in any
-game, free or paid, modify it and share it, but don't sell it or claim it as your own. The roads you build with it are
-yours to use however you like.
+opens [src/init.server.lua](src/init.server.lua), so it comes with every copy of the plugin). In short: the roads and
+road models you build with it are yours, to use, share or sell however you like; the plugin itself can be used in any
+game, free or paid, modified and shared, but not sold, and nobody may claim it as their own.
 
 ## Layout
 
@@ -57,6 +57,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TemplateRoads` | Model Template roads (the `TemplateRoad` table, `buildFromTemplate`). |
 | `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts (`Materials.kindFilter`). |
 | `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. Only in a copy installed locally: Roblox lets a plugin installed from the Creator Store upload nothing, so that copy hides it (`Config.CLOUD_PLUGIN`). |
+| `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
 | `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`) and `withSettings`. |

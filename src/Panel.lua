@@ -1298,6 +1298,10 @@ local function buildPanel()
 			else string.format("%d road, %d marking", st.surface, st.marking)
 				.. (if st.barrier > 0 then string.format(", %d barrier", st.barrier) else "")
 				.. (if (st.shoulder or 0) > 0 then string.format(", %d emergency lane", st.shoulder) else "")
+		-- (see Tidy)
+		if (tonumber(st.tidied) or 0) > 0 then
+			what ..= string.format("; %d hidden inside other parts left out", st.tidied)
+		end
 		local others = if #built > 1 then string.format(" Updated %d connected road(s)/ramp(s).", #built - 1) else ""
 		local joined = ""
 		if target.id ~= id then
