@@ -1,0 +1,94 @@
+# Builds the plugin model, build/RoadBuilder.rbxmx, from src/ on every pull request, and on every push to main
+# publishes it as a new release (tagged build-<n>, the latest always at releases/latest/download/RoadBuilder.rbxmx) for
+# anyone who installs the plugin locally. The model is the one build.ps1 makes: src/init.server.lua becomes the
+# RoadBuilder Script and every other src/*.lua a ModuleScript in it, named after its file.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # (one run at a time on main, so each release takes the next number)
+    concurrency:
+      group: build-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build RoadBuilder.rbxmx
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $PWD 'src'
+          $entryFile = Join-Path $src 'init.server.lua'
+          $output = Join-Path $PWD 'build/RoadBuilder.rbxmx'
+          if (-not (Test-Path $entryFile)) { throw "Missing $entryFile" }
+          if (Get-ChildItem $src -Directory) { throw 'src/ must be flat: every module is a direct child of the plugin script.' }
+
+          function Read-Source([string]$path) {
+              $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
+              if ($text -match '[\x00-\x08\x0B\x0C\x0E-\x1F]') { throw "$path contains a control character XML can't hold." }
+              # (CDATA can't hold ']]>': split it across two sections)
+              return '<![CDATA[' + $text.Replace(']]>', ']]]]><![CDATA[>') + ']]>'
+          }
+
+          $modules = @(Get-ChildItem $src -File -Filter '*.lua' |
+              Where-Object { $_.Name -ne 'init.server.lua' } |
+              Sort-Object { $_.BaseName } -Culture ([System.Globalization.CultureInfo]::InvariantCulture))
+          $names = @{}
+          foreach ($m in $modules) {
+              if ($names.ContainsKey($m.BaseName.ToLowerInvariant())) { throw "Two modules named $($m.BaseName)" }
+              $names[$m.BaseName.ToLowerInvariant()] = $true
+          }
+
+          $sb = New-Object System.Text.StringBuilder
+          [void]$sb.Append("<roblox version=`"4`">`n")
+          [void]$sb.Append("`t<Item class=`"Script`" referent=`"RBX0`">`n`t`t<Properties>`n")
+          [void]$sb.Append("`t`t`t<string name=`"Name`">RoadBuilder</string>`n")
+          [void]$sb.Append("`t`t`t<ProtectedString name=`"Source`">" + (Read-Source $entryFile) + "</ProtectedString>`n")
+          [void]$sb.Append("`t`t</Properties>`n")
+          $ref = 1
+          foreach ($m in $modules) {
+              [void]$sb.Append("`t`t<Item class=`"ModuleScript`" referent=`"RBX$ref`">`n`t`t`t<Properties>`n")
+              [void]$sb.Append("`t`t`t`t<string name=`"Name`">" + [System.Security.SecurityElement]::Escape($m.BaseName) + "</string>`n")
+              [void]$sb.Append("`t`t`t`t<ProtectedString name=`"Source`">" + (Read-Source $m.FullName) + "</ProtectedString>`n")
+              [void]$sb.Append("`t`t`t</Properties>`n`t`t</Item>`n")
+              $ref++
+          }
+          [void]$sb.Append("`t</Item>`n</roblox>`n")
+
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
+          [System.IO.File]::WriteAllText($output, $sb.ToString(), (New-Object System.Text.UTF8Encoding $false))
+          # (it must read back as XML, every script in it)
+          $xml = [xml][System.IO.File]::ReadAllText($output)
+          $scripts = $xml.SelectNodes('//Item[@class="Script" or @class="ModuleScript"]').Count
+          if ($scripts -ne $modules.Count + 1) { throw "The model holds $scripts scripts, not $($modules.Count + 1)" }
+          Write-Host ("Built {0} (RoadBuilder script + {1} modules)" -f $output, $modules.Count)
+
+      - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          last=$(gh release list --limit 1000 --json tagName \
+            --jq '[.[].tagName | select(test("^build-[0-9]+$")) | ltrimstr("build-") | tonumber] | max // 0')
+          n=$((last + 1))
+          cat > notes.md <<'EOF'
+          **Install it as a local plugin:** download `RoadBuilder.rbxmx` below and put it in your Roblox Studio Plugins folder (in Studio: Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the newest release's file.
+
+          A local copy has every feature, including Generated Mesh and Create Marking Texture, which Roblox only lets locally installed plugins use (the [Creator Store version](https://create.roblox.com/store/asset/98668275983605/road-builder) hides them). If you have both, turn one off (Plugins tab > Manage Plugins) so you don't get two Road Builder buttons.
+          EOF
+          printf '\nBuilt from %s.\n' "$GITHUB_SHA" >> notes.md
+          gh release create "build-$n" build/RoadBuilder.rbxmx --target "$GITHUB_SHA" --title "Road Builder build $n" \
+            --notes-file notes.md --generate-notes --latest
+          echo "Published build-$n"

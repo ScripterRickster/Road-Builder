@@ -9,6 +9,26 @@ Project is currently **WIP**.
 
 Made with Claude's OPUS 5.5 Max
 
+## Install
+
+- **Creator Store:** [Road Builder](https://create.roblox.com/store/asset/98668275983605/road-builder). Roblox doesn't
+  let a plugin installed from the store upload assets, so that copy hides Generated Mesh and Create Marking Texture.
+- **Local plugin (every feature):** download `RoadBuilder.rbxmx` from the
+  [latest release](https://github.com/ScripterRickster/Road-Builder/releases/latest)
+  ([direct link](https://github.com/ScripterRickster/Road-Builder/releases/latest/download/RoadBuilder.rbxmx)) and put
+  it in your Studio Plugins folder (Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the
+  newest release's file. If you have both copies, turn one off (Plugins tab > Manage Plugins).
+
+Every push to `main` builds the plugin and publishes it as a new release, `build-<n>`
+([.github/workflows/release.yml](.github/workflows/release.yml); pull requests are built too, to check them).
+
+## License
+
+Road Builder is released under the SR Studios Creative Asset License: see [LICENSE.md](LICENSE.md) (the same text
+opens [src/init.server.lua](src/init.server.lua), so it comes with every copy of the plugin). In short: use it in any
+game, free or paid, modify it and share it, but don't sell it or claim it as your own. The roads you build with it are
+yours to use however you like.
+
 ## Layout
 
 The plugin is one Script with ModuleScripts under it, kept as files in `src/`: `init.server.lua` is the Script, and
@@ -17,7 +37,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 
 | Module | What it holds |
 | --- | --- |
-| `init.server.lua` | The plugin's main Script: the documentation, then every module required in order, then the panel. |
+| `init.server.lua` | The plugin's main Script: the license, the documentation, then every module required in order, then the panel. |
 | `PluginRef` | The running Plugin object, for the modules that use it (only the main script gets the `plugin` global). |
 | `Config` | Services, constants, option lists, the default settings (`DEFAULTS`), the panel's settings (`S`), the tuning values (`Tuning`, see below). |
 | `CustomMaterials` | Custom materials (MaterialVariants) for any Material setting: the `Materials` table. |
@@ -36,7 +56,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
 | `TemplateRoads` | Model Template roads (the `TemplateRoad` table, `buildFromTemplate`). |
 | `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts (`Materials.kindFilter`). |
-| `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. |
+| `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. Only in a copy installed locally: Roblox lets a plugin installed from the Creator Store upload nothing, so that copy hides it (`Config.CLOUD_PLUGIN`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
 | `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`) and `withSettings`. |

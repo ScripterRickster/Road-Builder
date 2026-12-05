@@ -152,7 +152,10 @@ local function prepareSources(): any
 			then assetUri(S.MarkingTextureId)
 			else cachedMarkingTexture(bw, mbw)
 		if not uri then
-			error("No marking texture for these settings yet: press 'Create Marking Texture' or paste a texture ID.", 0)
+			-- (a copy from the Creator Store can't make the image: see Config.CLOUD_PLUGIN)
+			error(if Config.CLOUD_PLUGIN
+				then "No marking texture: paste an image's ID in Marking Texture ID (Markings tab)."
+				else "No marking texture for these settings yet: press 'Create Marking Texture' or paste a texture ID.", 0)
 		end
 		local tex: any = Instance.new("Texture")
 		tex.Name = "Markings"
