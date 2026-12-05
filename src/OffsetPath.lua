@@ -399,6 +399,101 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		end
 	end
 
+	-- Round a bend tighter than the offset (its inside, past the road's own edge there), the line folds over itself: its
+	-- points run back along the road, then on again, bunched round the bend's inside corner at the heights of the pieces
+	-- they came from. A strip laid along that would double back on itself up and down the slope, its runs' miters
+	-- reaching far off the road. So each loop is cut out where the line crosses itself, a sharp corner there (sitting on
+	-- the higher of the two runs, reaching down to the lower), and any point still running back goes too. Lines that
+	-- never run back (any road whose bends its offset clears) are left as they are.
+	local function runsBack(k: number): boolean
+		local v, v2 = finalFrom[k], finalFrom[k + 1]
+		local sg = segs[v]
+		if not (sg and v2 == (if closed then v % segCount + 1 else v + 1)) then
+			return false
+		end
+		local a, b = final[k], final[k + 1]
+		return (b.X - a.X) * sg.d.X + (b.Z - a.Z) * sg.d.Z < -1e-6
+	end
+	local folded = false
+	for k = 1, #final - 1 do
+		if runsBack(k) then
+			folded = true
+			break
+		end
+	end
+	if folded then
+		adjusted = true
+		local function remove(k: number)
+			table.remove(final, k)
+			table.remove(finalLift, k)
+			table.remove(finalFrom, k)
+			table.remove(movable, k)
+		end
+		-- where runs i (point i to i + 1) and j cross in plan: their parameters, or nil
+		local function crossing(i: number, j: number): (number?, number?)
+			local a, b, c, d = final[i], final[i + 1], final[j], final[j + 1]
+			local rx, rz, sx, sz = b.X - a.X, b.Z - a.Z, d.X - c.X, d.Z - c.Z
+			local den = rx * sz - rz * sx
+			if math.abs(den) < 1e-12 then
+				return nil, nil
+			end
+			local qx, qz = c.X - a.X, c.Z - a.Z
+			local t, u = (qx * sz - qz * sx) / den, (qx * rz - qz * rx) / den
+			if t >= 0 and t <= 1 and u >= 0 and u <= 1 then
+				return t, u
+			end
+			return nil, nil
+		end
+		local LOOP_REACH = 80
+		local i = 1
+		while i <= #final - 3 do
+			local cut = false
+			-- (the furthest run within reach that crosses it, with a run going back between: the whole loop)
+			for j = math.min(#final - 1, i + LOOP_REACH), i + 2, -1 do
+				local t, u = crossing(i, j)
+				if t and u then
+					local back = false
+					for k = i, j do
+						if runsBack(k) then
+							back = true
+							break
+						end
+					end
+					if back then
+						local yi = final[i].Y + (final[i + 1].Y - final[i].Y) * t
+						local yj = final[j].Y + (final[j + 1].Y - final[j].Y) * u
+						local li = finalLift[i] + (finalLift[i + 1] - finalLift[i]) * t
+						local lj = finalLift[j] + (finalLift[j + 1] - finalLift[j]) * u
+						local a, b = final[i], final[i + 1]
+						local corner = Vector3.new(a.X + (b.X - a.X) * t, math.max(yi, yj), a.Z + (b.Z - a.Z) * t)
+						local from = finalFrom[i + 1]
+						for _ = i + 1, j do
+							remove(i + 1)
+						end
+						table.insert(final, i + 1, corner)
+						table.insert(finalLift, i + 1, math.max(li, lj) + math.abs(yi - yj))
+						table.insert(finalFrom, i + 1, from)
+						table.insert(movable, i + 1, false)
+						cut = true
+						break
+					end
+				end
+			end
+			if not cut then
+				i += 1
+			end
+		end
+		local k = 1
+		while k <= #final - 1 and #final > 2 do
+			if runsBack(k) then
+				remove(if k + 1 < #final then k + 1 else k)
+				k = math.max(k - 1, 1)
+			else
+				k += 1
+			end
+		end
+	end
+
 	-- Last check, for bends tight for the road's width where a piece further along reaches across a run: lift any
 	-- run that still dips into the road (along its centre or either edge), and let its ends reach down as far.
 	-- Each piece's top is a plane, so over the stretch of a run it covers the dip is largest at an end of it.

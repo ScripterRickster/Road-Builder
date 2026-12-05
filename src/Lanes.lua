@@ -25,7 +25,10 @@ end
 -- there) the emergency lane, a line of the bike lane's own, then the bike lane at the road edge (by the barrier, where
 -- one stands in the road). spans[side] = { out (the bike lane past the emergency lane), bike = { inner, outer },
 -- shoulder = { inner, outer }, line = the bike lane's own line's middle (past an emergency lane) }, unsigned (see
--- shoulderSpan). Texture markings need both sides alike, so they take the wider one.
+-- shoulderSpan). Texture markings need both sides alike, so they take the wider one. Also, from the middle of the lanes
+-- (each side; nil where there's none): island = a raised median's island's half width, barrierFace = where median
+-- barriers along its sides face the lanes, gap = half an open median's gap; doubled = how far inside each median line
+-- its second one lies (Double Double), else 0.
 local function laneLayout(bw: number?, mbw: number?): any
 	local lw = S.LineWidth
 	local function bikeOn(side: number): boolean
@@ -89,21 +92,54 @@ local function laneLayout(bw: number?, mbw: number?): any
 	end
 	local half = (innerL + innerR) / 2
 	-- the median (half its width, between its lines' middles), no narrower than its kind needs: lines clear of each other,
-	-- an island at least a stud wide, a turn lane's two lines each side clear, a barrier clear of the lines
+	-- an island at least a stud wide, a turn lane's two lines each side clear, an open median's gap at least a stud wide,
+	-- a barrier clear of the lines (two, along its sides: Median Barrier Position Sides, as always on an open median).
+	-- Double Double: each of its lines doubled, the second 1.75 line widths inside it (without a median, a narrow painted
+	-- one of its own, Median Width aside)
 	local median = 0
 	local kind = if S.TwoWay then S.MedianType else "None"
 	local barrier = mbw ~= nil and S.TwoWay and S.MedianBarrier and kind ~= "Turn Lane"
-	if kind ~= "None" or barrier then
+	local island, open = kind == "Raised" or kind == "Grass", kind == "Open"
+	local sides = barrier and (open or S.MedianBarrierPosition ~= "Center")
+	local doubled = if S.TwoWay and S.CenterLine == "Double Double" and kind ~= "Turn Lane" then 1.75 * lw else 0
+	-- (an open median's pavement reaches past its line as the road's does past its edge line)
+	local verge = math.max(S.EdgeInset, lw / 2)
+	if kind ~= "None" or barrier or doubled > 0 then
 		local least = lw
-		if kind == "Raised" or kind == "Grass" then
+		if island then
 			least = lw / 2 + 0.75
 		elseif kind == "Turn Lane" then
 			least = 2.75 * lw
+		elseif open then
+			least = verge + 0.5
 		end
 		if barrier then
-			least = math.max(least, (mbw :: number) / 2 + lw / 2 + 0.25 + (if kind == "Raised" or kind == "Grass" then 0.25 else 0))
+			local w = mbw :: number
+			least = math.max(least, if sides
+				then w + lw / 2 + 0.25 + (if island then 0.25 elseif open then 0.5 + Tuning.LEVEL_STEP else 0)
+				else w / 2 + lw / 2 + 0.25 + (if island then 0.25 else 0))
 		end
-		median = math.max(math.min(math.max(S.MedianWidth / 2, least), half - lw), 0)
+		least += doubled
+		if doubled > 0 and not (island or open) then
+			least = math.max(least, 3.75 * lw)
+		end
+		median = math.max(math.min(if kind == "None" and not barrier then least else math.max(S.MedianWidth / 2, least), half - lw), 0)
+	end
+	-- from the middle of the lanes, each side: a raised median's island edge (a hair inside its innermost lines); a median
+	-- barrier's side facing the lanes, where they stand along its sides (on an island, a quarter stud in from its edge; else
+	-- a quarter stud inside the lines); an open median's gap, the pavement's edge (past a barrier, a level step beyond its back)
+	local inner = median - doubled - lw / 2
+	local islandHalf: number? = if island and median > 0 then inner - 0.25 else nil
+	local face: number? = nil
+	if sides and median > 0 then
+		face = math.max(if islandHalf then islandHalf - 0.25 else inner - 0.25, mbw :: number)
+	end
+	local gap: number? = nil
+	if open and median > 0 then
+		gap = if face then face - (mbw :: number) - Tuning.LEVEL_STEP else inner + lw / 2 - verge
+		if (gap :: number) < 0.05 then
+			gap = nil
+		end
 	end
 	local lanes = if S.TwoWay then S.LanesPerDirection * 2 else S.LanesPerDirection
 	local laneW = if median > 0 then (half - median) / S.LanesPerDirection else 2 * half / lanes
@@ -112,6 +148,10 @@ local function laneLayout(bw: number?, mbw: number?): any
 		innerR = innerR,
 		center = (innerR - innerL) / 2,
 		median = median,
+		doubled = doubled,
+		island = islandHalf,
+		barrierFace = face,
+		gap = gap,
 		laneW = laneW,
 		lanes = lanes,
 		spans = spans,
@@ -156,8 +196,13 @@ local function markingLines(bw: number?, mbw: number?): (any, any)
 				table.insert(lines, { c + side * (layout.median - lw * 1.75), "Dashed", true })
 			end
 		elseif S.CenterLine ~= "None" then
-			table.insert(lines, { c + layout.median, "Solid", true })
-			table.insert(lines, { c - layout.median, "Solid", true })
+			-- (Double Double: each line doubled, its second inside it)
+			for _, side in { 1, -1 } do
+				table.insert(lines, { c + side * layout.median, "Solid", true })
+				if layout.doubled > 0 then
+					table.insert(lines, { c + side * (layout.median - layout.doubled), "Solid", true })
+				end
+			end
 		end
 		if S.LaneLines ~= "None" then
 			for k = 1, S.LanesPerDirection - 1 do
@@ -171,11 +216,17 @@ local function markingLines(bw: number?, mbw: number?): (any, any)
 	for k = 1, lanes - 1 do
 		local off = -layout.innerL + k * laneW
 		if S.TwoWay and k * 2 == lanes then
-			if S.CenterLine == "Double" then
+			-- (two lines side by side: both solid, or one dashed, left | right as the road runs)
+			local style = S.CenterLine
+			if style == "Double" or style == "Double Double" then
 				table.insert(lines, { off - lw * 0.875, "Solid", true })
 				table.insert(lines, { off + lw * 0.875, "Solid", true })
-			elseif S.CenterLine ~= "None" then
-				table.insert(lines, { off, S.CenterLine, true })
+			elseif style == "Solid | Dashed" or style == "Dashed | Solid" then
+				local dashedRight = style == "Solid | Dashed"
+				table.insert(lines, { off - lw * 0.875, if dashedRight then "Solid" else "Dashed", true })
+				table.insert(lines, { off + lw * 0.875, if dashedRight then "Dashed" else "Solid", true })
+			elseif style ~= "None" then
+				table.insert(lines, { off, style, true })
 			end
 		elseif S.LaneLines ~= "None" then
 			table.insert(lines, { off, S.LaneLines, false })

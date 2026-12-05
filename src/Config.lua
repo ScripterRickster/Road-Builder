@@ -38,7 +38,7 @@ Tuning.FOLD_GAP = 0.03
 Tuning.SHOULDER_TOP = 0.06
 -- barrier joints on a slope: the widest hole allowed where boxes meet; and how far a barrier's line may be
 -- straightened (dropping points it passes within this of) to save parts (see emitBarrier)
-Tuning.JOINT_HOLE, Tuning.STRAIGHTEN = 0.008, 0.05
+Tuning.JOINT_HOLE, Tuning.STRAIGHTEN = 0.002, 0.05
 -- how far a barrier (and a guardrail's posts) reaches down into the road below its line, besides any step there: it
 -- stands in the road however the surface tilts under it, but never through it, where it would show underneath
 Tuning.BARRIER_SINK = 0.25
@@ -54,7 +54,10 @@ local MATERIALS = {
 	"Granite", "Limestone", "Ground", "Sand", "Rock", "SmoothPlastic", "Plastic",
 }
 local MARK_MATERIALS = { "SmoothPlastic", "Plastic", "Neon", "Concrete", "Pavement" }
-local CENTER_STYLES = { "Dashed", "Solid", "Double", "None" }
+-- a two-way road's center line: one dashed or solid line, or two lines side by side: Double (both solid), Solid | Dashed
+-- and Dashed | Solid (left | right as the road runs from its first point; traffic may pass on the dashed one's side), or
+-- Double Double (two double solid lines a narrow painted median apart)
+local CENTER_STYLES = { "Dashed", "Solid", "Double", "Solid | Dashed", "Dashed | Solid", "Double Double", "None" }
 local LANE_STYLES = { "Dashed", "Solid", "None" }
 local MARKING_STYLES = { "Parts", "Texture" }
 local AXES = { "Z", "X" }
@@ -71,6 +74,9 @@ local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
 -- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
 -- cables, or a square tube
 local GUARDRAIL_STYLES = { "W-Beam", "Thrie-Beam", "Double Rail", "Cable", "Box Beam" }
+-- a two-way road's median (see MedianType), and where a median barrier stands on it (see MedianBarrierPosition)
+local MEDIAN_TYPES = { "None", "Painted", "Raised", "Grass", "Open", "Turn Lane" }
+local MEDIAN_BARRIER_POSITIONS = { "Sides", "Center" }
 local BARRIER_FITS = { "Stretch", "Tile" }
 local BARRIER_MATERIALS = {
 	"Concrete", "Metal", "DiamondPlate", "CorrodedMetal", "Brick", "Granite", "Slate", "Wood", "WoodPlanks",
@@ -145,6 +151,9 @@ local DEFAULTS = {
 	-- the edge barriers' type (Concrete, Guardrail or Custom), and the median barrier's
 	BarrierType = "Concrete",
 	MedianBarrierType = "Concrete",
+	-- where the median barrier stands: "Sides" (one along each side of the median, facing its lanes) or "Center" (one
+	-- down its middle; not on an Open median)
+	MedianBarrierPosition = "Sides",
 	BarrierHeight = 2.8,
 	-- a concrete barrier's width and look
 	BarrierWidth = 1.5,
@@ -161,7 +170,8 @@ local DEFAULTS = {
 	PostSpacing = 10,
 	MedianWidth = 6,
 	-- a two-way road's median: "None" (just the center line), "Painted" (two lines Median Width apart), "Raised" /
-	-- "Grass" (an island between them), "Turn Lane" (a two-way left-turn lane); a Median Barrier stands in any but that
+	-- "Grass" (an island between them), "Open" (nothing between them: no road there, terrain shows through), "Turn Lane"
+	-- (a two-way left-turn lane); a Median Barrier stands in any but that
 	MedianType = "None",
 	MedianMaterial = "Concrete",
 	MedianColor = { 170, 170, 165 },
@@ -308,7 +318,7 @@ local DEFAULTS = {
 	MaxStrips = 8,
 	FlatGrade = 0.01,
 	FoldGap = 0.03,
-	JointHole = 0.008,
+	JointHole = 0.002,
 	Straighten = 0.05,
 	BarrierSink = 0.25,
 	MinJoinAngle = 25,
@@ -316,7 +326,7 @@ local DEFAULTS = {
 	PointBarHeight = 0.4,
 	PointBarLength = 2,
 	-- (which defaults the tuning above was stored under: see readRoad)
-	TuningVersion = 2,
+	TuningVersion = 3,
 }
 
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
@@ -329,10 +339,15 @@ do
 				S[k] = v
 			end
 		end
-		-- (Smooth Step's old default, 0.02, left steps a climbing bend's edges show: the new one replaces it)
+		-- (Smooth Step's old default, 0.02, left steps a climbing bend's edges show: the new one replaces it; and Barrier
+		-- Joint Hole's, 0.008, slits a close look shows where barriers on a slope bend)
 		if saved.TuningVersion == nil and saved.SmoothStep == 0.02 then
 			S.SmoothStep = DEFAULTS.SmoothStep
 		end
+		if (tonumber(saved.TuningVersion) or 1) < 3 and saved.JointHole == 0.008 then
+			S.JointHole = DEFAULTS.JointHole
+		end
+		S.TuningVersion = DEFAULTS.TuningVersion
 		-- (saved before the median barrier had a type of its own: the one the edges have; and before a guardrail had a look
 		-- of its own, its rails and posts in the Barrier Material and Color, then a concrete barrier's stock look)
 		if saved.MedianBarrierType == nil and table.find(BARRIER_TYPES, S.BarrierType) then
@@ -399,6 +414,8 @@ return {
 	TEMPLATE_TAGS = TEMPLATE_TAGS,
 	BARRIER_TYPES = BARRIER_TYPES,
 	GUARDRAIL_STYLES = GUARDRAIL_STYLES,
+	MEDIAN_TYPES = MEDIAN_TYPES,
+	MEDIAN_BARRIER_POSITIONS = MEDIAN_BARRIER_POSITIONS,
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,

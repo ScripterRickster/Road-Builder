@@ -89,23 +89,27 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		opts.noPlatform = true
 		corners = {}
 	end
-	for _, sg in (if opts.slab and closed then {} else segs) do
-		if sg.tri then
-			for _, t in sg.tri do
-				stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
-			end
-		else
-			stats.surface += emitStrip(model, src.road, sg.a - sg.d * sg.e0, sg.b + sg.d * sg.e1, W, T, sg.raise, "Road")
-			for _, t in sg.fillers or {} do
-				stats.surface += emitRightWedge(model, src.wedge, t[1], t[2], t[3], T, "Road")
-			end
-			for _, t in sg.fans or {} do
-				stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
+	-- the road's own pieces (see roadSurface) and its sharp corners' cylinders; on a road with an open median, all but its
+	-- gap, once the lanes are laid out (see emitOpenSurface)
+	local openMedian = S.TwoWay and S.MedianType == "Open" and not (opts.slab and closed)
+	local function emitPieces()
+		for _, sg in (if opts.slab and closed then {} else segs) do
+			if sg.tri then
+				for _, t in sg.tri do
+					stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
+				end
+			else
+				stats.surface += emitStrip(model, src.road, sg.a - sg.d * sg.e0, sg.b + sg.d * sg.e1, W, T, sg.raise, "Road")
+				for _, t in sg.fillers or {} do
+					stats.surface += emitRightWedge(model, src.wedge, t[1], t[2], t[3], T, "Road")
+				end
+				for _, t in sg.fans or {} do
+					stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
+				end
 			end
 		end
 	end
-
-	for _, c in corners do
+	local function emitCorner(c: any)
 		local p = src.corner:Clone()
 		p.Size = Vector3.new(T, W, W)
 		local side = (c.r - c.u * c.r:Dot(c.u)).Unit
@@ -114,6 +118,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		p.CFrame = CFrame.fromMatrix(c.pos + c.u * (top - T / 2), c.u, side)
 		p.Parent = model
 		stats.corner += 1
+	end
+	if not openMedian then
+		emitPieces()
+		for _, c in corners do
+			emitCorner(c)
+		end
 	end
 
 	local total = 0
@@ -847,6 +857,420 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 		end
 	end
+	-- An open median (see laneLayout): the road's own pieces (see roadSurface) laid but for its gap, the band `gap` studs
+	-- either side of the middle of the lanes along each piece (its edges parallel to the piece, as the lines either side
+	-- run). A box becomes two boxes either side of it, each reaching past a mitred joint only as far as the bisector lies
+	-- on its side of the gap (so neither reaches into the next piece's gap), at a sharp corner cut back to the bisector
+	-- with triangles out to it; triangles, wedges and a sharp corner's bevel are cut along the gap's edges, and a corner
+	-- cylinder becomes the rings of it either side of the gap. The gap is paved where the median opens (opts.medianGaps:
+	-- across junctions) and where the middle of the lanes moves (a bay moving it, the lines bending over to meet a road
+	-- it carries on into: see flares): each piece's share of it there, a box where that's square to the piece.
+	local function emitOpenSurface(gap: number)
+		local c0 = layout.center
+		local gapLo, gapHi = c0 - gap, c0 + gap
+		local n, segCount = #path, #segs
+		-- the paved stretches: { from, to, skew } (centerline distances, moving skew studs along per stud right)
+		local paved: { any } = {}
+		local function pave(from: number, to: number, skew: number)
+			table.insert(paved, { from, to, skew })
+			if closed then
+				table.insert(paved, { from - total, to - total, skew })
+				table.insert(paved, { from + total, to + total, skew })
+			end
+		end
+		for _, r in opts.medianGaps or {} do
+			pave(r[1], r[2], r.skew or 0)
+		end
+		for e, fl in flares do
+			local moves = false
+			if fl.bay then
+				moves = math.abs(fl.bay.centerBy or 0) > 1e-3
+			elseif fl.J then
+				moves = fl.m ~= nil and not fl.joint and math.abs(fl.m.center - c0) > 1e-3
+				for _, line in lines do
+					if line[3] and not line[4] and math.abs(lineShift(line, fl)) > 1e-3 then
+						moves = true
+					end
+				end
+			end
+			if moves then
+				if fl.bay then
+					local side = if fl.bay.centerBy > 0 then 1 else -1
+					local reach = (fl.bay.hold[side] or 0) + (fl.bay.lens[side] or 0) + 1
+					local from = fl.bay.endS
+					if (if fl.toward ~= nil then fl.toward > 0 else e == "start") then
+						pave(from - 1, from + reach, 0)
+					else
+						pave(from - reach, from + 1, 0)
+					end
+				elseif e == "start" then
+					pave(-1e9, fl.len + 1, 0)
+				else
+					pave(total - fl.len - 1, 1e9, 0)
+				end
+			end
+		end
+		-- (in order along the road, so the parts come out the same however the junctions were gone through)
+		table.sort(paved, function(a: any, b: any): boolean
+			if a[1] ~= b[1] then
+				return a[1] < b[1]
+			elseif a[2] ~= b[2] then
+				return a[2] < b[2]
+			end
+			return a[3] < b[3]
+		end)
+		-- each piece's plan frame: across it (right +) and along it (studs along its slope, from its start)
+		local acrossOf, alongOf = table.create(segCount), table.create(segCount)
+		for i, sg in segs do
+			local f = Vector3.new(sg.d.X, 0, sg.d.Z)
+			f = if f.Magnitude > 1e-6 then f.Unit else Vector3.zAxis
+			local r = Vector3.new(sg.r.X, 0, sg.r.Z)
+			r = if r.Magnitude > 1e-6 then r.Unit else Vector3.xAxis
+			acrossOf[i], alongOf[i] = r, f / sg.flat
+		end
+		local function coords(i: number, q: any): (number, number)
+			local a, r, f = segs[i].a, acrossOf[i], alongOf[i]
+			local wx, wz = q.X - a.X, q.Z - a.Z
+			return wx * r.X + wz * r.Z, wx * f.X + wz * f.Z
+		end
+		-- the part of convex polygon poly where fn (linear in its points) is >= 0
+		local function clip(poly: { any }, fn: (any) -> number): { any }
+			local out = {}
+			local m = #poly
+			for k = 1, m do
+				local p, q = poly[k], poly[k % m + 1]
+				local fp, fq = fn(p), fn(q)
+				if fp >= 0 then
+					table.insert(out, p)
+				end
+				if (fp >= 0) ~= (fq >= 0) then
+					table.insert(out, p:Lerp(q, fp / (fp - fq)))
+				end
+			end
+			return out
+		end
+		local function tidy(poly: { any }): { any }
+			local pts = {}
+			for _, p in poly do
+				if #pts == 0 or (p - pts[#pts]).Magnitude > 1e-4 then
+					table.insert(pts, p)
+				end
+			end
+			while #pts >= 2 and (pts[1] - pts[#pts]).Magnitude <= 1e-4 do
+				table.remove(pts)
+			end
+			return pts
+		end
+		-- a convex polygon's top as triangles (T deep)
+		local function emitPoly(poly: { any }): number
+			local pts = tidy(poly)
+			local made = 0
+			for k = 2, #pts - 1 do
+				made += emitTriangle(model, src.wedge, pts[1], pts[k], pts[k + 1], T, "Road")
+			end
+			return made
+		end
+		-- the parts of polygon poly in the paved stretches, each once (toS: a point's x across and centerline distance)
+		local function pavedParts(poly: { any }, toS: (any) -> (number, number)): { { any } }
+			local parts = {}
+			for k, R in paved do
+				local pieces = {
+					clip(clip(poly, function(q)
+						local x, s = toS(q)
+						return s - R[3] * x - R[1]
+					end), function(q)
+						local x, s = toS(q)
+						return R[2] + R[3] * x - s
+					end),
+				}
+				-- (less what the stretches before it have)
+				for j = 1, k - 1 do
+					local Q = paved[j]
+					local kept = {}
+					for _, pc in pieces do
+						if #pc >= 3 then
+							table.insert(kept, clip(pc, function(q)
+								local x, s = toS(q)
+								return Q[1] + Q[3] * x - s
+							end))
+							table.insert(kept, clip(pc, function(q)
+								local x, s = toS(q)
+								return s - Q[2] - Q[3] * x
+							end))
+						end
+					end
+					pieces = kept
+				end
+				for _, pc in pieces do
+					if #tidy(pc) >= 3 then
+						table.insert(parts, pc)
+					end
+				end
+			end
+			return parts
+		end
+		-- a convex polygon (its points on the surface) of piece i: its parts either side of the gap, and in it where paved;
+		-- whole() lays it as it is, where it doesn't reach the gap or is paved all over
+		local function emitCut(i: number, poly: { any }, whole: () -> number): number
+			local function toS(q: any): (number, number)
+				local x, t = coords(i, q)
+				return x, cumLen[i] + t
+			end
+			local minX, maxX = math.huge, -math.huge
+			for _, q in poly do
+				local x = toS(q)
+				minX, maxX = math.min(minX, x), math.max(maxX, x)
+			end
+			if maxX <= gapLo + 1e-6 or minX >= gapHi - 1e-6 then
+				return whole()
+			end
+			for _, R in paved do
+				local inside = true
+				for _, q in poly do
+					local x, s = toS(q)
+					if s < R[1] + R[3] * x - 1e-6 or s > R[2] + R[3] * x + 1e-6 then
+						inside = false
+						break
+					end
+				end
+				if inside then
+					return whole()
+				end
+			end
+			local made = emitPoly(clip(poly, function(q)
+				return gapLo - (toS(q))
+			end)) + emitPoly(clip(poly, function(q)
+				return (toS(q)) - gapHi
+			end))
+			local band = clip(clip(poly, function(q)
+				return (toS(q)) - gapLo
+			end), function(q)
+				return gapHi - (toS(q))
+			end)
+			if #tidy(band) >= 3 then
+				for _, pc in pavedParts(band, toS) do
+					made += emitPoly(pc)
+				end
+			end
+			return made
+		end
+		-- how a box's end at a joint is laid: "miter" (reaching on to the bisector's far end), "round" (square at a sharp
+		-- corner's cylinder), or nil (anything else: cut back to a wedge, a dip, a road's end); and tan of half the turn
+		local function endKind(i: number, atStart: boolean): (string?, number)
+			local sg = segs[i]
+			if not closed and (if atStart then i == 1 else i == segCount) then
+				return nil, 0
+			end
+			local v = if atStart then i else i % n + 1
+			local phi = pd.turn[v] or 0
+			if math.abs(phi) < 1e-3 then
+				return nil, 0
+			end
+			local e, k = if atStart then sg.e0 else sg.e1, math.tan(phi / 2)
+			if roundAt[v] then
+				return if e == 0 then "round" else nil, k
+			end
+			return if math.abs(e - halfW * math.abs(k) / sg.flat) < 1e-6 then "miter" else nil, k
+		end
+		local function emitBox(i: number): number
+			local sg = segs[i]
+			local made = 0
+			local flat, len = sg.flat, sg.len
+			local kind0, k0 = endKind(i, true)
+			local kind1, k1 = endKind(i, false)
+			-- (points across x, along t: as Vector3 (x, 0, t) while cutting; on the box's top)
+			local function top(q: any): any
+				return sg.a + sg.d * q.Z + sg.r * q.X + sg.u * sg.raise
+			end
+			local function lay(poly: { any }): number
+				local pts = {}
+				for k, q in tidy(poly) do
+					pts[k] = top(q)
+				end
+				return emitPoly(pts)
+			end
+			for _, band in { { -halfW, gapLo }, { gapHi, halfW } } do
+				local x0, x1 = band[1], band[2]
+				if x1 - x0 > 0.01 then
+					local t0, t1 = -sg.e0, len + sg.e1
+					if kind0 == "miter" then
+						t0 = -math.max(x0 * k0, x1 * k0) / flat
+					elseif kind0 == "round" then
+						-- (cut back to where the bisector lies furthest in, triangles out to it: the corner is filled beyond)
+						t0 = -math.min(0, x0 * k0, x1 * k0) / flat
+						made += lay(clip(clip({ Vector3.new(x0, 0, 0), Vector3.new(x1, 0, 0), Vector3.new(x1, 0, t0), Vector3.new(x0, 0, t0) },
+							function(q)
+								return q.Z + q.X * k0 / flat
+							end), function(q)
+							return t0 - q.Z
+						end))
+					end
+					if kind1 == "miter" then
+						t1 = len + math.max(x0 * k1, x1 * k1) / flat
+					elseif kind1 == "round" then
+						t1 = len + math.min(0, x0 * k1, x1 * k1) / flat
+						made += lay(clip({ Vector3.new(x0, 0, t1), Vector3.new(x1, 0, t1), Vector3.new(x1, 0, len), Vector3.new(x0, 0, len) },
+							function(q)
+								return len + q.X * k1 / flat - q.Z
+							end))
+					end
+					if t1 - t0 > 1e-3 then
+						local mid = sg.r * ((x0 + x1) / 2)
+						made += emitStrip(model, src.road, sg.a + sg.d * t0 + mid, sg.a + sg.d * t1 + mid, x1 - x0, T, sg.raise, "Road")
+					end
+				end
+			end
+			-- the gap where paved: no further than the bisector at a mitred joint or a sharp corner
+			local mid = { Vector3.new(gapLo, 0, -sg.e0), Vector3.new(gapHi, 0, -sg.e0), Vector3.new(gapHi, 0, len + sg.e1),
+				Vector3.new(gapLo, 0, len + sg.e1) }
+			if kind0 then
+				mid = clip(mid, function(q)
+					return q.Z + q.X * k0 / flat
+				end)
+				if kind0 == "round" then
+					mid = clip(mid, function(q)
+						return q.Z
+					end)
+				end
+			end
+			if kind1 then
+				mid = clip(mid, function(q)
+					return len + q.X * k1 / flat - q.Z
+				end)
+				if kind1 == "round" then
+					mid = clip(mid, function(q)
+						return len - q.Z
+					end)
+				end
+			end
+			if #tidy(mid) >= 3 then
+				for _, pc in pavedParts(mid, function(q)
+					return q.X, cumLen[i] + q.Z
+				end) do
+					local pts = tidy(pc)
+					-- (square to the piece: one box)
+					local ta, tb, square = math.huge, -math.huge, #pts == 4
+					for _, q in pts do
+						square = square and (math.abs(q.X - gapLo) < 1e-6 or math.abs(q.X - gapHi) < 1e-6)
+						ta, tb = math.min(ta, q.Z), math.max(tb, q.Z)
+					end
+					for _, q in pts do
+						square = square and (math.abs(q.Z - ta) < 1e-6 or math.abs(q.Z - tb) < 1e-6)
+					end
+					if square then
+						local across = sg.r * c0
+						made += emitStrip(model, src.road, sg.a + sg.d * ta + across, sg.a + sg.d * tb + across, gapHi - gapLo, T, sg.raise, "Road")
+					else
+						made += lay(pts)
+					end
+				end
+			end
+			return made
+		end
+		for i, sg in segs do
+			if sg.tri then
+				for _, t in sg.tri do
+					stats.surface += emitCut(i, { t[1], t[2], t[3] }, function(): number
+						return emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
+					end)
+				end
+			else
+				stats.surface += emitBox(i)
+				for _, t in sg.fillers or {} do
+					stats.surface += emitCut(i, { t[1], t[2], t[3] }, function(): number
+						return emitRightWedge(model, src.wedge, t[1], t[2], t[3], T, "Road")
+					end)
+				end
+				for _, t in sg.fans or {} do
+					-- (a sharp corner's bevel, across the joint at the piece's end: each side of the bisector cut in its own piece)
+					local j = i % segCount + 1
+					local V0 = path[i % n + 1]
+					local nb = alongOf[i] * sg.flat + alongOf[j] * segs[j].flat
+					local function past(q: any): number
+						return (q.X - V0.X) * nb.X + (q.Z - V0.Z) * nb.Z
+					end
+					local tri = { t[1], t[2], t[3] }
+					local partA, partB = clip(tri, function(q)
+						return -past(q)
+					end), clip(tri, past)
+					local function reaches(k: number, poly: { any }): boolean
+						local minX, maxX = math.huge, -math.huge
+						for _, q in poly do
+							local x = coords(k, q)
+							minX, maxX = math.min(minX, x), math.max(maxX, x)
+						end
+						return #poly >= 3 and maxX > gapLo + 1e-6 and minX < gapHi - 1e-6
+					end
+					if not (reaches(i, partA) or reaches(j, partB)) then
+						stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
+					else
+						for _, half in { { i, partA }, { j, partB } } do
+							if #tidy(half[2]) >= 3 then
+								stats.surface += emitCut(half[1], half[2], function(): number
+									return emitPoly(half[2])
+								end)
+							end
+						end
+					end
+				end
+			end
+		end
+		-- a sharp corner's cylinder: where the median is paved there, as it is; else its rings either side of the gap (a
+		-- side across the gap at lateral x = side * radius), level with its top, in steps of 15 degrees at most
+		for _, c in corners do
+			local v = c.v
+			local s, open = cumLen[v] or 0, true
+			for _, R in paved do
+				if s >= R[1] + R[3] * c0 and s <= R[2] + R[3] * c0 then
+					open = false
+				end
+			end
+			if not open then
+				emitCorner(c)
+				continue
+			end
+			local phi = pd.turn[v] or 0
+			local side = if phi > 0 then 1 else -1
+			local r1 = Vector3.new(c.s1.r.X, 0, c.s1.r.Z).Unit
+			local along = Vector3.yAxis:Cross(r1)
+			local center, up = c.pos + c.u * c.top, c.u
+			local function at(a: number, rho: number): any
+				local q = c.pos + (r1 * math.cos(a) + along * math.sin(a)) * (side * rho)
+				return Vector3.new(q.X, center.Y - ((q.X - center.X) * up.X + (q.Z - center.Z) * up.Z) / up.Y, q.Z)
+			end
+			local spans = {}
+			for _, sp in (if side > 0 then { { 0, gapLo }, { gapHi, halfW } } else { { -gapLo, halfW }, { 0, -gapHi } }) do
+				local a, b = math.max(sp[1], 0), math.min(sp[2], halfW)
+				if b - a > 0.01 then
+					table.insert(spans, { a, b })
+				end
+			end
+			local steps = math.max(1, math.ceil(math.abs(phi) / math.rad(15)))
+			-- (the road's edge round it reaches past each chord, as the cylinder's round does)
+			local out = 1 / math.cos(math.abs(phi) / steps / 2)
+			for _, sp in spans do
+				local rho0, rho1 = sp[1], if sp[2] >= halfW - 1e-6 then sp[2] * out else sp[2]
+				for k = 0, steps - 1 do
+					local a0, a1 = phi * k / steps, phi * (k + 1) / steps
+					if rho0 < 1e-3 then
+						stats.corner += emitPoly({ at(0, 0), at(a0, rho1), at(a1, rho1) })
+					else
+						stats.corner += emitPoly({ at(a0, rho0), at(a0, rho1), at(a1, rho1), at(a1, rho0) })
+					end
+				end
+			end
+		end
+	end
+	if openMedian then
+		if layout.gap then
+			emitOpenSurface(layout.gap)
+		else
+			emitPieces()
+			for _, c in corners do
+				emitCorner(c)
+			end
+		end
+	end
 	-- Strips lying on the road stop `by` short of its open ends (not one cut along another road's edge), so their end
 	-- faces don't lie in the road's own, where they would flicker. One raised `raise` over the road (on a sidewalk)
 	-- ends on a face leaning with the slope as much further out, so it moves by that lean too.
@@ -1454,8 +1878,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 		end
 		if mbt and S.MedianType ~= "Turn Lane" then
-			-- (centred: its line set out by the inset emitBarrier takes it back in by; on a raised median, on its island)
-			barrier(mbt, layout.center - (mbt.lo + mbt.hi) / 2 + (mbt.inset or 0), false, nil, if src.median then S.CurbHeight else nil)
+			local raise = if src.median then S.CurbHeight else nil
+			local face = layout.barrierFace
+			if face then
+				-- (along each side of the median, its side facing the lanes `face` from their middle (the inset emitBarrier
+				-- takes it in by taken off), the right one turned round; on a raised median, on its island)
+				local inset = mbt.inset or 0
+				barrier(mbt, layout.center + face + mbt.lo - inset, true, nil, raise)
+				barrier(mbt, layout.center - face - mbt.lo + inset, false, nil, raise)
+			else
+				-- (centred: its line set out by the inset emitBarrier takes it back in by; on a raised median, on its island)
+				barrier(mbt, layout.center - (mbt.lo + mbt.hi) / 2 + (mbt.inset or 0), false, nil, raise)
+			end
 		end
 	end
 
