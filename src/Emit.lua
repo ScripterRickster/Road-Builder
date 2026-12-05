@@ -108,8 +108,16 @@ local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, th
 	return 1
 end
 
--- Fills triangle (a, b, c) with two WedgeParts, split at the foot of its altitude onto its longest side.
+-- Fills triangle (a, b, c): with one WedgePart where it has a right angle, else two, split at the foot of its altitude
+-- onto its longest side.
 local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thickness: number, name: string): number
+	for _, t in { { a, b, c }, { b, c, a }, { c, a, b } } do
+		local u, v = t[2] - t[1], t[3] - t[1]
+		local lu, lv = u.Magnitude, v.Magnitude
+		if lu > 1e-3 and lv > 1e-3 and math.abs(u:Dot(v)) < 1e-5 * lu * lv then
+			return emitRightWedge(parent, base, t[1], t[2], t[3], thickness, name)
+		end
+	end
 	local ab, bc, ca = (b - a).Magnitude, (c - b).Magnitude, (a - c).Magnitude
 	-- make bc the longest side, so a (the apex) is opposite it
 	if ab >= bc and ab >= ca then

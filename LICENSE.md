@@ -25,7 +25,8 @@ Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
 ramps and roundabouts from points you place, out of as few parts as it can:
 lanes and markings, medians and barriers, sidewalks, bike lanes, emergency lanes
 and platforms, all set up from its panel. The roads you build with it are yours
-to use however you like (see Section 7 of the legal below).
+to use, share or sell however you like, but the plugin itself can't be sold or
+claimed as your own (see Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
 APPLIES TO YOU WHEN YOU COME IN TO POSSESSION OF THIS PLUGIN AND ITS RELATED
 ASSETS.
@@ -87,13 +88,12 @@ SECTION 1 — DEFINITIONS
      under this License.
 
 1.3  "Assets" refers to materials created by SR Studios and distributed under
-     this License: the Road Builder plugin, including its scripts and source
-     code, its built-in templates, presets, and examples, its documentation,
-     and the plugin files released on GitHub and on the Roblox Creator Store,
-     along with any meshes, models, textures, images, icons, or data files SR
-     Studios distributes with it. "Assets" does NOT include third-party
-     components described in Section 6, which remain governed by their own
-     creators' terms, nor Output (Section 1.8).
+     this License: the Road Builder plugin itself, including its scripts and
+     source code (with the templates, presets, and examples built into them),
+     its documentation, and the plugin files released on GitHub and on the
+     Roblox Creator Store. "Assets" does NOT include third-party components
+     described in Section 6, which remain governed by their own creators'
+     terms, nor Output (Section 1.8).
 
 1.4  "Use" means to install, load, run, execute, render, display,
      incorporate, or otherwise employ an Asset, including running the plugin
@@ -110,11 +110,13 @@ SECTION 1 — DEFINITIONS
      from one or more Assets covered by this License, such as a modified copy
      of the plugin.
 
-1.8  "Output" means what the plugin generates at your direction: the roads,
-     intersections, ramps, roundabouts, and other parts, models, meshes,
-     textures, and data it builds in your places, and the meshes and images it
-     uploads to your Roblox account (for example, Generated Mesh and marking
-     textures). Output is governed by Section 7.2.
+1.8  "Output" means everything the plugin builds or inserts in your places at
+     your direction: the roads, intersections, ramps, roundabouts, and other
+     parts, models, meshes, textures, and data it makes (including roads built
+     from its built-in templates and presets, and the example templates and
+     barriers it inserts), and the meshes and images it uploads to your Roblox
+     account (for example, Generated Mesh and marking textures). Output is
+     governed by Section 7.2.
 
 --------------------------------------------------------------------------------
 SECTION 2 — GRANT OF LICENSE
@@ -213,13 +215,15 @@ SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
     or distributed as a separate product
   - Modification and creation of Derivative Works
   - Redistribution, with or without attribution
-  - Any use of your Output, including selling it (Section 7.2)
+  - Using, sharing, or selling the roads and road models you build with the
+    plugin, including as standalone models or packs (your Output, Section 7.2)
 
   PROHIBITED:
   - Selling, licensing for a fee, or monetizing the Assets as a standalone
     product or bundle component, such as a paid copy of the plugin
     (Section 4)
-  - Claiming authorship or ownership of the Assets (Section 3.2)
+  - Claiming authorship or ownership of the plugin or any other Asset
+    (Section 3.2)
   - Removing or falsifying embedded authorship information
   - Presenting a modified copy of the plugin as the official release
     (Section 3.2)
@@ -281,12 +285,11 @@ SECTION 7 — INTELLECTUAL PROPERTY, YOUR OUTPUT, AND THE PLUGIN'S NAME
      Output belongs to you. SR Studios claims no ownership of it, and it is
      not an Asset or a Derivative Work under this License. You may use,
      modify, sell, license, or share your Output in any way, in any project,
-     free or paid (including as standalone models or packs), without
-     attribution. Output does not include the Assets themselves: copies of the
-     plugin's scripts, or of the example templates and barriers it inserts for
-     you to start from, remain Assets governed by this License wherever they
-     are found. Output you upload to Roblox is subject to Roblox's terms
-     (Section 6.1).
+     free or paid, including selling the road models you build as standalone
+     models or packs, without attribution. The plugin itself is not Output:
+     its scripts, in whole or in part, remain Assets governed by this License
+     wherever they are found (for example, copied into a model you sell).
+     Output you upload to Roblox is subject to Roblox's terms (Section 6.1).
 
 7.3  THE "ROAD BUILDER" NAME
 

@@ -16,6 +16,7 @@ local Junctions = require(script.Parent.Junctions)
 local RoadJoins = require(script.Parent.RoadJoins)
 local TemplateJoined = require(script.Parent.TemplateJoined)
 local Connections = require(script.Parent.Connections)
+local Tidy = require(script.Parent.Tidy)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -433,6 +434,14 @@ local function buildNetwork(target: any, recs: any)
 			table.move(list, 1, #list, #into[side] + 1, into[side])
 		end
 	end
+	-- (a Generated road or ramp just built less the parts that change nothing, counted: see Tidy)
+	local function tidy(model: any, stats: any)
+		local fewer = Tidy.model(model)
+		if type(stats.total) == "number" then
+			stats.total -= fewer
+		end
+		stats.tidied = (tonumber(stats.tidied) or 0) + fewer
+	end
 	local function emitRoad(id)
 		local rec = recs[id]
 		local linked = rec.linked or {}
@@ -553,12 +562,16 @@ local function buildNetwork(target: any, recs: any)
 			end
 		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
+		if (rec.settings.Style or DEFAULTS.Style) == "Generated" then
+			tidy(model, stats)
+		end
 		return model, stats
 	end
 	-- a ramp with its entry into a roundabout (or a road it meets too steeply to peel off along) inside it (see
 	-- Plan2.ringLeg)
 	local function emitRampWithLeg(id: string): (any, any)
 		local model, stats = emitRamp(plans[id])
+		tidy(model, stats)
 		local info = legs[id]
 		if info then
 			local legModel, legStats = emitRoad(info.leg.id)
