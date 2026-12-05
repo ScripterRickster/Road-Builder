@@ -3,18 +3,18 @@
 # Road-Builder
 A Roblox plugin for auto-road generation.
 
-This repo contains the source code for the plugin.
+This repo contains the plugin source code and releases.
 
 Project is currently **WIP**.
 
-## [Link To Plugin](https://create.roblox.com/store/asset/98668275983605/road-builder)
+## [Link To Plugin](https://create.roblox.com/store/asset/98668275983605/road-builder) || This Plugin Cannot Be Obtained Due To Roblox Disabling Distribution For This Plugin.
 
 Made with Claude's OPUS 5.5 Max
 
 ## Install
 
 - **Creator Store:** [Road Builder](https://create.roblox.com/store/asset/98668275983605/road-builder). Roblox doesn't
-  let a plugin installed from the store upload assets, so that copy hides Generated Mesh and Create Marking Texture.
+  let a plugin installed from the store upload assets, so that copy hides Generated Mesh and Create Marking Texture. **This method does not work since ROBLOX turned off distribution for my plugin.**
 - **Local plugin (every feature):** download `RoadBuilder.rbxmx` from the
   [latest release](https://github.com/ScripterRickster/Road-Builder/releases/latest)
   ([direct link](https://github.com/ScripterRickster/Road-Builder/releases/latest/download/RoadBuilder.rbxmx)) and put
