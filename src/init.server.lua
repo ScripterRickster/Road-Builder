@@ -1,8 +1,394 @@
+--[=[
+ ____   ___    _    ____    ____  _   _ ___ _     ____  _____ ____
+|  _ \ / _ \  / \  |  _ \  | __ )| | | |_ _| |   |  _ \| ____|  _ \
+| |_) | | | |/ _ \ | | | | |  _ \| | | || || |   | | | |  _| | |_) |
+|  _ <| |_| / ___ \| |_| | | |_) | |_| || || |___| |_| | |___|  _ <
+|_| \_\\___/_/   \_\____/  |____/ \___/|___|_____|____/|_____|_| \_\
+
+
+BROUGHT TO YOU BY:
+- Scripter_Rickster (ROBLOX)
+- questionable_existence (DISCORD)
+
+
+Affiliated With:
+- SR STUDIOS -> DISCORD: https://discord.gg/neTcS23xh7 || ROBLOX GROUP: https://www.roblox.com/communities/35835030/S-R-Studios#!/about ||
+
+
+
+Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
+ramps and roundabouts from points you place, out of as few parts as it can:
+lanes and markings, medians and barriers, sidewalks, bike lanes, emergency lanes
+and platforms, all set up from its panel. The roads you build with it are yours
+to use however you like (see Section 7 of the legal below).
+Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
+APPLIES TO YOU WHEN YOU COME IN TO POSSESSION OF THIS PLUGIN AND ITS RELATED
+ASSETS.
+
+
+
+LEGAL:
+
+================================================================================
+                     SR STUDIOS CREATIVE ASSET LICENSE
+                  Attribution Encouraged | No Resale Permitted
+                      Global Distribution | v2.0 — June 2026
+================================================================================
+
+Product:
+  Road Builder (Roblox Studio plugin)
+  - Source and releases: https://github.com/ScripterRickster/Road-Builder
+  - Creator Store: https://create.roblox.com/store/asset/98668275983605/road-builder
+
+Licensor(s):
+  - Scripter_Rickster (Roblox)
+  - questionable_existence (Discord)
+  Collectively operating under: SR Studios (est. 2022)
+
+Version: 2.0
+Effective Date: June 12, 2026
+This version supersedes all prior versions of this License for any Assets
+distributed on or after the Effective Date. Assets distributed under an
+earlier version remain governed by that earlier version unless the recipient
+chooses to accept this version instead.
+
+--------------------------------------------------------------------------------
+PREAMBLE
+--------------------------------------------------------------------------------
+
+This SR Studios Creative Asset License ("the License") is an agreement between
+SR Studios and its affiliated creators (collectively, "the Licensor") and any
+individual, group, organization, or legal entity ("the Licensee" or "You") who
+accesses, downloads, installs, uses, modifies, or distributes any asset made
+available under this License ("the Assets"), including the Road Builder plugin.
+
+By using any Asset covered by this License, you agree to be bound by its terms.
+If you do not agree, do not use the Assets, and delete any copies in your
+possession.
+
+Minors should have a parent or guardian review this License before use. SR
+Studios does not perform age verification and this clause does not create any
+enforcement obligation; it is provided for guidance only.
+
+--------------------------------------------------------------------------------
+SECTION 1 — DEFINITIONS
+--------------------------------------------------------------------------------
+
+1.1  "Licensor" refers to Scripter_Rickster (Roblox) and
+     questionable_existence (Discord), affiliated under SR Studios, and any
+     authorized successors.
+
+1.2  "Licensee" or "You" refers to any person or entity exercising rights
+     under this License.
+
+1.3  "Assets" refers to materials created by SR Studios and distributed under
+     this License: the Road Builder plugin, including its scripts and source
+     code, its built-in templates, presets, and examples, its documentation,
+     and the plugin files released on GitHub and on the Roblox Creator Store,
+     along with any meshes, models, textures, images, icons, or data files SR
+     Studios distributes with it. "Assets" does NOT include third-party
+     components described in Section 6, which remain governed by their own
+     creators' terms, nor Output (Section 1.8).
+
+1.4  "Use" means to install, load, run, execute, render, display,
+     incorporate, or otherwise employ an Asset, including running the plugin
+     in Roblox Studio.
+
+1.5  "Redistribute" means to make an Asset, or a work containing or derived
+     from an Asset, available to a third party by any means.
+
+1.6  "Monetary Value" means currency (fiat or cryptocurrency), barter,
+     subscription access, pay-gated content, revenue share, commission,
+     royalty, or other direct or indirect financial gain.
+
+1.7  "Derivative Work" means a work that incorporates, modifies, or is adapted
+     from one or more Assets covered by this License, such as a modified copy
+     of the plugin.
+
+1.8  "Output" means what the plugin generates at your direction: the roads,
+     intersections, ramps, roundabouts, and other parts, models, meshes,
+     textures, and data it builds in your places, and the meshes and images it
+     uploads to your Roblox account (for example, Generated Mesh and marking
+     textures). Output is governed by Section 7.2.
+
+--------------------------------------------------------------------------------
+SECTION 2 — GRANT OF LICENSE
+--------------------------------------------------------------------------------
+
+Subject to this License, the Licensor grants You a worldwide, non-exclusive,
+royalty-free, non-transferable license to:
+
+  (a) Download, install, and store the Assets;
+  (b) Use the Assets in personal, educational, or commercial projects;
+  (c) Modify and adapt the Assets to create Derivative Works;
+  (d) Redistribute the Assets or Derivative Works.
+
+Attribution is requested but not required for any use permitted above (see
+Section 3).
+
+This License does not transfer ownership of any Asset. All rights not
+expressly granted are reserved by the Licensor.
+
+--------------------------------------------------------------------------------
+SECTION 3 — ATTRIBUTION & OWNERSHIP
+--------------------------------------------------------------------------------
+
+3.1  ATTRIBUTION — REQUESTED, NOT REQUIRED
+
+     You are not required to credit SR Studios, Scripter_Rickster,
+     questionable_existence, or any affiliated party when using or
+     redistributing the Assets, or when using your Output. Attribution is
+     appreciated and may be given in any reasonable form, for example:
+
+       "Roads built with Road Builder by Scripter_Rickster (Roblox) /
+        questionable_existence (Discord) — SR Studios."
+
+     Any credit voluntarily provided must be accurate and must not
+     misrepresent the origin of the Assets.
+
+3.2  PROHIBITION ON FALSE OWNERSHIP CLAIMS
+
+     Regardless of whether attribution is given, the following are prohibited:
+
+       (a) Claiming or implying that you are the original creator of any
+           Asset, or of a work substantially derived from one;
+
+       (b) Listing any Asset as your own original work on any platform,
+           marketplace, repository, or publication;
+
+       (c) Removing or altering existing authorship information embedded in
+           an Asset in a way intended to obscure its true origin, such as the
+           authorship notice and this License at the top of the plugin's main
+           script;
+
+       (d) Representing to a third party that you hold ownership or authorship
+           rights over the Assets;
+
+       (e) Presenting a modified copy of the plugin as the official Road
+           Builder release, or as made or endorsed by SR Studios.
+
+     A breach of this section is a material breach of this License.
+
+--------------------------------------------------------------------------------
+SECTION 4 — RESTRICTION ON SALE
+--------------------------------------------------------------------------------
+
+  (a) No Asset, in original or modified form, may be sold or exchanged for
+      Monetary Value as a standalone product.
+
+  (b) No Asset may be included in a bundle, pack, or product that is sold,
+      rented, or monetized where the Asset is a material or advertised
+      component of that offering.
+
+  (c) No Asset may be listed on any marketplace or platform that charges
+      recipients to access or download it — including asset stores (such as
+      a paid plugin on the Roblox Creator Store), stock media sites, or
+      NFT/token-gated platforms.
+
+  (d) No Asset may be minted, represented, or sold as an NFT or other
+      blockchain token.
+
+  (e) No Asset may be used as a paid incentive or paywalled bonus.
+
+For clarity, this section does not prohibit using the Assets within a larger
+commercial project (e.g., building the roads of a paid game with the plugin)
+where the Assets themselves are not sold, marketed, or distributed separately
+as a product. It does not restrict your Output in any way (Section 7.2).
+
+These restrictions can only be waived by express written permission from the
+Licensor (see Section 12).
+
+--------------------------------------------------------------------------------
+SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
+--------------------------------------------------------------------------------
+
+  PERMITTED:
+  - Personal, educational, or hobbyist use
+  - Use in free or paid games/experiences, where the Assets are not sold
+    or distributed as a separate product
+  - Modification and creation of Derivative Works
+  - Redistribution, with or without attribution
+  - Any use of your Output, including selling it (Section 7.2)
+
+  PROHIBITED:
+  - Selling, licensing for a fee, or monetizing the Assets as a standalone
+    product or bundle component, such as a paid copy of the plugin
+    (Section 4)
+  - Claiming authorship or ownership of the Assets (Section 3.2)
+  - Removing or falsifying embedded authorship information
+  - Presenting a modified copy of the plugin as the official release
+    (Section 3.2)
+
+This summary is for convenience only; the full text of Sections 1–12 governs
+in the event of any conflict.
+
+--------------------------------------------------------------------------------
+SECTION 6 — THIRD-PARTY COMPONENTS & ACKNOWLEDGEMENTS
+--------------------------------------------------------------------------------
+
+Road Builder runs within, and relies on, components that SR Studios does not
+own. This License governs only the Assets authored by SR Studios, as defined
+in Section 1.3. SR Studios makes no representation that it holds, or is able
+to grant, any rights in the components described below.
+
+6.1  ROBLOX PLATFORM
+
+     Roblox, Roblox Studio, their APIs and services (including asset uploads),
+     and the built-in materials, textures, and other content the plugin uses
+     are the property of Roblox Corporation and are used under Roblox's own
+     terms. This License grants no rights to them. Your use of the plugin, and
+     anything it uploads to your Roblox account, is also subject to Roblox's
+     Terms of Use and moderation.
+
+6.2  AI-ASSISTED DEVELOPMENT
+
+     Road Builder's scripts were written and revised with the assistance of AI
+     coding tools, including Anthropic's Claude models. This work was directed
+     by SR Studios, and the resulting scripts are part of the Assets under SR
+     Studios' authorship. Anthropic and the providers of any other AI tools
+     used are not parties to this License and make no warranties regarding
+     these scripts.
+
+6.3  OTHER EXTERNAL ASSETS
+
+     To SR Studios' knowledge, the plugin includes no other third-party
+     components: its templates and examples, and the meshes and images it
+     makes, are generated by the plugin itself. Should any third-party
+     component be found in it, that component is EXCLUDED from the rights
+     granted in Section 2, and SR Studios makes no claim of ownership over it.
+
+     If you are the original creator of any component included in this
+     plugin and want credit or removal, contact SR Studios via Section 12.
+
+--------------------------------------------------------------------------------
+SECTION 7 — INTELLECTUAL PROPERTY, YOUR OUTPUT, AND THE PLUGIN'S NAME
+--------------------------------------------------------------------------------
+
+7.1  INTELLECTUAL PROPERTY
+
+     All Assets authored by SR Studios remain the intellectual property of the
+     Licensor. This License grants usage rights only; no ownership or IP
+     rights in the Assets are transferred. Third-party components (Section 6)
+     remain the property of their respective owners.
+
+7.2  YOUR OUTPUT
+
+     Output belongs to you. SR Studios claims no ownership of it, and it is
+     not an Asset or a Derivative Work under this License. You may use,
+     modify, sell, license, or share your Output in any way, in any project,
+     free or paid (including as standalone models or packs), without
+     attribution. Output does not include the Assets themselves: copies of the
+     plugin's scripts, or of the example templates and barriers it inserts for
+     you to start from, remain Assets governed by this License wherever they
+     are found. Output you upload to Roblox is subject to Roblox's terms
+     (Section 6.1).
+
+7.3  THE "ROAD BUILDER" NAME
+
+     "Road Builder" is a descriptive name. SR Studios claims no trademark or
+     other exclusive rights in it, and this License does not assert any. SR
+     Studios requests only that copies and Derivative Works not be presented
+     as the official Road Builder release, or as made or endorsed by SR
+     Studios (Section 3.2(e)).
+
+7.4  CHANGES
+
+     The Licensor may update, modify, discontinue, or relicense future Assets
+     at any time. Such changes do not retroactively remove rights already
+     granted for Assets a Licensee obtained under this version of the License
+     (see Section 8), nor any rights in Output.
+
+--------------------------------------------------------------------------------
+SECTION 8 — TERMINATION
+--------------------------------------------------------------------------------
+
+8.1  This License is effective until terminated.
+
+8.2  The Licensor may terminate this License for a specific Licensee, with
+     notice where practical, if that Licensee materially breaches its terms.
+
+8.3  A Licensee's rights under this License terminate automatically if they:
+       - Make false ownership claims over any Asset (Section 3.2);
+       - Sell or monetize an Asset in violation of Section 4;
+       - Otherwise materially breach this License.
+
+8.4  Upon termination, the affected Licensee must cease use of the Assets
+     (uninstalling the plugin) and remove them from any actively maintained
+     projects within a reasonable time. Termination does not require deletion
+     of archival copies retained solely for personal records, and does not
+     affect the Licensee's rights in Output already made.
+
+8.5  Termination of one Licensee's rights does not affect the rights of other
+     Licensees who remain in compliance, nor does it retroactively revoke
+     rights to Derivative Works already lawfully distributed by other parties
+     prior to that Licensee's termination.
+
+8.6  Sections 3, 4, 6, 7, 9, 10, and 11 survive termination.
+
+--------------------------------------------------------------------------------
+SECTION 9 — DISCLAIMER OF WARRANTIES
+--------------------------------------------------------------------------------
+
+THE ASSETS ARE PROVIDED "AS IS," WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, OR NON-INFRINGEMENT. THE LICENSOR DOES NOT WARRANT THAT THE ASSETS
+WILL BE ERROR-FREE OR COMPATIBLE WITH ANY PARTICULAR PLATFORM.
+
+THE PLUGIN CHANGES THE PLACES IT RUNS IN AND CAN UPLOAD ASSETS TO YOUR ROBLOX
+ACCOUNT. KEEP BACKUPS OF YOUR WORK. YOU USE THE ASSETS AT YOUR OWN RISK.
+
+--------------------------------------------------------------------------------
+SECTION 10 — LIMITATION OF LIABILITY
+--------------------------------------------------------------------------------
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR SHALL NOT BE
+LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES ARISING
+FROM USE OF THE ASSETS, INCLUDING LOSS OF DATA OR WORK, OR ANY ACTION ROBLOX
+TAKES ON CONTENT THE PLUGIN UPLOADS FOR YOU.
+
+--------------------------------------------------------------------------------
+SECTION 11 — GOVERNING TERMS AND SEVERABILITY
+--------------------------------------------------------------------------------
+
+This License is intended to apply to the Licensee's use of the Assets
+worldwide, to the extent permitted by applicable law in the relevant
+jurisdiction. Nothing in this License overrides mandatory protections that
+local law provides to a Licensee.
+
+If any provision of this License is found unenforceable in a given
+jurisdiction, that provision shall be modified to the minimum extent necessary
+to make it enforceable, or severed if it cannot be so modified, without
+affecting the remaining provisions.
+
+--------------------------------------------------------------------------------
+SECTION 12 — CONTACT & PERMISSIONS
+--------------------------------------------------------------------------------
+
+For permissions beyond this License, collaboration inquiries, or to report a
+concern, contact:
+
+  Roblox:   Scripter_Rickster
+  Discord:  questionable_existence
+  Studio:   SR Studios (est. 2022) | https://discord.gg/neTcS23xh7 | https://www.roblox.com/communities/35835030/S-R-Studios#!/about
+  GitHub:   https://github.com/ScripterRickster/Road-Builder/issues
+
+--------------------------------------------------------------------------------
+
+  Copyright (c) 2022–present Scripter_Rickster & questionable_existence — SR
+  Studios. This License document itself may be freely copied and distributed
+  provided it is not altered.
+
+================================================================================
+                          END OF LICENSE AGREEMENT
+================================================================================
+]=]
+
 --[[
 	Road Builder - Roblox Studio plugin
 
-	Install: get it from the Creator Store (the link is in README.md). The code is split into ModuleScripts (this
-	script's children: see README.md for what each holds).
+	Install: get it from the Creator Store, or download RoadBuilder.rbxmx from the GitHub releases into your Plugins
+	folder (links in README.md; the license above covers both). The code is split into ModuleScripts (this script's
+	children: see README.md for what each holds).
 
 	Use:
 	  * Select waypoint parts in order (Ctrl+Click), or a single Model/Folder whose parts are numbered,
@@ -58,7 +444,8 @@
 	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
 	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
 	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
-	    be uploaded stays as parts), or for the road and its lines a custom mesh.
+	    be uploaded stays as parts; only in a copy of the plugin installed locally: one from the Creator Store, which
+	    Roblox lets upload nothing, hides it), or for the road and its lines a custom mesh.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -121,7 +508,8 @@
 	across it to or from them), the
 	ramp as wide past its lanes as off the road without it. A ramp has none. With Markings As: Texture and "Bike Lanes In
 	Texture", the paint, lines and symbols are painted into the marking texture (the symbols in a second image) instead
-	of built from parts. Each way into an intersection has a bike lane design of its own (Intersections tab, Pick
+	of built from parts (not in a copy installed from the Creator Store: it can't upload the images). Each way into an
+	intersection has a bike lane design of its own (Intersections tab, Pick
 	Approach: Bike Lane Design): Conventional (as above), Separated (a separator between it and the lanes beside it
 	over the Turn Lane Length before the junction and as far past it: a raised curb strip, or with Bike Lane Separator
 	"Painted Buffer" two lines hatched between), Pocket (a right turn lane added past it), Mixing Zone (a right turn
@@ -276,14 +664,20 @@
 	    seamless and within the Curve Tolerance in height.
 	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
 	    query off too unless "Markings Can Collide" (Markings tab) is on.
-	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once).
+	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once; a copy
+	    installed from the Creator Store, which Roblox lets upload nothing, takes only your own image by its ID).
 	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
 	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
 	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
-	    meshes. A mesh with the very same triangles as one uploaded before (kept in the plugin's settings) isn't uploaded
+	    meshes. Faces hidden inside the road's other parts are left out (a line's underside in the road, the ends where
+	    pieces butt together, a curb's rounded edge inside the curb), except in meshes that collide, and a small round
+	    gets only as many sides as it needs to stay within 0.02 studs of its circle. A mesh with the very same triangles
+	    as one uploaded before (kept in the plugin's settings) isn't uploaded
 	    again. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
 	    unless set to Mesh (the meshes collide, Roblox approximating them). Roblox's upload limit reached, the build waits
-	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts.
+	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts. Roblox only lets a plugin
+	    installed locally upload, so a copy installed from the Creator Store (its Plugin object named cloud_<asset id>)
+	    hides Generated Mesh, and builds the kinds a road has set to it as parts.
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
 	  * A ramp's lane beside the highway is one strip per highway piece, and each tapering lane one flat wedge.
 	  * An intersection only splits the road that stops at it; it adds its corner wedges (plus a curb piece per

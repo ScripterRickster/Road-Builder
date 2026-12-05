@@ -43,6 +43,7 @@ local MEDIAN_BARRIER_POSITIONS = Config.MEDIAN_BARRIER_POSITIONS
 local BARRIER_FITS = Config.BARRIER_FITS
 local BARRIER_MATERIALS = Config.BARRIER_MATERIALS
 local SHOULDER_LOOKS = Config.SHOULDER_LOOKS
+local CLOUD_PLUGIN = Config.CLOUD_PLUGIN
 local PIECE_CLASSES = Config.PIECE_CLASSES
 local MESH_COLLISIONS = Config.MESH_COLLISIONS
 local STOP_LINE_MODES = Config.STOP_LINE_MODES
@@ -2147,6 +2148,7 @@ local function buildPanel()
 					end
 					S[k] = if type(v) == "table" then table.clone(v) else v
 				end
+				Config.noUploads(S)
 				if rec.ramp then
 					S.RampLanes = tonumber(rec.ramp.lanes) or S.RampLanes
 					S.TaperLength = tonumber(rec.ramp.taper) or S.TaperLength
@@ -2384,15 +2386,18 @@ local function buildPanel()
 	numberField("Gap Length", "GapLength", 0.5, 500)
 	colorField("Line Color", "MarkingColor")
 	materialField("Line Material", "MarkingMaterial", MARK_MATERIALS)
-	textField("Marking Texture ID (optional)", "MarkingTextureId", "auto")
-	button("Create Marking Texture (uploads image)", function()
-		run(function()
-			setStatus("Uploading marking texture...")
-			local uri, symbolsUri = uploadMarkingTexture()
-			setStatus("Uploaded " .. uri .. (if symbolsUri then " (and the bike symbols, " .. symbolsUri .. ")" else "")
-				.. " for these settings. New images can take a minute to appear while Roblox reviews them.")
+	-- (a copy from the Creator Store can't upload the image it makes: only your own, by its ID; see Config.CLOUD_PLUGIN)
+	textField("Marking Texture ID (optional)", "MarkingTextureId", if CLOUD_PLUGIN then "rbxassetid://..." else "auto")
+	if not CLOUD_PLUGIN then
+		button("Create Marking Texture (uploads image)", function()
+			run(function()
+				setStatus("Uploading marking texture...")
+				local uri, symbolsUri = uploadMarkingTexture()
+				setStatus("Uploaded " .. uri .. (if symbolsUri then " (and the bike symbols, " .. symbolsUri .. ")" else "")
+					.. " for these settings. New images can take a minute to appear while Roblox reviews them.")
+			end)
 		end)
-	end)
+	end
 	note(
 		"One-way roads (Two-Way off): every lane runs the way the road was placed, the left edge line in Left Edge Line's "
 			.. "color (the Center Color: yellow, as on a divided road). To split a two-way road into two one-way roads, "
@@ -2402,12 +2407,13 @@ local function buildPanel()
 			.. "bend over to meet the two-way road's, whose center line parts in two for their left edge lines. Build the "
 			.. "two-way road first."
 	)
-	note(
-		"Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
+	note(if CLOUD_PLUGIN
+		then "Texture markings add no parts: each road piece gets one Texture, the image whose ID is in Marking Texture ID: "
+			.. "one tile = full road width x one Dash + Gap length, centered and symmetric."
+		else "Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
 			.. "and uploaded to your Roblox account once per combination (reused after that). Your own image also works: "
 			.. "one tile = full road width x one Dash + Gap length, centered and symmetric. With Bike Lanes In Texture (Bike "
-			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it."
-	)
+			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it.")
 	toggleField("Markings Can Collide", "MarkingsCollide")
 	note(
 		"Off (the default): marking parts (lines, crosswalks, stop and yield lines, arrows, bike lane paint and symbols, an "
@@ -2845,14 +2851,18 @@ local function buildPanel()
 	colorField("Bike Lane Color", "BikeLaneColor")
 	toggleField("Bike Symbols", "BikeSymbols")
 	numberField("Symbol Every (studs)", "BikeSymbolSpacing", 10, 5000)
-	toggleField("Bike Lanes In Texture", "BikeLanesInTexture")
+	-- (its symbols need an image made and uploaded, which a copy from the Creator Store can't: see Config.CLOUD_PLUGIN)
+	if not CLOUD_PLUGIN then
+		toggleField("Bike Lanes In Texture", "BikeLanesInTexture")
+	end
 	note(
 		"Painted: its own surface in the material and color here, one thin part per straight run (off: plain road, its "
 			.. "line and symbols alone). Bike symbols: a bicycle in the lane, upright to the traffic using it, about every "
-			.. "Symbol Every studs along each stretch of it (12 parts each). Bike Lanes In Texture (off by default): with "
-			.. "Markings As: Texture (Markings tab), the paint, its lines and the symbols are painted into the marking texture "
-			.. "instead (no parts at all; the symbols in a second image, made along with it by Create Marking Texture: one on "
-			.. "each straight piece of road long enough for it, about Symbol Every studs apart)."
+			.. "Symbol Every studs along each stretch of it (12 parts each)."
+			.. (if CLOUD_PLUGIN then "" else " Bike Lanes In Texture (off by default): with "
+				.. "Markings As: Texture (Markings tab), the paint, its lines and the symbols are painted into the marking texture "
+				.. "instead (no parts at all; the symbols in a second image, made along with it by Create Marking Texture: one on "
+				.. "each straight piece of road long enough for it, about Symbol Every studs apart).")
 	)
 	header("Intersections")
 	numberField("Dashed Before Turns (studs, 0 = none)", "BikeDashLength", 0, 1000)
@@ -3033,7 +3043,9 @@ local function buildPanel()
 			.. "or parts carrying a decal or texture stay as they are, as does any batch whose union fails. Off, a "
 			.. "Generated road's kinds of piece set to Union below are merged all the same, the rest left as parts."
 	)
-	table.insert(generatedSections, section("Part, Union, MeshPart Or Generated Mesh"))
+	-- (a copy from the Creator Store has no Generated Mesh: see Config.CLOUD_PLUGIN)
+	table.insert(generatedSections,
+		section(if CLOUD_PLUGIN then "Part, Union Or MeshPart" else "Part, Union, MeshPart Or Generated Mesh"))
 	do
 		-- The Generated Meshes warning, a window of its own (made the first time it's wanted): what can go wrong (see
 		-- GeneratedMeshes.WARNING), shown before any kind of piece is set to Generated Mesh. ask(answer) shows it and calls
@@ -3159,18 +3171,18 @@ local function buildPanel()
 			warning.show()
 		end
 
-		note(
-			"What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that kind's "
-				.. "plain parts, as Union Parts above merges every kind's); plain MeshParts (a MeshPart brick, no mesh of "
-				.. "its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
-				.. "bends, sharp corners, corner fills, roundabout islands) stay parts); or Generated Mesh: that kind's "
-				.. "plain parts made into meshes after each build, those of one look (material, color) together, up to "
-				.. "20,000 triangles a mesh, uploaded to Roblox as Mesh assets and put in as MeshParts in their place (a "
-				.. "warning first: the uploads go to your account, Roblox limits how many you can upload, and builds take "
-				.. "longer; what can't be uploaded stays as parts). A raised median's curbs go with the median; a custom "
-				.. "barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron are no kind's "
-				.. "(only Union Parts merges them)."
-		)
+		local KINDS_NOTE = "What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that "
+			.. "kind's plain parts, as Union Parts above merges every kind's); %splain MeshParts (a MeshPart brick, no mesh "
+			.. "of its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
+			.. "bends, sharp corners, corner fills, roundabout islands) stay parts)%s. A raised median's curbs go with the "
+			.. "median; a custom barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron "
+			.. "are no kind's (only Union Parts merges them)."
+		note(if CLOUD_PLUGIN
+			then string.format(KINDS_NOTE, "or ", "")
+			else string.format(KINDS_NOTE, "", "; or Generated Mesh: that kind's plain parts made into meshes after each "
+				.. "build, those of one look (material, color) together, up to 20,000 triangles a mesh, uploaded to Roblox "
+				.. "as Mesh assets and put in as MeshParts in their place (a warning first: the uploads go to your account, "
+				.. "Roblox limits how many you can upload, and builds take longer; what can't be uploaded stays as parts)"))
 		local PIECES = {
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
@@ -3193,6 +3205,9 @@ local function buildPanel()
 			end)
 		end
 		for _, class in { "Generated Mesh", "MeshPart", "Union", "Part" } do
+			if not table.find(PIECE_CLASSES, class) then
+				continue
+			end
 			button("Set All To " .. class, function()
 				local function apply()
 					for _, piece in PIECES do
@@ -3220,18 +3235,20 @@ local function buildPanel()
 				end)
 			end)
 		end
-		choiceField("Generated Mesh Collision", "GeneratedMeshCollision", MESH_COLLISIONS)
-		note(
-			"Generated Mesh Collision: what a Generated Mesh of pieces that collide (road, sidewalks, barriers, median, "
-				.. "platform) collides with. Invisible Parts (the default): its parts stay underneath, invisible, colliding "
-				.. "exactly as before (the meshes only show; the road keeps as many instances). Mesh: the parts go and the "
-				.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
-				.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
-				.. "either way."
-		)
-		button("Read The Generated Mesh Warning", function()
-			warning.show()
-		end)
+		if not CLOUD_PLUGIN then
+			choiceField("Generated Mesh Collision", "GeneratedMeshCollision", MESH_COLLISIONS)
+			note(
+				"Generated Mesh Collision: what a Generated Mesh of pieces that collide (road, sidewalks, barriers, median, "
+					.. "platform) collides with. Invisible Parts (the default): its parts stay underneath, invisible, colliding "
+					.. "exactly as before (the meshes only show; the road keeps as many instances). Mesh: the parts go and the "
+					.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
+					.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
+					.. "either way."
+			)
+			button("Read The Generated Mesh Warning", function()
+				warning.show()
+			end)
+		end
 	end
 	header("Custom Meshes")
 	toggleField("Road Uses Custom Mesh", "RoadMesh")
@@ -3253,7 +3270,8 @@ local function buildPanel()
 	choiceField("Mesh Collision (ID only)", "MeshCollision", COLLISIONS)
 	note(
 		"A custom mesh (from a mesh ID, or a selected MeshPart as a template) for the road or its lines, in place of "
-			.. "the Part, Union, MeshPart or Generated Mesh above. A template wins over a Mesh ID and keeps its own look. "
+			.. (if CLOUD_PLUGIN then "the Part, Union or MeshPart above" else "the Part, Union, MeshPart or Generated Mesh above")
+			.. ". A template wins over a Mesh ID and keeps its own look. "
 			.. "Meshes are stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a "
 			.. "road mesh texture and setting lines to None gives one part per road piece."
 	)

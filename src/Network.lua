@@ -38,18 +38,8 @@ local buildRoadModel = TemplateJoined.buildRoadModel
 local Connect = Connections.Connect
 local Tuning = Config.Tuning
 
--- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
--- it as a script running too long: only between roads, every setting as the panel has it.
-local breathe: () -> ()
-do
-	local last = os.clock()
-	function breathe()
-		if task and os.clock() - last > 1 then
-			task.wait()
-			last = os.clock()
-		end
-	end
-end
+-- (see Config.breathe)
+local breathe = Config.breathe
 
 -- The roundabout whose ring ramp waypoint q (under the surface by its Height Offset) lies on, or just off its edge
 -- (within Plan2.RING_REACH studs: a click by its curb), at its level: its id, context and q's projection onto its

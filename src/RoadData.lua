@@ -18,7 +18,8 @@ local HttpService = game:GetService("HttpService")
 local ID_ATTR, DATA_ATTR = "RoadBuilderId", "RoadBuilderData"
 
 -- Runs fn with the settings replaced by values (defaults for anything missing or mistyped), then restores the
--- panel's settings. Returns fn's results.
+-- panel's settings. Returns fn's results. (A copy from the Creator Store builds with what needs an upload off: see
+-- Config.noUploads; the road keeps its own settings as they were.)
 local function withSettings(values: any, fn: any): ...any
 	local saved = table.clone(S)
 	table.clear(S)
@@ -26,6 +27,7 @@ local function withSettings(values: any, fn: any): ...any
 		local given = values[k]
 		S[k] = if given ~= nil and type(given) == type(v) then given else v
 	end
+	Config.noUploads(S)
 	applyTuning()
 	local results = table.pack(pcall(fn))
 	table.clear(S)

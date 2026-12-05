@@ -83,10 +83,31 @@ local BARRIER_MATERIALS = {
 	"SmoothPlastic", "Plastic",
 }
 local SHOULDER_LOOKS = { "Same As Road", "Custom" }
+-- Whether this copy of the plugin was installed from the Creator Store: Studio names its Plugin object cloud_<asset id>
+-- (one loaded from a file in the Plugins folder is user_<file>). Roblox lets only local plugins upload assets
+-- (AssetService:CreateAssetAsync), so a store copy has no Generated Mesh and makes no marking texture of its own (see
+-- PIECE_CLASSES, noUploads).
+local CLOUD_PLUGIN = string.find(string.lower(plugin.Name), "^cloud_") ~= nil
 -- what each kind of piece is built from (see RoadAs), and what collides where it's a Generated Mesh (see
 -- GeneratedMeshCollision)
-local PIECE_CLASSES = { "Part", "Union", "MeshPart", "Generated Mesh" }
+local PIECE_CLASSES = { "Part", "Union", "MeshPart" }
+if not CLOUD_PLUGIN then
+	table.insert(PIECE_CLASSES, "Generated Mesh")
+end
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
+
+-- (a store copy: whatever in the settings needs an upload, as a local copy saves them, is off: kinds set to Generated
+-- Mesh are Part, and Bike Lanes In Texture, whose symbols need an image made, is off)
+local function noUploads(set: any)
+	if CLOUD_PLUGIN then
+		for k, v in set do
+			if v == "Generated Mesh" then
+				set[k] = "Part"
+			end
+		end
+		set.BikeLanesInTexture = false
+	end
+end
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
 local CROSSWALK_MODES = { "Where Sidewalks", "Always", "Never" }
 local CROSSWALK_STYLES = { "Zebra", "Lines" }
@@ -367,6 +388,7 @@ do
 			S.RailColor, S.PostColor = table.clone(S.BarrierColor), table.clone(S.BarrierColor)
 			S.BarrierMaterial, S.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
 		end
+		noUploads(S)
 	end
 end
 
@@ -401,6 +423,19 @@ local function toColor(t: any): any
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
+-- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
+-- it as a script running too long: between roads, every setting as the panel has it, and between generated meshes.
+local breathe: () -> ()
+do
+	local last = os.clock()
+	function breathe()
+		if task and os.clock() - last > 1 then
+			task.wait()
+			last = os.clock()
+		end
+	end
+end
+
 return {
 	ChangeHistoryService = ChangeHistoryService,
 	CollectionService = CollectionService,
@@ -428,8 +463,10 @@ return {
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
+	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
 	MESH_COLLISIONS = MESH_COLLISIONS,
+	noUploads = noUploads,
 	STOP_LINE_MODES = STOP_LINE_MODES,
 	CROSSWALK_MODES = CROSSWALK_MODES,
 	CROSSWALK_STYLES = CROSSWALK_STYLES,
@@ -439,5 +476,6 @@ return {
 	applyTuning = applyTuning,
 	save = save,
 	toColor = toColor,
+	breathe = breathe,
 	Tuning = Tuning,
 }

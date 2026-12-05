@@ -601,8 +601,9 @@ function PanelParts.tutorial(ui: any): any
 			title = "The Other Tabs",
 			text = "Markings, Median and Barriers: lines and lanes, what divides the two ways, and barriers (your own too: "
 				.. "Insert Example Barrier shows how). Bike Lanes: a lane for bikes along either side. Emergency: emergency "
-				.. "lanes. Platform: a base under the road. Unions / MeshParts: unions, MeshParts or generated meshes "
-				.. "instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
+				.. "lanes. Platform: a base under the road. Unions / MeshParts: "
+				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
+				.. " instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
 				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
@@ -945,7 +946,22 @@ function PanelParts.tutorial(ui: any): any
 				return T.each(T.row("Unions / MeshParts", "Union Parts"))
 			end,
 		},
-		{
+		-- (a copy from the Creator Store has no Generated Mesh: see Config.CLOUD_PLUGIN)
+		if Config.CLOUD_PLUGIN then {
+			title = "Part, Union Or MeshPart",
+			tab = "Unions / MeshParts",
+			generated = true,
+			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
+				.. "into unions after it's built (Union: as Union Parts does, that kind alone) or plain MeshParts (outlined). "
+				.. "Set All To ... sets every kind. Road Uses Custom Mesh and Lines Use Custom Mesh build them from a mesh of "
+				.. "your own instead.",
+			targets = function()
+				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"),
+					T.button("Unions / MeshParts", "^Set All To Union"),
+					T.button("Unions / MeshParts", "^Set All To MeshPart"),
+					T.row("Unions / MeshParts", "Road Uses Custom Mesh"))
+			end,
+		} else {
 			title = "Part, Union, MeshPart Or Generated Mesh",
 			tab = "Unions / MeshParts",
 			generated = true,
