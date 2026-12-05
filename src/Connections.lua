@@ -36,7 +36,7 @@ local Connect: any = (function(): any
 	-- Settings that don't change how a built road looks (where its points sit, how they show, a ramp's own).
 	local LOOK_FREE = {
 		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true,
-		UnionParts = true,
+		UnionParts = true, GeneratedMeshCollision = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
 		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, RoundaboutRadius = true, RingWidth = true,
 		RingLanes = true, RingSides = true,
@@ -95,7 +95,8 @@ local Connect: any = (function(): any
 				if y == nil then
 					y = default
 				end
-				-- (a kind of piece merged into unions looks as it did in Parts: only MeshParts differ, see RoadAs)
+				-- (a kind of piece merged into unions or made into a mesh looks as it did in Parts: only MeshParts differ, see
+				-- RoadAs)
 				if not same(x, y) and not (Materials.KINDS[k] and x ~= "MeshPart" and y ~= "MeshPart") then
 					return false
 				end

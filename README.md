@@ -35,7 +35,8 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TemplateAnalysis` | Analyzing a template Model into what is swept along a road. |
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
 | `TemplateRoads` | Model Template roads (the `TemplateRoad` table, `buildFromTemplate`). |
-| `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts. |
+| `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts (`Materials.kindFilter`). |
+| `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
 | `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`) and `withSettings`. |

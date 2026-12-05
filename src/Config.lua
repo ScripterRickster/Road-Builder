@@ -83,6 +83,10 @@ local BARRIER_MATERIALS = {
 	"SmoothPlastic", "Plastic",
 }
 local SHOULDER_LOOKS = { "Same As Road", "Custom" }
+-- what each kind of piece is built from (see RoadAs), and what collides where it's a Generated Mesh (see
+-- GeneratedMeshCollision)
+local PIECE_CLASSES = { "Part", "Union", "MeshPart", "Generated Mesh" }
+local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
 local CROSSWALK_MODES = { "Where Sidewalks", "Always", "Never" }
 local CROSSWALK_STYLES = { "Zebra", "Lines" }
@@ -135,8 +139,9 @@ local DEFAULTS = {
 	MeshTile = 0,
 	MeshCollision = "Box",
 	-- what each kind of piece is built from: "Part"; "Union" (Parts, that kind's plain parts merged into unions after
-	-- each build, see Materials.unionFilter); or "MeshPart" (a plain MeshPart brick, no mesh of its own, in place of
-	-- each block part; wedges and cylinders stay parts)
+	-- each build, see Materials.unionFilter); "MeshPart" (a plain MeshPart brick, no mesh of its own, in place of each
+	-- block part; wedges and cylinders stay parts); or "Generated Mesh" (Parts, that kind's plain parts made into meshes
+	-- after each build, uploaded to Roblox and put in as MeshParts: see GeneratedMeshes)
 	RoadAs = "Part",
 	LinesAs = "Part",
 	BarriersAs = "Part",
@@ -145,6 +150,10 @@ local DEFAULTS = {
 	ShouldersAs = "Part",
 	BikeLanesAs = "Part",
 	PlatformAs = "Part",
+	-- what a Generated Mesh of pieces that collide (road, sidewalks, barriers, ...) collides with: "Invisible Parts" (its
+	-- parts stay underneath, invisible: just as before, exactly) or "Mesh" (the mesh itself, its parts gone: Roblox's
+	-- convex pieces only come close)
+	GeneratedMeshCollision = "Invisible Parts",
 	MedianBarrier = false,
 	LeftBarrier = false,
 	RightBarrier = false,
@@ -419,6 +428,8 @@ return {
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
+	PIECE_CLASSES = PIECE_CLASSES,
+	MESH_COLLISIONS = MESH_COLLISIONS,
 	STOP_LINE_MODES = STOP_LINE_MODES,
 	CROSSWALK_MODES = CROSSWALK_MODES,
 	CROSSWALK_STYLES = CROSSWALK_STYLES,

@@ -601,9 +601,9 @@ function PanelParts.tutorial(ui: any): any
 			title = "The Other Tabs",
 			text = "Markings, Median and Barriers: lines and lanes, what divides the two ways, and barriers (your own too: "
 				.. "Insert Example Barrier shows how). Bike Lanes: a lane for bikes along either side. Emergency: emergency "
-				.. "lanes. Platform: a base under the road. Unions / MeshParts: unions or MeshParts instead of Parts, or "
-				.. "custom meshes. Advanced: how the points become a path (smooth curves, height, closed loops) and fine "
-				.. "tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
+				.. "lanes. Platform: a base under the road. Unions / MeshParts: unions, MeshParts or generated meshes "
+				.. "instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
+				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
 				for _, name in { "Markings", "Median", "Barriers", "Bike Lanes", "Emergency", "Platform",
@@ -946,17 +946,21 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
-			title = "Part, Union Or MeshPart",
+			title = "Part, Union, MeshPart Or Generated Mesh",
 			tab = "Unions / MeshParts",
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
-				.. "into unions after it's built (Union: as Union Parts does, that kind alone) or plain MeshParts (outlined; "
-				.. "Set All To Union or Set All To MeshPart for every kind). Road Uses Custom Mesh and Lines Use Custom Mesh "
-				.. "build them from a mesh of your own instead.",
+				.. "into unions after it's built (Union: as Union Parts does, that kind alone), plain MeshParts (outlined) or "
+				.. "Generated Mesh: its parts made into meshes after each build and uploaded to Roblox (a warning shows what "
+				.. "can go wrong first: uploads to your account, upload limits; Generated Mesh Collision keeps the parts "
+				.. "underneath for collision or lets the meshes collide). Set All To ... sets every kind. Road Uses Custom Mesh "
+				.. "and Lines Use Custom Mesh build them from a mesh of your own instead.",
 			targets = function()
 				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"),
+					T.button("Unions / MeshParts", "^Set All To Generated Mesh"),
 					T.button("Unions / MeshParts", "^Set All To Union"),
 					T.button("Unions / MeshParts", "^Set All To MeshPart"),
+					T.row("Unions / MeshParts", "Generated Mesh Collision"),
 					T.row("Unions / MeshParts", "Road Uses Custom Mesh"))
 			end,
 		},

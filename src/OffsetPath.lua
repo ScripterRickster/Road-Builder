@@ -111,7 +111,9 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	local n, segCount = #path, #segs
 	local out, lift, joints, from = {}, {}, {}, {}
 	-- The faces of each piece (see makeFace): a box's top as a rectangle (its extent lo..hi along its heading from
-	-- its start, halfW to each side) plus any filler wedges in its plane; a piece laid as triangles, those.
+	-- its start, halfW to each side) plus any filler wedges in its plane; a piece laid as triangles, those. A box
+	-- raised above the road's own height (overlapping another at a bend, see roadSurface) counts that much higher, so
+	-- what lies along it clears it as it clears the road.
 	local faceLists = table.create(segCount)
 	local anyTriangles = false
 	for i, sg in segs do
@@ -129,8 +131,13 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 				for _, c in { { lo, -halfW }, { hi, -halfW }, { hi, halfW }, { lo, halfW } } do
 					table.insert(corners, sg.a + f * c[1] + sg.r * c[2])
 				end
-				list = { makeFace(sg, corners, sg.a, sg.u) }
+				local above = sg.above or 0
+				list = { makeFace(sg, corners, sg.a + Vector3.new(0, above, 0), sg.u) }
 				for _, extra in sg.extraFaces or {} do
+					if above > 0 then
+						extra = table.clone(extra)
+						extra.py += above
+					end
 					table.insert(list, extra)
 				end
 			end
@@ -171,10 +178,10 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	-- piece or corner cylinder known to cover q), plus the pieces around path vertex v that reach q too (on the
 	-- inside of a bend that is tight for the road's width, a piece's square end can reach past its neighbours).
 	local function surfaceAt(q: any, s1: any, s2: any, v: number): (number, number)
-		local base = pieceHeight(s1, q)
+		local base = pieceHeight(s1, q) + (s1.above or 0)
 		local highest, lowest = base, base
 		if s2 then
-			local y = pieceHeight(s2, q)
+			local y = pieceHeight(s2, q) + (s2.above or 0)
 			highest, lowest = math.max(highest, y), math.min(lowest, y)
 		end
 		local first, last = window(v, v)
@@ -275,7 +282,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		local sF = Vector3.new(f.X - top.a.X, 0, f.Z - top.a.Z):Dot(heading)
 		local sQ = sF + span:Dot(heading)
 		-- the step the line meets at the crossing, measured from where the line starts
-		local step = heightOn(top.a, top.u, f) - f.Y
+		local step = heightOn(top.a, top.u, f) + (top.above or 0) - f.Y
 		if math.abs(sQ - sF) < 1e-6 or step <= Tuning.MARK_SINK then
 			return nil
 		end

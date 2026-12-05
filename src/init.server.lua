@@ -55,8 +55,10 @@
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
 	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, platform) Parts merged into
 	    unions after it's built (Union: as Union Parts merges them all), or plain MeshParts, a MeshPart brick in place of
-	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or for the road and its lines a custom
-	    mesh.
+	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
+	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
+	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
+	    be uploaded stays as parts), or for the road and its lines a custom mesh.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -246,7 +248,10 @@
 	Part-count optimizations:
 	  * Curves are sampled as a centripetal Catmull-Rom spline (heights as a shape-preserving cubic, so they never
 	    swing past the waypoints), then fitted with the longest chords that stay within the Curve Tolerance (the
-	    polyline straddles the curve sideways), so straight runs collapse into one part.
+	    polyline straddles the curve sideways), so straight runs collapse into one part. Round a bend too tight for the
+	    road's width (its inside edge, sidewalks too, running less than half as far as its middle, or folding into a
+	    sharp corner) the heights go by that inside edge instead: the road climbs less round the bend and more on the
+	    straighter ground either side, so the inside never stands up steep (each waypoint keeps its height).
 	  * A road that turns while it climbs is twisted, so flat pieces would meet with a small step. With Smooth
 	    Climbing Bends (Generated, part markings) the pieces around such bends are laid as triangles (wedges), level
 	    across the road, so the surface is seamless; their diagonals are chosen so neighbouring pieces meet at the
@@ -259,7 +264,8 @@
 	    (sidewalks, a raised median's island, bike lane paint, emergency lanes) are laid as triangles too, level across
 	    the same bisectors, so they meet without one.
 	  * Bends use mitered overlaps (zero extra parts); only turns sharper than the Miter Limit get one filler cylinder,
-	    and lines arc around it with as few chords as weave within the Curve Tolerance. On the flat, "Level Flat
+	    and lines arc around it with as few chords as weave within the Curve Tolerance. (Overlapping pieces take turns in
+	    height a Level Step apart; lines and paint on them sit their lift above the highest.) On the flat, "Level Flat
 	    Bends" (Advanced Settings, on by default) instead cuts both pieces back to the inside of the bend and fills
 	    each side out to the corner with a wedge (2 parts per bend), and a sharp corner gets two wedges and a bevelled
 	    triangle (4 parts) instead of the cylinder, so the surface is exactly level rather than every other piece
@@ -271,6 +277,13 @@
 	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
 	    query off too unless "Markings Can Collide" (Markings tab) is on.
 	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once).
+	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
+	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
+	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
+	    meshes. A mesh with the very same triangles as one uploaded before (kept in the plugin's settings) isn't uploaded
+	    again. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
+	    unless set to Mesh (the meshes collide, Roblox approximating them). Roblox's upload limit reached, the build waits
+	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts.
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
 	  * A ramp's lane beside the highway is one strip per highway piece, and each tapering lane one flat wedge.
 	  * An intersection only splits the road that stops at it; it adds its corner wedges (plus a curb piece per
@@ -305,6 +318,7 @@ require(script.TemplateAnalysis)
 require(script.PieceTemplates)
 require(script.TemplateRoads)
 require(script.Unions)
+require(script.GeneratedMeshes)
 require(script.MarkingTexture)
 require(script.Sources)
 require(script.RoadData)

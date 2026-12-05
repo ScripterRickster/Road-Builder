@@ -262,7 +262,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 		then fitPath(
 			sampleSpline(pts, closed, if lead
 				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond }
-				else nil),
+				else nil, outer),
 			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
 		)
 		else fitPath(pts, closed, 0.01, false)
