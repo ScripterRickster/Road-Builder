@@ -70,6 +70,14 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	local model = Instance.new("Model")
 	model.Name = "Road"
 	local stats = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, bike = 0 }
+	-- (the road's own parts made for a piece laid level where it would have taken its turn in height, on a road made into
+	-- meshes, carry how far it would have stood, should they be left as parts: see roadSurface, GeneratedMeshes.convert)
+	local function lifting(sg: any?)
+		local v = if sg and sg.lift and sg.lift ~= 0 then sg.u * sg.lift else nil
+		for _, base in { src.road.base, src.wedge, src.corner } do
+			base:SetAttribute(Config.LIFT_ATTRIBUTE, v)
+		end
+	end
 
 	if opts.slab and closed then
 		-- a roundabout's ring (see Ring): paved all across out to its outer edge (its island stands on that), fewer parts
@@ -94,6 +102,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	local openMedian = S.TwoWay and S.MedianType == "Open" and not (opts.slab and closed)
 	local function emitPieces()
 		for _, sg in (if opts.slab and closed then {} else segs) do
+			lifting(sg)
 			if sg.tri then
 				for _, t in sg.tri do
 					stats.surface += emitTriangle(model, src.wedge, t[1], t[2], t[3], T, "Road")
@@ -108,14 +117,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 			end
 		end
+		lifting(nil)
 	end
 	local function emitCorner(c: any)
 		local p = src.corner:Clone()
 		p.Size = Vector3.new(T, W, W)
 		local side = (c.r - c.u * c.r:Dot(c.u)).Unit
-		-- (a level under the pieces reaching over it, see roadSurface)
+		-- (a level under the pieces reaching over it, or level with them on a road made into meshes: see roadSurface)
 		local top = c.top
 		p.CFrame = CFrame.fromMatrix(c.pos + c.u * (top - T / 2), c.u, side)
+		if c.lift and c.lift ~= 0 then
+			p:SetAttribute(Config.LIFT_ATTRIBUTE, c.u * c.lift)
+		end
 		p.Parent = model
 		stats.corner += 1
 	end
@@ -440,20 +453,26 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 							end
 						end
 						local t = if t1 < t2 then { P(pc, t2, l1), P(pc, t1, l1), P(pc, t2, l2) } else { P(pc, t1, l2), P(pc, t2, l2), P(pc, t1, l1) }
+						lifting(pc.sg)
 						stats.surface += emitRightWedge(model, src.wedge, t[1], t[2], t[3], T, "Road")
+						lifting(nil)
 						table.insert(flareTris, t)
 					end
 				end
 				widenAlong(fl.pieces, w, hold, len, t0, halfW, side, function(pc: any, x0: number, x1: number, l0: number, l1: number)
 					local mid = pc.sg.r * (side * (l0 + l1) / 2)
+					lifting(pc.sg)
 					stats.surface += emitStrip(model, src.road, pc.near + pc.into * (x0 - pc.tA) + mid,
 						pc.near + pc.into * (x1 - pc.tA) + mid, l1 - l0, T, pc.sg.raise, "Road", pc.sg.u)
+					lifting(nil)
 					-- (the platform's: as triangles, see emitPlatform)
 					table.insert(flareTris, { P(pc, x0, side * l0), P(pc, x0, side * l1), P(pc, x1, side * l0) })
 					table.insert(flareTris, { P(pc, x1, side * l1), P(pc, x1, side * l0), P(pc, x0, side * l1) })
 				end, function(pc: any, f: any, p: any, q: any)
 					local t = { P(pc, f[1], side * f[2]), P(pc, p[1], side * p[2]), P(pc, q[1], side * q[2]) }
+					lifting(pc.sg)
 					stats.surface += emitRightWedge(model, src.wedge, t[1], t[2], t[3], T, "Road")
+					lifting(nil)
 					table.insert(flareTris, t)
 				end)
 			end
@@ -1168,6 +1187,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			return made
 		end
 		for i, sg in segs do
+			lifting(sg)
 			if sg.tri then
 				for _, t in sg.tri do
 					stats.surface += emitCut(i, { t[1], t[2], t[3] }, function(): number
@@ -1206,15 +1226,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					else
 						for _, half in { { i, partA }, { j, partB } } do
 							if #tidy(half[2]) >= 3 then
+								lifting(segs[half[1]])
 								stats.surface += emitCut(half[1], half[2], function(): number
 									return emitPoly(half[2])
 								end)
 							end
 						end
+						lifting(sg)
 					end
 				end
 			end
 		end
+		lifting(nil)
 		-- a sharp corner's cylinder: where the median is paved there, as it is; else its rings either side of the gap (a
 		-- side across the gap at lateral x = side * radius), level with its top, in steps of 15 degrees at most
 		for _, c in corners do
@@ -1248,6 +1271,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local steps = math.max(1, math.ceil(math.abs(phi) / math.rad(15)))
 			-- (the road's edge round it reaches past each chord, as the cylinder's round does)
 			local out = 1 / math.cos(math.abs(phi) / steps / 2)
+			lifting(c)
 			for _, sp in spans do
 				local rho0, rho1 = sp[1], if sp[2] >= halfW - 1e-6 then sp[2] * out else sp[2]
 				for k = 0, steps - 1 do
@@ -1259,6 +1283,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					end
 				end
 			end
+			lifting(nil)
 		end
 	end
 	if openMedian then

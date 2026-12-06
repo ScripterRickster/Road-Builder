@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.0.1"
+local VERSION = "1.1.0"
 -- (as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off)
 local VERSION_NAME = (function(): string
 	local major, minor, patch = string.match(VERSION, "^(%d+)%.(%d+)%.(%d+)$")
@@ -35,6 +35,9 @@ end)()
 local ICON = "rbxassetid://124091539052285"
 local POINTS_FOLDER = "RoadBuilderPoints"
 local ROADS_FOLDER = "Roads"
+-- a road piece laid level where it would have taken its turn in height, on a road made into meshes (see roadSurface):
+-- the attribute its parts carry, how far (a Vector3), should they be left as parts (see GeneratedMeshes.convert)
+local LIFT_ATTRIBUTE = "RoadBuilderLift"
 local MAX_PART = 2040 -- Roblox caps part sizes at 2048 studs
 -- The tuning values (Advanced Settings), read everywhere as Tuning.NAME: applyTuning puts the settings' values in
 -- force (and withSettings a road's own while it builds), so they live in one table that every module shares.
@@ -329,7 +332,8 @@ local DEFAULTS = {
 	-- between lanes going straight on, carried across)
 	GuideLines = "None",
 	-- roundabouts (Build: Roundabout, see Ring): the ring's outer edge this far from its center (0: its ring's width and 32
-	-- more; made bigger where the roads meeting it need room, see Ring.fit), Ring Width wide (0: 12 studs a lane and 6) with
+	-- more; made bigger where the roads meeting it need room, see Ring.fit), Ring Width wide (0: each lane as wide as the
+	-- road's, and 6) with
 	-- Ring Lanes, Ring Sides pieces round (0: as many as keep it round); its island Raised (a curb round its top in Island
 	-- Material, Island Height over the road) or Flat (none: the road all across), an apron (a ring Apron Width wide, a
 	-- little raised) round it; where roads come in, a yield line at the ring (Dashed, Shark Teeth or None), the
@@ -376,6 +380,29 @@ local DEFAULTS = {
 	-- (which defaults the tuning above was stored under: see readRoad)
 	TuningVersion = 3,
 }
+
+-- Detail presets (Advanced tab): the settings each puts on the panel at once, for how much detail roads are built with
+-- (every other setting left as it is). Simple: plain sidewalks without ramps, two-line crosswalks, no bike symbols,
+-- corners in fewer pieces and simplified curves (Simplify Curves & Inclines): the fewest parts. Standard: those settings
+-- at their defaults. Detailed: Detailed sidewalks (rounded curbs, joints, ramps at corners with raised domes), rounder
+-- corners and finer curves: the most detail.
+local DETAIL_PRESETS: { [string]: { [string]: any } } = {
+	Simple = {
+		SidewalkStyle = "Basic", CornerRamps = false, TactilePaving = "None", CrosswalkStyle = "Lines", BikeSymbols = false,
+		CornerSegments = 2, CurveTolerance = 0.25, SmoothAngle = 4, Simplify = true, MaxStrips = 4,
+	},
+	Detailed = {
+		SidewalkStyle = "Detailed", CurbRounding = 0.25, SidewalkJoints = 6, CornerRamps = true, TactilePaving = "Domes",
+		CrosswalkStyle = "Zebra", BikeSymbols = true, CornerSegments = 6, CurveTolerance = 0.05, SmoothAngle = 1,
+		Simplify = false, MaxStrips = 12,
+	},
+}
+DETAIL_PRESETS.Standard = {}
+for _, preset in { DETAIL_PRESETS.Simple, DETAIL_PRESETS.Detailed } do
+	for k in preset do
+		DETAIL_PRESETS.Standard[k] = DEFAULTS[k]
+	end
+end
 
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
 local S: any = table.clone(DEFAULTS)
@@ -465,6 +492,7 @@ return {
 	ICON = ICON,
 	POINTS_FOLDER = POINTS_FOLDER,
 	ROADS_FOLDER = ROADS_FOLDER,
+	LIFT_ATTRIBUTE = LIFT_ATTRIBUTE,
 	MAX_PART = MAX_PART,
 	ROT_X = ROT_X,
 	MATERIALS = MATERIALS,
@@ -493,6 +521,7 @@ return {
 	CROSSWALK_STYLES = CROSSWALK_STYLES,
 	POINT_MARKERS = POINT_MARKERS,
 	DEFAULTS = DEFAULTS,
+	DETAIL_PRESETS = DETAIL_PRESETS,
 	S = S,
 	applyTuning = applyTuning,
 	save = save,

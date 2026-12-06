@@ -1,0 +1,62 @@
+name: Feature request
+description: Suggest something new for Road Builder, or a change to how something works.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Describe it as clearly as you can - pictures of real roads, or of what you'd like it to look like, help a lot.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: The feature or change, and how you'd use it (which tab or button, what it would build).
+      placeholder: e.g. "A setting to build guardrails instead of concrete barriers on the Barriers tab."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it's needed
+      description: What you're trying to build that you can't now, or what's hard to do today.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples or references
+      description: Screenshots, photos of real roads, sketches, or other tools that do it (drag images into this box).
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the plugin
+      description: Pick every one it touches.
+      multiple: true
+      options:
+        - Road surface
+        - Markings (lines, crosswalks, arrows)
+        - Median
+        - Barriers / guardrails
+        - Sidewalks / curbs
+        - Bike lanes
+        - Intersections / turn lanes
+        - Ramps
+        - Roundabouts
+        - Emergency lanes / platform
+        - Generated Mesh
+        - Unions / MeshParts
+        - Model templates
+        - The panel / tutorial
+        - Something new
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this hasn't been suggested yet.
+          required: true

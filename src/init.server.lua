@@ -438,8 +438,9 @@ concern, contact:
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
 	    Emergency, Platform, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one at a
 	    time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab and Road
-	    Style on the Road tab (with Model Template, the tabs only generated roads use are hidden); how the points become a
-	    path (Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed Loop) is at the top of Advanced.
+	    Style on the Road tab (with Model Template, the tabs only generated roads use are hidden); detail presets and
+	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
+	    Bends, Closed Loop), are at the top of Advanced.
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -616,7 +617,8 @@ concern, contact:
 	Roundabouts (Generated, part markings): set "Build" to Roundabout, press "Place Roundabouts" and click where each
 	one's center goes (or select a part and press "Build Roundabout At Selection"); the Roundabouts tab sets its size,
 	lanes, island (raised, with a curb and an optional apron, or flat) and yield lines, each field explained there, with
-	a line saying what they'll build. Size and ring width are automatic by default, and a roundabout placed where roads
+	a line saying what they'll build. Size and ring width are automatic by default (each ring lane as wide as the road's
+	lanes), and a roundabout placed where roads
 	meet (on an intersection, say) is made big enough for them all to come in with room for their corners. Its ring is
 	a one-way loop, traffic going round counterclockwise; roads crossing it or ending on it come in as entries (Auto
 	Intersections), each with curb returns, a yield line (dashed or shark teeth) and its crosswalk set back from the
@@ -631,7 +633,11 @@ concern, contact:
 	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
 	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
 
-	Advanced Settings (the Advanced tab): first the path settings (how the points become a path: Height Offset, Smooth
+	Advanced Settings (the Advanced tab): first the presets - "Detail Preset: Simple / Standard / Detailed" set how much
+	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
+	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
+	(pressed twice) puts every setting on every tab back to its default - then the path settings (how the points become a
+	path: Height Offset, Smooth
 	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then the fine tuning
 	behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing bends are
 	cut, barrier joints, intersection angles, placed-point bar size and more, with a reset. Like every setting they are
@@ -680,7 +686,10 @@ concern, contact:
 	    far fewer triangles; and a small round gets only as many sides as it needs to stay within 0.02 studs of its
 	    circle. A mesh that only shows takes as many pieces as fit once laid so (fewer meshes, fewer uploads). A mesh with
 	    the very same triangles as one uploaded before (kept in the plugin's settings) isn't uploaded
-	    again. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
+	    again. A road whose surface is made into meshes is laid level where its pieces overlap at bends (as parts they
+	    take turns in height so they don't flicker; faces in one plane in one mesh don't), so the surface, and the lines,
+	    bike lanes and sidewalks along it, show no steps; a piece overlapping one in another mesh, or left as parts,
+	    goes back to its height. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
 	    made fewer where nothing they collide with changes (a bend's wedges run over by the pieces either side, a
 	    sidewalk's tiles one slab: see Colliders), unless set to Mesh (the meshes collide, Roblox approximating them).
 	    Roblox's upload limit reached, the build waits
