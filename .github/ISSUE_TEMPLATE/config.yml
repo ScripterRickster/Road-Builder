@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Download the newest version
+    url: https://github.com/ScripterRickster/Road-Builder/releases/latest
+    about: The local plugin (RoadBuilder.rbxmx), with every feature. Try it before reporting a bug - it may already be fixed.

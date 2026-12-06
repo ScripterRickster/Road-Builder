@@ -1,0 +1,116 @@
+name: Bug report
+description: Something Road Builder builds or does is wrong, or it shows an error.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem with **Road Builder**. The more of this you fill in, the faster it can be found and fixed.
+
+        Before you start, make sure you have the newest version: the panel's title shows yours (e.g. "Road Builder V 1.1"), and the newest is on the [releases page](https://github.com/ScripterRickster/Road-Builder/releases/latest).
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the issue
+      description: What went wrong? Say what you see, where on the road it is, and what you did just before.
+      placeholder: e.g. "Where my road curves near its end, thin dark lines run across the road surface."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence of the issue
+      description: |
+        Screenshots or a short video showing it (drag them into this box). If there's an error, open View > Output in Studio and paste the whole message, including the lines under it.
+      placeholder: Drag screenshots or a video here, and paste any error from the Output window.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to recreate it
+      description: Starting from a new place, the steps that make it happen again - the settings you changed, roughly where you placed the points, and the buttons you pressed.
+      placeholder: |
+        1. On the Road tab, set Width to 250; on the Markings tab, Lanes Per Direction to 2
+        2. Place 7 points in an S shape, about 300 studs apart
+        3. Press Build Road From Placed Points
+        4. Look at the road near its last point
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected to happen
+      placeholder: e.g. "The road surface should be smooth all the way to its end."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: Shown in the panel's title.
+      placeholder: V 1.1
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How the plugin is installed
+      options:
+        - Local plugin (RoadBuilder.rbxmx from a GitHub release)
+        - Creator Store
+        - Other (say under Anything else)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the plugin
+      description: Pick every one that's involved.
+      multiple: true
+      options:
+        - Road surface
+        - Markings (lines, crosswalks, arrows)
+        - Median
+        - Barriers / guardrails
+        - Sidewalks / curbs
+        - Bike lanes
+        - Intersections / turn lanes
+        - Ramps
+        - Roundabouts
+        - Emergency lanes / platform
+        - Generated Mesh
+        - Unions / MeshParts
+        - Model templates
+        - The panel / tutorial
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: The road's settings (optional, very helpful)
+      description: |
+        Every road keeps the settings it was built with. Select any part of the road, paste this line into the Command Bar (View > Command Bar) and press Enter, then copy what it prints in the Output window here:
+
+        `local m = game.Selection:Get()[1] while m and not m:GetAttribute("RoadBuilderData") do m = m.Parent end print(m and m:GetAttribute("RoadBuilderData"))`
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Anything else that might help - your Studio version, your computer (Windows / Mac), whether it happens every time, a place file showing it.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I'm using the newest version of the plugin, and the issue still happens.
+          required: true
+        - label: I searched the existing issues and this one isn't reported yet.
+          required: true

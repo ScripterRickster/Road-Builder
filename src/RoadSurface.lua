@@ -15,6 +15,14 @@ local heightOn = OffsetPath.heightOn
 local makeFace = OffsetPath.makeFace
 local Tuning = Config.Tuning
 
+-- Whether a road's surface is made into meshes once built (its Road set to Generated Mesh, see GeneratedMeshes), with
+-- its settings in force: only plain pieces are (not textured, nor meshes of their own), and only by a copy of the plugin
+-- that can upload them (see Config.CLOUD_PLUGIN).
+local function meshSurface(): boolean
+	return S.Style == "Generated" and S.RoadAs == "Generated Mesh" and S.MarkingStyle ~= "Texture" and not S.RoadMesh
+		and not Config.CLOUD_PLUGIN
+end
+
 -- How far two straight pieces T thick meeting at a dip (s2 climbing more steeply than s1, straight on in plan) run on
 -- past their joint, each along its own slope, so their undersides meet there: with their ends square to their slopes
 -- they would part below the joint, opening a notch right through the road (their tops cross inside each other).
@@ -64,9 +72,10 @@ end
 -- joints, sharp corners) alternate height by LEVEL_STEP (upward, or downward with levelSign -1) so they don't
 -- flicker, a third or fourth height where a tight curve has one overlap a box before the last too; at an end joined to
 -- another road's, downward from that end (see pd.joined). On an incline they do so only where their surfaces lie within
--- a Level Step of each other (further apart they cross at a slant), and no other pieces overlap. bias = studs every
--- piece is raised by.
--- Sets on each segment: raise (studs its top sits above its chord), level (its height in LEVEL_STEPs, a box's), and
+-- a Level Step of each other (further apart they cross at a slant), and no other pieces overlap. On a road made into
+-- meshes they're laid level instead (see meshSurface), but near such an end. bias = studs every piece is raised by.
+-- Sets on each segment: raise (studs its top sits above its chord), level (its height in LEVEL_STEPs, a box's), lift
+-- (studs along u it would have stood higher, laid level for a mesh), and
 -- either tri (triangles to emit, 3 points each) with faces (for height checks), folds (the plan diagonal each strip's
 -- two triangles share) and quad (its
 -- corners without raise: left and right at its start, right and left at its end), or fillers (right triangles to
@@ -700,6 +709,31 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 			end
 		end
 	end
+	-- On a road made into meshes (see meshSurface), boxes overlapping at bends needn't take turns in height: faces lying
+	-- in one plane in one mesh don't flicker against each other. So they're laid level, the surface running on with no
+	-- step (and what lies along it with it), except on a ramp (laid under the road it joins) and within a road width and
+	-- a little of an end joined to another road's end to end (that one's pieces, in a mesh of their own, overlap these
+	-- there, laid to suit them: see pd.joined). lifted[i]: how far piece i would have stood (in LEVEL_STEPs), for its
+	-- parts should they be left as parts after all; held[i]: piece i keeps its height.
+	local levelled = levelSign > 0 and not (clip and next(clip)) and meshSurface()
+	local lifted, held = table.create(segCount, 0), table.create(segCount, false)
+	if levelled then
+		local near = 2 * halfW + 8
+		local fromStart, fromFinish = joined ~= nil and joined.start, joined ~= nil and joined.finish
+		local total = 0
+		for _, sg in segs do
+			total += sg.len
+		end
+		local s = 0
+		for i, sg in segs do
+			local s0, s1 = s, s + sg.len
+			s = s1
+			held[i] = (fromStart and s0 < near) or (fromFinish and total - s1 < near)
+			if not held[i] and not tri[i] and level[i] ~= 0 then
+				lifted[i], level[i] = level[i], 0
+			end
+		end
+	end
 	for i, sg in segs do
 		sg.level = if tri[i] then nil else level[i]
 		-- a trimmed piece too short for triangles stays a box, a level under the road it overlaps
@@ -707,6 +741,8 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 		sg.raise = bias + levelSign * (if tri[i] then 0 else level[i]) * Tuning.LEVEL_STEP - under
 		-- (how far it stands above the road's own height: what lies along it sits that much higher, see offsetPath)
 		sg.above = math.max(sg.raise - bias, 0)
+		-- (how much higher it would have stood, along sg.u: see above)
+		sg.lift = levelSign * lifted[i] * Tuning.LEVEL_STEP
 	end
 
 	local function onPlane(sg, q, raise)
@@ -1155,7 +1191,9 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 	end
 	-- Sharp corners laid level (see flatCorner) take no cylinder. The others' tops (c.top, along c.u from c.pos) lie a
 	-- level under every box reaching over them (not only the two they join: round a short piece, one past those, at
-	-- another height, can), and apart from any other cylinder they overlap, so no faces lie in one plane.
+	-- another height, can), and apart from any other cylinder they overlap, so no faces lie in one plane; on a road made
+	-- into meshes, level with the lowest of those boxes instead (see levelled), but where either piece it joins keeps its
+	-- height: c.lift, how far along c.u it would have lain from there (below it: less than 0).
 	local kept = {}
 	for _, c in corners do
 		if not flatCorner(c.v) then
@@ -1176,6 +1214,7 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 					end
 				end
 			end
+			local level = top
 			top -= Tuning.LEVEL_STEP
 			local moved = true
 			while moved do
@@ -1187,6 +1226,11 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 						moved = true
 					end
 				end
+			end
+			local a, b = joint(c.v)
+			c.lift = 0
+			if levelled and a and not held[a] and not held[b] then
+				c.lift, top = top - level, level
 			end
 			c.top = top
 			table.insert(kept, c)

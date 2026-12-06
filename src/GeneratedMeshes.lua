@@ -8,7 +8,10 @@
 	inside the two). Faces lying in one plane are merged (see simplify: a road's pieces and the wedges filling its bends
 	make one surface of a few big triangles, not each piece's own), so meshes have far fewer triangles than the parts,
 	the same shape. A mesh that only shows takes as many pieces as fit once merged (fewer meshes, fewer uploads).
-	A mesh with the very same triangles as one uploaded before is not uploaded again (see the cache).
+	A mesh with the very same triangles as one uploaded before is not uploaded again (see the cache). A road made into
+	meshes is laid level where its pieces overlap at bends (see roadSurface: faces in one plane in one mesh don't flicker
+	against each other, so its surface shows no steps), its parts carrying how far they'd have stood (LIFT): a piece
+	overlapping one in another mesh, and any left as parts, goes back there.
 	Pieces that collide keep colliding as the parts did (Invisible Parts: they stay underneath, invisible, made fewer
 	where that changes nothing: see Colliders) or as the mesh does (Mesh). Whatever can't be made a mesh (an upload
 	refused, Roblox's upload limit reached, ...) stays as parts, so the road is never left with pieces missing. WARNING:
@@ -24,6 +27,7 @@ require(script.Parent.Unions)
 local plugin = PluginRef.plugin
 local AssetService = Config.AssetService
 local DEFAULTS = Config.DEFAULTS
+local LIFT = Config.LIFT_ATTRIBUTE
 local Materials = CustomMaterials.Materials
 local breathe = Config.breathe
 
@@ -1128,6 +1132,8 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 							math.round(color.G * 255), math.round(color.B * 255)), tostring(c.Transparency), tostring(c.Reflectance),
 						tostring(c.CastShadow), tostring(c.CanCollide), tostring(c.CanQuery), tostring(c.CanTouch),
 					}, "|")
+					local lift = c:GetAttribute(LIFT)
+					pc.lift = if typeof(lift) == "Vector3" then lift else nil
 					looks[look] = looks[look] or {}
 					table.insert(looks[look], pc)
 				end
@@ -1139,79 +1145,168 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 	end
 	visit(model)
 
-	-- (what hides faces, as the road is before any of it is made into meshes: what's made of it looks the same)
+	-- The chunks the pieces are laid in (as a road is before any of it is made into meshes: what's made of it looks the
+	-- same, so covers, see coverOf, hide what it hides), each { container, look, pieces, laid (a mesh that only shows) }.
 	progress("Laying out road meshes...")
-	local covers = coverOf(model)
-	local chunks: { any } = {}
-	-- pieces (of one look, in order along the way they spread) laid as a mesh that only shows, split in two (and so on)
-	-- where they make more triangles or vertices than an EditableMesh holds
-	local function place(container: any, pieces: { any })
-		breathe()
-		local laid = lay(pieces, covers)
-		if (#laid.tris > 3 * MAX_TRIS or #laid.pos > MAX_VERTS) and #pieces > 1 then
-			local half = #pieces // 2
-			place(container, table.move(pieces, 1, half, 1, {}))
-			place(container, table.move(pieces, half + 1, #pieces, 1, {}))
-		else
-			table.insert(chunks, { container = container, pieces = pieces, laid = laid })
+	local covers: any = nil
+	local function chunksOf(): { any }
+		local chunks: { any } = {}
+		-- pieces (of one look, in order along the way they spread) laid as a mesh that only shows, split in two (and so on)
+		-- where they make more triangles or vertices than an EditableMesh holds
+		local function place(container: any, look: string, pieces: { any })
+			breathe()
+			local laid = lay(pieces, covers)
+			if (#laid.tris > 3 * MAX_TRIS or #laid.pos > MAX_VERTS) and #pieces > 1 then
+				local half = #pieces // 2
+				place(container, look, table.move(pieces, 1, half, 1, {}))
+				place(container, look, table.move(pieces, half + 1, #pieces, 1, {}))
+			else
+				table.insert(chunks, { container = container, look = look, pieces = pieces, laid = laid })
+			end
 		end
+		for _, entry in containers do
+			local names = {}
+			for look in entry.looks do
+				table.insert(names, look)
+			end
+			table.sort(names)
+			for _, look in names do
+				local list = entry.looks[look]
+				-- (along the way they spread furthest, in the order they were built where level)
+				local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+				for i, pc in list do
+					lo, hi = lo:Min(pc.cf.Position), hi:Max(pc.cf.Position)
+					pc.order = i
+				end
+				local span = hi - lo
+				local axis = if span.X >= span.Z then Vector3.xAxis else Vector3.zAxis
+				table.sort(list, function(a: any, b: any): boolean
+					local da, db = a.cf.Position:Dot(axis), b.cf.Position:Dot(axis)
+					if da ~= db then
+						return da < db
+					end
+					return a.order < b.order
+				end)
+				-- (a mesh that collides keeps to what its parts make, so Roblox's shape for its collision stays as fine; one
+				-- that only shows takes as many as fit once laid, see place)
+				local collides = list[1].part.CanCollide and not hide
+				local current: any = nil
+				local function close()
+					if current and not collides then
+						place(current.container, look, current.pieces)
+					end
+					current = nil
+				end
+				for _, pc in list do
+					if current then
+						local clo, chi = current.lo:Min(pc.lo), current.hi:Max(pc.hi)
+						local extent = chi - clo
+						if (collides and (current.tris + pc.tris > MAX_TRIS or current.verts + pc.verts > MAX_VERTS))
+							or math.max(extent.X, extent.Y, extent.Z) > MAX_EXTENT
+						then
+							close()
+						else
+							current.lo, current.hi = clo, chi
+							current.tris += pc.tris
+							current.verts += pc.verts
+							table.insert(current.pieces, pc)
+						end
+					end
+					if not current then
+						current = {
+							container = entry.container, look = look, pieces = { pc }, lo = pc.lo, hi = pc.hi, tris = pc.tris,
+							verts = pc.verts,
+						}
+						if collides then
+							table.insert(chunks, current)
+						end
+					end
+				end
+				close()
+			end
+		end
+		return chunks
 	end
-	for _, entry in containers do
-		local names = {}
-		for look in entry.looks do
-			table.insert(names, look)
+	-- A piece laid level for a mesh (see roadSurface: its part carries how far it would have stood, LIFT) touching one of
+	-- its look in another mesh: faces in one plane in two meshes would flicker against each other, so it goes back to
+	-- where it would have stood (those all in one mesh stay level). Whether any did.
+	local function apart(chunks: { any }): boolean
+		local groups: { [any]: { [string]: { number } } } = {}
+		for n, chunk in chunks do
+			local looks = groups[chunk.container] or {}
+			groups[chunk.container] = looks
+			looks[chunk.look] = looks[chunk.look] or {}
+			table.insert(looks[chunk.look], n)
 		end
-		table.sort(names)
-		for _, look in names do
-			local list = entry.looks[look]
-			-- (along the way they spread furthest, in the order they were built where level)
-			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
-			for i, pc in list do
-				lo, hi = lo:Min(pc.cf.Position), hi:Max(pc.cf.Position)
-				pc.order = i
-			end
-			local span = hi - lo
-			local axis = if span.X >= span.Z then Vector3.xAxis else Vector3.zAxis
-			table.sort(list, function(a: any, b: any): boolean
-				local da, db = a.cf.Position:Dot(axis), b.cf.Position:Dot(axis)
-				if da ~= db then
-					return da < db
-				end
-				return a.order < b.order
-			end)
-			-- (a mesh that collides keeps to what its parts make, so Roblox's shape for its collision stays as fine; one
-			-- that only shows takes as many as fit once laid, see place)
-			local collides = list[1].part.CanCollide and not hide
-			local current: any = nil
-			local function close()
-				if current and not collides then
-					place(current.container, current.pieces)
-				end
-				current = nil
-			end
-			for _, pc in list do
-				if current then
-					local clo, chi = current.lo:Min(pc.lo), current.hi:Max(pc.hi)
-					local extent = chi - clo
-					if (collides and (current.tris + pc.tris > MAX_TRIS or current.verts + pc.verts > MAX_VERTS))
-						or math.max(extent.X, extent.Y, extent.Z) > MAX_EXTENT
-					then
-						close()
-					else
-						current.lo, current.hi = clo, chi
-						current.tris += pc.tris
-						current.verts += pc.verts
-						table.insert(current.pieces, pc)
+		local back: { any } = {}
+		for _, looks in groups do
+			for _, ns in looks do
+				if #ns > 1 then
+					-- (the pieces by the cells their bounds reach, each with its chunk)
+					local cells: { [number]: { any } } = {}
+					local function each(pc: any, fn: (number) -> ())
+						local lo, hi = pc.lo, pc.hi
+						for x = math.floor(lo.X / COVER_CELL), math.floor(hi.X / COVER_CELL) do
+							for y = math.floor(lo.Y / COVER_CELL), math.floor(hi.Y / COVER_CELL) do
+								for z = math.floor(lo.Z / COVER_CELL), math.floor(hi.Z / COVER_CELL) do
+									fn(((x + 32768) * 65536 + (y + 32768)) * 65536 + (z + 32768))
+								end
+							end
+						end
+					end
+					for _, n in ns do
+						for _, pc in chunks[n].pieces do
+							pc.chunk = n
+							each(pc, function(k: number)
+								local list = cells[k]
+								if not list then
+									list = {}
+									cells[k] = list
+								end
+								table.insert(list, pc)
+							end)
+						end
+					end
+					for _, n in ns do
+						for _, pc in chunks[n].pieces do
+							if pc.lift then
+								local touching = false
+								each(pc, function(k: number)
+									for _, o in cells[k] do
+										if not touching and o.chunk ~= n and pc.lo.X <= o.hi.X + 0.01 and o.lo.X <= pc.hi.X + 0.01
+											and pc.lo.Y <= o.hi.Y + 0.01 and o.lo.Y <= pc.hi.Y + 0.01 and pc.lo.Z <= o.hi.Z + 0.01
+											and o.lo.Z <= pc.hi.Z + 0.01
+										then
+											touching = true
+										end
+									end
+								end)
+								if touching then
+									table.insert(back, pc)
+								end
+							end
+						end
 					end
 				end
-				if not current then
-					current = { container = entry.container, pieces = { pc }, lo = pc.lo, hi = pc.hi, tris = pc.tris, verts = pc.verts }
-					if collides then
-						table.insert(chunks, current)
-					end
-				end
 			end
-			close()
+		end
+		for _, pc in back do
+			local part = pc.part
+			part.CFrame += pc.lift
+			part:SetAttribute(LIFT, nil)
+			for k, v in pieceOf(part) :: any do
+				pc[k] = v
+			end
+			pc.lift = nil
+		end
+		return #back > 0
+	end
+	local chunks: { any } = {}
+	for round = 1, 6 do
+		covers = coverOf(model)
+		chunks = chunksOf()
+		if round == 6 or not apart(chunks) then
+			break
 		end
 	end
 
@@ -1294,6 +1389,8 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 				if first.CanCollide and hide then
 					pc.part.Transparency = 1
 					pc.part.CastShadow = false
+					-- (level with the mesh, as it shows them: see roadSurface)
+					pc.part:SetAttribute(LIFT, nil)
 					table.insert(underneath, pc.part)
 				else
 					pc.part:Destroy()
@@ -1307,6 +1404,17 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 	-- (those left underneath to collide made fewer where that changes nothing: see Colliders)
 	if #underneath > 0 then
 		session.fewer += Colliders.simplify(underneath)
+	end
+	-- (pieces laid level for a mesh but left as parts after all, an upload failing say: back where they would have
+	-- stood, so they don't flicker against the pieces they overlap; those left underneath stay level with the mesh)
+	for _, d in model:GetDescendants() do
+		local lift = d:IsA("BasePart") and d:GetAttribute(LIFT)
+		if lift then
+			if typeof(lift) == "Vector3" and d.Transparency < 1 then
+				d.CFrame += lift
+			end
+			d:SetAttribute(LIFT, nil)
+		end
 	end
 end
 

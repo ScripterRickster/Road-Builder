@@ -5,7 +5,10 @@
 
 local Config = require(script.Parent.Config)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Lanes = require(script.Parent.Lanes)
+local PieceTemplates = require(script.Parent.PieceTemplates)
 local RingPaving = require(script.Parent.RingPaving)
+local RoadData = require(script.Parent.RoadData)
 local Sources = require(script.Parent.Sources)
 
 local DEFAULTS = Config.DEFAULTS
@@ -14,11 +17,25 @@ local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local Ring = RingPaving.Ring
 local finishBase = Sources.finishBase
+local laneLayout = Lanes.laneLayout
+local barrierWidths = PieceTemplates.barrierWidths
+local withSettings = RoadData.withSettings
 
 -- (Roundabouts, continued: see Ring)
 
--- A roundabout's ring width and outer radius with settings set: its Ring Width, or (0) 12 studs a lane and 6 more; its
--- Radius, or (0) its ring's width and 32 more (an island about 60 studs across).
+-- How wide a road's lanes are with settings set: its Width shared among them as laid out (see laneLayout: its median,
+-- barriers, bike and emergency lanes taking their room).
+local function laneWidthOf(set: any): number
+	return withSettings(set, function(): number
+		-- (a Custom barrier not set yet: as if none)
+		local ok, bw, mbw = pcall(barrierWidths)
+		return laneLayout(if ok then bw else nil, if ok then mbw else nil).laneW
+	end)
+end
+
+-- A roundabout's ring width and outer radius with settings set: its Ring Width, or (0) its lanes each as wide as the
+-- road's with those settings (laneWidthOf) and 6 more; its Radius, or (0) its ring's width and 32 more (an island
+-- about 60 studs across). (A ring road's own settings, see Ring.settings, keep the width they were given.)
 function Ring.width(set: any): number
 	local w = tonumber(set.RingWidth) or 0
 	if w > 0 then
@@ -26,7 +43,8 @@ function Ring.width(set: any): number
 	end
 	-- (and room for a bike lane round its outer edge, where it takes one: see Ring.settings)
 	local bike = if set.RightBikeLane == true then math.max(tonumber(set.BikeLaneWidth) or DEFAULTS.BikeLaneWidth, 0.5) else 0
-	return 6 + 12 * math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6) + bike
+	local lanes = math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
+	return math.max(6 + laneWidthOf(set) * lanes + bike, 8)
 end
 function Ring.radius(set: any): number
 	local r = tonumber(set.RoundaboutRadius) or 0
@@ -64,13 +82,15 @@ function Ring.points(center: any, set: any): { any }
 end
 
 -- The settings a roundabout's ring road is built with, from set (the panel's): a one-way loop of Ring Lanes, its ring
--- width wide (Ring.width), laid as its points are (no smoothing or simplifying), nothing along its inside (the island)
--- and no median; its outer edge (its right) as the right side of a road would be, a bike lane too (the roads coming in
--- running theirs on to its yield line, see buildJoined).
+-- width wide (Ring.width, kept as its Ring Width so it stays that wide whatever else changes), laid as its points are
+-- (no smoothing or simplifying), nothing along its inside (the island) and no median; its outer edge (its right) as the
+-- right side of a road would be, a bike lane too (the roads coming in running theirs on to its yield line, see
+-- buildJoined).
 function Ring.settings(set: any): any
 	local s = table.clone(set)
 	s.Style, s.Closed, s.TwoWay, s.Smooth, s.Simplify = "Generated", true, false, false, false
 	s.Width = Ring.width(set)
+	s.RingWidth = s.Width
 	s.LanesPerDirection = math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
 	s.LeftSidewalk, s.LeftBarrier, s.LeftShoulder, s.MedianType, s.MedianBarrier = false, false, false, "None", false
 	s.LeftBikeLane = false

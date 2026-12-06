@@ -306,6 +306,10 @@ local function buildPanel()
 			scroll.CanvasPosition = Vector2.new(0, 0)
 			tabs.paint()
 			plugin:SetSetting("RoadBuilder_PanelTab", name)
+			-- (its summary follows other tabs' settings too: the road's lanes give its ring's width)
+			if name == "Roundabouts" and tabs.ringSummary then
+				tabs.ringSummary()
+			end
 		end
 		-- what's laid out next goes on this tab's page
 		function tabs.open(name)
@@ -1094,6 +1098,32 @@ local function buildPanel()
 		statusLabel.Text = msg
 	end
 
+	-- (a ring turning to the left of the status while an action runs, so it's plain it's still going: making meshes,
+	-- waiting out Roblox's upload limit, ...: in the status, the text moved over for it)
+	local SPIN = 12
+	local statusInset = Instance.new("UIPadding")
+	statusInset.Parent = statusLabel
+	local spinner = Instance.new("Frame")
+	spinner.Name = "Working"
+	spinner.BackgroundTransparency = 1
+	spinner.Size = UDim2.fromOffset(SPIN, SPIN)
+	spinner.Position = UDim2.fromOffset(-(SPIN + 5), 3)
+	spinner.Visible = false
+	local spinRound = Instance.new("UICorner")
+	spinRound.CornerRadius = UDim.new(0.5, 0)
+	spinRound.Parent = spinner
+	local spinLine = Instance.new("UIStroke")
+	spinLine.Thickness = 2
+	theme(spinLine, "Color", C.MainButton)
+	spinLine.Parent = spinner
+	-- (fading out round one side: turned, it reads as a spinning ring)
+	local spinFade = Instance.new("UIGradient")
+	spinFade.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.55, 0.35), NumberSequenceKeypoint.new(1, 1),
+	})
+	spinFade.Parent = spinLine
+	spinner.Parent = statusLabel
+
 	--------------------------------------------------------------------------------
 	-- Actions
 	--------------------------------------------------------------------------------
@@ -1102,15 +1132,36 @@ local function buildPanel()
 	-- script that ran too long, frees it, so the panel never stays stuck; an error shows here and in the Output, with
 	-- where it happened)
 	local busy: thread? = nil
+	-- the spinner shown (the status moved over for it) or hidden; it turns each frame while shown, and hides itself
+	-- should the action's thread have died without finishing
+	local turning: any = nil
+	local function working(on: boolean)
+		spinner.Visible = on
+		statusInset.PaddingLeft = UDim.new(0, if on then SPIN + 6 else 0)
+		if on and not turning then
+			turning = game:GetService("RunService").Heartbeat:Connect(function(dt: number)
+				if not busy or coroutine.status(busy) == "dead" then
+					working(false)
+					return
+				end
+				spinner.Rotation = (spinner.Rotation + 330 * dt) % 360
+			end)
+		elseif not on and turning then
+			turning:Disconnect()
+			turning = nil
+		end
+	end
 	local function run(fn)
 		if busy and coroutine.status(busy) ~= "dead" then
 			return
 		end
 		busy = coroutine.running()
+		working(true)
 		local ok, err = xpcall(fn, function(e: any): any
 			return { e, debug.traceback(tostring(e), 2) }
 		end)
 		busy = nil
+		working(false)
 		if not ok then
 			setStatus("Error: " .. tostring(err[1]))
 			warn("[Road Builder] " .. tostring(err[2]))
@@ -1810,6 +1861,73 @@ local function buildPanel()
 
 		-- the plugin's fine tuning, after how the points become a path
 		tabs.open("Advanced")
+		section("Presets")
+		-- Puts values (setting -> value) on the panel at once: each field showing it, kept, and what follows from them
+		-- (the placed points' bars, which tabs show, the roundabout summary) brought up to date.
+		local function setMany(values: any)
+			for k, v in values do
+				if DEFAULTS[k] ~= nil then
+					S[k] = if type(v) == "table" then table.clone(v) else v
+				end
+			end
+			Config.noUploads(S)
+			for k in DEFAULTS do
+				if refreshField[k] then
+					refreshField[k]()
+				end
+			end
+			save()
+			updateStyle()
+			updatePoints()
+			if tabs.ringSummary then
+				tabs.ringSummary()
+			end
+		end
+		note(
+			"Detail presets set how much detail roads are built with, several settings at once (the rest stay as they "
+				.. "are). Simple: plain sidewalks without ramps, two-line crosswalks, no bike symbols, corners in fewer pieces "
+				.. "and simplified curves, for the fewest parts. Standard: those settings back at their defaults. Detailed: "
+				.. "Detailed sidewalks (rounded curbs, joints, ramps at corners with raised domes), rounder corners and finer "
+				.. "curves, for the most detail. Roads built already keep their own: rebuild one to give it the panel's."
+		)
+		for _, name in { "Simple", "Standard", "Detailed" } do
+			button("Detail Preset: " .. name, function()
+				run(function()
+					setMany(Config.DETAIL_PRESETS[name])
+					setStatus(string.format("Detail preset %s: the next road you build (or Rebuild Last Road) has %s.", name,
+						if name == "Simple" then "the least detail, in the fewest parts"
+							elseif name == "Detailed" then "the most detail"
+							else "the default detail"))
+				end)
+			end)
+		end
+		-- (pressed twice within 4 seconds, so one stray click changes nothing)
+		local armed, arming = false, 0
+		local resetAll: any
+		resetAll = button("Reset All Settings", function()
+			run(function()
+				arming += 1
+				if not armed then
+					armed = true
+					local mine = arming
+					resetAll.Text = "Click Again To Reset Every Setting"
+					setStatus("Reset All Settings puts every setting on every tab back to its default: press it again to do it.")
+					task.delay(4, function()
+						if arming == mine then
+							armed = false
+							resetAll.Text = "Reset All Settings"
+						end
+					end)
+					return
+				end
+				armed = false
+				resetAll.Text = "Reset All Settings"
+				setMany(DEFAULTS)
+				setStatus("Every setting is back to its default. Roads built already keep their own settings.")
+			end)
+		end)
+		note("Reset All Settings: every setting on every tab back to its default (press it twice). Roads built already "
+			.. "keep their own settings.")
 		section("Path")
 		numberField("Height Offset", "HeightOffset", -100, 100)
 		toggleField("Smooth Curves", "Smooth")
@@ -1866,7 +1984,12 @@ local function buildPanel()
 		numberField("Separate Levels Beyond (studs)", "LevelGap", 0.5, 100)
 		note(
 			"Level Step: how far apart pieces that overlap are set (sharp corners and bends with Level Flat Bends off, "
-				.. "textured roads). Smooth Step: the biggest step a climbing bend may leave before its pieces are laid as "
+				.. "textured roads"
+				.. (if CLOUD_PLUGIN
+					then ""
+					else "; a road made into meshes, Road set to Generated Mesh, lays them level instead, as faces in one mesh "
+						.. "don't flicker")
+				.. "). Smooth Step: the biggest step a climbing bend may leave before its pieces are laid as "
 				.. "triangles (and a strip along it, a sidewalk, a raised median, bike lane paint, before its runs are too). "
 				.. "Most Strips: how finely those triangles may be cut across the road. Flat Below Grade: "
 				.. "pieces climbing less than this (rise over run) count as flat. Separate Levels Beyond: road "
@@ -2985,8 +3108,9 @@ local function buildPanel()
 		numberField("Ring Lanes", "RingLanes", 1, 6, true, describe)
 		note("How many lanes go round it.")
 		numberField("Ring Width (0 = auto)", "RingWidth", 0, 120, false, describe)
-		note("The road going round, all its lanes together. Auto: 12 studs a lane, plus 6 (and room for a bike lane round its "
-			.. "outer edge, with Right Bike Lane on: Bike Lanes tab). A wider ring leaves less island.")
+		note("The road going round, all its lanes together. Auto: each lane as wide as the road's (its Width on the Road "
+			.. "tab, shared among its lanes), plus 6 (and room for a bike lane round its outer edge, with Right Bike Lane on: "
+			.. "Bike Lanes tab). A wider ring leaves less island.")
 		numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true, describe)
 		note("Straight pieces round it, about 1.5 parts each: more look rounder. Auto: enough to look round at its size.")
 		header("Island")
