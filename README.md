@@ -96,10 +96,12 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BuildJoined` | Builds a Generated road where it meets other roads (`buildJoined`). |
 | `TemplateJoined` | Template roads at intersections (`TemplateRoad.build`) and `buildRoadModel`. |
 | `Connections` | Roads joined end to end (the `Connect` table). |
+| `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension, cable-stayed, cantilever, or a custom bridge model; piers and abutments down to the ground; the road's sidewalks and bike lanes carried over it; cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
 | `Network` | Building roads among the stored ones (`buildNetwork`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
-| `Examples` | Example templates, barriers and roads (the `PanelParts` table). |
+| `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
+| `BridgeTab` | The panel's Bridges tab: bridge type and settings, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
 | `Panel` | The panel (`buildPanel`). |
 

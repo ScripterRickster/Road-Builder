@@ -1,6 +1,6 @@
 --[[
-	Examples: Parts of the panel built apart from it (the PanelParts table): example templates and barriers, notes, and
-	Insert Example Roads.
+	Examples: Parts of the panel built apart from it (the PanelParts table): example templates, barriers and bridges,
+	notes, and Insert Example Roads.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -250,10 +250,76 @@ function PanelParts.exampleBarrier(): any
 	return model
 end
 
--- Puts an example (kind "Road": a road template, which: its kind, see exampleTemplate; "Barrier": the barrier) in
--- Workspace > RoadTemplates at the camera's focus, selected, as one undo step; returns what to say about it.
+-- The example custom bridge (Insert Example Bridge Template): a working bridge template for a 24-stud road showing
+-- what each part does, labelled; its guide (labels, arrow, the road) in a folder bridges leave out (RoadMode = Ignore).
+-- As a road template's, its pivot is on the road's surface at its middle, the road running along its front (-Z): its
+-- Span is swept along the bridge, its Pier stands every Pier Spacing, its Abutment at each end.
+function PanelParts.exampleBridge(): any
+	local model = Instance.new("Model")
+	model.Name = "Example Bridge Template"
+	local STEEL_BLUE, STONE, LAMP = { 70, 90, 110 }, { 170, 165, 155 }, { 255, 236, 190 }
+	local span = Instance.new("Model")
+	span.Name = "Span"
+	for _, side in { -1, 1 } do
+		presetPart(span, "Girder", Vector3.new(1.5, 4, 16), CFrame.new(side * 12.75, -1, 0), "Metal", STEEL_BLUE)
+		presetPart(span, "Rail", Vector3.new(0.6, 0.6, 16), CFrame.new(side * 12.75, 3.3, 0), "Metal", STEEL_BLUE)
+		local post = presetPart(span, "Post", Vector3.new(0.5, 2.3, 0.5), CFrame.new(side * 12.75, 2.15, 0), "Metal", STEEL_BLUE)
+		post:SetAttribute("RoadSpacing", 8)
+	end
+	presetPart(span, "Underdeck", Vector3.new(20, 2.1, 16), CFrame.new(0, -1.95, 0), "Concrete", STONE)
+	local lamp = Instance.new("Model")
+	lamp.Name = "StreetLamp"
+	lamp:SetAttribute("RoadSpacing", 48)
+	presetPart(lamp, "Pole", Vector3.new(10, 0.5, 0.5), CFrame.new(12.75, 8.6, 0) * CFrame.Angles(0, 0, math.pi / 2), "Metal",
+		STEEL, Enum.PartType.Cylinder)
+	presetPart(lamp, "Arm", Vector3.new(3, 0.3, 0.3), CFrame.new(11.4, 13.4, 0), "Metal", STEEL).CanCollide = false
+	presetPart(lamp, "Lamp", Vector3.new(1.6, 0.4, 0.8), CFrame.new(10.1, 13.1, 0), "Neon", LAMP).CanCollide = false
+	lamp.WorldPivot = CFrame.new(12.75, 3.6, 0)
+	lamp.Parent = span
+	span.Parent = model
+	local pier = Instance.new("Model")
+	pier.Name = "Pier"
+	presetPart(pier, "Cap", Vector3.new(22, 2, 5), CFrame.new(0, -4, 0), "Concrete", STONE)
+	presetPart(pier, "Column", Vector3.new(4, 20, 4), CFrame.new(0, -15, 0), "Concrete", STONE)
+	pier.Parent = model
+	local abutment = Instance.new("Model")
+	abutment.Name = "Abutment"
+	presetPart(abutment, "Abutment", Vector3.new(28, 8.1, 6), CFrame.new(0, -4.95, 1), "Concrete", STONE)
+	abutment.Parent = model
+
+	local guide = Instance.new("Folder")
+	guide.Name = "Guide"
+	guide:SetAttribute("RoadMode", "Ignore")
+	local label = PanelParts.label
+	local road = PanelParts.guidePart(guide, "Road", Vector3.new(24, 0.2, 16), CFrame.new(0, -0.1, 0))
+	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
+	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
+	PanelParts.arrow(guide, Vector3.new(-5, 0.3, 7), Vector3.new(-5, 0.3, -14))
+	label(guide, "EXAMPLE BRIDGE TEMPLATE\nTo build with it: select it, press Use Selected As Custom Bridge (Bridges tab), "
+		.. "then build a bridge (Build: Bridge). Made for a 24-stud road: to make your own, edit a copy. This Guide folder "
+		.. "has RoadMode = Ignore: bridges leave it out.", Vector3.zero, 22, true)
+	label(guide, "PIVOT: on the road's surface at its middle; the road runs along the arrow (the pivot's front, -Z)",
+		Vector3.zero, 17.5)
+	label(guide, "SPAN: swept along the bridge. Girders, rails, the underdeck: its whole length (16 studs), so stretched "
+		.. "along each straight run; posts repeat every 8 studs (RoadSpacing), the lamp (a nested Model) every 48",
+		Vector3.new(12.75, 3.6, 4), 5.5)
+	label(guide, "PIER: stands every Pier Spacing (Bridges tab); the column reaches its lowest point, so it's stretched "
+		.. "down to the ground, the cap stays under the deck", Vector3.new(0, -25, 0), 4)
+	label(guide, "ABUTMENT: at each end of the bridge (turned round at the far end), stretched down to the ground. A Tower "
+		.. "(optional) would stand at each end of the Main Span", Vector3.new(0, -1, 4), 9)
+	guide.Parent = model
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+-- Puts an example (kind "Road": a road template, which: its kind, see exampleTemplate; "Barrier": the barrier;
+-- "Bridge": the bridge template) in Workspace > RoadTemplates at the camera's focus, selected, as one undo step; returns
+-- what to say about it.
 function PanelParts.insert(kind: string, which: string?): string
-	local model = if kind == "Barrier" then PanelParts.exampleBarrier() else PanelParts.exampleTemplate(which)
+	local model = if kind == "Barrier"
+		then PanelParts.exampleBarrier()
+		elseif kind == "Bridge" then PanelParts.exampleBridge()
+		else PanelParts.exampleTemplate(which)
 	local camera = workspace.CurrentCamera
 	local at = if camera then camera.Focus.Position else Vector3.zero
 	record("Insert " .. model.Name, function()
@@ -271,6 +337,8 @@ function PanelParts.insert(kind: string, which: string?): string
 		TEMPLATES_FOLDER) .. if kind == "Barrier"
 		then "To build with it, press Use Selected As Custom Barrier and turn on an edge or median barrier; to make your "
 			.. "own, edit a copy."
+		elseif kind == "Bridge" then "To build with it, press Use Selected As Custom Bridge and build a bridge (Build: "
+			.. "Bridge); to make your own, edit a copy."
 		else "To build roads with it, set Road Style to Model Template and press Use Selected As Custom Template; to make "
 			.. "your own, edit a copy."
 end

@@ -17,6 +17,7 @@ local RoadJoins = require(script.Parent.RoadJoins)
 local TemplateJoined = require(script.Parent.TemplateJoined)
 local Connections = require(script.Parent.Connections)
 local Tidy = require(script.Parent.Tidy)
+local Bridges = require(script.Parent.Bridges)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -442,6 +443,69 @@ local function buildNetwork(target: any, recs: any)
 		end
 		stats.tidied = (tonumber(stats.tidied) or 0) + fewer
 	end
+	-- What a road's bridge never looks for the ground on (see Bridges.build): the models this build replaces - its own
+	-- road's, the target's, those taken into it (see Connect.plan) and the bridges of the roads it rebuilds (those roads
+	-- standing where they'll stand again, seen as they are) - and the other roads and ramps it builds, not in the
+	-- Workspace yet: their surfaces (others: { hp = path, reach = how far it reaches either side }), ground all the same.
+	local gone: { any }? = nil
+	local surfaces: { [string]: any } = {}
+	local function bridgeGround(id: string): ({ any }, { any })
+		if not gone then
+			local list = {}
+			for _, m in target.retired or {} do
+				table.insert(list, m)
+			end
+			if target.model then
+				table.insert(list, target.model)
+			end
+			for rid in roads do
+				local m = recs[rid] and recs[rid].model
+				local old = m and m:FindFirstChild("Bridge")
+				if old then
+					table.insert(list, old)
+				end
+			end
+			gone = list
+			local function add(rid: string)
+				local c = ctxOf(rid)
+				if c and c.hp and tonumber(c.W) then
+					local walk = 0
+					for _, side in { 1, -1 } do
+						if c.sidewalk and c.sidewalk[side] then
+							walk = math.max(walk, tonumber(c.sidewalkW) or 0)
+						end
+					end
+					surfaces[rid] = { hp = c.hp, reach = c.W / 2 + walk + 0.5 }
+				end
+			end
+			for rid in roads do
+				add(rid)
+			end
+			for rid in legIds do
+				add(rid)
+			end
+			for rid, plan in plans do
+				if plan.pd and tonumber(plan.rampW) then
+					local walk = if plan.walkLines and #plan.walkLines > 0
+						then tonumber(plan.SR and plan.SR.SidewalkWidth) or DEFAULTS.SidewalkWidth
+						else 0
+					surfaces[rid] = { hp = pathHelper(plan.pd), reach = plan.rampW / 2 + walk + 0.5 }
+				end
+			end
+		end
+		local exclude = table.clone(gone :: { any })
+		local own = recs[id] and recs[id].model
+		if own then
+			table.insert(exclude, own)
+		end
+		local others = {}
+		for rid, o in surfaces do
+			if rid ~= id then
+				table.insert(others, o)
+			end
+		end
+		return exclude, others
+	end
 	local function emitRoad(id)
 		local rec = recs[id]
 		local linked = rec.linked or {}
@@ -564,6 +628,19 @@ local function buildNetwork(target: any, recs: any)
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
 		if (rec.settings.Style or DEFAULTS.Style) == "Generated" then
 			tidy(model, stats)
+			-- (its bridge, if it has one: see Bridges; a ramp's entry into a roundabout never has)
+			if not legIds[id] then
+				local exclude, others = bridgeGround(id)
+				local bridge, made = Bridges.build(rec, ctxOf(id), opts, joinsFor(id), exclude, others)
+				if bridge then
+					bridge.Parent = model
+					stats.bridge = made
+					if type(stats.total) == "number" then
+						stats.total += made
+					end
+					stats.describe = (stats.describe or "") .. string.format(", %d bridge", made)
+				end
+			end
 		end
 		return model, stats
 	end

@@ -44,6 +44,11 @@ local Connect: any = (function(): any
 		ApronWidth = true, ApronMaterial = true, ApronColor = true, YieldLines = true, CrosswalkSetback = true, EntryArrows = true,
 		EntryArrowStyle = true, EntryArrowDot = true,
 	}
+	-- Settings that shape only a road's bridge (see Bridges): they change its look only where it has one.
+	local BRIDGE_ONLY: { [string]: boolean } = { BridgeClearance = true, BridgesAs = true, CablesAs = true }
+	for _, k in Config.BRIDGE_KEYS do
+		BRIDGE_ONLY[k] = true
+	end
 
 	-- Whether two stored setting values are the same (colours as lists).
 	local function same(x: any, y: any): boolean
@@ -86,8 +91,10 @@ local Connect: any = (function(): any
 		end
 		-- (two-way roads have no left edge line of a one-way road's)
 		local twoWay = a.TwoWay ~= false and b.TwoWay ~= false
+		-- (a bridge's settings change nothing on a road with none: see Bridges)
+		local bridged = a.AutoBridges == true or a.BridgeWhole == true or b.AutoBridges == true or b.BridgeWhole == true
 		for k, default in DEFAULTS do
-			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") then
+			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k]) then
 				local x, y = a[k], b[k]
 				if x == nil then
 					x = default

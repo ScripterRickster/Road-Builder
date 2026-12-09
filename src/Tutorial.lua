@@ -375,8 +375,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "What To Build",
 			tab = "Build",
 			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
-				.. "Highway Ramp or a Roundabout. Click it to see each (right-click goes back), then set it to < Road > "
-				.. "again.",
+				.. "Highway Ramp, a Roundabout or a Bridge. Click it to see each (right-click goes back), then set it to "
+				.. "< Road > again.",
 			targets = function()
 				return { T.row("Build", "Build") }
 			end,
@@ -563,14 +563,16 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
-			title = "Ramps And Roundabouts",
+			title = "Ramps, Roundabouts And Bridges",
 			generated = true,
 			text = "For a highway exit or entrance, set Build (Build tab) to < Highway Ramp > and follow the steps it "
 				.. "shows; the Ramps tab has its lanes. For a roundabout, set Build to < Roundabout >, press Place "
 				.. "Roundabouts and click where each goes (on an intersection, its roads join it); the Roundabouts tab "
-				.. "has its size and look. (Both tabs outlined.)",
+				.. "has its size and look. For a bridge, set Build to < Bridge > and place its points like a road's; the "
+				.. "Bridges tab has its type (beam, truss, arch, suspension, cable-stayed, ...), templates and look. (The "
+				.. "three tabs outlined.)",
 			targets = function()
-				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts }
+				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts, tabs.buttons.Bridges }
 			end,
 		},
 		{
@@ -908,6 +910,20 @@ function PanelParts.tutorial(ui: any): any
 			targets = function()
 				return T.rows("Platform",
 					{ "Platform Under Road", "Platform Depth (below the road)", "Platform Overhang (each side)" })
+			end,
+		},
+		{
+			title = "Bridges",
+			tab = "Bridges",
+			generated = true,
+			text = "Build: Bridge (Build tab) builds a road that's a bridge all along, of the Bridge Type (outlined): Beam, "
+				.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (your own model). Auto Bridges gives every road "
+				.. "a bridge wherever it runs high over the ground. Bridge Templates fill in every bridge setting at once "
+				.. "(Golden Gate Style, a railway truss, ...), and you can save your own. Each type's settings (tower height, "
+				.. "suspension lines, truss pattern, arch rise, ...) show for the type chosen; piers stand on the ground below.",
+			targets = function()
+				return T.each(T.row("Bridges", "Bridge Type"), T.row("Bridges", "Auto Bridges (where raised)"),
+					T.row("Bridges", "Template"), T.button("Bridges", "^Apply Bridge Template"))
 			end,
 		},
 		{

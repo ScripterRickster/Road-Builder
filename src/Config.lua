@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 -- (as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off)
 local VERSION_NAME = (function(): string
 	local major, minor, patch = string.match(VERSION, "^(%d+)%.(%d+)%.(%d+)$")
@@ -90,6 +90,7 @@ local TEMPLATE_TAGS = {
 	Marking = "RoadBuilder_MarkingMesh",
 	Model = "RoadBuilder_Template",
 	Barrier = "RoadBuilder_Barrier",
+	Bridge = "RoadBuilder_Bridge",
 }
 local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
 -- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
@@ -116,6 +117,25 @@ if not CLOUD_PLUGIN then
 	table.insert(PIECE_CLASSES, "Generated Mesh")
 end
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
+-- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
+-- (beside the deck, rising over it; Pony: too low to be braced over it; under it) and pattern, an arch's (over the deck,
+-- its feet below it; Tied: its feet on the deck; under it; Viaduct: one between every two piers), a cable-stayed bridge's
+-- pylons and how their stays spread
+local BRIDGE_TYPES = { "Beam", "Truss", "Arch", "Suspension", "Cable-Stayed", "Cantilever", "Custom" }
+local DECK_STYLES = { "Box Girder", "I-Beams", "Slab" }
+local PIER_STYLES = { "Hammerhead", "Twin Columns", "Round Columns", "Wall", "None" }
+local TRUSS_POSITIONS = { "Through", "Pony", "Deck" }
+local TRUSS_PATTERNS = { "Warren", "Warren With Verticals", "Pratt", "Howe" }
+local ARCH_STYLES = { "Through", "Tied", "Deck", "Viaduct" }
+local PYLON_STYLES = { "H-Frame", "A-Frame", "Inverted Y" }
+local STAY_ARRANGEMENTS = { "Fan", "Semi-Fan", "Harp" }
+-- what a bridge's cables, suspension lines, hangers and stays are built as (see Bridges): ropes (RopeConstraints, no part
+-- each) or cylinder parts
+local CABLES_AS = { "Rope Constraints", "Parts" }
+local BRIDGE_MATERIALS = {
+	"Concrete", "Metal", "DiamondPlate", "CorrodedMetal", "Granite", "Slate", "Limestone", "Sandstone", "Cobblestone", "Brick",
+	"Basalt", "Wood", "WoodPlanks", "SmoothPlastic", "Plastic",
+}
 
 -- (a store copy: whatever in the settings needs an upload, as a local copy saves them, is off: kinds set to Generated
 -- Mesh are Part, and Bike Lanes In Texture, whose symbols need an image made, is off)
@@ -360,6 +380,60 @@ local DEFAULTS = {
 	EntryArrows = false,
 	EntryArrowStyle = "Right Turn",
 	EntryArrowDot = false,
+	-- bridges (Bridges tab, see Bridges): a bridge of Bridge Type under (and over) the road: all along a road built as
+	-- one (Build: Bridge, which sets Bridge Whole; never on the panel), and with Auto Bridges wherever its bottom runs
+	-- Bridge Clearance or more over the ground (or a road) below. Deck Style: what carries the deck (girders Deck Depth
+	-- deep under the road and its platform); piers every Pier Spacing (Pier Style, Pier Width), down to the ground; a
+	-- truss beside the deck (Through, braced over it where tall enough; Pony; or under it: Deck) in a Truss Pattern,
+	-- Truss Height tall in panels Panel Length long, of members Member Width thick; a cantilever's truss Cantilever Height
+	-- tall over its main piers, Truss Height at its ends and middle; an arch (Arch Style) Arch Rise high (0: by its span)
+	-- of ribs Arch Thickness thick; Main Span: how much of the bridge lies between its towers (or main piers, or under its
+	-- arch), in percent; towers (or pylons) Tower Height over the road, legs Tower Width thick (a cable-stayed bridge's
+	-- Pylon Style, Pylon Count); a suspension bridge's main cables dipping to Shortest Suspension Line over the deck, its
+	-- lines (hangers, an arch's too) Hanger Spacing apart; a cable-stayed bridge's stays (Stay Arrangement) Stay Spacing
+	-- apart along the deck; cables Cable Thickness thick, lines and hangers Hanger Thickness, built as ropes or parts
+	-- (Cables As); and how each part looks (the deck's girders, the piers and abutments, towers, steel, cables)
+	BridgeType = "Beam",
+	AutoBridges = false,
+	BridgeWhole = false,
+	BridgeClearance = 8,
+	DeckStyle = "Box Girder",
+	DeckDepth = 3,
+	PierStyle = "Hammerhead",
+	PierSpacing = 80,
+	PierWidth = 4,
+	TrussPosition = "Through",
+	TrussPattern = "Warren",
+	TrussHeight = 20,
+	TrussPanel = 12,
+	MemberWidth = 1,
+	CantileverHeight = 40,
+	ArchStyle = "Through",
+	ArchRise = 0,
+	ArchWidth = 2.5,
+	MainSpan = 60,
+	TowerHeight = 60,
+	TowerWidth = 4,
+	PylonStyle = "H-Frame",
+	PylonCount = 2,
+	SuspensionLine = 3,
+	HangerSpacing = 10,
+	StayArrangement = "Semi-Fan",
+	StaySpacing = 12,
+	CableThickness = 1.2,
+	HangerThickness = 0.3,
+	CablesAs = "Rope Constraints",
+	BridgeDeckMaterial = "Concrete",
+	BridgeDeckColor = { 165, 165, 160 },
+	PierMaterial = "Concrete",
+	PierColor = { 175, 175, 170 },
+	TowerMaterial = "Concrete",
+	TowerColor = { 185, 185, 180 },
+	SteelMaterial = "Metal",
+	SteelColor = { 95, 105, 115 },
+	CableMaterial = "Metal",
+	CableColor = { 215, 215, 220 },
+	BridgesAs = "Part",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -404,6 +478,126 @@ for _, preset in { DETAIL_PRESETS.Simple, DETAIL_PRESETS.Detailed } do
 	end
 end
 
+-- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearance)
+-- nor what it's built from (Bridges As, Cables As).
+local BRIDGE_KEYS = {
+	"BridgeType", "DeckStyle", "DeckDepth", "PierStyle", "PierSpacing", "PierWidth", "TrussPosition", "TrussPattern",
+	"TrussHeight", "TrussPanel", "MemberWidth", "CantileverHeight", "ArchStyle", "ArchRise", "ArchWidth", "MainSpan",
+	"TowerHeight", "TowerWidth", "PylonStyle", "PylonCount", "SuspensionLine", "HangerSpacing", "StayArrangement",
+	"StaySpacing", "CableThickness", "HangerThickness", "BridgeDeckMaterial", "BridgeDeckColor", "PierMaterial", "PierColor",
+	"TowerMaterial", "TowerColor", "SteelMaterial", "SteelColor", "CableMaterial", "CableColor",
+}
+-- The built-in bridge templates (Bridges tab), in order: each sets the bridge settings it names, the rest of
+-- BRIDGE_KEYS going back to their defaults.
+local BRIDGE_PRESETS: { { name: string, values: { [string]: any } } } = {
+	{ name = "Highway Overpass", values = { BridgeType = "Beam", DeckStyle = "Box Girder", PierStyle = "Hammerhead" } },
+	{
+		name = "Steel Girder Bridge",
+		values = {
+			BridgeType = "Beam", DeckStyle = "I-Beams", DeckDepth = 3.5, PierStyle = "Twin Columns", PierSpacing = 60,
+			PierWidth = 3.5, BridgeDeckMaterial = "Metal", BridgeDeckColor = { 85, 105, 125 },
+		},
+	},
+	{
+		name = "Railway Truss",
+		values = {
+			BridgeType = "Truss", TrussPosition = "Through", TrussPattern = "Pratt", TrussHeight = 22, MemberWidth = 1.2,
+			PierStyle = "Wall", PierSpacing = 120, PierWidth = 6, DeckStyle = "I-Beams", BridgeDeckMaterial = "Metal",
+			BridgeDeckColor = { 70, 95, 80 }, SteelColor = { 70, 95, 80 }, PierMaterial = "Granite", PierColor = { 150, 145, 140 },
+		},
+	},
+	{
+		name = "Pony Truss",
+		values = {
+			BridgeType = "Truss", TrussPosition = "Pony", TrussPattern = "Warren", TrussHeight = 8, TrussPanel = 8,
+			MemberWidth = 0.8, PierStyle = "Twin Columns", PierSpacing = 60, DeckStyle = "I-Beams", BridgeDeckMaterial = "Metal",
+			BridgeDeckColor = { 150, 45, 40 }, SteelColor = { 150, 45, 40 },
+		},
+	},
+	{
+		name = "Deck Truss",
+		values = {
+			BridgeType = "Truss", TrussPosition = "Deck", TrussPattern = "Warren With Verticals", TrussHeight = 14,
+			TrussPanel = 10, PierStyle = "Twin Columns", PierSpacing = 100, SteelColor = { 110, 115, 120 },
+		},
+	},
+	{
+		name = "Steel Deck Arch",
+		values = {
+			BridgeType = "Arch", ArchStyle = "Deck", MainSpan = 70, ArchWidth = 3, HangerSpacing = 12, DeckStyle = "I-Beams",
+			BridgeDeckMaterial = "Metal", BridgeDeckColor = { 120, 125, 130 }, PierStyle = "Twin Columns",
+			SteelColor = { 120, 125, 130 },
+		},
+	},
+	{
+		name = "Through Arch",
+		values = {
+			BridgeType = "Arch", ArchStyle = "Through", MainSpan = 70, ArchWidth = 3.5, PierMaterial = "Granite",
+			PierColor = { 160, 150, 140 }, SteelColor = { 110, 115, 125 }, CableColor = { 110, 115, 125 },
+		},
+	},
+	{
+		name = "Tied Arch (Bowstring)",
+		values = {
+			BridgeType = "Arch", ArchStyle = "Tied", MainSpan = 50, ArchRise = 26, HangerSpacing = 8,
+			SteelColor = { 235, 235, 230 }, CableColor = { 235, 235, 230 },
+		},
+	},
+	{
+		name = "Stone Viaduct",
+		values = {
+			BridgeType = "Arch", ArchStyle = "Viaduct", PierSpacing = 40, PierWidth = 6, ArchWidth = 3, DeckStyle = "Slab",
+			DeckDepth = 2, BridgeDeckMaterial = "Sandstone", BridgeDeckColor = { 200, 180, 140 }, PierMaterial = "Sandstone",
+			PierColor = { 200, 180, 140 },
+		},
+	},
+	{
+		name = "Golden Gate Style",
+		values = {
+			BridgeType = "Suspension", TowerHeight = 90, TowerWidth = 5, MainSpan = 62, HangerSpacing = 8,
+			CableThickness = 1.6, HangerThickness = 0.35, TowerMaterial = "Metal", TowerColor = { 192, 54, 44 },
+			BridgeDeckMaterial = "Metal", BridgeDeckColor = { 192, 54, 44 }, SteelColor = { 192, 54, 44 },
+			CableColor = { 192, 54, 44 },
+		},
+	},
+	{
+		name = "Modern Suspension",
+		values = {
+			BridgeType = "Suspension", TowerHeight = 70, TowerWidth = 4.5, SuspensionLine = 2.5, TowerColor = { 200, 200, 195 },
+			BridgeDeckColor = { 200, 200, 195 },
+		},
+	},
+	{
+		name = "Cable-Stayed Fan",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "H-Frame", PylonCount = 2, StayArrangement = "Fan", TowerHeight = 55,
+			CableThickness = 1, TowerColor = { 200, 200, 195 }, CableColor = { 240, 240, 240 },
+		},
+	},
+	{
+		name = "Cable-Stayed Harp",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Inverted Y", PylonCount = 1, StayArrangement = "Harp", TowerHeight = 65,
+			StaySpacing = 10, CableThickness = 1, CableColor = { 240, 240, 240 },
+		},
+	},
+	{
+		name = "Cable-Stayed Semi-Fan",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "A-Frame", PylonCount = 2, StayArrangement = "Semi-Fan",
+			TowerHeight = 70, CableThickness = 1, CableColor = { 240, 240, 240 },
+		},
+	},
+	{
+		name = "Cantilever Truss",
+		values = {
+			BridgeType = "Cantilever", CantileverHeight = 50, TrussHeight = 14, MemberWidth = 1.4, MainSpan = 55,
+			PierStyle = "Wall", PierWidth = 8, SteelColor = { 140, 50, 35 }, PierMaterial = "Granite",
+			PierColor = { 150, 140, 130 },
+		},
+	},
+}
+
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
 local S: any = table.clone(DEFAULTS)
 do
@@ -435,6 +629,8 @@ do
 		end
 		noUploads(S)
 	end
+	-- (only a road built as a bridge has Bridge Whole: the panel never does, see Build: Bridge)
+	S.BridgeWhole = false
 end
 
 -- Puts the Advanced Settings in force: the constants above take them (a road builds with its own, see withSettings).
@@ -515,6 +711,16 @@ return {
 	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
 	MESH_COLLISIONS = MESH_COLLISIONS,
+	BRIDGE_TYPES = BRIDGE_TYPES,
+	DECK_STYLES = DECK_STYLES,
+	PIER_STYLES = PIER_STYLES,
+	TRUSS_POSITIONS = TRUSS_POSITIONS,
+	TRUSS_PATTERNS = TRUSS_PATTERNS,
+	ARCH_STYLES = ARCH_STYLES,
+	PYLON_STYLES = PYLON_STYLES,
+	STAY_ARRANGEMENTS = STAY_ARRANGEMENTS,
+	CABLES_AS = CABLES_AS,
+	BRIDGE_MATERIALS = BRIDGE_MATERIALS,
 	noUploads = noUploads,
 	STOP_LINE_MODES = STOP_LINE_MODES,
 	CROSSWALK_MODES = CROSSWALK_MODES,
@@ -522,6 +728,8 @@ return {
 	POINT_MARKERS = POINT_MARKERS,
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
+	BRIDGE_KEYS = BRIDGE_KEYS,
+	BRIDGE_PRESETS = BRIDGE_PRESETS,
 	S = S,
 	applyTuning = applyTuning,
 	save = save,
