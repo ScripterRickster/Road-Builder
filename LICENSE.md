@@ -44,7 +44,6 @@ LEGAL:
 Product:
   Road Builder (Roblox Studio plugin)
   - Source and releases: https://github.com/ScripterRickster/Road-Builder
-  - Creator Store: https://create.roblox.com/store/asset/98668275983605/road-builder
 
 Licensor(s):
   - Scripter_Rickster (Roblox)
@@ -90,8 +89,8 @@ SECTION 1 — DEFINITIONS
 1.3  "Assets" refers to materials created by SR Studios and distributed under
      this License: the Road Builder plugin itself, including its scripts and
      source code (with the templates, presets, and examples built into them),
-     its documentation, and the plugin files released on GitHub and on the
-     Roblox Creator Store. "Assets" does NOT include third-party components
+     its documentation, and every copy of its plugin files, such as those
+     released on GitHub. "Assets" does NOT include third-party components
      described in Section 6, which remain governed by their own creators'
      terms, nor Output (Section 1.8).
 

@@ -59,7 +59,6 @@ body:
       label: How the plugin is installed
       options:
         - Local plugin (RoadBuilder.rbxmx from a GitHub release)
-        - Creator Store
         - Other (say under Anything else)
     validations:
       required: true

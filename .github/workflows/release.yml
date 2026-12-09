@@ -139,7 +139,7 @@ jobs:
           cat > notes.md <<'EOF'
           **Install it as a local plugin:** download `RoadBuilder.rbxmx` below and put it in your Roblox Studio Plugins folder (in Studio: Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the newest release's file. The panel's title shows which version you have.
 
-          A local copy has every feature, including Generated Mesh and Create Marking Texture, which Roblox only lets locally installed plugins use (the [Creator Store version](https://create.roblox.com/store/asset/98668275983605/road-builder) hides them). If you have both, turn one off (Plugins tab > Manage Plugins) so you don't get two Road Builder buttons.
+          If you have another copy of Road Builder installed, turn it off (Plugins tab > Manage Plugins) so you don't get two Road Builder buttons.
           EOF
           printf '\n%s, built from %s.\n' "$NAME" "$GITHUB_SHA" >> notes.md
           gh release create "$TAG" build/RoadBuilder.rbxmx --target "$GITHUB_SHA" --title "$NAME" \
