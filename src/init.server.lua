@@ -39,7 +39,6 @@ LEGAL:
 Product:
   Road Builder (Roblox Studio plugin)
   - Source and releases: https://github.com/ScripterRickster/Road-Builder
-  - Creator Store: https://create.roblox.com/store/asset/98668275983605/road-builder
 
 Licensor(s):
   - Scripter_Rickster (Roblox)
@@ -85,8 +84,8 @@ SECTION 1 — DEFINITIONS
 1.3  "Assets" refers to materials created by SR Studios and distributed under
      this License: the Road Builder plugin itself, including its scripts and
      source code (with the templates, presets, and examples built into them),
-     its documentation, and the plugin files released on GitHub and on the
-     Roblox Creator Store. "Assets" does NOT include third-party components
+     its documentation, and every copy of its plugin files, such as those
+     released on GitHub. "Assets" does NOT include third-party components
      described in Section 6, which remain governed by their own creators'
      terms, nor Output (Section 1.8).
 
@@ -389,10 +388,10 @@ concern, contact:
 --[[
 	Road Builder - Roblox Studio plugin
 
-	Install: get it from the Creator Store, or download RoadBuilder.rbxmx from the GitHub releases into your Plugins
-	folder (links in README.md; the license above covers both). Each release is named after the plugin's version
-	(Config.VERSION: V 2 for significant changes, V 1.5 for major features, V 1.0.8 for minor ones), which the panel's
-	title shows. The code is split into ModuleScripts (this script's children: see README.md for what each holds).
+	Install: download RoadBuilder.rbxmx from the GitHub releases into your Plugins folder (link in README.md). Each
+	release is named after the plugin's version (Config.VERSION: V 2 for significant changes, V 1.5 for major
+	features, V 1.0.8 for minor ones), which the panel's title shows. The code is split into ModuleScripts (this
+	script's children: see README.md for what each holds).
 
 	Use:
 	  * Select waypoint parts in order (Ctrl+Click), or a single Model/Folder whose parts are numbered,
@@ -450,8 +449,7 @@ concern, contact:
 	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
 	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
 	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
-	    be uploaded stays as parts; only in a copy of the plugin installed locally: one from the Creator Store, which
-	    Roblox lets upload nothing, hides it), or for the road and its lines a custom mesh.
+	    be uploaded stays as parts), or for the road and its lines a custom mesh.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -514,7 +512,7 @@ concern, contact:
 	across it to or from them), the
 	ramp as wide past its lanes as off the road without it. A ramp has none. With Markings As: Texture and "Bike Lanes In
 	Texture", the paint, lines and symbols are painted into the marking texture (the symbols in a second image) instead
-	of built from parts (not in a copy installed from the Creator Store: it can't upload the images). Each way into an
+	of built from parts. Each way into an
 	intersection has a bike lane design of its own (Intersections tab, Pick
 	Approach: Bike Lane Design): Conventional (as above), Separated (a separator between it and the lanes beside it
 	over the Turn Lane Length before the junction and as far past it: a raised curb strip, or with Bike Lane Separator
@@ -706,8 +704,8 @@ concern, contact:
 	    seamless and within the Curve Tolerance in height.
 	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
 	    query off too unless "Markings Can Collide" (Markings tab) is on.
-	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once; a copy
-	    installed from the Creator Store, which Roblox lets upload nothing, takes only your own image by its ID).
+	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once, or
+	    your own by its ID).
 	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
 	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
 	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
@@ -725,9 +723,7 @@ concern, contact:
 	    made fewer where nothing they collide with changes (a bend's wedges run over by the pieces either side, a
 	    sidewalk's tiles one slab: see Colliders), unless set to Mesh (the meshes collide, Roblox approximating them).
 	    Roblox's upload limit reached, the build waits
-	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts. Roblox only lets a plugin
-	    installed locally upload, so a copy installed from the Creator Store (its Plugin object named cloud_<asset id>)
-	    hides Generated Mesh, and builds the kinds a road has set to it as parts.
+	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts.
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
 	  * A bridge's girders, edge girders and chords are swept like barriers (one part per straight run, mitred round
 	    bends); its truss members, cables and arch ribs run straight between their points, and a run of points in line
