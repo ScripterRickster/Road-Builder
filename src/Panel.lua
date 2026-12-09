@@ -32,6 +32,7 @@ local MARK_MATERIALS = Config.MARK_MATERIALS
 local CENTER_STYLES = Config.CENTER_STYLES
 local LANE_STYLES = Config.LANE_STYLES
 local MARKING_STYLES = Config.MARKING_STYLES
+local DRIVE_SIDES = Config.DRIVE_SIDES
 local AXES = Config.AXES
 local COLLISIONS = Config.COLLISIONS
 local STYLES = Config.STYLES
@@ -1307,7 +1308,7 @@ local function buildPanel()
 			end
 			target.ramp = rampParams
 		end
-		local built: any, overlaps: number = buildNetwork(target, recs)
+		local built: any, overlaps: number, converted: number = buildNetwork(target, recs)
 		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
 		-- see GeneratedMeshes)
 		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
@@ -1413,6 +1414,12 @@ local function buildPanel()
 			joined ..= string.format(" It crosses (or ends on) %d road(s) with no intersection there, so they overlap and show "
 				.. "through one another: turn Auto Intersections (Intersections tab) on for both (a Generated road needs part "
 				.. "markings), or move them apart.", overlaps)
+		end
+		if (converted or 0) > 0 then
+			local side = if target.settings.DriveOn == "Left" then "left" else "right"
+			joined ..= string.format(" %d road(s) it meets, built for traffic on the %s, now drive on the %s too (Drive On, "
+				.. "Road tab): roads that meet keep to one side.", converted, if side == "left" then "right" else "left",
+				side)
 		end
 		if unions > 0 then
 			joined ..= string.format(" Unions: %d parts merged into %d union(s).", unitedParts, unions)
@@ -2440,6 +2447,18 @@ local function buildPanel()
 			.. "one (a street, a divided road or a highway, as picked) in the Workspace, its parts labelled with what each "
 			.. "does, to look at or copy."
 	)
+	choiceField("Drive On", "DriveOn", DRIVE_SIDES)
+	note(
+		"Drive On: the side traffic keeps to. Right, as in the US; Left, as in the UK, Japan or Australia: roads are "
+			.. "built as the mirror image of the same roads driving on the right, so what traffic decides swaps sides: which "
+			.. "way a two-way road's lanes run, which turns cross traffic (see Turn Lanes, Intersections tab), the side ramps "
+			.. "leave and join on, the way round a roundabout, a one-way road's Left Edge Line (on its right). What you put "
+			.. "on a side stays there (sidewalks, barriers, emergency lanes, bike lanes), and template roads and custom "
+			.. "bridges come out as you made them. Roads that meet keep to one side: building one rebuilds those it meets "
+			.. "for its side."
+			-- (a copy from the Creator Store can't upload the image it makes: see Config.CLOUD_PLUGIN)
+			.. (if CLOUD_PLUGIN then "" else " Texture markings need an image made for each side (Create Marking Texture).")
+	)
 	do
 		-- (which example to insert, cycled like a choice: left click on, right click back)
 		local kinds, pick = { "Street", "Divided Road", "Highway" }, 1
@@ -2889,7 +2908,8 @@ local function buildPanel()
 					else "Turn lanes removed from that approach."
 				if design then
 					msg ..= string.format(" Bike lane: %s%s.", S.TurnBikeDesign,
-						if S.TurnSlip then "; a slip lane at its right corner" else "")
+						if S.TurnSlip then "; a slip lane at its " .. (if S.DriveOn == "Left" then "left" else "right") .. " corner"
+							else "")
 				end
 				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
 					-- (how the added lanes came out: see junctionApproaches, and PanelParts.bayNote)
@@ -2984,6 +3004,11 @@ local function buildPanel()
 				.. "line then crossing only the lanes going on. Set them, then Apply (0 and 0 turn lanes keeps them on their "
 				.. "own)."
 		)
+		note(
+			"Drive On: Left (Road tab) mirrors all of this, left turns being the ones that cross traffic: right turn "
+				.. "lanes beside the middle, left turns by the curb; the Slip Lane on the corner to the left, for left turns, "
+				.. "as Pocket and Mixing Zone are (adding a left turn lane)."
+		)
 	end
 
 	tabs.open("Emergency")
@@ -3041,6 +3066,7 @@ local function buildPanel()
 	header("Intersections")
 	numberField("Dashed Before Turns (studs, 0 = none)", "BikeDashLength", 0, 1000)
 	toggleField("Bike Crossings At Side Roads", "BikeCrossings")
+	choiceField("Paint Where Traffic Crosses", "BikeConflictPaint", { "Dashed", "Solid" })
 	choiceField("Bike Lane Separator", "BikeSeparator", { "Raised Curb", "Painted Buffer" })
 	note(
 		"Where traffic turns across a bike lane, its line and paint turn to short dashes for this many studs before the "
@@ -3055,7 +3081,9 @@ local function buildPanel()
 			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
 			.. "has a bike lane: then it runs on to the yield line and the ring's crosses each road's mouth. At a highway ramp "
 			.. "it carries on past the ramp's lanes, which start outside it: dashed all along them (taper and lane), so "
-			.. "traffic may cross it to or from them anywhere there."
+			.. "traffic may cross it to or from them anywhere there. Paint Where Traffic Crosses: everywhere it's dashed so, "
+			.. "Dashed (the default) paints it in dashes beside its lines' dashes; Solid keeps its paint (in the Bike Lane "
+			.. "Color) solid all through, the lines at its sides dotted (fewer parts)."
 	)
 	note(
 		"Each way into an intersection can have a bike lane design of its own (Intersections tab, Turn Lanes: Pick "
@@ -3127,7 +3155,9 @@ local function buildPanel()
 		note(
 			"To build one: on the Build tab set Build to Roundabout, press Place Roundabouts and click where its center goes "
 				.. "(on the ground, or right where roads cross to turn that intersection into a roundabout), or select a part "
-				.. "and press Build Roundabout At Selection. Traffic goes round it counterclockwise."
+				.. "and press Build Roundabout At Selection. Traffic goes round it counterclockwise (clockwise with Drive On: "
+				.. "Left, Road tab, which mirrors everything below: the Right Turn arrow turning left onto the ring, Lane "
+				.. "Use and Fish-Hook swapping right for left, the Island Dot in the right lane)."
 		)
 		-- (what the settings below make, kept up to date as they change)
 		local summary = note("")

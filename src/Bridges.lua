@@ -9,11 +9,14 @@
 	  * Arch: over the middle Main Span of the bridge, ribs over the deck with hangers down to it, their feet below it
 	    (Through) or on it (Tied), or ribs under it on columns (Deck), piers under the rest; or a stone arch between every
 	    two piers (Viaduct);
-	  * Suspension: two towers with a main cable each side over them, dipping to Shortest Suspension Line over the deck
-	    halfway between them, the deck hung from them on lines every Hanger Spacing, anchored at the bridge's ends;
-	  * Cable-Stayed: one or two pylons (H-Frame; or A-Frame / Inverted Y, their stays leaning in to the top, the deck's
-	    edges reaching out far enough for the stays to clear traffic) with stays to the deck's edges every Stay Spacing
-	    (Fan: all near the top; Semi-Fan: spread over its top half; Harp: parallel);
+	  * Suspension: two towers (Tower Style: Portal, Art Deco or X-Braced) with a main cable each side over them, dipping
+	    to Shortest Suspension Line over the deck halfway between them, the deck hung from them on lines every Hanger
+	    Spacing (Hanger Style: upright, or Inclined in a zigzag), anchored at the bridge's ends; or (Suspension Layout:
+	    Single Tower) one tower, the cables self-anchored, tied to the deck's ends;
+	  * Cable-Stayed: one to eight pylons (H-Frame; Twin Masts, an H-Frame with no beam over the road; A-Frame, Diamond or
+	    Inverted Y, their stays leaning in to the top, the deck's edges reaching out far enough for the stays to clear
+	    traffic; Single Mast, in the median, its stays in one plane down the middle) with stays to the deck every Stay
+	    Spacing (Fan: all near the top; Semi-Fan: spread over its top half; Harp: parallel);
 	  * Cantilever: a truss deepest (Cantilever Height) over two main piers, Truss Height at its ends and middle;
 	  * Custom: a bridge template of your own (see customBridge).
 	An abutment closes each end down to the ground. Piers stand on the ground below, moved along the road off any road
@@ -24,6 +27,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Path = require(script.Parent.Path)
 local Barrier = require(script.Parent.Barrier)
@@ -32,6 +36,7 @@ local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
 local Stretches = require(script.Parent.Stretches)
+local PieceTemplates = require(script.Parent.PieceTemplates)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -44,6 +49,7 @@ local analyzeTemplate = TemplateAnalysis.analyzeTemplate
 local withSettings = RoadData.withSettings
 local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
+local barrierWidths = PieceTemplates.barrierWidths
 
 -- an edge girder's top over the road (a low parapet past its sidewalk or barrier); the height over the road kept clear
 -- for traffic (bracing over the deck, an A-frame's legs); how high stays pass over the road's edge at the least, and
@@ -174,7 +180,7 @@ local function ground(b: any, q: any, s: number, grade: number?): (number?, bool
 	local y: number?, onRoad = nil, false
 	local from = q
 	for _ = 1, 8 do
-		local hit = workspace:Raycast(from, Vector3.new(0, -DROP, 0), b.params)
+		local hit = Mirror.raycast(from, Vector3.new(0, -DROP, 0), b.params)
 		if not hit then
 			break
 		end
@@ -186,7 +192,7 @@ local function ground(b: any, q: any, s: number, grade: number?): (number?, bool
 			y, onRoad = hit.Position.Y, road
 			if not road and b.roads then
 				-- (a road whose top lies flush with what was found, as one on a baseplate: a raycast may find either)
-				local flush = workspace:Raycast(Vector3.new(q.X, y + 0.05, q.Z), Vector3.new(0, -0.1, 0), b.flushParams)
+				local flush = Mirror.raycast(Vector3.new(q.X, y + 0.05, q.Z), Vector3.new(0, -0.1, 0), b.flushParams)
 				onRoad = flush ~= nil and not b.excluded(flush.Instance)
 			end
 			break
@@ -1058,31 +1064,64 @@ local function arch(b: any, s0: number, s1: number)
 end
 
 -- A tower (or an H-frame pylon) at s: a leg each side outside the edge girders, from the ground up to H over the road,
--- cross beams under the deck (the deck on it), at the top, halfway up where it's tall (clear of traffic), and every 40
--- studs under the deck. Returns its top's height (world) and its legs' middles across.
-local function hTower(b: any, s: number, H: number): (number, { [number]: number })
+-- cross beams under the deck (the deck on it) and every 40 studs under that; over traffic (clear of it), by style
+-- (Tower Style): Portal, a beam at the top and one halfway up where it's tall; Art Deco, the legs narrowing in two steps
+-- over the deck, struts at the top and at quarters of the way up from over traffic (as the Golden Gate's); X-Braced, X's
+-- between the legs from over traffic up to a beam at the top, each about as tall as the legs are apart (as the Akashi
+-- Kaikyo's); Twin Masts, none (two masts standing free over the deck). Returns its top's height (world) and its legs'
+-- middles across.
+local function hTower(b: any, s: number, H: number, style: string?): (number, { [number]: number })
 	local tw = math.max(S.TowerWidth, 1)
 	local p, f, r = frameAt(b, s)
 	local top = p.Y + H
 	local legX = { [1] = b.xo[1] + 0.3 + tw / 2, [-1] = -(b.xo[-1] + 0.3 + tw / 2) }
 	local under = p.Y + b.girderBottom
+	local clearTop = p.Y + CLEAR + 2
+	local free = (top - 3) - clearTop
+	local stepped = style == "Art Deco" and free >= 24
 	local lowest = math.huge
 	for _, side in { 1, -1 } do
 		local q = p + r * legX[side]
 		local g = ground(b, Vector3.new(q.X, under - 0.1, q.Z), s)
 		local bottom = (g or (under - 40)) - 1
 		lowest = math.min(lowest, bottom)
-		block(b, "BridgeTower", "Tower", Vector3.new(q.X, bottom, q.Z), Vector3.new(q.X, top + 1, q.Z), tw, tw * 1.25, r)
+		if stepped then
+			-- (each step centred on the leg, as the cable rides its middle)
+			local deck = p.Y + EDGE_TOP + 2
+			local y1, y2 = deck + (top - deck) / 3, deck + 2 * (top - deck) / 3
+			block(b, "BridgeTower", "Tower", Vector3.new(q.X, bottom, q.Z), Vector3.new(q.X, y1, q.Z), tw, tw * 1.25, r)
+			block(b, "BridgeTower", "Tower", Vector3.new(q.X, y1, q.Z), Vector3.new(q.X, y2, q.Z), tw * 0.85, tw * 1.1, r)
+			block(b, "BridgeTower", "Tower", Vector3.new(q.X, y2, q.Z), Vector3.new(q.X, top + 1, q.Z), tw * 0.7, tw * 0.95, r)
+		else
+			block(b, "BridgeTower", "Tower", Vector3.new(q.X, bottom, q.Z), Vector3.new(q.X, top + 1, q.Z), tw, tw * 1.25, r)
+		end
 	end
+	local a, c = p + r * legX[-1], p + r * legX[1]
 	local function crossBeam(y: number, deep: number)
-		local a, c = p + r * legX[-1], p + r * legX[1]
 		block(b, "BridgeTower", "Tower", Vector3.new(a.X, y, a.Z), Vector3.new(c.X, y, c.Z), tw * 0.9, deep, f)
 	end
 	crossBeam(under - 1.5, 3)
-	crossBeam(top - 1.5, 3)
-	local free = (top - 3) - (p.Y + CLEAR + 2)
-	if free >= 30 then
-		crossBeam(p.Y + CLEAR + 2 + free / 2, 2.5)
+	if style ~= "Twin Masts" then
+		crossBeam(top - 1.5, 3)
+	end
+	if stepped then
+		for k = 1, 3 do
+			crossBeam(clearTop + free * k / 4, 2.5)
+		end
+	elseif style == "X-Braced" and free >= 12 then
+		local count = math.max(1, math.round(free / math.max(legX[1] - legX[-1], 8)))
+		local bar = tw * 0.6
+		crossBeam(clearTop, 2)
+		for k = 0, count - 1 do
+			local y0, y1 = clearTop + free * k / count, clearTop + free * (k + 1) / count
+			if k > 0 then
+				crossBeam(y0, 2)
+			end
+			block(b, "BridgeTower", "Tower", Vector3.new(a.X, y0, a.Z), Vector3.new(c.X, y1, c.Z), bar, bar, f)
+			block(b, "BridgeTower", "Tower", Vector3.new(c.X, y0, c.Z), Vector3.new(a.X, y1, a.Z), bar, bar, f)
+		end
+	elseif style ~= "Twin Masts" and free >= 30 then
+		crossBeam(clearTop + free / 2, 2.5)
 	end
 	local y = under - 43
 	while y > lowest + 12 do
@@ -1092,10 +1131,14 @@ local function hTower(b: any, s: number, H: number): (number, { [number]: number
 	return top, legX
 end
 
--- Suspension: towers at the ends of the middle Main Span, a main cable each side (Cable Thickness) from an anchorage
--- beside the deck at each end of the bridge up over both towers' tops: a parabola between them dipping to Shortest
--- Suspension Line over the edge girders halfway, sagging a little over each side span; lines (Hanger Thickness) down
--- to the edge girders every Hanger Spacing. Too short a bridge (under 80 studs) is a Beam bridge.
+-- Suspension: towers (Tower Style, see hTower) at the ends of the middle Main Span, a main cable each side (Cable
+-- Thickness) from an anchorage beside the deck at each end of the bridge up over both towers' tops: a parabola between
+-- them dipping to Shortest Suspension Line over the edge girders halfway, sagging a little over each side span. Single
+-- Tower: one tower, Main Span of the bridge from the far end (or halfway), the cables self-anchored, tied to the deck's
+-- ends (no anchorages on the ground) and hanging from the tower's top to them, dipping to Shortest Suspension Line where
+-- they hang lowest (or lowest at the deck's end, where that's higher). Lines (Hanger Thickness) down to the edge girders
+-- every Hanger Spacing: upright, or (Inclined) in a zigzag, every other station hanging two, leaning down to the deck
+-- under the stations either side. Too short a bridge (under 80 studs) is a Beam bridge.
 local function suspension(b: any, s0: number, s1: number)
 	local L = s1 - s0
 	if L < 80 then
@@ -1103,7 +1146,10 @@ local function suspension(b: any, s0: number, s1: number)
 		return
 	end
 	local share = math.clamp(S.MainSpan, 20, 90) / 100
-	local t1, t2 = s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2
+	local single = S.SuspensionLayout == "Single Tower"
+	local towers = if single
+		then { if share > 0.5 then s0 + L * (1 - share) else (s0 + s1) / 2 }
+		else { s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2 }
 	local H = math.max(S.TowerHeight, CLEAR + 8)
 	local tw = math.max(S.TowerWidth, 1)
 	local cr = math.max(S.CableThickness, 0.2) / 2
@@ -1111,21 +1157,20 @@ local function suspension(b: any, s0: number, s1: number)
 	deckStrips(b, strips)
 	edgeStrips(b, strips)
 	sweep(b, s0, s1, strips)
-	local top1 = hTower(b, t1, H)
-	local top2 = hTower(b, t2, H)
+	local tops = {}
+	for i, t in towers do
+		tops[i] = hTower(b, t, H, S.TowerStyle) + cr
+	end
 	local sp = math.max(S.HangerSpacing, 2)
 	local sA0, sA1 = s0 + 2, s1 - 2
 	local yA0, yA1 = topAt(b, sA0) + EDGE_TOP + 1.5, topAt(b, sA1) + EDGE_TOP + 1.5
-	local y1, y2 = top1 + cr, top2 + cr
-	local m = (t1 + t2) / 2
-	local ym = topAt(b, m) + EDGE_TOP + math.max(S.SuspensionLine, 0.5) + cr
-	local function mainY(s: number): number
-		return y1 * (s - m) * (s - t2) / ((t1 - m) * (t1 - t2)) + ym * (s - t1) * (s - t2) / ((m - t1) * (m - t2))
-			+ y2 * (s - t1) * (s - m) / ((t2 - t1) * (t2 - m))
-	end
-	local function sideY(s: number, sa: number, ya: number, st: number, yt: number): number
-		local u = (s - sa) / (st - sa)
-		return ya + (yt - ya) * u - 0.04 * math.abs(st - sa) * 4 * u * (1 - u)
+	local function nearTower(s: number): boolean
+		for _, t in towers do
+			if math.abs(s - t) < tw / 2 + 1 then
+				return true
+			end
+		end
+		return false
 	end
 	-- the stations along it: { s, cable height, whether a line hangs there }
 	local stations = {}
@@ -1134,25 +1179,101 @@ local function suspension(b: any, s0: number, s1: number)
 		for k = from, count do
 			local s = a + (c - a) * k / count
 			local y = math.max(yOf(s), topAt(b, s) + EDGE_TOP + cr + 0.3)
-			local nearTower = math.abs(s - t1) < tw / 2 + 1 or math.abs(s - t2) < tw / 2 + 1
-			table.insert(stations, { s = s, y = y, line = k > 0 and k < count and not nearTower })
+			table.insert(stations, { s = s, y = y, line = k > 0 and k < count and not nearTower(s) })
 		end
 	end
-	range(sA0, t1, function(s: number): number
-		return sideY(s, sA0, yA0, t1, y1)
-	end, 0)
-	stations[#stations].y = y1
-	range(t1, t2, mainY, 1)
-	stations[#stations].y = y2
-	-- (the far side span, laid from the tower out to the anchorage, so its stations run on in order)
-	local count = math.max(1, math.round((sA1 - t2) / sp))
-	for k = 1, count do
-		local s = t2 + (sA1 - t2) * k / count
-		local y = math.max(sideY(s, sA1, yA1, t2, y2), topAt(b, s) + EDGE_TOP + cr + 0.3)
-		table.insert(stations, { s = s, y = y, line = k < count and math.abs(s - t2) >= tw / 2 + 1 })
+	-- (the far span, laid from the tower t out to its end, so its stations run on in order)
+	local function farSpan(t: number, yOf: (number) -> number)
+		local count = math.max(1, math.round((sA1 - t) / sp))
+		for k = 1, count do
+			local s = t + (sA1 - t) * k / count
+			local y = math.max(yOf(s), topAt(b, s) + EDGE_TOP + cr + 0.3)
+			table.insert(stations, { s = s, y = y, line = k < count and not nearTower(s) })
+		end
+	end
+	if single then
+		local t, yt = towers[1], tops[1]
+		-- (a span's cable from its end, sa at height ya, to the tower's top: a parabola as low as Shortest Suspension Line
+		-- over the deck where it hangs lowest, or lowest at the end)
+		local function hang(sa: number, ya: number): (number) -> number
+			local ym = math.min(topAt(b, (sa + t) / 2) + EDGE_TOP + math.max(S.SuspensionLine, 0.5) + cr, ya)
+			local da, dt = math.sqrt(math.max(ya - ym, 0)), math.sqrt(math.max(yt - ym, 0))
+			local sv = sa + (t - sa) * da / math.max(da + dt, 1e-6)
+			local k = if math.abs(t - sv) > 1e-6 then (yt - ym) / ((t - sv) * (t - sv)) else 0
+			return function(s: number): number
+				return ym + k * (s - sv) * (s - sv)
+			end
+		end
+		range(sA0, t, hang(sA0, yA0), 0)
+		stations[#stations].y = yt
+		farSpan(t, hang(sA1, yA1))
+	else
+		local t1, t2 = towers[1], towers[2]
+		local y1, y2 = tops[1], tops[2]
+		local m = (t1 + t2) / 2
+		local ym = topAt(b, m) + EDGE_TOP + math.max(S.SuspensionLine, 0.5) + cr
+		local function mainY(s: number): number
+			return y1 * (s - m) * (s - t2) / ((t1 - m) * (t1 - t2)) + ym * (s - t1) * (s - t2) / ((m - t1) * (m - t2))
+				+ y2 * (s - t1) * (s - m) / ((t2 - t1) * (t2 - m))
+		end
+		local function sideY(s: number, sa: number, ya: number, st: number, yt: number): number
+			local u = (s - sa) / (st - sa)
+			return ya + (yt - ya) * u - 0.04 * math.abs(st - sa) * 4 * u * (1 - u)
+		end
+		range(sA0, t1, function(s: number): number
+			return sideY(s, sA0, yA0, t1, y1)
+		end, 0)
+		stations[#stations].y = y1
+		range(t1, t2, mainY, 1)
+		stations[#stations].y = y2
+		farSpan(t2, function(s: number): number
+			return sideY(s, sA1, yA1, t2, y2)
+		end)
 	end
 	stations[#stations].y = yA1
 	stations[1].y = yA0
+	-- the lines, each { the station it hangs from, where it meets the deck }: straight down; or (Inclined) a zigzag along
+	-- each run of stations between the towers, every other one hanging two lines, one leaning each way down to the deck
+	-- under the stations either side (a run of one hangs straight)
+	local hangs, lines = {}, {}
+	for _, st in stations do
+		if st.line and st.y - cr > topAt(b, st.s) + EDGE_TOP + 0.4 then
+			table.insert(hangs, st)
+		end
+	end
+	if S.HangerStyle == "Inclined" then
+		local run = {}
+		local function zigzag()
+			if #run == 1 then
+				table.insert(lines, { run[1], run[1].s })
+			end
+			for j = 2, #run, 2 do
+				table.insert(lines, { run[j], run[j - 1].s })
+				if run[j + 1] then
+					table.insert(lines, { run[j], run[j + 1].s })
+				end
+			end
+			run = {}
+		end
+		for _, st in hangs do
+			local prev = run[#run]
+			if prev then
+				local across = st.s - prev.s > sp * 1.6
+				for _, t in towers do
+					across = across or (prev.s - t) * (st.s - t) < 0
+				end
+				if across then
+					zigzag()
+				end
+			end
+			table.insert(run, st)
+		end
+		zigzag()
+	else
+		for _, st in hangs do
+			table.insert(lines, { st, st.s })
+		end
+	end
 	local line = math.max(S.HangerThickness, 0.1)
 	for _, side in { 1, -1 } do
 		local x = side * b.xc[side]
@@ -1160,11 +1281,22 @@ local function suspension(b: any, s0: number, s1: number)
 		for _, st in stations do
 			local _, _, r = frameAt(b, st.s)
 			table.insert(pts, { p = atY(b, st.s, x, st.y), across = r })
-			if st.line and st.y - cr > topAt(b, st.s) + EDGE_TOP + 0.4 then
-				rod(b, "BridgeHanger", "Cable", atY(b, st.s, x, st.y - cr * 0.5), at(b, st.s, x, EDGE_TOP - 0.2), line)
-			end
+		end
+		for _, l in lines do
+			rod(b, "BridgeHanger", "Cable", atY(b, l[1].s, x, l[1].y - cr * 0.5), at(b, l[2], x, EDGE_TOP - 0.2), line)
 		end
 		chain(b, "BridgeCable", "Cable", pts, 0, 0, cr * 2)
+	end
+	if single then
+		-- self-anchored: a block on each edge girder at each end, the cable going into it
+		for _, e in { { sA0, yA0 }, { sA1, yA1 } } do
+			local _, _, r = frameAt(b, e[1])
+			for _, side in { 1, -1 } do
+				local x = side * b.xc[side]
+				block(b, "BridgeAbutment", "Pier", at(b, e[1], x, b.girderBottom), atY(b, e[1], x, e[2] + cr + 1), b.ew + 0.6, 4, r)
+			end
+		end
+		return
 	end
 	-- the anchorages: a block each side of each end, beside the deck, out to the towers' legs, the cable going into it
 	for _, e in { { s0, 1 }, { s1, -1 } } do
@@ -1182,19 +1314,59 @@ local function suspension(b: any, s0: number, s1: number)
 	end
 end
 
+-- Where a Single Mast pylon can stand: in the road's median, wide enough for it (Tower Width, a quarter stud clear each
+-- side of the median's lines, its island's edges or the median barriers along its sides): { x = its middle across, y =
+-- how high over the road its stays meet the deck there: the island's top, the road's, or the deck's in an open median's
+-- gap }; nil where the road has no such median.
+local function medianMast(b: any): any?
+	local L = b.layout
+	if not (L and S.TwoWay) or S.MedianType == "None" or S.MedianType == "Turn Lane" then
+		return nil
+	end
+	local clear = if L.island then L.island elseif L.gap then L.gap else L.median - L.doubled - S.LineWidth / 2
+	if L.barrierFace then
+		local _, mbw = barrierWidths()
+		clear = math.min(clear, L.barrierFace - (mbw or 0))
+	end
+	if clear < math.max(S.TowerWidth, 1) / 2 + 0.25 then
+		return nil
+	end
+	return { x = L.center, y = if L.island then math.max(S.CurbHeight, 0) elseif L.gap then b.deckBottom + 0.2 else 0.1 }
+end
+
 -- A cable-stayed bridge's pylon at s, H over the road (Pylon Style): H-Frame, a tower (see hTower), its stays from each
--- leg's inner face; A-Frame, two legs leaning in from the ground past the deck's edges (far enough out to clear traffic)
--- to meet at the top, a cross beam under the deck, a head at the top the stays come from; Inverted Y, the same up to
--- just over half its height, then one mast to the top, the stays from it. Returns where its stays come from: the height
--- (world) they spread over, lo..hi, and x(side) across.
-local function pylon(b: any, s: number, H: number, style: string, apexOf: number): (number, number, (number) -> number)
+-- leg's inner face; Twin Masts, the same with no beam over the road; A-Frame, two legs leaning in from the ground past
+-- the deck's edges (far enough out to clear traffic) to meet at the top, a cross beam under the deck, a head at the top
+-- the stays come from; Diamond, the same over the deck, its legs leaning back in under it to meet under its middle (on a
+-- column down to the ground, or each standing on the ground where that's higher); Inverted Y, an A-Frame up to just over
+-- half its height, then one mast to the top, the stays from it; Single Mast, one mast in the median (mast: see
+-- medianMast) from the ground up, its stays in one plane down the middle. Returns where its stays come from: the height
+-- (world) they spread over, lo..hi; their planes, each { top = x across at the pylon, x, y = where they meet the deck
+-- (across, and up from the road's surface) }; and the lowest a Harp's may come from (just over the deck where they keep
+-- off the road, else lo).
+local function pylon(b: any, s: number, H: number, style: string, apexOf: number, mast: any?): (number, number, { any }, number)
 	local tw = math.max(S.TowerWidth, 1)
 	local p, f, r = frameAt(b, s)
-	if style == "H-Frame" then
-		local top, legX = hTower(b, s, H)
-		return p.Y + math.max(CLEAR + 1, 0.4 * H), top - 1.5, function(side: number): number
-			return legX[side] - side * (tw / 2 - 0.2)
+	-- (to the edge girders: a plane each side, from top(side) across at the pylon)
+	local function edges(top: (number) -> number): { any }
+		local planes = {}
+		for _, side in { 1, -1 } do
+			table.insert(planes, { top = top(side), x = side * b.xc[side], y = EDGE_TOP - 0.2 })
 		end
+		return planes
+	end
+	if style == "H-Frame" or style == "Twin Masts" then
+		local top, legX = hTower(b, s, H, if style == "Twin Masts" then style else "Portal")
+		return p.Y + math.max(CLEAR + 1, 0.4 * H), top - 1.5, edges(function(side: number): number
+			return legX[side] - side * (tw / 2 - 0.2)
+		end), p.Y + EDGE_TOP + 3
+	end
+	if style == "Single Mast" and mast then
+		local q = p + r * mast.x
+		local g = ground(b, Vector3.new(q.X, p.Y + b.girderBottom - 0.1, q.Z), s)
+		local bottom = (g or (p.Y + b.girderBottom - 40)) - 1
+		block(b, "BridgeTower", "Tower", Vector3.new(q.X, bottom, q.Z), Vector3.new(q.X, p.Y + H + 1, q.Z), tw, tw * 1.3, r)
+		return p.Y + math.max(CLEAR + 1, 0.4 * H), p.Y + H - 1, { { top = mast.x, x = mast.x, y = mast.y } }, p.Y + mast.y + 3
 	end
 	local apex = apexOf
 	local yd = b.girderBottom - 1.5
@@ -1210,40 +1382,70 @@ local function pylon(b: any, s: number, H: number, style: string, apexOf: number
 			end
 		end
 	end
+	-- (a Diamond's legs meet again as far under its cross beam as they lean out over it: there, on a column down to the
+	-- ground, unless the ground is higher)
+	local diamond = style == "Diamond"
+	local yv = yd - 1.3 * xD
+	local column: number? = nil
+	if diamond then
+		local g = ground(b, Vector3.new(p.X, p.Y + yd - 0.1, p.Z), s)
+		if g and g < p.Y + yv - 1 then
+			column = g
+		end
+	end
 	for _, side in { 1, -1 } do
-		local function xAt(y: number): number
-			return side * xD * (apex - y) / (apex - yd)
+		-- (where a leg's foot meets the ground, x(y) across y up from the road along it: looked for again as it spreads
+		-- further out further down)
+		local function foot(x: (number) -> number): any
+			local gy = p.Y + yd - 20
+			for _ = 1, 3 do
+				local q = p + r * x(gy - p.Y)
+				local g = ground(b, Vector3.new(q.X, p.Y + yd - 0.1, q.Z), s)
+				gy = (g or (p.Y + yd - 40)) - 1
+			end
+			local q = p + r * x(gy - p.Y)
+			return Vector3.new(q.X, gy, q.Z)
 		end
-		-- (where its foot meets the ground: looked for again as it spreads further out further down)
-		local gy = p.Y + yd - 20
-		for _ = 1, 3 do
-			local q = p + r * xAt(gy - p.Y)
-			local g = ground(b, Vector3.new(q.X, p.Y + yd - 0.1, q.Z), s)
-			gy = (g or (p.Y + yd - 40)) - 1
+		local head = p + Vector3.new(0, apex + tw * 0.5, 0)
+		if diamond then
+			local low = if column
+				then p + Vector3.new(0, yv, 0)
+				else foot(function(y: number): number
+					return side * xD * math.max(y - yv, 0) / (yd - yv)
+				end)
+			local knee = p + r * (side * xD) + Vector3.new(0, yd, 0)
+			chain(b, "BridgeTower", "Tower", { { p = low, across = f }, { p = knee, across = f }, { p = head, across = f } },
+				tw * 1.25, tw)
+		else
+			block(b, "BridgeTower", "Tower", foot(function(y: number): number
+				return side * xD * (apex - y) / (apex - yd)
+			end), head, tw * 1.25, tw, f)
 		end
-		local foot = p + r * xAt(gy - p.Y)
-		block(b, "BridgeTower", "Tower", Vector3.new(foot.X, gy, foot.Z), p + Vector3.new(0, apex + tw * 0.5, 0), tw * 1.25, tw, f)
+	end
+	if column then
+		block(b, "BridgeTower", "Tower", Vector3.new(p.X, column - 1, p.Z), p + Vector3.new(0, yv + tw * 0.5, 0), tw * 1.25,
+			tw * 1.25, r)
 	end
 	local a, c = p + r * -xD, p + r * xD
 	block(b, "BridgeTower", "Tower", Vector3.new(a.X, p.Y + yd, a.Z), Vector3.new(c.X, p.Y + yd, c.Z), tw * 0.9, 3, f)
+	local middle = edges(function(_: number): number
+		return 0
+	end)
 	if style == "Inverted Y" then
 		block(b, "BridgeTower", "Tower", p + Vector3.new(0, apex - 1, 0), p + Vector3.new(0, H + 1, 0), tw, tw * 1.3, r)
-		return p.Y + apex + 0.25 * (H - apex), p.Y + H - 1, function(_: number): number
-			return 0
-		end
+		local lo = p.Y + apex + 0.25 * (H - apex)
+		return lo, p.Y + H - 1, middle, lo
 	end
 	local head = math.max(0.22 * H, 6)
 	block(b, "BridgeTower", "Tower", p + Vector3.new(0, H - head - 1, 0), p + Vector3.new(0, H + 1.5, 0), tw, tw * 1.25, r)
-	return p.Y + H - head + 0.5, p.Y + H - 0.5, function(_: number): number
-		return 0
-	end
+	return p.Y + H - head + 0.5, p.Y + H - 0.5, middle, p.Y + H - head + 0.5
 end
 
--- Stays from a pylon at t one way along the road (dir), out to `reach`: one each side every Stay Spacing (the first a
--- little clear of the pylon), from the pylon's anchors (lo..hi, x(side): see pylon) to the edge girders, by Stay
--- Arrangement: Fan, from just under the top; Semi-Fan, spread over its top half, the farthest highest; Harp, parallel,
--- as high as they reach far (no lower than lo).
-local function stays(b: any, t: number, dir: number, reach: number, lo: number, hi: number, xOf: (number) -> number)
+-- Stays from a pylon at t one way along the road (dir), out to `reach`: one in each of its planes (see pylon) every Stay
+-- Spacing (the first a little clear of the pylon), from the pylon's anchors (lo..hi) to the deck, by Stay Arrangement:
+-- Fan, from just under the top; Semi-Fan, spread over its top half, the farthest highest; Harp, parallel, each as high
+-- as it reaches far (where the nearest would come from under `low`, spread evenly from there up instead).
+local function stays(b: any, t: number, dir: number, reach: number, lo: number, hi: number, planes: { any }, low: number)
 	local sp = math.max(S.StaySpacing, 2)
 	local first = math.max(sp, math.max(S.TowerWidth, 1) + 3)
 	if reach < first then
@@ -1260,19 +1462,21 @@ local function stays(b: any, t: number, dir: number, reach: number, lo: number, 
 		if S.StayArrangement == "Fan" then
 			y = hi - (1 - u) * math.min(0.12 * (hi - lo), 4)
 		elseif S.StayArrangement == "Harp" then
-			y = math.max(lo, base + (hi - base) * d / farthest)
+			local bottom = math.max(low, base + (hi - base) * first / farthest)
+			y = if count > 1 then bottom + (hi - bottom) * (d - first) / (farthest - first) else hi
 		else
 			y = hi - (1 - u) * 0.5 * (hi - lo)
 		end
 		local s = t + dir * d
-		for _, side in { 1, -1 } do
-			rod(b, "BridgeCable", "Cable", atY(b, t, xOf(side), y), at(b, s, side * b.xc[side], EDGE_TOP - 0.2), dia)
+		for _, plane in planes do
+			rod(b, "BridgeCable", "Cable", atY(b, t, plane.top, y), at(b, s, plane.x, plane.y), dia)
 		end
 	end
 end
 
--- Cable-Stayed: one pylon in the middle (Pylon Count 1) or two at the ends of the middle Main Span, each with stays both
--- ways: halfway to the next pylon, or to the bridge's end. Under 50 studs, a Beam bridge.
+-- Cable-Stayed: one pylon in the middle (Pylon Count 1), two at the ends of the middle Main Span, or more (up to 8)
+-- spread evenly from one end of it to the other (no closer together than 40 studs: fewer, where they would be), each
+-- with stays both ways: halfway to the next pylon, or to the bridge's end. Under 50 studs, a Beam bridge.
 local function cableStayed(b: any, s0: number, s1: number)
 	local L = s1 - s0
 	if L < 50 then
@@ -1280,13 +1484,29 @@ local function cableStayed(b: any, s0: number, s1: number)
 		return
 	end
 	local share = math.clamp(S.MainSpan, 20, 90) / 100
-	local towers = if math.round(S.PylonCount) <= 1 then { (s0 + s1) / 2 } else { s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2 }
+	local count = math.clamp(math.round(S.PylonCount), 1, 8)
+	local towers = { (s0 + s1) / 2 }
+	if count >= 2 then
+		local a, c = s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2
+		if count >= 3 then
+			count = math.max(2, math.min(count, 1 + math.floor((c - a) / 40)))
+		end
+		towers = {}
+		for i = 0, count - 1 do
+			table.insert(towers, a + (c - a) * i / (count - 1))
+		end
+	end
 	local H = math.max(S.TowerHeight, CLEAR + 8)
 	local style = S.PylonStyle
-	-- (an A-Frame's or Inverted Y's stays lean in to its middle over the road: they pass over the road's edge no lower
-	-- than STAY_CLEAR, and over a sidewalk no lower than WALK_CLEAR out to its outer edge, where the deck's edges reach
-	-- out far enough; else, or where too short for its legs to clear traffic, it's an H-Frame. An Inverted Y too short
-	-- for a mast over its legs' meeting point, high over the road (12 studs at the least), is an A-Frame.)
+	-- (a Single Mast stands in the median: without one wide enough for it, it's an Inverted Y)
+	local mast = if style == "Single Mast" then medianMast(b) else nil
+	if style == "Single Mast" and not mast then
+		style = "Inverted Y"
+	end
+	-- (an A-Frame's, Diamond's or Inverted Y's stays lean in to its middle over the road: they pass over the road's edge
+	-- no lower than STAY_CLEAR, and over a sidewalk no lower than WALK_CLEAR out to its outer edge, where the deck's edges
+	-- reach out far enough; else, or where too short for its legs to clear traffic, it's an H-Frame. An Inverted Y too
+	-- short for a mast over its legs' meeting point, high over the road (12 studs at the least), is an A-Frame.)
 	local apex = H
 	if style == "Inverted Y" then
 		apex = math.max(0.55 * H, CLEAR + 12)
@@ -1294,7 +1514,7 @@ local function cableStayed(b: any, s0: number, s1: number)
 			style, apex = "A-Frame", H
 		end
 	end
-	if style ~= "H-Frame" then
+	if style == "A-Frame" or style == "Inverted Y" or style == "Diamond" then
 		local lowest = if style == "Inverted Y" then apex + 0.25 * (H - apex) else H - math.max(0.22 * H, 6) + 0.5
 		local room = lowest - EDGE_TOP
 		-- (how far out the deck's edge must reach for its stays to pass over a point `edge` out no lower than `clear`)
@@ -1331,9 +1551,9 @@ local function cableStayed(b: any, s0: number, s1: number)
 	for i, t in towers do
 		local back = if i == 1 then t - s0 - 3 else (t - towers[i - 1]) / 2 - 1
 		local ahead = if i == #towers then s1 - t - 3 else (towers[i + 1] - t) / 2 - 1
-		local lo, hi, xOf = pylon(b, t, H, style, apex)
-		stays(b, t, -1, back, lo, hi, xOf)
-		stays(b, t, 1, ahead, lo, hi, xOf)
+		local lo, hi, planes, low = pylon(b, t, H, style, apex, mast)
+		stays(b, t, -1, back, lo, hi, planes, low)
+		stays(b, t, 1, ahead, lo, hi, planes, low)
 	end
 end
 
@@ -1435,6 +1655,14 @@ local function customBridge(b: any, s0: number, s1: number, end0: boolean, end1:
 			.. "Selected As Custom Bridge' (Bridges tab).", 0)
 	end
 	local frame0 = if tpl:IsA("BasePart") then tpl.CFrame else tpl:GetPivot()
+	-- (built mirrored, see Mirror: mirrored first, across its middle, so it comes out as it was made)
+	if Mirror.active then
+		local name = tpl:GetFullName()
+		tpl = Mirror.across(tpl, frame0)
+		if not tpl then
+			error("'" .. name .. "' has Archivable turned off.", 0)
+		end
+	end
 	local function named(name: string): any
 		return if tpl:IsA("BasePart") then nil else tpl:FindFirstChild(name)
 	end
@@ -1752,6 +1980,8 @@ function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		local model = Instance.new("Model")
 		model.Name = "Bridge"
 		local b = newBridge(pd, model, list, others or {})
+		-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast)
+		b.layout = ctx and ctx.layout
 		local kind = S.BridgeType
 		local beside = kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
 			or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")

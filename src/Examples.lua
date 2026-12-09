@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local RingPaving = require(script.Parent.RingPaving)
 local Templates = require(script.Parent.Templates)
 local RoadData = require(script.Parent.RoadData)
@@ -450,6 +451,10 @@ end
 -- a roundabout. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and
 -- contextsFor. Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
+	-- (Drive On: Left: all of it the mirror image, see Mirror: laid out mirrored, the sides things are on swapped to
+	-- stay as mirrored, the turn lane a right turn)
+	local lhd = S.DriveOn == "Left"
+	local L, R = if lhd then "Right" else "Left", if lhd then "Left" else "Right"
 	local function look(changes: any): any
 		local s = {}
 		for k, v in DEFAULTS do
@@ -457,6 +462,10 @@ function PanelParts.exampleRoads(ui: any): string
 		end
 		for k, v in changes do
 			s[k] = v
+		end
+		if lhd then
+			s = Mirror.swapped(s)
+			s.DriveOn = "Left"
 		end
 		return s
 	end
@@ -491,7 +500,7 @@ function PanelParts.exampleRoads(ui: any): string
 		o = Vector3.new(maxX + 100 - lo, o.Y, o.Z)
 	end
 	local function at(x: number, z: number): any
-		return o + Vector3.new(x, 0, z)
+		return o + Vector3.new(if lhd then lo + hi - x else x, 0, z)
 	end
 	local ids: any = {}
 	record("Insert Example Roads", function()
@@ -516,7 +525,8 @@ function PanelParts.exampleRoads(ui: any): string
 			{ lanes = 1, taper = 50, laneLength = 60, start = ids.highway, finish = ids.frontage })
 		road("entrance", { at(420, 140), at(455, 138), at(505, 124), at(565, 75), at(615, 43), at(650, 39) }, highway,
 			{ lanes = 1, taper = 50, laneLength = 60, start = ids.frontage, finish = ids.highway })
-		-- a left turn lane on the west street's way north into the cross street (as Pick Approach and Apply)
+		-- a left turn lane on the west street's way north into the cross street (as Pick Approach and Apply; a right turn
+		-- where traffic keeps left)
 		recs = storedRoads()
 		Connect.resolve(recs)
 		local ctxOf = ui.contextsFor(recs)
@@ -524,7 +534,8 @@ function PanelParts.exampleRoads(ui: any): string
 		local _, key = PanelParts.approach(ids.west, recs, ctxOf, ctx, ctx.hp.project(at(60, 320)).s)
 		if key then
 			ui.build(west.points, { id = ids.west, model = west.model, settings = west.settings, panel = settingsSnapshot(),
-				turns = { [key] = { left = 1, right = 0, arrows = true, length = 60, style = "Added Lanes" } } })
+				turns = { [key] = { left = if lhd then 0 else 1, right = if lhd then 1 else 0, arrows = true, length = 60,
+					style = "Added Lanes" } } })
 		end
 
 		local signs = Instance.new("Folder")
@@ -534,19 +545,21 @@ function PanelParts.exampleRoads(ui: any): string
 		end
 		PanelParts.label(signs, "ROAD BUILDER EXAMPLES\nEvery road here is a real one, built with settings of its own: the "
 			.. "signs say what made each. Select any part of one and press Use Selected Road's Settings (Build tab) to build "
-			.. "roads like it. Ctrl+Z takes them all away.", at(125, 260), 55, true, 4)
+			.. "roads like it. Ctrl+Z takes them all away." .. (if lhd
+				then "\nTraffic keeps left here (Drive On: Left, Road tab): the same roads, mirrored."
+				else ""), at(125, 260), 55, true, 4)
 		sign("DIVIDED HIGHWAY: Width 74, Lanes Per Direction 2 (Road, Markings tabs); Median Barrier, Left and Right Edge "
 			.. "Barrier (Barriers tab); Left and Right Emergency Lane (Emergency tab)", -450, 0, 12)
-		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Markings tab); on the ramps' side a Left Emergency Lane and Left "
-			.. "Edge Barrier (Emergency, Barriers tabs); Right Sidewalk (Sidewalks tab). A ramp can join either side of a road",
-			-450, 160, 8)
+		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Markings tab); on the ramps' side a " .. L .. " Emergency Lane "
+			.. "and " .. L .. " Edge Barrier (Emergency, Barriers tabs); " .. R .. " Sidewalk (Sidewalks tab). A ramp can "
+			.. "join either side of a road", -450, 160, 8)
 		sign("EXIT RAMP: Build: Highway Ramp (Build tab), 1 lane, Taper 50, Lane 60 (Ramps tab). It starts at the highway's "
 			.. "edge and finishes at the frontage road's: a ramp joins a road at each end", -215, 85, 10)
 		sign("ENTRANCE RAMP: from the frontage road back onto the highway, its lane merging over the Taper Length", 530, 85, 10)
 		sign("T INTERSECTION: a street ending on another road joins it, with crosswalks where there are sidewalks "
 			.. "(Intersections tab: Auto Intersections)", 60, 205, 8)
-		sign("LEFT TURN LANE: Intersections tab: Pick Approach, click the road before the intersection, Left Turn Lanes 1, "
-			.. "Turn Lane Style: Added Lanes, then Apply", 60, 290, 10)
+		sign(string.upper(L) .. " TURN LANE: Intersections tab: Pick Approach, click the road before the intersection, "
+			.. L .. " Turn Lanes 1, Turn Lane Style: Added Lanes, then Apply", 60, 290, 10)
 		sign("INTERSECTION: streets crossing join by themselves, with stop lines and crosswalks (Intersections tab)", 60, 360,
 			24)
 		sign("ROUNDABOUT: Build: Roundabout (Build tab), placed where the two streets cross: they join it, and it's made big "
@@ -557,7 +570,10 @@ function PanelParts.exampleRoads(ui: any): string
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
-		.. "intersection with a left turn lane and a roundabout. Signs (Workspace > Example Road Signs) say what made each; "
+		.. "intersection with a " .. string.lower(L) .. " turn lane and a roundabout" .. (if lhd
+			then ", traffic keeping left"
+			else "")
+		.. ". Signs (Workspace > Example Road Signs) say what made each; "
 		.. "select any part of a road and press Use Selected Road's Settings to build like it. Ctrl+Z takes them all away."
 end
 

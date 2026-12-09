@@ -1698,9 +1698,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				if not paint then
 					return 0
 				elseif style == "Dotted" then
-					-- (a little longer than the lines' dashes, Dotted, so their ends never lie in one plane; and a hair over the
-					-- solid paint, whose run ending where they begin round a bend (a taper's) would cross the first; the lines
-					-- beside it dash beside these, see bikePlan)
+					-- (a hair over the solid paint, whose run ending where they begin round a bend (a taper's) would cross the
+					-- first: in dashes a little longer than the lines', so their ends never lie in one plane (the lines beside
+					-- it dash beside these, see bikePlan); or, Bike Conflict Paint Solid, all along, its lines dotted alone)
+					if S.BikeConflictPaint == "Solid" then
+						return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP + 0.0025, "BikeLane")
+					end
 					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, Tuning.SHOULDER_TOP + 0.0025, "BikeLane"))
 				end
 				return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP, "BikeLane")
