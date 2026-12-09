@@ -180,7 +180,7 @@ local function emitPlatform(parent: any, pd: any, roundAt: any, corners: any, pf
 					local function P(pc: any, t: number, l: number): any
 						return pc.near + pc.into * (t - pc.tA) + pc.sg.r * (side * l) + pc.sg.u * top
 					end
-					flare.widen(fl.pieces, fl.delta, 0, fl.len, 0, halfW + band(side), side, function(pc: any, x0: number, x1: number, l0: number, l1: number)
+					flare.widen(fl.pieces, fl.delta, fl.hold or 0, fl.len, 0, halfW + band(side), side, function(pc: any, x0: number, x1: number, l0: number, l1: number)
 						local mid = pc.sg.r * (side * (l0 + l1) / 2)
 						made += emitStrip(parent, slab, pc.near + pc.into * (x0 - pc.tA) + mid, pc.near + pc.into * (x1 - pc.tA) + mid,
 							l1 - l0, thick, top, "Platform", pc.sg.u)

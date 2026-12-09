@@ -20,6 +20,7 @@ local Network = require(script.Parent.Network)
 local RampChecks = require(script.Parent.RampChecks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
+local BridgeTab = require(script.Parent.BridgeTab)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 
 local plugin = PluginRef.plugin
@@ -156,7 +157,7 @@ local function buildPanel()
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
 	local tabs: any = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Intersections", "Emergency",
-			"Platform", "Ramps", "Roundabouts", "Unions / MeshParts", "Advanced" },
+			"Platform", "Bridges", "Ramps", "Roundabouts", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -309,6 +310,10 @@ local function buildPanel()
 			-- (its summary follows other tabs' settings too: the road's lanes give its ring's width)
 			if name == "Roundabouts" and tabs.ringSummary then
 				tabs.ringSummary()
+			end
+			-- (the settings of the Bridge Type set, which a template or a road's settings may have changed)
+			if name == "Bridges" and tabs.bridges then
+				tabs.bridges.show()
 			end
 		end
 		-- what's laid out next goes on this tab's page
@@ -990,9 +995,14 @@ local function buildPanel()
 			S[key] = DEFAULTS[key]
 		end
 		local b = control(row(text), "TextButton")
+		-- (a setting can have a field in two places: each shows what is set in the other)
+		local others = refreshField[key]
 		refreshField[key] = function()
 			local missing = live and not table.find(list(), S[key])
 			b.Text = "< " .. S[key] .. (if missing then " (not found)" else "") .. " >"
+			if others then
+				others()
+			end
 		end
 		refreshField[key]()
 		local function step(dir)
@@ -1215,8 +1225,8 @@ local function buildPanel()
 	-- each time they're read). ends (optional, a road) = the built roads' ends its first / last point was snapped onto
 	-- ({ start, finish } = { id, at }, see Connect.plan).
 	-- ring: a roundabout's (see Ring): points round it, built with the panel's settings as its ring needs them (or with
-	-- ring's, a table of them).
-	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?)
+	-- ring's, a table of them). bridge: a bridge all along (Build: Bridge, see Bridges).
+	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?, bridge: boolean?)
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
 		breathe()
@@ -1243,6 +1253,13 @@ local function buildPanel()
 		end
 		-- (with the custom template's name, for a template road: see TemplateRoad.named)
 		using = TemplateRoad.named(using)
+		if bridge then
+			if using.Style ~= "Generated" then
+				error("Bridges are built under Generated roads: set Road Style (Road tab) to Generated first.", 0)
+			end
+			using = table.clone(using)
+			using.BridgeWhole = true
+		end
 		local model = rebuild and rebuild.model
 		if rebuild and not (model and model.Parent) and recs[id] then
 			-- (undone since: the road back in its place under that id is the one replaced)
@@ -1261,6 +1278,13 @@ local function buildPanel()
 		local taken: { any } = {}
 		if ends and not rampParams and (ends.start or ends.finish) then
 			target, taken = Connect.plan(points, ends, target.settings, recs, id)
+		end
+		-- (the roads it takes in go with this build: no bridge stands on them, see Bridges)
+		if #taken > 0 then
+			target.retired = {}
+			for _, rec in taken do
+				table.insert(target.retired, rec.model)
+			end
 		end
 		-- (no wider where it carries on half of a two-way road than that half)
 		local wide = tonumber(target.settings.Width) or DEFAULTS.Width
@@ -1289,7 +1313,7 @@ local function buildPanel()
 		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
 		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made)
 		local unitedParts, unions = 0, 0
-		record(if rampParams then "Build Ramp" elseif ring then "Build Roundabout" else "Build Road", function()
+		record(if rampParams then "Build Ramp" elseif ring then "Build Roundabout" elseif bridge then "Build Bridge" else "Build Road", function()
 			local folder = workspace:FindFirstChild(ROADS_FOLDER)
 			if not folder then
 				folder = Instance.new("Folder")
@@ -1396,7 +1420,11 @@ local function buildPanel()
 		if meshed then
 			joined ..= GeneratedMeshes.describe(meshed)
 		end
-		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams then "ramp, " elseif ring then "roundabout, " else "",
+		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams
+				then "ramp, "
+				elseif ring then "roundabout, "
+				elseif bridge then "bridge, "
+				else "",
 			st.total, what, others, joined))
 	end
 
@@ -1540,7 +1568,7 @@ local function buildPanel()
 	local mouse = plugin:GetMouse()
 	-- "road" or "ramp" while clicking in the viewport places points ("roundabout": builds one where clicked)
 	local placing: string? = nil
-	-- what the panel's build and place buttons make: "Road", "Ramp" or "Roundabout"
+	-- what the panel's build and place buttons make: "Road", "Ramp", "Roundabout" or "Bridge"
 	local buildKind = "Road"
 	-- shows the panel's sections for the road style (and the ramp settings while building a ramp), once laid out
 	local updateStyle: any
@@ -1555,6 +1583,7 @@ local function buildPanel()
 			elseif mode and mode ~= "approach" then "Stop Placing Points"
 			elseif buildKind == "Ramp" then "Place Ramp Points (click the highway, then the ramp)"
 			elseif buildKind == "Roundabout" then "Place Roundabouts (click in viewport)"
+			elseif buildKind == "Bridge" then "Place Bridge Points (click in viewport)"
 			else "Place Road Points (click in viewport)"
 		if mode then
 			if not plugin:IsActivated() then
@@ -1848,6 +1877,11 @@ local function buildPanel()
 			.. "on a road: it sits at that road's level), or select a part and press Build Roundabout At Selection. Its size, "
 			.. "lanes and island are on the Roundabouts tab. Roads crossing it or ending on it join it as entries (Auto "
 			.. "Intersections), with yield lines. Ctrl+Z undoes."
+		local BRIDGE_HELP = "Place a bridge's points like a road's (or select waypoint parts): its whole length is a bridge "
+			.. "of the Bridge Type on the Bridges tab, with piers down to the ground below and an abutment at each end. To "
+			.. "span a gap between two roads, start on one road's end and finish on the other's: the bridge carries both on, "
+			.. "end to end. With Auto Bridges on (Bridges tab), roads you build get bridges wherever they run high over the "
+			.. "ground too. Ctrl+Z undoes."
 		local RAMP_HELP = table.concat({
 			"A ramp joins a highway built with this plugin (Road Style: Generated, Markings As: Parts).",
 			"1. Set Ramp Lanes below: 1 for a single-lane ramp, 2 or more for a multi-lane exit or entrance.",
@@ -2125,7 +2159,7 @@ local function buildPanel()
 					buildRing(center)
 					return
 				end
-				build(selectedPoints(), nil, kindParams())
+				build(selectedPoints(), nil, kindParams(), nil, nil, nil, nil, buildKind == "Bridge")
 			end)
 		end)
 
@@ -2173,7 +2207,7 @@ local function buildPanel()
 				-- these points have made their road: placing again starts afresh
 				build(pts, nil, params, function()
 					folder:SetAttribute("RoadPointsBuilt", true)
-				end, recs, ends)
+				end, recs, ends, nil, buildKind == "Bridge")
 			end)
 		end)
 
@@ -2276,6 +2310,9 @@ local function buildPanel()
 					end
 					S[k] = if type(v) == "table" then table.clone(v) else v
 				end
+				-- (a road built as a bridge: Build: Bridge builds more like it, see Bridges)
+				local wasBridge = S.BridgeWhole == true
+				S.BridgeWhole = false
 				Config.noUploads(S)
 				if rec.ramp then
 					S.RampLanes = tonumber(rec.ramp.lanes) or S.RampLanes
@@ -2294,7 +2331,8 @@ local function buildPanel()
 					tabs.ringSummary()
 				end
 				setStatus("The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now: the "
-					.. "next road you build (or Rebuild Last Road) uses them.")
+					.. "next road you build (or Rebuild Last Road) uses them."
+					.. (if wasBridge then " It's a bridge all along: set Build to < Bridge > to build more like it." else ""))
 			end)
 		end)
 
@@ -2311,24 +2349,31 @@ local function buildPanel()
 		end)
 
 		local function refreshKind()
-			local ramp, ring = buildKind == "Ramp", buildKind == "Roundabout"
-			kindButton.Text = if ramp then "< Highway Ramp >" elseif ring then "< Roundabout >" else "< Road >"
-			help.Text = if ramp then RAMP_HELP elseif ring then ROUNDABOUT_HELP else ROAD_HELP
+			local ramp, ring, bridge = buildKind == "Ramp", buildKind == "Roundabout", buildKind == "Bridge"
+			kindButton.Text = if ramp then "< Highway Ramp >"
+				elseif ring then "< Roundabout >"
+				elseif bridge then "< Bridge >"
+				else "< Road >"
+			help.Text = if ramp then RAMP_HELP elseif ring then ROUNDABOUT_HELP elseif bridge then BRIDGE_HELP else ROAD_HELP
 			selectionButton.Text = if ramp then "Build Ramp From Selection"
 				elseif ring then "Build Roundabout At Selection"
+				elseif bridge then "Build Bridge From Selection"
 				else "Build Road From Selection"
-			placedButton.Text = if ramp then "Build Ramp From Placed Points" else "Build Road From Placed Points"
+			placedButton.Text = if ramp then "Build Ramp From Placed Points"
+				elseif bridge then "Build Bridge From Placed Points"
+				else "Build Road From Placed Points"
 			placedButton.Visible = not ring
 			rampFields.Visible = ramp
 			setPlacing(nil)
 		end
-		local KINDS = { "Road", "Ramp", "Roundabout" }
+		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge" }
 		local function switchKind(step: number)
 			buildKind = KINDS[((table.find(KINDS, buildKind) or 1) - 1 + step) % #KINDS + 1]
 			refreshKind()
 			setStatus(if buildKind == "Ramp"
 				then "Building a highway ramp: follow the steps above."
 				elseif buildKind == "Roundabout" then "Building a roundabout: follow the steps above (its settings: Roundabouts tab)."
+				elseif buildKind == "Bridge" then "Building a bridge: place its points like a road's (its settings: Bridges tab)."
 				else "Building a road.")
 		end
 		kindButton.MouseButton1Click:Connect(function()
@@ -2363,6 +2408,7 @@ local function buildPanel()
 						local want = if kind == "Model"
 							then "Model"
 							elseif kind == "Barrier" then "part, MeshPart, union or Model"
+							elseif kind == "Bridge" then "bridge model (or part)"
 							else "MeshPart (or any part)"
 						error("Select a " .. want .. " first.", 0)
 					end
@@ -3044,6 +3090,16 @@ local function buildPanel()
 			.. "(or under its sidewalk) until the ramp is clear of its reach. Leave it off for roads on the ground."
 	)
 
+	tabs.open("Bridges")
+	tabs.bridges = BridgeTab.bridgeTab({
+		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
+		numberField = numberField, toggleField = toggleField, materialField = materialField, colorField = colorField,
+		templateButton = templateButton, refreshField = refreshField, run = run, setStatus = setStatus, build = build,
+		status = function(): string
+			return statusLabel.Text
+		end,
+	})
+
 	tabs.open("Ramps")
 	section("Highway Ramps")
 	numberField("Ramp Lanes", "RampLanes", 1, 6, true, updatePoints)
@@ -3316,6 +3372,7 @@ local function buildPanel()
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
 			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" }, { "Platform", "PlatformAs" },
+			{ "Bridges", "BridgesAs" },
 		}
 		for _, piece in PIECES do
 			local key = piece[2]
@@ -3414,7 +3471,7 @@ local function buildPanel()
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
 		-- Union Parts, too; see their sections)
-		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Emergency", "Platform", "Ramps",
+		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Emergency", "Platform", "Bridges", "Ramps",
 			"Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end

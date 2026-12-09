@@ -436,8 +436,9 @@ concern, contact:
 	    goes through every tab and what each part of it does. Each goes on by itself once you've tried a step, or press
 	    Next / Skip Step. Quit Tutorial ends it at any step, and "Start Tutorial" (Build tab) offers the choice again.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
-	    Emergency, Platform, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one at a
-	    time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab and Road
+	    Emergency, Platform, Bridges, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one
+	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
+	    Build row: Road, Highway Ramp, Roundabout or Bridge) and Road
 	    Style on the Road tab (with Model Template, the tabs only generated roads use are hidden); detail presets and
 	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
 	    Bends, Closed Loop), are at the top of Advanced.
@@ -633,6 +634,37 @@ concern, contact:
 	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
 	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
 
+	Bridges (Generated; Bridges tab, see Bridges): set "Build" to Bridge and place a road's points (or select them): the
+	whole road is a bridge of the Bridge Type; started and finished on two roads' ends, it carries both on end to end
+	(its bridge settings keep it a road of its own), spanning the gap between them. With "Auto Bridges" (off by default)
+	every road built gets a bridge wherever its bottom runs Auto Bridge Clearance or more over the ground (or a road)
+	below, on out to where it comes back down to it. Bridges stop short of intersections (on a pier; a pier stands under
+	one the road carries on through), and what stands beside the deck stops short of where a ramp leaves or joins it.
+	Every bridge has a deck under the road and its platform (Deck Style: Box Girder, I-Beams or Slab, Deck Depth deep),
+	piers every Pier Spacing (Hammerhead, Twin or Round Columns, Wall, or None, Pier Width thick, each on a footing) down
+	to the ground below by raycast (moved along the road off any road under them, left out where none is clear), and an
+	abutment at each end. Bridge Type: Beam (just that); Truss (Through, braced overhead where it clears traffic; Pony;
+	or Deck: under the deck; Warren, Warren With Verticals, Pratt or Howe; Truss Height, Panel Length, Member Width; a
+	span between each two piers); Arch (Through, its ribs over the deck and feet below it on wide piers; Tied, its feet
+	on the deck; Deck, under the deck on columns; Arch Rise, Arch Thickness, hangers every Hanger Spacing, over the
+	middle Main Span; or Viaduct: a stone arch between every two piers, the walls over it solid); Suspension (two towers
+	Tower Height over the road, a main cable each side anchored at the ends, dipping to Shortest Suspension Line over
+	the deck, suspension lines every Hanger Spacing); Cable-Stayed (one or two pylons: H-Frame, A-Frame or Inverted Y,
+	stays every Stay Spacing as a Fan, Semi-Fan or Harp, the deck's edges reaching out far enough for leaning stays to
+	clear traffic); Cantilever (a truss Cantilever Height deep over two main piers); or Custom: a bridge model of your
+	own ("Use Selected As Custom Bridge"): its pivot on the road's surface at its middle facing along the road, its
+	Span swept along the bridge like a custom barrier, its Pier, Tower and Abutment placed and stretched down to the
+	ground ("Insert Example Bridge Template" puts a labelled one in the Workspace). Bridge Templates fill in every
+	bridge setting at once: built-in ones (Highway Overpass, Railway Truss, Stone Viaduct, Golden Gate Style, ...) and
+	your own, saved from the panel ("Save Bridge As Template", kept with the plugin). "Make Selected Roads Bridges",
+	"Apply Bridge Settings To Selected Roads" and "Remove Bridges From Selected Roads" change roads built already.
+	Bridge parts are named by role (BridgeDeck, BridgePier, ...) and built from what Bridges As sets (Part, Union,
+	MeshPart or Generated Mesh), in their own looks (deck, piers, towers, steel, cables). Cables, suspension lines,
+	hangers and stays are built as Cables As sets (Suspension, Cable-Stayed and Arch settings): Rope Constraints (the
+	default: RopeConstraints in the Cable Color on one invisible part per bridge, BridgeRopes, no part each) or Parts (a
+	cylinder each, in the Cable look). A road's sidewalks and bike lanes carry on over its bridge: the deck spans them,
+	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
+
 	Advanced Settings (the Advanced tab): first the presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
 	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
@@ -697,6 +729,11 @@ concern, contact:
 	    installed locally upload, so a copy installed from the Creator Store (its Plugin object named cloud_<asset id>)
 	    hides Generated Mesh, and builds the kinds a road has set to it as parts.
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
+	  * A bridge's girders, edge girders and chords are swept like barriers (one part per straight run, mitred round
+	    bends); its truss members, cables and arch ribs run straight between their points, and a run of points in line
+	    is one part (a straight bridge's truss chord, say), as is a stone viaduct's wall over the flatter middle of each
+	    arch. With Cables As: Rope Constraints (the default) its cables, lines, hangers and stays are no parts at all:
+	    ropes on one invisible part per bridge.
 	  * A ramp's lane beside the highway is one strip per highway piece, and each tapering lane one flat wedge.
 	  * An intersection only splits the road that stops at it; it adds its corner wedges (plus a curb piece per
 	    segment with a sidewalk), stop lines and crosswalk stripes.
@@ -754,10 +791,12 @@ require(script.Corners)
 require(script.BuildJoined)
 require(script.TemplateJoined)
 require(script.Connections)
+require(script.Bridges)
 require(script.Network)
 require(script.RampChecks)
 require(script.PlacedPoints)
 require(script.Examples)
+require(script.BridgeTab)
 require(script.Tutorial)
 
 require(script.Panel).buildPanel()

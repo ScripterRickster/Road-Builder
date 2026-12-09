@@ -335,9 +335,17 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						len = math.max(far, len)
 					end
 				end
-				fl.pieces = flarePieces(fl, len + 4, delta)
-				local _, settled = settleFlare(fl.pieces, delta, 0, len)
-				fl.len = settled
+				-- (steeper than 10 degrees across, squeezed into a short end or a short Merge Taper: its full width held over
+				-- its last few studs, so what runs along it meets the other road's square along the joint, its ends' corners
+				-- not hanging past it)
+				local hold = 0
+				if len > 1e-6 and delta / len > math.tan(math.rad(10)) then
+					hold = math.min(6, len / 3)
+					len -= hold
+				end
+				fl.pieces = flarePieces(fl, hold + len + 4, delta)
+				local held, settled = settleFlare(fl.pieces, delta, hold, len)
+				fl.hold, fl.len = held, settled
 				if settled >= 1 then
 					flares[e] = fl
 				end
@@ -422,7 +430,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			if fl.bay then
 				w, hold, len = fl.bay.w[side], fl.bay.hold[side], fl.bay.lens[side]
 			else
-				w, len = fl.delta, fl.len
+				w, hold, len = fl.delta, fl.hold or 0, fl.len
 			end
 			if w > 0.05 then
 				if fl.bay then
@@ -585,7 +593,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					return if v then cumLen[v] + (if closed and s - cumLen[v] > total / 2 then total else 0) else s
 				end
 				local step = if first then 1 else -1
-				local hold = if fl.bay then fl.bay.hold[side] else 0
+				local hold = if fl.bay then fl.bay.hold[side] else fl.hold or 0
 				local len = if fl.bay then fl.bay.lens[side] else fl.len
 				-- (measured from the road's end on its centerline for a bay, its end being cut at a slant)
 				local from = if fl.bay then fl.bay.endS else pos(if first then 1 else #poly)
@@ -923,9 +931,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						pave(from - reach, from + 1, 0)
 					end
 				elseif e == "start" then
-					pave(-1e9, fl.len + 1, 0)
+					pave(-1e9, (fl.hold or 0) + fl.len + 1, 0)
 				else
-					pave(total - fl.len - 1, 1e9, 0)
+					pave(total - (fl.hold or 0) - fl.len - 1, 1e9, 0)
 				end
 			end
 		end
