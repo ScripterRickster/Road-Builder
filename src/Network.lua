@@ -1,9 +1,11 @@
 --[[
 	Network: Building roads among the stored ones (buildNetwork): rebuilding the roads a build meets, ramps ending on
-	roundabouts or steeply on roads.
+	roundabouts or steeply on roads; a network whose traffic keeps left built as the mirror image of one keeping right
+	(see Mirror).
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local Path = require(script.Parent.Path)
 local Lanes = require(script.Parent.Lanes)
 local TemplateRoads = require(script.Parent.TemplateRoads)
@@ -229,11 +231,11 @@ end
 -- it connects to: a road's ramps follow it, the roads a ramp joins get their openings, the roads a road meets (or met
 -- before) rebuild their intersections, and the roads it carries on from or into end to end (see resolveLinks) meet it
 -- there, those carrying on from it moving with it. recs = every stored road by id. Returns { { rec, model, stats } }
--- for each new model (target first), not yet parented.
-local function buildNetwork(target: any, recs: any)
+-- for each new model (target first), not yet parented. (As traffic keeps right: see buildNetwork.)
+local function buildCore(target: any, recs: any)
 	-- (each template analyzed once for all of it)
 	if not TemplateRoad.kept then
-		return TemplateRoad.batch(buildNetwork, target, recs)
+		return TemplateRoad.batch(buildCore, target, recs)
 	end
 	local before = recs[target.id]
 	-- how each road is laid out before (see Connect.key; worked out on copies, leaving the records as they are), to tell
@@ -751,6 +753,166 @@ local function buildNetwork(target: any, recs: any)
 		end
 	end
 	return all, overlaps
+end
+
+-- (Drive On: Left, see Mirror: the mirror images of a record's points, the halves of two-way roads it carries on (1:
+-- its right, -1: its left), its turn lanes (where each lay and the way its traffic heads; left and right turns
+-- swapped), the way it leaves or arrives at its ends and the heights run on past them (see resolveLinks), and the
+-- one-way roads carrying its halves on; each a copy, mirrored back the same way)
+local function mirrorPoints(points: { any }): { any }
+	local out = table.create(#points)
+	for i, p in points do
+		out[i] = Mirror.point(p)
+	end
+	return out
+end
+local function mirrorLinks(links: any): any
+	if type(links) ~= "table" then
+		return links
+	end
+	local out = {}
+	for e, link in links do
+		if type(link) == "table" and (link.half == 1 or link.half == -1) then
+			link = table.clone(link)
+			link.half = -link.half
+		end
+		out[e] = link
+	end
+	return out
+end
+local function mirrorTurns(turns: any): any
+	if type(turns) ~= "table" then
+		return turns
+	end
+	local out = {}
+	for key, t in turns do
+		if type(t) == "table" then
+			local c = table.clone(t)
+			if type(t.at) == "table" and type(t.at[1]) == "number" then
+				c.at = { -t.at[1], t.at[2], t.at[3] }
+			end
+			if type(t.way) == "table" and type(t.way[1]) == "number" then
+				c.way = { -t.way[1], t.way[2] }
+			end
+			c.left, c.right = t.right, t.left
+			t = c
+		end
+		out[key] = t
+	end
+	return out
+end
+local function mirrorLead(lead: any): any
+	if type(lead) ~= "table" then
+		return lead
+	end
+	local out = table.clone(lead)
+	for _, e in { "start", "finish" } do
+		if typeof(lead[e]) == "Vector3" then
+			out[e] = Mirror.point(lead[e])
+		end
+	end
+	if type(lead.beyond) == "table" then
+		out.beyond = {}
+		for e, v in lead.beyond do
+			out.beyond[e] = if typeof(v) == "Vector3" then Mirror.point(v) else v
+		end
+	end
+	return out
+end
+local function mirrorHalves(halves: any): any
+	if type(halves) ~= "table" then
+		return halves
+	end
+	local out = {}
+	for e, ids in halves do
+		out[e] = { [1] = ids[-1], [-1] = ids[1] }
+	end
+	return out
+end
+
+-- Whether a ring's points run clockwise seen from above (its traffic goes round counterclockwise: see Ring.points).
+local function clockwise(points: { any }): boolean
+	local sum = 0
+	for i, p in points do
+		local q = points[i % #points + 1]
+		sum += p.X * q.Z - q.X * p.Z
+	end
+	return sum > 0
+end
+
+-- Builds as buildCore does, with traffic keeping to the target's side (its Drive On). Keeping left, the network is
+-- built as the mirror image of one keeping right (see Mirror): every record mirrored (its settings' sides swapped,
+-- but a roundabout's, whose right is its outer edge either way) and built, then the models built mirrored back and the
+-- records too (as the build left them: moved, joined, their turn lanes settled), their data written again. Either
+-- way, a roundabout runs round the way its traffic goes (turned round where it was built for the other side), and every
+-- road rebuilt keeps to the target's side from now on, a network keeping to one. Returns as buildCore does, and how
+-- many roads rebuilt were built for the other side.
+local function buildNetwork(target: any, recs: any): (any, number, number)
+	local side = if Mirror.left(target.settings) then "Left" else "Right"
+	local left = side == "Left"
+	local list, seen, settings = {}, {}, {}
+	for _, rec in { target, recs[target.id] } do
+		if rec and not seen[rec] then
+			seen[rec] = true
+			table.insert(list, rec)
+		end
+	end
+	for _, rec in recs do
+		if not seen[rec] then
+			seen[rec] = true
+			table.insert(list, rec)
+		end
+	end
+	for _, rec in list do
+		settings[rec] = rec.settings
+		if left then
+			rec.points = mirrorPoints(rec.points)
+			rec.links = mirrorLinks(rec.links)
+			rec.turns = mirrorTurns(rec.turns)
+			if not rec.roundabout then
+				rec.settings = Mirror.swapped(rec.settings)
+			end
+		end
+		if rec.roundabout and #rec.points >= 3 and clockwise(rec.points) then
+			rec.points = table.clone(rec.points)
+			for i = 1, #rec.points // 2 do
+				local j = #rec.points + 1 - i
+				rec.points[i], rec.points[j] = rec.points[j], rec.points[i]
+			end
+		end
+	end
+	Mirror.active = left
+	local ok, all, overlaps = pcall(buildCore, target, recs)
+	Mirror.active = false
+	for _, rec in list do
+		rec.settings = settings[rec]
+		if left then
+			rec.points = mirrorPoints(rec.points)
+			rec.links = mirrorLinks(rec.links)
+			rec.turns = mirrorTurns(rec.turns)
+			rec.lead = mirrorLead(rec.lead)
+			rec.halves = mirrorHalves(rec.halves)
+		end
+	end
+	if not ok then
+		error(all, 0)
+	end
+	local converted = 0
+	for _, b in all do
+		if left then
+			Mirror.tree(b.model)
+		end
+		local was = if Mirror.left(b.rec.settings) then "Left" else "Right"
+		if was ~= side then
+			b.rec.settings = table.clone(b.rec.settings)
+			b.rec.settings.DriveOn = side
+			converted += 1
+		end
+		if left or was ~= side then
+			writeRoad(b.model, b.rec)
+		end
+	end
+	return all, overlaps, converted
 end
 
 return {

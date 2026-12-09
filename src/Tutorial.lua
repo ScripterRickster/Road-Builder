@@ -729,6 +729,17 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Drive On",
+			tab = "Road",
+			text = "Drive On (outlined): the side traffic keeps to. Right, as in the US; Left, as in the UK, Japan or "
+				.. "Australia: roads are built as the mirror image (which way the lanes run, which turns cross traffic, the "
+				.. "side ramps leave on, roundabouts going round clockwise), while sidewalks, barriers and the like stay on "
+				.. "the side you put them. Roads that meet keep to one side.",
+			targets = function()
+				return { T.row("Road", "Drive On") }
+			end,
+		},
+		{
 			title = "More Lanes",
 			tab = "Markings",
 			generated = true,

@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
 local PieceTemplates = require(script.Parent.PieceTemplates)
@@ -68,15 +69,17 @@ function Ring.sides(set: any): number
 end
 
 -- A roundabout's waypoints round center (on the ground under it): its ring road's centerline, set's Ring Sides round
--- counterclockwise seen from above (the way its traffic goes), its pavement's outer edge its radius out (Ring.radius).
+-- counterclockwise seen from above (the way its traffic goes; where it keeps left, clockwise: the mirror image across
+-- its center, built as such, see Mirror), its pavement's outer edge its radius out (Ring.radius).
 function Ring.points(center: any, set: any): { any }
 	local width = Ring.width(set)
 	local rc = math.max(Ring.radius(set) - width / 2, width / 2 + 3)
 	local n = Ring.sides(set)
+	local turn = if Mirror.left(set) and not Mirror.active then -1 else 1
 	local pts = table.create(n)
 	for k = 0, n - 1 do
 		local a = 2 * math.pi * k / n
-		pts[k + 1] = center + Vector3.new(rc * math.cos(a), 0, -rc * math.sin(a))
+		pts[k + 1] = center + Vector3.new(turn * rc * math.cos(a), 0, -rc * math.sin(a))
 	end
 	return pts
 end

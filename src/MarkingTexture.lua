@@ -5,6 +5,7 @@
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
 local PieceTemplates = require(script.Parent.PieceTemplates)
@@ -57,6 +58,10 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 			local b = layout.spans[side].bike
 			table.insert(parts, if b then string.format("%.4f %.4f", b[1], b[2]) else "-")
 		end
+		-- (a bicycle has a front: for a road built mirrored, drawn flipped)
+		if Mirror.active then
+			table.insert(parts, "flipped")
+		end
 		return table.concat(parts, "|")
 	end
 	local key = table.concat({
@@ -96,8 +101,13 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 		table.sort(list)
 		return table.concat(list, ";")
 	end
-	if seen(false) ~= seen(true) then
+	local asymmetric = seen(false) ~= seen(true)
+	if asymmetric then
 		key ..= "|as seen"
+	end
+	-- (for a road built mirrored, drawn flipped: see bakeMarkingImage)
+	if asymmetric and Mirror.active then
+		key ..= "|flipped"
 	end
 	return key
 end
@@ -111,7 +121,8 @@ end
 -- shows it on a road piece laid face up (see emitStrip: the image's left at the piece's right, its top at its start),
 -- the dashes centred in it (so either way along suits). symbols: instead the bike symbols' image (Bike Lanes In
 -- Texture): one tile = full road width x Symbol Every studs, a bicycle in each bike lane in the middle of it, upright to
--- its traffic (see buildGenerated's bikeSymbols: white strokes and wheel rings, the paint showing through the rest).
+-- its traffic (see buildGenerated's bikeSymbols: white strokes and wheel rings, the paint showing through the rest). For
+-- a road built mirrored (see Mirror), flipped across: its pieces, mirrored back, show it flipped again.
 local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): any
 	local W: number = S.Width
 	local period: number = S.DashLength + S.GapLength
@@ -126,6 +137,11 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 		error("Not enough memory to create the marking image.", 0)
 	end
 	img:DrawRectangle(Vector2.zero, size, Color3.new(), 1, Enum.ImageCombineType.Overwrite)
+	local flip = Mirror.active
+	local function rect(x: number, y: number, w: number, h: number, color: Color3)
+		img:DrawRectangle(Vector2.new(if flip then size.X - x - w else x, y), Vector2.new(w, h), color, 0,
+			Enum.ImageCombineType.Overwrite)
+	end
 	for _, c in content do
 		local x0 = math.clamp(math.round((W / 2 - c.hi) / W * size.X), 0, size.X - 1)
 		local x1 = math.clamp(math.round((W / 2 - c.lo) / W * size.X), x0 + 1, size.X)
@@ -134,7 +150,7 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 			y0 = math.round(S.GapLength / 2 / period * size.Y)
 			y1 = math.max(y0 + 1, math.round((S.GapLength / 2 + S.DashLength) / period * size.Y))
 		end
-		img:DrawRectangle(Vector2.new(x0, y0), Vector2.new(x1 - x0, y1 - y0), c.color, 0, Enum.ImageCombineType.Overwrite)
+		rect(x0, y0, x1 - x0, y1 - y0, c.color)
 	end
 	if symbols then
 		local layout: any = laneLayout(bw, mbw)
@@ -188,8 +204,7 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 							if on and not from then
 								from = col
 							elseif not on and from then
-								img:DrawRectangle(Vector2.new(from, row), Vector2.new(col - from, 1), white, 0,
-									Enum.ImageCombineType.Overwrite)
+								rect(from, row, col - from, 1, white)
 								from = nil
 							end
 						end
@@ -201,36 +216,68 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 	return img
 end
 
+-- fn() with the settings as a build sees them: traffic keeping left, as its mirror image is built (the sides things are
+-- on swapped: see Mirror). Returns what fn does.
+local function asBuilt(fn: () -> any): any
+	if Mirror.active or not Mirror.left(S) then
+		return fn()
+	end
+	local saved = table.clone(S)
+	for k, v in Mirror.swapped(saved) do
+		S[k] = v
+	end
+	Mirror.active = true
+	local ok, result = pcall(fn)
+	Mirror.active = false
+	for k, v in saved do
+		S[k] = v
+	end
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
 -- Bakes and uploads the marking texture for the settings (and, with bike symbols painted in, theirs too), keeping each
--- by its settings' key. Returns their asset URIs.
+-- by its settings' key, as the build looks for it. Returns their asset URIs.
 local function uploadMarkingTexture(): (string, string?)
-	local bw, mbw = barrierWidths()
-	local function upload(symbols: boolean?): string
-		local img = bakeMarkingImage(bw, mbw, symbols)
-		local ok, result, idOrError = pcall(function()
-			return AssetService:CreateAssetAsync(img, Enum.AssetType.Image, {
-				Name = if symbols then "RoadBuilder Bike Symbols" else "RoadBuilder Markings",
-				Description = "Road marking texture generated by the Road Builder plugin.",
-			})
-		end)
-		img:Destroy()
-		if not ok or result ~= Enum.CreateAssetResult.Success then
-			local why = if ok then tostring(result) .. " " .. tostring(idOrError) else tostring(result)
-			error("Upload failed (" .. why .. "). You can paste your own texture ID instead.", 0)
+	-- (baked and keyed before anything uploads, which waits: the settings as the build sees them only meanwhile)
+	local jobs = asBuilt(function(): any
+		local bw, mbw = barrierWidths()
+		local list = { { key = markingTextureKey(bw, mbw), img = bakeMarkingImage(bw, mbw) } }
+		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
+			table.insert(list, { key = markingTextureKey(bw, mbw, true), img = bakeMarkingImage(bw, mbw, true), symbols = true })
 		end
-		local uri = "rbxassetid://" .. tostring(idOrError)
-		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-		cache = if type(cache) == "table" then cache else {}
-		cache[markingTextureKey(bw, mbw, symbols)] = uri
-		plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
-		return uri
+		return list
+	end)
+	local uris = {}
+	local done, why = pcall(function()
+		for _, job in jobs do
+			local ok, result, idOrError = pcall(function()
+				return AssetService:CreateAssetAsync(job.img, Enum.AssetType.Image, {
+					Name = if job.symbols then "RoadBuilder Bike Symbols" else "RoadBuilder Markings",
+					Description = "Road marking texture generated by the Road Builder plugin.",
+				})
+			end)
+			if not ok or result ~= Enum.CreateAssetResult.Success then
+				local reason = if ok then tostring(result) .. " " .. tostring(idOrError) else tostring(result)
+				error("Upload failed (" .. reason .. "). You can paste your own texture ID instead.", 0)
+			end
+			local uri = "rbxassetid://" .. tostring(idOrError)
+			local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
+			cache = if type(cache) == "table" then cache else {}
+			cache[job.key] = uri
+			plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
+			table.insert(uris, uri)
+		end
+	end)
+	for _, job in jobs do
+		job.img:Destroy()
 	end
-	local uri = upload()
-	local symbolsUri: string? = nil
-	if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
-		symbolsUri = upload(true)
+	if not done then
+		error(why, 0)
 	end
-	return uri, symbolsUri
+	return uris[1], uris[2]
 end
 
 return {

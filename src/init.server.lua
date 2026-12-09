@@ -416,7 +416,8 @@ concern, contact:
 	  * "Insert Example Roads" (Build tab) builds a set of real roads round the camera's focus (past any roads already
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane and a
-	    roundabout, signs (Workspace > Example Road Signs) saying what made each. Ctrl+Z takes them all away.
+	    roundabout, signs (Workspace > Example Road Signs) saying what made each (with Drive On: Left, all of it the
+	    mirror image, keeping left). Ctrl+Z takes them all away.
 	    "Use Selected Road's Settings" puts the settings any selected road (or ramp) was built with onto the panel, to
 	    build roads like it.
 	  * "Save Road Points" keeps the waypoints of the selected roads (or every road) as parts numbered in order, a folder
@@ -438,7 +439,8 @@ concern, contact:
 	    Emergency, Platform, Bridges, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one
 	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
 	    Build row: Road, Highway Ramp, Roundabout or Bridge) and Road
-	    Style on the Road tab (with Model Template, the tabs only generated roads use are hidden); detail presets and
+	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
+	    use are hidden); detail presets and
 	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
 	    Bends, Closed Loop), are at the top of Advanced.
 
@@ -505,7 +507,8 @@ concern, contact:
 	over where added turn lanes move it over at either side), and across a road it crosses (from its crosswalk on the
 	one side to the other's, straight on to that road's edge before curving over), in dashed lines and paint; wherever
 	it's dashed, each dash of its lines lies beside one of its paint, square across from it (round bends and roundabouts
-	too); stop lines reach across it; into a roundabout it
+	too), or (Paint Where Traffic Crosses: Solid) its paint runs on solid there, the lines at its sides dotted; stop
+	lines reach across it; into a roundabout it
 	ends before the crosswalk, unless the ring has a bike lane round its outer edge (the ring takes Right Bike Lane, like
 	the other right-side settings): then it runs on to the yield line, the ring's dashed across each road's mouth; at a
 	highway ramp it carries on past the ramp's lanes, which start outside it (dashed all along them, where traffic weaves
@@ -619,7 +622,8 @@ concern, contact:
 	a line saying what they'll build. Size and ring width are automatic by default (each ring lane as wide as the road's
 	lanes), and a roundabout placed where roads
 	meet (on an intersection, say) is made big enough for them all to come in with room for their corners. Its ring is
-	a one-way loop, traffic going round counterclockwise; roads crossing it or ending on it come in as entries (Auto
+	a one-way loop, traffic going round counterclockwise (clockwise with Drive On: Left); roads crossing it or ending on
+	it come in as entries (Auto
 	Intersections), each with curb returns, a yield line (dashed or shark teeth) and its crosswalk set back from the
 	ring, the part of a road inside the ring left out. Turn lanes work on the way in (added ones reach on past the
 	crosswalk). "Entry Arrows" (off by default) marks an arrow in each lane coming in, just behind the yield line: Entry
@@ -631,6 +635,16 @@ concern, contact:
 	lane can take every exit); a turn lane its own turn, the others not that way,
 	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
 	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
+
+	Drive On (Road tab): the side traffic keeps to. Right (the default, as in the US) or Left (right-hand drive, as in
+	the UK, Japan or Australia): a network keeping left is built as the mirror image of the same network keeping right
+	(see Mirror), so everything traffic decides swaps sides - which way a two-way road's lanes run, which turns cross
+	traffic (right turn lanes beside the middle; slip lanes, Pocket and Mixing Zone for left turns), the side ramps leave
+	and join on, roundabouts going round clockwise (the Right Turn entry arrow turning left onto the ring), a one-way
+	road's Left Edge Line on its right - while what you put on a side stays there (Left / Right Sidewalk, Edge Barrier,
+	Emergency Lane, Bike Lane; a ring's right is its outside either way round), and template roads and custom bridges
+	come out as you made them. Roads that meet keep to one side: building a road rebuilds the roads it meets for its
+	side (the status says how many changed). Texture markings take an image made for each side (Create Marking Texture).
 
 	Bridges (Generated; Bridges tab, see Bridges): set "Build" to Bridge and place a road's points (or select them): the
 	whole road is a bridge of the Bridge Type; started and finished on two roads' ends, it carries both on end to end
@@ -646,14 +660,19 @@ concern, contact:
 	span between each two piers); Arch (Through, its ribs over the deck and feet below it on wide piers; Tied, its feet
 	on the deck; Deck, under the deck on columns; Arch Rise, Arch Thickness, hangers every Hanger Spacing, over the
 	middle Main Span; or Viaduct: a stone arch between every two piers, the walls over it solid); Suspension (two towers
-	Tower Height over the road, a main cable each side anchored at the ends, dipping to Shortest Suspension Line over
-	the deck, suspension lines every Hanger Spacing); Cable-Stayed (one or two pylons: H-Frame, A-Frame or Inverted Y,
-	stays every Stay Spacing as a Fan, Semi-Fan or Harp, the deck's edges reaching out far enough for leaning stays to
-	clear traffic); Cantilever (a truss Cantilever Height deep over two main piers); or Custom: a bridge model of your
+	Tower Height over the road, or one with the cables self-anchored to the deck's ends (Suspension Layout); Tower
+	Style Portal, Art Deco (legs narrowing in steps, struts between them) or X-Braced; a main cable each side anchored
+	at the ends, dipping to Shortest Suspension Line over the deck, suspension lines every Hanger Spacing, upright or
+	Inclined in a zigzag); Cable-Stayed (1 to 8 pylons: H-Frame, A-Frame, Inverted Y, Diamond (its legs meeting again
+	under the deck), Single Mast (in the median, its stays in one plane down the middle; an Inverted Y without a median)
+	or Twin Masts (no beam over the road); stays every Stay Spacing as a Fan, Semi-Fan or Harp (parallel), the deck's
+	edges reaching out far enough for leaning stays to clear traffic); Cantilever (a truss Cantilever Height deep over
+	two main piers); or Custom: a bridge model of your
 	own ("Use Selected As Custom Bridge"): its pivot on the road's surface at its middle facing along the road, its
 	Span swept along the bridge like a custom barrier, its Pier, Tower and Abutment placed and stretched down to the
 	ground ("Insert Example Bridge Template" puts a labelled one in the Workspace). Bridge Templates fill in every
-	bridge setting at once: built-in ones (Highway Overpass, Railway Truss, Stone Viaduct, Golden Gate Style, ...) and
+	bridge setting at once: built-in ones (Highway Overpass, Railway Truss, Stone Viaduct, Golden Gate Style, Gordie Howe
+	Style, Akashi Style, Oresund Style, Millau Style, ...) and
 	your own, saved from the panel ("Save Bridge As Template", kept with the plugin). "Make Selected Roads Bridges",
 	"Apply Bridge Settings To Selected Roads" and "Remove Bridges From Selected Roads" change roads built already.
 	Bridge parts are named by role (BridgeDeck, BridgePier, ...) and built from what Bridges As sets (Part, Union,
@@ -750,6 +769,7 @@ concern, contact:
 require(script.PluginRef).plugin = plugin
 
 require(script.Config)
+require(script.Mirror)
 require(script.CustomMaterials)
 require(script.CurveFit)
 require(script.OffsetPath)

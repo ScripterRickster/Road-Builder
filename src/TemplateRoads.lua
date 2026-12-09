@@ -9,6 +9,7 @@ local Emit = require(script.Parent.Emit)
 local Templates = require(script.Parent.Templates)
 local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 
 local frameFor = CurveFit.frameFor
 local levelOf = CurveFit.levelOf
@@ -200,18 +201,32 @@ function TemplateRoad.profile(tpl: any): any
 end
 
 -- The template in force (S.Template, S.TemplateAxis), analyzed (see analyzeTemplate), its profile as tpl.profile; in a
--- batch, each template analyzed once.
+-- batch, each template analyzed once. (Built mirrored, see Mirror: a copy mirrored across its length first, so it comes
+-- out as it was made.)
 function TemplateRoad.analyze(): any
 	local model: any, axis: any = currentTemplate()
 	local kept = TemplateRoad.kept
-	local hit = kept and kept[model]
+	local slot = if Mirror.active then "mirrored" else "plain"
+	local hit = kept and kept[model] and kept[model][slot]
 	if hit and hit.axis == axis then
 		return hit.tpl
 	end
-	local tpl = analyzeTemplate(model, axis)
+	local source = model
+	if Mirror.active then
+		local tf = model:GetPivot()
+		if axis == "X" then
+			tf *= CFrame.Angles(0, -math.pi / 2, 0)
+		end
+		source = Mirror.across(model, tf)
+		if not source then
+			error("Template '" .. model.Name .. "' has Archivable turned off.", 0)
+		end
+	end
+	local tpl = analyzeTemplate(source, axis)
 	tpl.profile = TemplateRoad.profile(tpl)
 	if kept then
-		kept[model] = { axis = axis, tpl = tpl }
+		kept[model] = kept[model] or {}
+		kept[model][slot] = { axis = axis, tpl = tpl }
 	end
 	return tpl
 end

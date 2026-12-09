@@ -54,6 +54,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `init.server.lua` | The plugin's main Script: the license, the documentation, then every module required in order, then the panel. |
 | `PluginRef` | The running Plugin object, for the modules that use it (only the main script gets the `plugin` global). |
 | `Config` | Services, constants, option lists, the plugin's version (`VERSION`) and toolbar icon, the default settings (`DEFAULTS`), the panel's settings (`S`), the tuning values (`Tuning`, see below). |
+| `Mirror` | Drive On: Left (right-hand drive): a network whose traffic keeps left built as the mirror image of one keeping right (mirroring points, frames, settings' sides and built models, `Mirror.tree`; templates of your own mirrored first, `Mirror.across`; the world raycast as the mirrored build sees it). |
 | `CustomMaterials` | Custom materials (MaterialVariants) for any Material setting: the `Materials` table. |
 | `CurveFit` | Spline sampling of the waypoints and fitting it with the fewest chords (`fitPath`). |
 | `OffsetPath` | Piece faces and heights, and `offsetPath` (lines to either side of a road's centerline). |
@@ -85,8 +86,8 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BuildJoined` | Builds a Generated road where it meets other roads (`buildJoined`). |
 | `TemplateJoined` | Template roads at intersections (`TemplateRoad.build`) and `buildRoadModel`. |
 | `Connections` | Roads joined end to end (the `Connect` table). |
-| `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension, cable-stayed, cantilever, or a custom bridge model; piers and abutments down to the ground; the road's sidewalks and bike lanes carried over it; cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
-| `Network` | Building roads among the stored ones (`buildNetwork`). |
+| `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension (two towers or one, self-anchored; Portal, Art Deco or X-Braced towers; upright or inclined hangers), cable-stayed (H-Frame, A-Frame, Inverted Y, Diamond, Single Mast or Twin Masts pylons, 1 to 8 of them), cantilever, or a custom bridge model; piers and abutments down to the ground; the road's sidewalks and bike lanes carried over it; cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
+| `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |

@@ -2154,8 +2154,13 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		if #mid < 2 then
 			return
 		end
-		local made, sections = emitDashed(if paint then model else nil, paint, mid, false, hi - lo, 3.4, 2.6,
-			table.create(#mid, 0), nil, top, "BikeLane")
+		-- (Bike Conflict Paint Solid: the paint all across, its lines dotted alone, where its dashes would lie)
+		local solid = paint ~= nil and S.BikeConflictPaint == "Solid"
+		local made, sections = emitDashed(if paint and not solid then model else nil, if solid then nil else paint, mid, false,
+			hi - lo, 3.4, 2.6, table.create(#mid, 0), nil, top, "BikeLane")
+		if solid then
+			made = emitPolyline(model, paint, mid, false, hi - lo, table.create(#mid, 0), top, "BikeLane")
+		end
 		stats.bike += made
 		-- (a dash from a to b on J's surface, bent where it would stand off it by more than the fold gap)
 		local function dashOn(a: any, b: any, depth: number): number

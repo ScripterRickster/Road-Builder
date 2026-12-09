@@ -28,7 +28,8 @@ local TEMPLATES_KEY = "RoadBuilder_BridgeTemplates_v1"
 local CHOICES = {
 	BridgeType = Config.BRIDGE_TYPES, DeckStyle = Config.DECK_STYLES, PierStyle = Config.PIER_STYLES,
 	TrussPosition = Config.TRUSS_POSITIONS, TrussPattern = Config.TRUSS_PATTERNS, ArchStyle = Config.ARCH_STYLES,
-	PylonStyle = Config.PYLON_STYLES, StayArrangement = Config.STAY_ARRANGEMENTS,
+	PylonStyle = Config.PYLON_STYLES, StayArrangement = Config.STAY_ARRANGEMENTS, TowerStyle = Config.TOWER_STYLES,
+	SuspensionLayout = Config.SUSPENSION_LAYOUTS, HangerStyle = Config.HANGER_STYLES,
 }
 
 local function savedTemplates(): { any }
@@ -333,40 +334,51 @@ local function bridgeTab(ui: any): any
 			.. "Pier look. Cables As: what the hangers are built as (see Bridge Looks)."
 	)
 	sections.suspension = ui.section("Suspension")
+	ui.choiceField("Suspension Layout", "SuspensionLayout", Config.SUSPENSION_LAYOUTS)
+	ui.choiceField("Tower Style", "TowerStyle", Config.TOWER_STYLES)
 	ui.numberField("Tower Height (over the road)", "TowerHeight", 25, 2000)
 	ui.numberField("Tower Width", "TowerWidth", 1, 50)
 	ui.numberField("Main Span (% of the bridge)", "MainSpan", 20, 100)
 	ui.numberField("Shortest Suspension Line", "SuspensionLine", 0.5, 500)
 	ui.numberField("Hanger Spacing", "HangerSpacing", 2, 500)
+	ui.choiceField("Hanger Style", "HangerStyle", Config.HANGER_STYLES)
 	ui.numberField("Cable Thickness", "CableThickness", 0.2, 20)
 	ui.numberField("Hanger Thickness", "HangerThickness", 0.1, 10)
 	ui.choiceField("Cables As", "CablesAs", Config.CABLES_AS)
 	ui.note(
 		"Two towers stand at the ends of the middle Main Span, Tower Height over the road, legs Tower Width thick, braced "
-			.. "across under the deck and over traffic. A main cable each side runs from an anchorage at each end of the "
-			.. "bridge up over both towers, dipping halfway between them to Shortest Suspension Line over the deck's edge "
-			.. "(the shortest suspension line's length); the deck hangs from it on suspension lines every Hanger Spacing. "
-			.. "Under 80 studs long, a suspension bridge is a Beam bridge. Cables As: what the cables and suspension "
-			.. "lines are built as (see Bridge Looks)."
+			.. "across under the deck and over traffic (Tower Style: Portal, beams across; Art Deco, legs narrowing in "
+			.. "steps with struts between them, as the Golden Gate's; X-Braced, X's between the legs, as the Akashi "
+			.. "Kaikyo Bridge's). A main cable each side runs from an anchorage at each end of the bridge up over both "
+			.. "towers, dipping halfway between them to Shortest Suspension Line over the deck's edge (the shortest "
+			.. "suspension line's length); the deck hangs from it on suspension lines every Hanger Spacing, upright or "
+			.. "Inclined: in a zigzag, each two meeting at the deck (as the Severn Bridge's). Suspension Layout: Single "
+			.. "Tower, one tower (Main Span of the bridge from the far end, or halfway) and its cables self-anchored, tied "
+			.. "to the deck's ends instead of the ground (as the Bay Bridge's east span). Under 80 studs long, a suspension "
+			.. "bridge is a Beam bridge. Cables As: what the cables and suspension lines are built as (see Bridge Looks)."
 	)
 	sections.stayed = ui.section("Cable-Stayed")
 	ui.numberField("Tower Height (over the road)", "TowerHeight", 25, 2000)
 	ui.numberField("Tower Width", "TowerWidth", 1, 50)
 	ui.choiceField("Pylon Style", "PylonStyle", Config.PYLON_STYLES)
-	ui.numberField("Pylon Count (1 or 2)", "PylonCount", 1, 2, true)
+	ui.numberField("Pylon Count (1 to 8)", "PylonCount", 1, 8, true)
 	ui.numberField("Main Span (% of the bridge)", "MainSpan", 20, 100)
 	ui.choiceField("Stay Arrangement", "StayArrangement", Config.STAY_ARRANGEMENTS)
 	ui.numberField("Stay Spacing", "StaySpacing", 2, 500)
 	ui.numberField("Cable Thickness", "CableThickness", 0.2, 20)
 	ui.choiceField("Cables As", "CablesAs", Config.CABLES_AS)
 	ui.note(
-		"One pylon in the middle (Pylon Count 1) or two at the ends of the middle Main Span, Tower Height over the road: "
-			.. "H-Frame (a leg each side), A-Frame (legs leaning in to meet over the road) or Inverted Y (an A up to just "
-			.. "over half its height, then one mast). Stays run from each pylon both ways to the deck's edges every Stay "
-			.. "Spacing (half Cable Thickness thick): Fan, all from near the top; Semi-Fan, spread over the top half; Harp, "
-			.. "parallel. An A-Frame's or Inverted Y's stays lean in over the road, so the deck's edges reach out far "
-			.. "enough for them to clear traffic (where they can't, or the legs would cross traffic, it's an H-Frame). "
-			.. "Under 50 studs long, a Beam bridge. Cables As: what the stays are built as (see Bridge Looks)."
+		"One pylon in the middle (Pylon Count 1), two at the ends of the middle Main Span, or more (up to 8, at least 40 "
+			.. "studs apart) spread evenly over it, Tower Height over the road: H-Frame (a leg each side, beams across), "
+			.. "Twin Masts (the same with no beam over the road), A-Frame (legs leaning in to meet over the road), Diamond "
+			.. "(an A-Frame whose legs lean back in under the deck to meet again), Inverted Y (an A up to just over half its "
+			.. "height, then one mast: as the Gordie Howe Bridge's) or Single Mast (one mast in the road's median, its stays "
+			.. "in one plane down the middle: the road needs a median as wide as the mast, else it's an Inverted Y). Stays "
+			.. "run from each pylon both ways to the deck every Stay Spacing (half Cable Thickness thick): Fan, all from "
+			.. "near the top; Semi-Fan, spread over the top half; Harp, parallel. An A-Frame's, Diamond's or Inverted Y's "
+			.. "stays lean in over the road, so the deck's edges reach out far enough for them to clear traffic (where they "
+			.. "can't, or the legs would cross traffic, it's an H-Frame). Under 50 studs long, a Beam bridge. Cables As: "
+			.. "what the stays are built as (see Bridge Looks)."
 	)
 	sections.custom = ui.section("Custom Bridge")
 	ui.numberField("Main Span (% of the bridge)", "MainSpan", 20, 100)

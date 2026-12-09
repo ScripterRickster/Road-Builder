@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.2.1"
+local VERSION = "1.3.0"
 -- (as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off)
 local VERSION_NAME = (function(): string
 	local major, minor, patch = string.match(VERSION, "^(%d+)%.(%d+)%.(%d+)$")
@@ -127,8 +127,14 @@ local PIER_STYLES = { "Hammerhead", "Twin Columns", "Round Columns", "Wall", "No
 local TRUSS_POSITIONS = { "Through", "Pony", "Deck" }
 local TRUSS_PATTERNS = { "Warren", "Warren With Verticals", "Pratt", "Howe" }
 local ARCH_STYLES = { "Through", "Tied", "Deck", "Viaduct" }
-local PYLON_STYLES = { "H-Frame", "A-Frame", "Inverted Y" }
+local PYLON_STYLES = { "H-Frame", "A-Frame", "Inverted Y", "Diamond", "Single Mast", "Twin Masts" }
 local STAY_ARRANGEMENTS = { "Fan", "Semi-Fan", "Harp" }
+-- a suspension bridge's towers (Portal: legs and cross beams; Art Deco: stepped legs and portal struts; X-Braced: braced
+-- in X's over traffic), how many it has (Single Tower: self-anchored, its cables tied to the deck's ends), and how its
+-- lines hang (Inclined: in a zigzag, pairs meeting at the deck)
+local TOWER_STYLES = { "Portal", "Art Deco", "X-Braced" }
+local SUSPENSION_LAYOUTS = { "Two Towers", "Single Tower" }
+local HANGER_STYLES = { "Vertical", "Inclined" }
 -- what a bridge's cables, suspension lines, hangers and stays are built as (see Bridges): ropes (RopeConstraints, no part
 -- each) or cylinder parts
 local CABLES_AS = { "Rope Constraints", "Parts" }
@@ -152,6 +158,9 @@ end
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
 local CROSSWALK_MODES = { "Where Sidewalks", "Always", "Never" }
 local CROSSWALK_STYLES = { "Zebra", "Lines" }
+-- the side traffic keeps to: Right (left-hand drive, as in the US) or Left (right-hand drive, as in the UK, Japan or
+-- Australia: see Mirror)
+local DRIVE_SIDES = { "Right", "Left" }
 -- how placed points show: a bar across the road as wide as it (its footprint before it's built), or a sphere
 local POINT_MARKERS = { "Road Width", "Sphere" }
 
@@ -174,6 +183,9 @@ local DEFAULTS = {
 	MiterLimit = 50,
 	RoadShadows = false,
 	TwoWay = true,
+	-- the side traffic keeps to (see DRIVE_SIDES): on the left, the road is built as the mirror image of the same road
+	-- driving on the right, its own left and right settings (sidewalks, barriers, ...) staying where they are
+	DriveOn = "Right",
 	LanesPerDirection = 1,
 	CenterLine = "Dashed",
 	CenterColor = { 245, 195, 30 },
@@ -263,7 +275,9 @@ local DEFAULTS = {
 	-- Bike Lane Material and Color) or plain road; a bike symbol every Bike Symbol Spacing studs; before an intersection
 	-- where traffic turns across it, its line dashed for Bike Dash Length studs (beside an added turn lane, the turn lane
 	-- outside it instead: a bike pocket, dashed where traffic weaves across); and (Bike Crossings) dashed lines and paint
-	-- across the mouths of roads joining it, and across a junction it crosses. Bike Lane Position: "Next To Traffic"
+	-- across the mouths of roads joining it, and across a junction it crosses. Bike Conflict Paint: where it's dashed so
+	-- (and along a ramp's lanes), "Dashed" paint in dashes beside its lines' or "Solid" paint all through, the lines at its
+	-- sides dotted. Bike Lane Position: "Next To Traffic"
 	-- (beside the edge line) or "Next To Sidewalk" (past an emergency lane on that side, at the road's edge, with a line
 	-- of its own between the two). Bike Lanes In Texture: with texture markings, its paint, lines and symbols painted into
 	-- the marking texture (the symbols a second one) instead of built from parts
@@ -277,6 +291,7 @@ local DEFAULTS = {
 	BikeSymbolSpacing = 150,
 	BikeDashLength = 40,
 	BikeCrossings = true,
+	BikeConflictPaint = "Dashed",
 	BikeLanePosition = "Next To Traffic",
 	BikeLanesInTexture = false,
 	PointMarker = "Road Width",
@@ -389,10 +404,12 @@ local DEFAULTS = {
 	-- tall over its main piers, Truss Height at its ends and middle; an arch (Arch Style) Arch Rise high (0: by its span)
 	-- of ribs Arch Thickness thick; Main Span: how much of the bridge lies between its towers (or main piers, or under its
 	-- arch), in percent; towers (or pylons) Tower Height over the road, legs Tower Width thick (a cable-stayed bridge's
-	-- Pylon Style, Pylon Count); a suspension bridge's main cables dipping to Shortest Suspension Line over the deck, its
-	-- lines (hangers, an arch's too) Hanger Spacing apart; a cable-stayed bridge's stays (Stay Arrangement) Stay Spacing
-	-- apart along the deck; cables Cable Thickness thick, lines and hangers Hanger Thickness, built as ropes or parts
-	-- (Cables As); and how each part looks (the deck's girders, the piers and abutments, towers, steel, cables)
+	-- Pylon Style, Pylon Count: 1 to 8); a suspension bridge's towers (Tower Style), two of them or one (Suspension Layout:
+	-- Single Tower, self-anchored), its main cables dipping to Shortest Suspension Line over the deck, its lines (hangers,
+	-- an arch's too) Hanger Spacing apart, upright or inclined (Hanger Style); a cable-stayed bridge's stays (Stay
+	-- Arrangement) Stay Spacing apart along the deck; cables Cable Thickness thick, lines and hangers Hanger Thickness, built
+	-- as ropes or parts (Cables As); and how each part looks (the deck's girders, the piers and abutments, towers, steel,
+	-- cables)
 	BridgeType = "Beam",
 	AutoBridges = false,
 	BridgeWhole = false,
@@ -416,6 +433,9 @@ local DEFAULTS = {
 	TowerWidth = 4,
 	PylonStyle = "H-Frame",
 	PylonCount = 2,
+	TowerStyle = "Portal",
+	SuspensionLayout = "Two Towers",
+	HangerStyle = "Vertical",
 	SuspensionLine = 3,
 	HangerSpacing = 10,
 	StayArrangement = "Semi-Fan",
@@ -483,7 +503,8 @@ end
 local BRIDGE_KEYS = {
 	"BridgeType", "DeckStyle", "DeckDepth", "PierStyle", "PierSpacing", "PierWidth", "TrussPosition", "TrussPattern",
 	"TrussHeight", "TrussPanel", "MemberWidth", "CantileverHeight", "ArchStyle", "ArchRise", "ArchWidth", "MainSpan",
-	"TowerHeight", "TowerWidth", "PylonStyle", "PylonCount", "SuspensionLine", "HangerSpacing", "StayArrangement",
+	"TowerHeight", "TowerWidth", "PylonStyle", "PylonCount", "TowerStyle", "SuspensionLayout", "SuspensionLine", "HangerSpacing",
+	"HangerStyle", "StayArrangement",
 	"StaySpacing", "CableThickness", "HangerThickness", "BridgeDeckMaterial", "BridgeDeckColor", "PierMaterial", "PierColor",
 	"TowerMaterial", "TowerColor", "SteelMaterial", "SteelColor", "CableMaterial", "CableColor",
 }
@@ -554,10 +575,35 @@ local BRIDGE_PRESETS: { { name: string, values: { [string]: any } } } = {
 	{
 		name = "Golden Gate Style",
 		values = {
-			BridgeType = "Suspension", TowerHeight = 90, TowerWidth = 5, MainSpan = 62, HangerSpacing = 8,
-			CableThickness = 1.6, HangerThickness = 0.35, TowerMaterial = "Metal", TowerColor = { 192, 54, 44 },
-			BridgeDeckMaterial = "Metal", BridgeDeckColor = { 192, 54, 44 }, SteelColor = { 192, 54, 44 },
-			CableColor = { 192, 54, 44 },
+			BridgeType = "Suspension", TowerStyle = "Art Deco", TowerHeight = 90, TowerWidth = 5, MainSpan = 62,
+			HangerSpacing = 8, CableThickness = 1.6, HangerThickness = 0.35, TowerMaterial = "Metal",
+			TowerColor = { 192, 54, 44 }, BridgeDeckMaterial = "Metal", BridgeDeckColor = { 192, 54, 44 },
+			SteelColor = { 192, 54, 44 }, CableColor = { 192, 54, 44 },
+		},
+	},
+	{
+		name = "Akashi Style",
+		values = {
+			BridgeType = "Suspension", TowerStyle = "X-Braced", TowerHeight = 110, TowerWidth = 4.5, MainSpan = 64,
+			HangerSpacing = 8, CableThickness = 1.8, HangerThickness = 0.35, TowerMaterial = "Metal",
+			TowerColor = { 215, 225, 230 }, BridgeDeckMaterial = "Metal", BridgeDeckColor = { 215, 225, 230 },
+			SteelColor = { 215, 225, 230 }, CableColor = { 225, 230, 235 },
+		},
+	},
+	{
+		name = "Bay Bridge Style",
+		values = {
+			BridgeType = "Suspension", SuspensionLayout = "Single Tower", TowerHeight = 80, TowerWidth = 5, MainSpan = 65,
+			SuspensionLine = 2, HangerSpacing = 10, CableThickness = 1.6, TowerColor = { 225, 225, 220 },
+			BridgeDeckColor = { 200, 200, 195 }, CableColor = { 200, 200, 205 },
+		},
+	},
+	{
+		name = "Severn Style",
+		values = {
+			BridgeType = "Suspension", HangerStyle = "Inclined", TowerHeight = 65, TowerWidth = 4, MainSpan = 60,
+			HangerSpacing = 12, TowerMaterial = "Metal", TowerColor = { 175, 180, 180 }, BridgeDeckMaterial = "Metal",
+			BridgeDeckColor = { 175, 180, 180 }, CableColor = { 190, 195, 195 },
 		},
 	},
 	{
@@ -586,6 +632,48 @@ local BRIDGE_PRESETS: { { name: string, values: { [string]: any } } } = {
 		values = {
 			BridgeType = "Cable-Stayed", PylonStyle = "A-Frame", PylonCount = 2, StayArrangement = "Semi-Fan",
 			TowerHeight = 70, CableThickness = 1, CableColor = { 240, 240, 240 },
+		},
+	},
+	{
+		name = "Gordie Howe Style",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Inverted Y", PylonCount = 2, StayArrangement = "Semi-Fan",
+			TowerHeight = 100, TowerWidth = 4, MainSpan = 70, StaySpacing = 7, CableThickness = 0.8,
+			TowerColor = { 228, 228, 222 }, CableColor = { 248, 248, 248 }, BridgeDeckColor = { 205, 205, 200 },
+			PierColor = { 210, 210, 205 },
+		},
+	},
+	{
+		name = "Ravenel Style",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Diamond", PylonCount = 2, StayArrangement = "Semi-Fan",
+			TowerHeight = 80, TowerWidth = 4.5, MainSpan = 60, StaySpacing = 9, CableThickness = 1,
+			TowerColor = { 215, 215, 210 }, CableColor = { 245, 245, 245 },
+		},
+	},
+	{
+		name = "Sunshine Skyway Style",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Single Mast", PylonCount = 2, StayArrangement = "Semi-Fan",
+			TowerHeight = 70, TowerWidth = 4, MainSpan = 60, StaySpacing = 8, CableThickness = 1.2,
+			TowerColor = { 230, 230, 225 }, CableColor = { 245, 200, 40 },
+		},
+	},
+	{
+		name = "Oresund Style",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Twin Masts", PylonCount = 2, StayArrangement = "Harp",
+			TowerHeight = 65, TowerWidth = 4, MainSpan = 55, StaySpacing = 10, CableThickness = 1,
+			TowerColor = { 205, 205, 200 }, CableColor = { 235, 235, 235 },
+		},
+	},
+	{
+		name = "Millau Style",
+		values = {
+			BridgeType = "Cable-Stayed", PylonStyle = "Single Mast", PylonCount = 7, StayArrangement = "Semi-Fan",
+			TowerHeight = 40, TowerWidth = 3, MainSpan = 90, StaySpacing = 8, CableThickness = 0.8, PierStyle = "Twin Columns",
+			TowerColor = { 235, 235, 232 }, CableColor = { 245, 245, 245 }, BridgeDeckMaterial = "Metal",
+			BridgeDeckColor = { 225, 225, 222 },
 		},
 	},
 	{
@@ -719,6 +807,10 @@ return {
 	ARCH_STYLES = ARCH_STYLES,
 	PYLON_STYLES = PYLON_STYLES,
 	STAY_ARRANGEMENTS = STAY_ARRANGEMENTS,
+	TOWER_STYLES = TOWER_STYLES,
+	SUSPENSION_LAYOUTS = SUSPENSION_LAYOUTS,
+	HANGER_STYLES = HANGER_STYLES,
+	DRIVE_SIDES = DRIVE_SIDES,
 	CABLES_AS = CABLES_AS,
 	BRIDGE_MATERIALS = BRIDGE_MATERIALS,
 	noUploads = noUploads,

@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Path = require(script.Parent.Path)
 local Lanes = require(script.Parent.Lanes)
@@ -556,12 +557,13 @@ local Connect: any = (function(): any
 
 	-- Settings for a road joined (links) to halves of two-way roads among recs (see resolveLinks): no wider than the
 	-- narrowest of those halves, and no sidewalk on its side toward such a road's middle (where the other half carries
-	-- on beside it): a copy, changed, where it differs.
+	-- on beside it): a copy, changed, where it differs. (Its traffic keeps to the side its settings' Drive On says.)
 	local function fitHalves(settings: any, links: any, recs: any): any
 		if settings.TwoWay ~= false then
 			-- (only a one-way road carries a half on: see resolveLinks)
 			return settings
 		end
+		local hand = Mirror.hand(settings)
 		local W = tonumber(settings.Width) or DEFAULTS.Width
 		local most, walks = W, {}
 		for mine, link in links or {} do
@@ -570,9 +572,10 @@ local Connect: any = (function(): any
 				local c, full = halves(other)
 				local _, span = halfSpan(c, full, link.half)
 				most = math.min(most, span)
-				-- (running the way that half's lanes do, that side is its left)
-				local along = ((link.half == 1) == (link.at == "finish")) == (mine == "start")
-				walks[if along then "LeftSidewalk" else "RightSidewalk"] = true
+				-- (running the way that half's lanes do, the road's middle is on its left: on its right where traffic
+				-- keeps left)
+				local along = ((link.half == hand) == (link.at == "finish")) == (mine == "start")
+				walks[if along == (hand == 1) then "LeftSidewalk" else "RightSidewalk"] = true
 			end
 		end
 		local changed = most < W - 0.05
@@ -615,12 +618,14 @@ local Connect: any = (function(): any
 		local links = (wanted.Style or DEFAULTS.Style) == "Generated"
 		local turned = false
 		do
-			-- (away from the end where that half's lanes leave the road, toward it where they enter)
+			-- (away from the end where that half's lanes leave the road, toward it where they enter; its traffic keeping to
+			-- the side wanted's Drive On says)
+			local hand = Mirror.hand(wanted)
 			local right, wrong = 0, 0
 			for e, leaving in { start = true, finish = false } do
 				local x = ends[e]
 				if x and x.half then
-					if ((x.half == 1) == (x.at == "finish")) == leaving then
+					if ((x.half == hand) == (x.at == "finish")) == leaving then
 						right += 1
 					else
 						wrong += 1
