@@ -48,7 +48,8 @@ plugin and publishes the new version (tagged `v<MAJOR.MINOR.PATCH>`). Pull reque
 Road Builder is released under the SR Studios Creative Asset License: see [LICENSE.md](LICENSE.md) (the same text
 opens [src/init.server.lua](src/init.server.lua), so it comes with every copy of the plugin). In short: the roads and
 road models you build with it are yours, to use, share or sell however you like; the plugin itself can be used in any
-game, free or paid, modified and shared, but not sold, and nobody may claim it as their own.
+game, free or paid, modified and shared, but not sold, and nobody besides the original plugin creator may claim it as
+their own.
 
 ## Layout
 
