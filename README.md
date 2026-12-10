@@ -27,8 +27,9 @@ at once.
 
 Found a bug, or have an idea? [Open an issue](https://github.com/ScripterRickster/Road-Builder/issues/new/choose) and
 pick a form. The bug report asks for what went wrong, evidence (screenshots or a video, and any error from the Output
-window), the steps to recreate it and your plugin version, so it can be found and fixed quickly; the feature request
-asks what you'd like and why.
+window: Errors must be on, the panel's Advanced tab under Output Window), the steps to recreate it and your plugin
+version, so it can be found and fixed quickly; the feature request asks what you'd like and why, with real-life
+references (photos, videos or map links of the real thing) if your idea is based on something real.
 
 ## Versions
 

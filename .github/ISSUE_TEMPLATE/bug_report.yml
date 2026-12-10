@@ -22,7 +22,7 @@ body:
     attributes:
       label: Evidence of the issue
       description: |
-        Screenshots or a short video showing it (drag them into this box). If there's an error, open View > Output in Studio and paste the whole message, including the lines under it.
+        Screenshots or a short video showing it (drag them into this box). If there's an error, open View > Output in Studio and paste the whole message, including the lines under it. (No error there? Check that Errors is on in the panel's Advanced tab, under Output Window, then do it again.)
       placeholder: Drag screenshots or a video here, and paste any error from the Output window.
     validations:
       required: true

@@ -447,11 +447,13 @@ concern, contact:
 	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
 	    Build row: Road, Highway Ramp, Roundabout or Bridge) and Road
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
-	    use are hidden); detail presets and
-	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
-	    Bends, Closed Loop), are at the top of Advanced. Every field picking one of three or more (choices, materials,
+	    use are hidden); detail presets and Reset All Settings, then Advanced Settings (how the points become a path:
+	    Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed Loop; then the fine tuning), are on
+	    Advanced. Every field picking one of three or more (choices, materials,
 	    templates, what to build) is a dropdown: click it for the list, click one to pick it. One picking one of two (as
-	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click).
+	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Grey notes
+	    under the settings describe them: each in a line ("More" under it shows the rest, "Less" folds it again), or
+	    every one in full with "Descriptions: Full" (Advanced tab; kept for this computer).
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -699,19 +701,25 @@ concern, contact:
 	cylinder each, in the Cable look). A road's sidewalks and bike lanes carry on over its bridge: the deck spans them,
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
-	Advanced Settings (the Advanced tab): first "Preview Windows" (on by default): off, the Material Preview and Bridge
+	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
+	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material Preview and Bridge
 	Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics struggle with
-	them; and "Check For Updates" (on by default, see Updates above) with "Check For Updates Now" (both kept for this
-	computer, apart from the settings: no road keeps them, and Reset All Settings leaves them); then the
+	them; "Check For Updates" (on by default, see Updates above) with "Check For Updates Now"; and "Output Window": what
+	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
+	happened; the status says what went wrong either way), "Warnings" (on: something built otherwise than set, as a
+	custom material that can't be found) and "General Logs" (off: a line for what each action did, and for each check
+	for updates) - (all kept for this computer, apart from the settings: no road keeps them, and Reset All Settings
+	leaves them); then the
 	presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
 	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
-	(pressed twice) puts every setting on every tab back to its default - then the path settings (how the points become a
-	path: Height Offset, Smooth
-	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then the fine tuning
-	behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing bends are
-	cut, barrier joints, intersection angles, placed-point bar size and more, with a reset. Like every setting (but
-	Preview Windows and Check For Updates) they are kept with each road, so a road always rebuilds with its own.
+	(pressed twice) puts every setting on every tab back to its default - then Advanced Settings: Path (how the points
+	become a path: Height Offset, Smooth
+	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then Fine Tuning, the
+	tuning behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing
+	bends are cut, barrier joints, intersection angles, placed-point bar size and more, with a reset ("Reset Advanced
+	Settings": the fine tuning). Like every setting (but those of this computer's) they are kept with each road,
+	so a road always rebuilds with its own.
 
 	Part-count optimizations:
 	  * Curves are sampled as a centripetal Catmull-Rom spline (heights as a shape-preserving cubic, so they never

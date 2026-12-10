@@ -343,7 +343,7 @@ local function buildPanel()
 		local l = newLabel(text, true)
 		l.Size = UDim2.new(1, 0, 0, 28)
 		l.TextYAlignment = Enum.TextYAlignment.Bottom
-		add(l)
+		return add(l)
 	end
 
 	-- Starts a group of rows that can be shown or hidden together, on the tab being laid out (see tabs.open).
@@ -363,11 +363,64 @@ local function buildPanel()
 		return f
 	end
 
-	local function note(text)
+	-- The notes under the fields (their descriptions), Short or Full (Descriptions, Advanced tab: this computer's own
+	-- choice, kept in the plugin's settings like Preview Windows; Short by default). A note with a short version shows
+	-- that while they're Short, More under it showing the whole of it (Less folding it again), and the whole while
+	-- they're Full; one without (short already, or a text that changes: the roundabout's summary), the whole either way.
+	-- tabs.notes: full (whether they're Full), list (every note with a short version: { label, more, text, short,
+	-- open }), paint(note) and set(full).
+	tabs.notes = { full = plugin:GetSetting("RoadBuilder_Descriptions") == "Full", list = {} }
+	function tabs.notes.paint(n: any)
+		local full = tabs.notes.full or n.open
+		n.label.Text = if full then n.text else n.short
+		n.more.Visible = not tabs.notes.full
+		n.more.Text = if n.open then "Less \u{25B2}" else "More \u{25BC}"
+	end
+	function tabs.notes.set(full: boolean)
+		tabs.notes.full = full
+		plugin:SetSetting("RoadBuilder_Descriptions", if full then "Full" else "Short")
+		for _, n in tabs.notes.list do
+			n.open = false
+			tabs.notes.paint(n)
+		end
+	end
+	-- Returns the note's label.
+	local function note(text, short)
 		local l = newLabel(text, false, C.DimmedText)
 		l.Size = UDim2.new(1, 0, 0, 0)
 		l.AutomaticSize = Enum.AutomaticSize.Y
-		return add(l)
+		if not short then
+			return add(l)
+		end
+		local f = Instance.new("Frame")
+		f.Name = "Note"
+		f.BackgroundTransparency = 1
+		f.Size = UDim2.new(1, 0, 0, 0)
+		f.AutomaticSize = Enum.AutomaticSize.Y
+		local lines = Instance.new("UIListLayout")
+		lines.SortOrder = Enum.SortOrder.LayoutOrder
+		lines.Parent = f
+		l.LayoutOrder = 1
+		l.Parent = f
+		local more = Instance.new("TextButton")
+		more.Name = "More"
+		more.LayoutOrder = 2
+		more.BackgroundTransparency = 1
+		more.Size = UDim2.fromOffset(0, 16)
+		more.AutomaticSize = Enum.AutomaticSize.X
+		more.Font = Enum.Font.SourceSansSemibold
+		more.TextSize = 13
+		theme(more, "TextColor3", C.LinkText)
+		more.Parent = f
+		local n = { label = l, more = more, text = text, short = short, open = false }
+		more.MouseButton1Click:Connect(function()
+			n.open = not n.open
+			tabs.notes.paint(n)
+		end)
+		table.insert(tabs.notes.list, n)
+		tabs.notes.paint(n)
+		add(f)
+		return l
 	end
 
 	local function row(text)
@@ -1179,8 +1232,20 @@ local function buildPanel()
 	statusLabel.Size = UDim2.new(1, 0, 0, 0)
 	statusLabel.AutomaticSize = Enum.AutomaticSize.Y
 
+	-- (the thread running an action: another waits its turn; one that died without finishing, as when Studio stops a
+	-- script that ran too long, frees it, so the panel never stays stuck; an error shows here and in the Output, with
+	-- where it happened: see run)
+	local busy: thread? = nil
+
+	-- The status, said (tabs.said counts them), and in the Output's General Logs (see Config.Output): as it's said,
+	-- outside an action; an action's, its last once it's done (see run).
+	tabs.said = 0
 	local function setStatus(msg)
 		statusLabel.Text = msg
+		tabs.said += 1
+		if not (busy and coroutine.status(busy) ~= "dead") then
+			Config.Output.log(msg)
+		end
 	end
 
 	-- (a ring turning to the left of the status while an action runs, so it's plain it's still going: making meshes,
@@ -1213,10 +1278,6 @@ local function buildPanel()
 	-- Actions
 	--------------------------------------------------------------------------------
 
-	-- (the thread running an action: another waits its turn; one that died without finishing, as when Studio stops a
-	-- script that ran too long, frees it, so the panel never stays stuck; an error shows here and in the Output, with
-	-- where it happened)
-	local busy: thread? = nil
 	-- the spinner shown (the status moved over for it) or hidden; it turns each frame while shown, and hides itself
 	-- should the action's thread have died without finishing
 	local turning: any = nil
@@ -1242,14 +1303,20 @@ local function buildPanel()
 		end
 		busy = coroutine.running()
 		working(true)
+		local said = tabs.said
 		local ok, err = xpcall(fn, function(e: any): any
 			return { e, debug.traceback(tostring(e), 2) }
 		end)
+		-- (said while still busy: an error goes to the Output as an error, not a log too)
+		if not ok then
+			setStatus("Error: " .. tostring(err[1]))
+		end
 		busy = nil
 		working(false)
 		if not ok then
-			setStatus("Error: " .. tostring(err[1]))
-			warn("[Road Builder] " .. tostring(err[2]))
+			Config.Output.error(tostring(err[2]))
+		elseif tabs.said ~= said then
+			Config.Output.log(statusLabel.Text)
 		end
 	end
 	-- (the Bridge Preview builds nothing while an action runs: see BridgePreview.busy)
@@ -1978,8 +2045,33 @@ local function buildPanel()
 			"4. Press Build Ramp From Placed Points. Ctrl+Z undoes.",
 		}, "\n")
 
-		-- the plugin's fine tuning, after how the points become a path; first, this computer's own preview windows
+		-- the plugin's own options for this computer first (how the notes read, the preview windows, updates), then the
+		-- presets, then Advanced Settings: how the points become a path, and the fine tuning
 		tabs.open("Advanced")
+		section("Descriptions")
+		do
+			-- (a choice of two, switched by a click either way; not a road setting: see tabs.notes)
+			local descriptions = control(row("Descriptions"), "TextButton")
+			local function show()
+				descriptions.Text = if tabs.notes.full then "< Full >" else "< Short >"
+			end
+			show()
+			for _, clicked in { descriptions.MouseButton1Click, descriptions.MouseButton2Click } do
+				clicked:Connect(function()
+					tabs.notes.set(not tabs.notes.full)
+					show()
+					setStatus(if tabs.notes.full
+						then "Descriptions: Full. Every note under the settings shows in full."
+						else "Descriptions: Short. Each note shows a line (More under it shows the rest).")
+				end)
+			end
+		end
+		note(
+			"Descriptions: Short (the default) shows a line about each setting, More under it the whole note (Less folds "
+				.. "it again); Full shows every note in full. Kept for this computer, like Preview Windows (no road keeps it, "
+				.. "and Reset All Settings leaves it).",
+			"Short: a line each (More shows the rest). Full: every note in full."
+		)
 		section("Preview Windows")
 		do
 			-- (not a road setting: see Config.Previews)
@@ -1998,7 +2090,8 @@ local function buildPanel()
 			"Preview Windows (on by default): the Material Preview (a material pointed at in a list) and the Bridge Preview "
 				.. "(Bridges tab), each a 3D view. Turn it off if your computer's graphics struggle with them: they close and "
 				.. "stay closed, and nothing is built for them. Kept for this computer, apart from the settings (no road keeps "
-				.. "it, and Reset All Settings leaves it)."
+				.. "it, and Reset All Settings leaves it).",
+			"The Material and Bridge Preview windows (3D views): turn them off if your graphics struggle."
 		)
 		section("Updates")
 		do
@@ -2025,7 +2118,28 @@ local function buildPanel()
 				.. "while that's newer than this copy (" .. Config.VERSION_NAME .. ") a notice at the bottom of the panel says "
 				.. "how to get it. Nothing but the request is sent. The first time, Studio may ask whether Road Builder may "
 				.. "reach api.github.com: allow it (Plugins tab > Manage Plugins changes it later). Check For Updates Now "
-				.. "looks at once. Kept for this computer, like Preview Windows."
+				.. "looks at once. Kept for this computer, like Preview Windows.",
+			"Tells you when a newer Road Builder is out (it asks GitHub: allow api.github.com)."
+		)
+		section("Output Window")
+		-- (each kind of line Road Builder writes in Studio's Output on or off: see Config.Output)
+		for _, kind in { { "Errors", "errors" }, { "Warnings", "warnings" }, { "General Logs", "logs" } } do
+			local toggle = control(row(kind[1]), "TextButton")
+			toggle.Text = if Config.Output.on[kind[2]] then "On" else "Off"
+			toggle.MouseButton1Click:Connect(function()
+				Config.Output.set(kind[2], not Config.Output.on[kind[2]])
+				toggle.Text = if Config.Output.on[kind[2]] then "On" else "Off"
+				setStatus(string.format("%s in the Output window: %s.", kind[1],
+					if Config.Output.on[kind[2]] then "on" else "off"))
+			end)
+		end
+		note(
+			"What Road Builder writes in Studio's Output window (View > Output). Errors (on by default): an action that "
+				.. "failed, with where it happened (the status says what went wrong either way). Warnings (on): something "
+				.. "built otherwise than set, as a custom material that can't be found (the default used instead). General "
+				.. "Logs (off): a line for what each action did (its last status) and for each check for updates. Kept for "
+				.. "this computer, like Preview Windows.",
+			"What Road Builder writes in the Output window: errors, warnings, and a log of what it did."
 		)
 		section("Presets")
 		-- Puts values (setting -> value) on the panel at once: each field showing it, kept, and what follows from them
@@ -2054,7 +2168,8 @@ local function buildPanel()
 				.. "are). Simple: plain sidewalks without ramps, two-line crosswalks, no bike symbols, corners in fewer pieces "
 				.. "and simplified curves, for the fewest parts. Standard: those settings back at their defaults. Detailed: "
 				.. "Detailed sidewalks (rounded curbs, joints, ramps at corners with raised domes), rounder corners and finer "
-				.. "curves, for the most detail. Roads built already keep their own: rebuild one to give it the panel's."
+				.. "curves, for the most detail. Roads built already keep their own: rebuild one to give it the panel's.",
+			"Sets how much detail roads get, several settings at once: Simple (fewest parts) to Detailed."
 		)
 		for _, name in { "Simple", "Standard", "Detailed" } do
 			button("Detail Preset: " .. name, function()
@@ -2094,7 +2209,14 @@ local function buildPanel()
 		end)
 		note("Reset All Settings: every setting on every tab back to its default (press it twice). Roads built already "
 			.. "keep their own settings.")
-		section("Path")
+		-- (Advanced Settings: how the points become a path, then the fine tuning, each under a heading of its own)
+		section("Advanced Settings")
+		tabs.subheading = function(text: string)
+			local l = header(text)
+			l.TextSize = 15
+			l.Size = UDim2.new(1, 0, 0, 22)
+		end
+		tabs.subheading("Path")
 		numberField("Height Offset", "HeightOffset", -100, 100)
 		toggleField("Smooth Curves", "Smooth")
 		numberField("Curve Tolerance (studs)", "CurveTolerance", 0.01, 10)
@@ -2115,16 +2237,18 @@ local function buildPanel()
 				.. "meet. Heights between waypoints never swing past them, so a road on the ground stays on it up to a bridge; "
 				.. "and round a bend too tight for the road's width (its inside, sidewalks too, running less than half as far "
 				.. "as its middle, or folding into a sharp corner) a Smooth Curves road climbs less and climbs more on the "
-				.. "straighter ground either side instead, so the inside never stands up steep."
+				.. "straighter ground either side instead, so the inside never stands up steep.",
+			"Smooth Climbing Bends keeps hills and turning climbs free of steps (a few more parts there)."
 		)
 		note(
 			"Simplify Curves & Inclines: far fewer parts (often a third to half), still without gaps or steps. Each piece "
 				.. "takes up to the Simplified Curve Step of a bend whatever its radius, cutting the curve by up to a sixteenth "
 				.. "of the road's width; crests and climbing bends may fold by up to half the step between pieces, and climbing "
 				.. "bends get at most one extra strip. Heights still stay within the Curve Tolerance. A smaller step looks "
-				.. "rounder (10 is close to realistic on tight curves), a larger one saves more parts."
+				.. "rounder (10 is close to realistic on tight curves), a larger one saves more parts.",
+			"Simplify Curves & Inclines: far fewer parts on curves and slopes, a little less round."
 		)
-		section("Advanced Settings")
+		tabs.subheading("Fine Tuning")
 		note(
 			"Fine tuning, kept with each road like its other settings (a road rebuilds with its own). The defaults "
 				.. "suit nearly every road."
@@ -2141,7 +2265,8 @@ local function buildPanel()
 				.. "flat the surface stays perfectly level (2 parts more per bend; a sharp "
 				.. "corner past the Miter Limit takes 4 wedges instead of its cylinder). Off: the pieces overlap there "
 				.. "instead, every other one a Level Step higher so they don't flicker (fewer parts; round a tight curve, "
-				.. "where a piece's corner reaches past the next, a third or fourth height too)."
+				.. "where a piece's corner reaches past the next, a third or fourth height too).",
+			"Level Flat Bends on: bends perfectly level (2 parts more each); off: overlapping pieces."
 		)
 		numberField("Level Step (overlapping pieces)", "LevelStep", 0.001, 0.5)
 		numberField("Smooth Step (climbing bends)", "SmoothStep", 0.001, 1)
@@ -2159,7 +2284,8 @@ local function buildPanel()
 				.. "triangles (and a strip along it, a sidewalk, a raised median, bike lane paint, before its runs are too). "
 				.. "Most Strips: how finely those triangles may be cut across the road. Flat Below Grade: "
 				.. "pieces climbing less than this (rise over run) count as flat. Separate Levels Beyond: road "
-				.. "surfaces further apart in height than this are separate levels (bridges, spirals, overpasses)."
+				.. "surfaces further apart in height than this are separate levels (bridges, spirals, overpasses).",
+			"How overlapping pieces are layered and climbing bends cut. The defaults suit nearly every road."
 		)
 		numberField("Marking Thickness", "MarkThickness", 0.02, 2)
 		numberField("Marking Height Above Road", "MarkLift", 0.005, 1)
@@ -2169,7 +2295,8 @@ local function buildPanel()
 			"Markings are boxes this thick whose tops sit this far above the road (the rest reaches into it). An "
 				.. "emergency lane's own surface sits its lift above the road. Line Fold Gap: a line crossing the fold "
 				.. "of a piece laid as triangles, or a dash across a crest or dip, bends with the road where it would "
-				.. "sit further off than this."
+				.. "sit further off than this.",
+			"How thick markings are, and how far above the road they sit."
 		)
 		numberField("Barrier Joint Hole", "JointHole", 0, 0.2)
 		numberField("Barrier Line Straightening", "Straighten", 0, 1)
@@ -2179,7 +2306,8 @@ local function buildPanel()
 				.. "allowed at a joint before they meet higher or lower instead. Barrier Line Straightening: a barrier "
 				.. "(or sidewalk) skips bends in its line smaller than this, for fewer parts. Barrier Depth Into Road: how "
 				.. "far concrete barriers and guardrail posts reach down into the road under them (more where it steps), "
-				.. "never further than a hair above its bottom, so they never show underneath it."
+				.. "never further than a hair above its bottom, so they never show underneath it.",
+			"How barriers meet on slopes, skip tiny bends and reach into the road."
 		)
 		numberField("Min Intersection Angle (degrees)", "MinJoinAngle", 5, 85)
 		numberField("Max Curb Return (corner radii)", "CurbCap", 0.5, 10)
@@ -2187,7 +2315,8 @@ local function buildPanel()
 		numberField("Placed Point Bar Depth", "PointBarLength", 0.2, 20, false, updatePoints)
 		note(
 			"Roads crossing at a shallower angle than Min Intersection Angle make no intersection. A curb return at a "
-				.. "sharp corner reaches at most Max Curb Return corner radii along each edge."
+				.. "sharp corner reaches at most Max Curb Return corner radii along each edge.",
+			"Roads meeting at a shallower angle don't join; a sharp corner's curb return is capped."
 		)
 		button("Reset Advanced Settings", function()
 			for _, key in ADVANCED_KEYS do
@@ -2218,7 +2347,8 @@ local function buildPanel()
 			"The lanes the ramp adds beside the highway. They open one at a time (an entrance's merge, outermost first): "
 				.. "each widens over the Taper Length, then runs alongside for the Merge / Exit Lane Length. An exit needs "
 				.. "(Taper + Lane Length) x Ramp Lanes of highway before its first point; an entrance as much after its last. "
-				.. "To lengthen or shorten a built ramp's lanes, set these, select the ramp and press Apply."
+				.. "To lengthen or shorten a built ramp's lanes, set these, select the ramp and press Apply.",
+			"The lanes the ramp adds beside the highway: how many, and how long each tapers and runs."
 		)
 		container = tabs.at
 
@@ -2576,7 +2706,8 @@ local function buildPanel()
 		"Generated: built from parts, with the settings on these tabs. Model Template: a template model swept along "
 			.. "the path (the tabs only generated roads use are hidden then). Insert Example Road Template puts a working "
 			.. "one (a street, a divided road or a highway, as picked) in the Workspace, its parts labelled with what each "
-			.. "does, to look at or copy."
+			.. "does, to look at or copy.",
+		"Generated: built from these tabs' settings. Model Template: a model swept along the path."
 	)
 	choiceField("Drive On", "DriveOn", DRIVE_SIDES)
 	note(
@@ -2588,7 +2719,8 @@ local function buildPanel()
 			.. "bridges come out as you made them. Roads that meet keep to one side: building one rebuilds those it meets "
 			.. "for its side."
 			-- (a copy from the Creator Store can't upload the image it makes: see Config.CLOUD_PLUGIN)
-			.. (if CLOUD_PLUGIN then "" else " Texture markings need an image made for each side (Create Marking Texture).")
+			.. (if CLOUD_PLUGIN then "" else " Texture markings need an image made for each side (Create Marking Texture)."),
+		"Right, or Left as in the UK, Japan or Australia: roads built as the mirror image."
 	)
 	do
 		-- (which example to insert, picked from a list)
@@ -2657,7 +2789,8 @@ local function buildPanel()
 		"The path runs through the template's pivot along its -Z axis (or X). Parts spanning the full length "
 			.. "stretch once per bend (tiled if they carry a Decal or textured mesh); shorter parts and nested Models "
 			.. "repeat. Optional attributes: RoadMode = Stretch / Tile / Repeat / Ignore, RoadSpacing = studs between "
-			.. "repeats. Identical touching blocks are merged automatically."
+			.. "repeats. Identical touching blocks are merged automatically.",
+		"The template runs along its pivot's -Z axis (or X): long parts stretch, short ones repeat."
 	)
 
 	local generatedSections = {}
@@ -2677,7 +2810,8 @@ local function buildPanel()
 			.. "window (unless Preview Windows is off, Advanced tab), on a sample in the matching Color; click it to pick it. "
 			.. "Click a Color's swatch (beside its R, G, B) "
 			.. "for the Color Picker: drag in its square and along its hue bar, or type an HTML (hex) color or R, G and B; "
-			.. "Revert goes back to the color it opened with."
+			.. "Revert goes back to the color it opened with.",
+		"Click a Material for its list (previewed); a Color's swatch opens a color picker."
 	)
 	note(
 		"Lane merges: where a road is joined end to end to a wider one (say 2 lanes each way into 1), the narrower road "
@@ -2686,7 +2820,8 @@ local function buildPanel()
 			.. "following the road round its bends up to half its length, its lane lines run on into the wider road's, and "
 			.. "the lanes it lacks end at the joint. That costs about two parts for the road plus one per line and strip at "
 			.. "each such joint (round a bend, a few more: each piece it widens along takes a box and a wedge or two each "
-			.. "side). 0 leaves a step instead."
+			.. "side). 0 leaves a step instead.",
+		"How gently a narrower road widens to meet a wider one it's joined to (0: a step)."
 	)
 
 	tabs.open("Markings")
@@ -2701,7 +2836,8 @@ local function buildPanel()
 			.. "Dashed | Solid, two lines with one of them dashed (left | right as you look along the road from its first "
 			.. "point; traffic on the dashed line's side may pass); Double Double, two double solid lines with a narrow painted "
 			.. "median between them (on a road with a Painted, Raised, Grass or Open median, each of its lines doubled "
-			.. "instead). Otherwise a median's lines (see Median) stand in for the center line."
+			.. "instead). Otherwise a median's lines (see Median) stand in for the center line.",
+		"A two-way road's center line: dashed, solid, double, one of each, double double or none."
 	)
 	choiceField("Lane Lines", "LaneLines", LANE_STYLES)
 	toggleField("Edge Lines", "EdgeLines")
@@ -2731,7 +2867,8 @@ local function buildPanel()
 			.. "road carries that half's lanes on (or into them), running the way they do (turned round if placed the "
 			.. "other way), no wider there than that half and with no sidewalk on the side toward the other half. Its lines "
 			.. "bend over to meet the two-way road's, whose center line parts in two for their left edge lines. Build the "
-			.. "two-way road first."
+			.. "two-way road first.",
+		"One-way: every lane runs the way the points were placed. Split two-way roads from an end."
 	)
 	note(if CLOUD_PLUGIN
 		then "Texture markings add no parts: each road piece gets one Texture, the image whose ID is in Marking Texture ID: "
@@ -2743,13 +2880,17 @@ local function buildPanel()
 			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it. Only if you give "
 			.. "these roads to other people: with Asset Privacy on (Creator Dashboard settings) images upload Restricted "
 			.. "and show only in your own games until you set them to Open Use or grant permission (the image's "
-			.. "Permissions page in the Creator Dashboard).")
+			.. "Permissions page in the Creator Dashboard).",
+		if CLOUD_PLUGIN
+			then "Texture: no marking parts, using the image in Marking Texture ID."
+			else "Texture: no marking parts; Create Marking Texture makes the image (or use your own ID).")
 	toggleField("Markings Can Collide", "MarkingsCollide")
 	note(
 		"Off (the default): marking parts (lines, crosswalks, stop and yield lines, arrows, bike lane paint and symbols, an "
 			.. "emergency lane's own surface) don't collide and raycasts pass through them, so nothing bumps over them: "
 			.. "characters and vehicles ride on the road under them. On: they collide like the road (and raycasts hit them). "
-			.. "The stock template roads' markings follow it too."
+			.. "The stock template roads' markings follow it too.",
+		"Off: markings never collide, so nothing bumps over them. On: they collide like the road."
 	)
 
 	tabs.open("Median")
@@ -2784,7 +2925,8 @@ local function buildPanel()
 			.. "a raised one's island, by its curbs; an open one's at the pavement's edge), or with Median Barrier Position: "
 			.. "Center, one down its middle. Medians open across intersections, and where a road with one carries on into "
 			.. "one without, its lines bend over to meet. An island costs one part per bend (three with curbs); an open "
-			.. "median, a few more parts for the road on bends. Open needs Parts markings (Markings As)."
+			.. "median, a few more parts for the road on bends. Open needs Parts markings (Markings As).",
+		"What divides a two-way road: lines, a raised or grass island, open ground or a turn lane."
 	)
 
 	tabs.open("Barriers")
@@ -2844,7 +2986,8 @@ local function buildPanel()
 			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "
 			.. "(RoadSpacing attribute to change; RoadMode works as on a road template). Turn the model around to face it "
 			.. "the other way. Insert Example Barrier puts a working one in the Workspace, its parts labelled with what "
-			.. "each does, to look at or copy."
+			.. "each does, to look at or copy.",
+		"Concrete barriers, guardrails (several styles) or a model of your own, at the edges and median."
 	)
 
 	tabs.open("Sidewalks")
@@ -2863,7 +3006,8 @@ local function buildPanel()
 			.. "part per straight run of road (two with a Curb Width: a curb strip of its own along the road). An edge "
 			.. "barrier on that side stands on the sidewalk's outer edge instead of inside the road. Sidewalks open "
 			.. "where a ramp leaves the road, and at an intersection they follow its rounded corners round onto the "
-			.. "other road (see Intersections)."
+			.. "other road (see Intersections).",
+		"A sidewalk outside the road on each side you pick, its top Curb Height above the road."
 	)
 	PanelParts.sidewalkFields({
 		choiceField = choiceField, numberField = numberField, toggleField = toggleField, colorField = colorField, note = note,
@@ -2897,7 +3041,8 @@ local function buildPanel()
 			.. "others, with a curb return between neighbors. Roads crossing one another just outside it are separate "
 			.. "intersections, too close together to lay out cleanly (the status says so): move them so they cross inside "
 			.. "it, or apart. A road that crosses another with no intersection (Auto Intersections off for one) overlaps "
-			.. "it: the status says so."
+			.. "it: the status says so.",
+		"Roads crossing at about the same height join at an intersection, its corners rounded."
 	)
 	table.insert(generatedSections, section("Stop Lines & Crosswalks"))
 	choiceField("Stop Lines", "StopLines", STOP_LINE_MODES)
@@ -2913,7 +3058,8 @@ local function buildPanel()
 			.. "Sidewalks are on either road (or a template road's verge), Always or Never. Generated roads only. Both lie "
 			.. "square across the road, each crosswalk curb to curb just past both corners' curb returns (sidewalk to "
 			.. "sidewalk, even where turn lanes or a slanting road move a corner out; into a roundabout, Crosswalk Setback "
-			.. "back from the ring)."
+			.. "back from the ring).",
+		"Where stop lines and crosswalks go at intersections, and the crosswalks' style."
 	)
 	choiceField("Guide Lines", "GuideLines", { "None", "Turns", "Turns And Straight" })
 	note(
@@ -2921,7 +3067,8 @@ local function buildPanel()
 			.. "one or more, added or existing), from the lines between them and between them and a lane beside them, "
 			.. "curving into the lanes they turn into, both for a road stopping there and the road running through. Turns "
 			.. "And Straight: the lines between lanes going straight on are carried across too. None by default. Each "
-			.. "road's own setting marks the ways in along it."
+			.. "road's own setting marks the ways in along it.",
+		"Dashed lines guiding turning (or all) lanes through intersections. None by default."
 	)
 
 	-- Turn lanes, one approach at a time: the way into an intersection along one road, picked by clicking that road just
@@ -3121,7 +3268,8 @@ local function buildPanel()
 				.. "side another road leaves from (where roads end on it from both sides at one spot, both: its turn lanes there "
 				.. "cover them all). Elsewhere its own lanes turn. On a curve they take a few more parts (a wedge "
 				.. "each side at every bend they pass). Turn Arrows: an arrow in each turning lane (4 parts each). Turn lanes "
-				.. "stay with their intersection when either road is rebuilt, moved, carried on or taken into another."
+				.. "stay with their intersection when either road is rebuilt, moved, carried on or taken into another.",
+			"Pick Approach, click a road just before an intersection, set its turn lanes, then Apply."
 		)
 		note(
 			"Each approach also has a Bike Lane Design (see the Bike Lanes tab: Separated, Pocket, Mixing Zone or "
@@ -3139,12 +3287,14 @@ local function buildPanel()
 				.. "them and the lanes going on, the road no wider; on the road running through they're added instead; "
 				.. "where all its lanes turn, the bike lane goes round with them, ending at the curb return), the stop "
 				.. "line then crossing only the lanes going on. Set them, then Apply (0 and 0 turn lanes keeps them on their "
-				.. "own)."
+				.. "own).",
+			"Each approach's bike lane design, and a slip lane turning right round an island."
 		)
 		note(
 			"Drive On: Left (Road tab) mirrors all of this, left turns being the ones that cross traffic: right turn "
 				.. "lanes beside the middle, left turns by the curb; the Slip Lane on the corner to the left, for left turns, "
-				.. "as Pocket and Mixing Zone are (adding a left turn lane)."
+				.. "as Pocket and Mixing Zone are (adding a left turn lane).",
+			"With Drive On: Left all of this is mirrored (left turns by the curb)."
 		)
 	end
 
@@ -3164,7 +3314,8 @@ local function buildPanel()
 			.. "plain road surface: no extra parts. Custom lays its own surface over it (one thin part per straight run) "
 			.. "in the material and color here, and an optional Texture ID (hatching, rumble strips, ...) repeats every "
 			.. "Tile Size studs. An edge barrier stands on its outer edge. A ramp gets the emergency lanes of the side it "
-			.. "joins, and beside the ramp the road's emergency lane gives way to the ramp's lanes."
+			.. "joins, and beside the ramp the road's emergency lane gives way to the ramp's lanes.",
+		"An empty lane (hard shoulder) between the edge line and the road edge, plain or surfaced."
 	)
 
 	tabs.open("Bike Lanes")
@@ -3179,7 +3330,8 @@ local function buildPanel()
 			.. "at the road's edge (by the curb or sidewalk, or an edge barrier), a white line of its own between the two; "
 			.. "with no emergency lane there, the same as Next To Traffic. Like an emergency lane its width comes out of the "
 			.. "road's Width, so widen the road (Road tab) by as much to keep the traffic lanes as wide. A roundabout's ring "
-			.. "takes the Right Bike Lane for its outer edge. Off by default."
+			.. "takes the Right Bike Lane for its outer edge. Off by default.",
+		"A bike lane along each side you pick, next to traffic or by the sidewalk. Off by default."
 	)
 	header("Look")
 	toggleField("Paint Bike Lanes", "BikeLanePaint")
@@ -3198,7 +3350,10 @@ local function buildPanel()
 			.. (if CLOUD_PLUGIN then "" else " Bike Lanes In Texture (off by default): with "
 				.. "Markings As: Texture (Markings tab), the paint, its lines and the symbols are painted into the marking texture "
 				.. "instead (no parts at all; the symbols in a second image, made along with it by Create Marking Texture: one on "
-				.. "each straight piece of road long enough for it, about Symbol Every studs apart).")
+				.. "each straight piece of road long enough for it, about Symbol Every studs apart)."),
+		if CLOUD_PLUGIN
+			then "Painted: its own surface, with bicycle symbols along it."
+			else "Painted: its own surface, with bicycle symbols; or painted into the marking texture."
 	)
 	header("Intersections")
 	numberField("Dashed Before Turns (studs, 0 = none)", "BikeDashLength", 0, 1000)
@@ -3220,7 +3375,8 @@ local function buildPanel()
 			.. "it carries on past the ramp's lanes, which start outside it: dashed all along them (taper and lane), so "
 			.. "traffic may cross it to or from them anywhere there. Paint Where Traffic Crosses: everywhere it's dashed so, "
 			.. "Dashed (the default) paints it in dashes beside its lines' dashes; Solid keeps its paint (in the Bike Lane "
-			.. "Color) solid all through, the lines at its sides dotted (fewer parts)."
+			.. "Color) solid all through, the lines at its sides dotted (fewer parts).",
+		"Where traffic crosses a bike lane it turns dashed; Bike Crossings carry it across side roads."
 	)
 	note(
 		"Each way into an intersection can have a bike lane design of its own (Intersections tab, Turn Lanes: Pick "
@@ -3233,7 +3389,8 @@ local function buildPanel()
 			.. "the curb, traffic turning across it at the corner (only Pocket puts it between them and the lanes going on; "
 			.. "round a slip lane's island it's always there; there the road's own lanes turning (Existing Lanes) swap with a "
 			.. "bike lane by the curb, the bike lane moving in past them before the turn lanes). Bike Lane "
-			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between)."
+			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between).",
+		"Each approach can have its own bike lane design (Intersections tab), and a separator style."
 	)
 
 	tabs.open("Platform")
@@ -3252,7 +3409,8 @@ local function buildPanel()
 			.. "edge for sidewalks or overhang, and never narrower than the road), so it never shows through, sticks out "
 			.. "or leaves a gap; intersection corners get one under them too. A ramp with it on gets one, carried "
 			.. "on under its lanes beside the highway and out under its sidewalks; the highway's own stops at its edge there "
-			.. "(or under its sidewalk) until the ramp is clear of its reach. Leave it off for roads on the ground."
+			.. "(or under its sidewalk) until the ramp is clear of its reach. Leave it off for roads on the ground.",
+		"A slab under the road, for bridges and raised roads (leave it off on the ground)."
 	)
 
 	tabs.open("Bridges")
@@ -3284,7 +3442,8 @@ local function buildPanel()
 			.. "ramp into it as an entry (out of it as an exit), like any road coming "
 			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line. The same where an end "
 			.. "by a road's edge meets it too steeply to merge or peel off along it (more than 75 degrees off it): it joins "
-			.. "that road at an intersection of its own, the road's sidewalk, barrier and bike lane opening for it."
+			.. "that road at an intersection of its own, the road's sidewalk, barrier and bike lane opening for it.",
+		"Set Build (Build tab) to Highway Ramp, then place the ramp's points in driving order."
 	)
 
 	tabs.open("Roundabouts")
@@ -3295,7 +3454,8 @@ local function buildPanel()
 				.. "(on the ground, or right where roads cross to turn that intersection into a roundabout), or select a part "
 				.. "and press Build Roundabout At Selection. Traffic goes round it counterclockwise (clockwise with Drive On: "
 				.. "Left, Road tab, which mirrors everything below: the Right Turn arrow turning left onto the ring, Lane "
-				.. "Use and Fish-Hook swapping right for left, the Island Dot in the right lane)."
+				.. "Use and Fish-Hook swapping right for left, the Island Dot in the right lane).",
+			"Set Build (Build tab) to Roundabout, press Place Roundabouts and click where each goes."
 		)
 		-- (what the settings below make, kept up to date as they change)
 		local summary = note("")
@@ -3334,7 +3494,8 @@ local function buildPanel()
 		numberField("Ring Width (0 = auto)", "RingWidth", 0, 120, false, describe)
 		note("The road going round, all its lanes together. Auto: each lane as wide as the road's (its Width on the Road "
 			.. "tab, shared among its lanes), plus 6 (and room for a bike lane round its outer edge, with Right Bike Lane on: "
-			.. "Bike Lanes tab). A wider ring leaves less island.")
+			.. "Bike Lanes tab). A wider ring leaves less island.",
+			"The ring's width. Auto: each lane as wide as the road's, plus 6.")
 		numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true, describe)
 		note("Straight pieces round it, about 1.5 parts each: more look rounder. Auto: enough to look round at its size.")
 		header("Island")
@@ -3372,13 +3533,15 @@ local function buildPanel()
 			.. "every exit. Fish-Hook: the "
 			.. "same, a left turn's arrow hooking "
 			.. "round the island (straight on branching off it). Island Dot In Left Lane: a dot standing for the island beside "
-			.. "the left-most lane's left turn (Lane Use, Fish-Hook). Off by default.")
+			.. "the left-most lane's left turn (Lane Use, Fish-Hook). Off by default.",
+			"Arrows in each lane coming in: a right turn, the exits it leads to, or fish-hooks. Off by default.")
 		note(
 			"Roads crossing a roundabout or ending on it join it (Auto Intersections on): each stops at its edge with a curb "
 				.. "return each side, and a road crossing its middle loses the part inside. Its ring also takes the other "
 				.. "tabs' right-side settings for its outside edge (edge line, barrier, sidewalk, emergency lane, bike lane) and "
 				.. "the platform. A road's turn lanes work on its way in. These settings are kept with each roundabout; Rebuild "
-				.. "Last Road rebuilds the last one with the panel's."
+				.. "Last Road rebuilds the last one with the panel's.",
+			"Roads crossing or ending on a roundabout join it; each roundabout keeps its own settings."
 		)
 		describe()
 		-- (again when settings are loaded all at once: Use Selected Road's Settings)
@@ -3395,7 +3558,8 @@ local function buildPanel()
 			.. "transparency, collision) are merged into unions, about 40 parts to a union, each keeping its colors: far "
 			.. "fewer instances, at a slower build. Unions can't be edited part by part (rebuild the road instead), and "
 			.. "MeshParts or parts carrying a decal or texture stay as they are, as does any batch whose union fails. (A "
-			.. "Generated road's parts are merged by what each kind of piece is built from: Union.)"
+			.. "Generated road's parts are merged by what each kind of piece is built from: Union.)",
+		"Merges a template road's parts into unions after each build: far fewer instances, slower builds."
 	)
 	-- (a copy from the Creator Store has no Generated Mesh: see Config.CLOUD_PLUGIN)
 	table.insert(generatedSections,
@@ -3538,7 +3702,10 @@ local function buildPanel()
 				.. "build, those of one look (material, color) together, up to 20,000 triangles a mesh, uploaded to Roblox "
 				.. "as Mesh assets and put in as MeshParts in their place (a warning first: the uploads go to your account, "
 				.. "Roblox limits how many you can upload, and builds take longer; what can't be uploaded stays as parts; "
-				.. "only to give roads to other people, their meshes may need allowing for them)"))
+				.. "only to give roads to other people, their meshes may need allowing for them)"),
+			if CLOUD_PLUGIN
+				then "What each kind of piece is built from: Parts, Unions or MeshParts."
+				else "What each kind of piece is built from: Parts, Unions, MeshParts or Generated Meshes (uploaded).")
 		local PIECES = {
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
@@ -3601,7 +3768,8 @@ local function buildPanel()
 					.. "without changing that, as a bend's wedges and a sidewalk's tiles). Mesh: the parts go and the "
 					.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
 					.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
-					.. "either way."
+					.. "either way.",
+				"What a Generated Mesh collides with: invisible parts under it (exact), or the mesh itself."
 			)
 			button("Read The Generated Mesh Warning", function()
 				warning.show()
@@ -3631,7 +3799,8 @@ local function buildPanel()
 			.. (if CLOUD_PLUGIN then "the Part, Union or MeshPart above" else "the Part, Union, MeshPart or Generated Mesh above")
 			.. ". A template wins over a Mesh ID and keeps its own look. "
 			.. "Meshes are stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a "
-			.. "road mesh texture and setting lines to None gives one part per road piece."
+			.. "road mesh texture and setting lines to None gives one part per road piece.",
+		"A mesh of your own (by ID, or a selected MeshPart) for the road or its lines."
 	)
 
 	updateStyle = function()

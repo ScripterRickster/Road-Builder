@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.5.0"
+local VERSION = "1.6.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -761,6 +761,40 @@ applyTuning()
 -- (told after every save: a window following the settings, see BridgePreview)
 local onSave: { () -> () } = {}
 
+-- What Road Builder writes in Studio's Output window (Advanced tab, Output Window: Errors, Warnings, General Logs; this
+-- computer's own choice, kept in the plugin's settings like Preview Windows). error(text): an action that failed, with
+-- where it happened (on by default); warn(text): something built otherwise than set, as a custom material not found
+-- (on); log(text): a line for what each action did, and for each check for updates (off). on[kind]: whether each is
+-- written (kinds errors, warnings, logs); set(kind, on) changes it.
+local Output: any = { on = {} }
+do
+	local KEYS = { errors = "RoadBuilder_OutputErrors", warnings = "RoadBuilder_OutputWarnings", logs = "RoadBuilder_OutputLogs" }
+	local START = { errors = true, warnings = true, logs = false }
+	for kind, key in KEYS do
+		local saved = plugin:GetSetting(key)
+		Output.on[kind] = if type(saved) == "boolean" then saved else START[kind]
+	end
+	function Output.set(kind: string, on: boolean)
+		Output.on[kind] = on
+		plugin:SetSetting(KEYS[kind], on)
+	end
+	function Output.error(text: string)
+		if Output.on.errors then
+			warn("[Road Builder] " .. text)
+		end
+	end
+	function Output.warn(text: string)
+		if Output.on.warnings then
+			warn("Road Builder: " .. text)
+		end
+	end
+	function Output.log(text: string)
+		if Output.on.logs then
+			print("Road Builder: " .. text)
+		end
+	end
+end
+
 -- The preview windows (the Material Preview and the Bridge Preview, 3D views: see Panel's pickers.preview and
 -- BridgePreview) on or off (Advanced tab: Preview Windows; off for a computer whose graphics struggle with them). This
 -- computer's own choice, kept apart from the settings: never kept with a road, taken from one or reset with them.
@@ -895,6 +929,7 @@ return {
 	save = save,
 	onSave = onSave,
 	Previews = Previews,
+	Output = Output,
 	toColor = toColor,
 	breathe = breathe,
 	hold = hold,

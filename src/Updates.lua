@@ -7,7 +7,8 @@
 	and the one you have, how to install it, the release's page to copy, and Hide (until a newer one still). What was
 	found is kept in the plugin's settings, so the notice shows at once the next time. The first request may make Studio
 	ask to let the plugin reach api.github.com (Manage Plugins changes that later); one that fails changes nothing (only
-	Check For Updates Now says why). Nothing but the request itself is sent.
+	Check For Updates Now says why; with General Logs on, see Config.Output, each check made by itself writes what it
+	found in the Output). Nothing but the request itself is sent.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -151,15 +152,24 @@ local function refresh()
 end
 
 -- (whenever the panel opens: the notice brought up to date, and the latest release looked for if it's time to and no
--- check is under way)
+-- check is under way, what it found written in the Output's General Logs: see Config.Output)
 local function look()
 	refresh()
 	if notice and notice.widget.Enabled and Updates.enabled() and not asking
 		and os.time() - (tonumber(found().checked) or 0) >= CHECK_EVERY
 	then
 		task.spawn(function()
-			Updates.check()
+			local version, _, why = Updates.check()
 			refresh()
+			local latest, mine = Updates.parse(version), Updates.parse(Config.VERSION)
+			local order = if version and latest and mine then Updates.compare(latest, mine) else nil
+			Config.Output.log("checked for updates: " .. (if order == nil
+				then "couldn't (" .. tostring(why) .. ")."
+				elseif order > 0 then string.format("%s is out (you have %s).", Config.versionName(version :: string),
+					Config.VERSION_NAME)
+				elseif order == 0 then string.format("up to date (%s is the latest release).", Config.VERSION_NAME)
+				else string.format("this copy (%s) is newer than the latest release (%s).", Config.VERSION_NAME,
+					Config.versionName(version :: string))))
 		end)
 	end
 end

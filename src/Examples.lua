@@ -361,7 +361,8 @@ function PanelParts.sidewalkFields(ui: any)
 			.. "reaches it (Corner Ramps: about five parts each), the sidewalk "
 			.. "either side sloping smoothly down into it and level behind it, with a tactile warning "
 			.. "pad on its foot for people with canes: Textured (one bumpy plate), Domes (rows of raised bumps on one, a "
-			.. "part each) or None."
+			.. "part each) or None.",
+		"Basic (the fewest parts) or Detailed: rounded curbs, joints and ramps at crosswalks."
 	)
 end
 

@@ -366,7 +366,8 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "The Panel",
 			text = "Road Builder builds roads, highway ramps and roundabouts from points you place, out of as few parts "
-				.. "as it can. Its settings are in tabs: each button along the top (outlined) shows one page. Messages "
+				.. "as it can. Its settings are in tabs: each button along the top (outlined) shows one page. A grey note "
+				.. "under the settings says what they do in a line: More under it shows the rest. Messages "
 				.. "show along the bottom. Next goes on; Quit Tutorial ends the tutorial at any step.",
 			targets = function()
 				return { tabs.bar }
@@ -1017,7 +1018,8 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Path Settings",
 			tab = "Advanced",
-			text = "On Advanced, after the presets: how the points become a path. Smooth Curves (outlined) rounds the road through "
+			text = "On Advanced, under Advanced Settings (Path): how the points become a path. Smooth Curves (outlined) "
+				.. "rounds the road through "
 				.. "them (off: straight pieces between them); Simplify Curves & Inclines builds it from far fewer parts; Smooth "
 				.. "Climbing Bends keeps hills and climbing bends free of steps; Closed Loop joins the last point back to the "
 				.. "first; Height Offset is how far above the points the road's surface lies.",
@@ -1029,14 +1031,18 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Advanced",
 			tab = "Advanced",
-			text = "Fine tuning: levels, marking heights, barrier joints, intersection angles, placed point bars and more, kept "
-				.. "with each road like its other settings. The defaults suit nearly every road; Reset Advanced Settings "
-				.. "(outlined) puts them back. At the top, Preview Windows (outlined) turns the Material Preview and Bridge "
-				.. "Preview windows off, for a computer whose graphics struggle with them, and Check For Updates (outlined) "
-				.. "has the panel tell you when a newer Road Builder is out (Check For Updates Now looks at once).",
+			text = "Fine tuning (under Path): levels, marking heights, barrier joints, intersection angles, placed point bars and "
+				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
+				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
+				.. "(Short) or in full (Full); Preview Windows (outlined) turns the Material Preview and Bridge "
+				.. "Preview windows off, for a computer whose graphics struggle with them; Check For Updates (outlined) "
+				.. "has the panel tell you when a newer Road Builder is out (Check For Updates Now looks at once); and the "
+				.. "Output Window's Errors, Warnings and General Logs (outlined) set what Road Builder writes in Studio's Output.",
 			targets = function()
-				return T.each(T.row("Advanced", "Preview Windows"), T.row("Advanced", "Check For Updates"),
-					T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"))
+				return T.each(T.row("Advanced", "Descriptions"), T.row("Advanced", "Preview Windows"),
+					T.row("Advanced", "Check For Updates"), T.row("Advanced", "Errors"), T.row("Advanced", "Warnings"),
+					T.row("Advanced", "General Logs"), T.row("Advanced", "Level Flat Bends"),
+					T.button("Advanced", "^Reset Advanced Settings"))
 			end,
 		},
 		quick["Save Road Points"],
