@@ -106,7 +106,8 @@ local function bridgeTab(ui: any): any
 	end)
 	ui.note(
 		"Bridge Preview: a window showing a sample bridge (a straight road 400 studs long, 40 over flat ground) as these "
-			.. "settings build one, kept up to date as they change. Pointing at a choice in a bridge list (Bridge Type, "
+			.. "settings build one, kept up to date as they change (a choice of two, as Hanger Style, shows there as it's "
+			.. "switched). Pointing at a choice in a bridge list (Bridge Type, "
 			.. "Tower Style, Pylon Style, ...) or at a template in Template shows that one instead; opening such a list "
 			.. "opens the window. Drag in it to turn the bridge, scroll to zoom. (Its cables are parts, as ropes don't show "
 			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it."
