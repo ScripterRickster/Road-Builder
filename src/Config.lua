@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 -- (as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off)
 local VERSION_NAME = (function(): string
 	local major, minor, patch = string.match(VERSION, "^(%d+)%.(%d+)%.(%d+)$")
@@ -116,6 +116,10 @@ local PIECE_CLASSES = { "Part", "Union", "MeshPart" }
 if not CLOUD_PLUGIN then
 	table.insert(PIECE_CLASSES, "Generated Mesh")
 end
+-- the settings of what each kind of piece is built from (one of PIECE_CLASSES; see Materials.KINDS)
+local PIECE_KEYS = {
+	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "PlatformAs", "BridgesAs",
+}
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
 -- (beside the deck, rising over it; Pony: too low to be braced over it; under it) and pattern, an arch's (over the deck,
@@ -299,9 +303,9 @@ local DEFAULTS = {
 	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
 	-- selected points build a new road
 	KeepRoadPoints = false,
-	-- after building, each road's plain parts of one look are merged into a few unions (see Materials.unionModel): every
-	-- kind of piece's, whatever each is set to (off, only those of the kinds set to "Union": see RoadAs)
-	UnionParts = false,
+	-- a Model Template road's plain parts of one look merged into a few unions after it's built (see Materials.unionModel;
+	-- a Generated road's go by what each kind of piece is set to, see RoadAs: every kind Union merges them all)
+	TemplateUnionParts = false,
 	Simplify = false,
 	SimplifyAngle = 12,
 	LeftSidewalk = false,
@@ -715,6 +719,16 @@ do
 			S.RailColor, S.PostColor = table.clone(S.BarrierColor), table.clone(S.BarrierColor)
 			S.BarrierMaterial, S.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
 		end
+		-- (saved with Union Parts on, before it went: every kind of piece built as parts merged into unions, as it merged
+		-- them, and a template road's too)
+		if saved.UnionParts == true then
+			S.TemplateUnionParts = true
+			for _, k in PIECE_KEYS do
+				if S[k] == "Part" then
+					S[k] = "Union"
+				end
+			end
+		end
 		noUploads(S)
 	end
 	-- (only a road built as a bridge has Bridge Whole: the panel never does, see Build: Bridge)
@@ -743,9 +757,32 @@ local function applyTuning()
 end
 applyTuning()
 
+-- (told after every save: a window following the settings, see BridgePreview)
+local onSave: { () -> () } = {}
+
+-- The preview windows (the Material Preview and the Bridge Preview, 3D views: see Panel's pickers.preview and
+-- BridgePreview) on or off (Advanced tab: Preview Windows; off for a computer whose graphics struggle with them). This
+-- computer's own choice, kept apart from the settings: never kept with a road, taken from one or reset with them.
+-- set(on) keeps it and tells each of changed (a window open closes itself when they're turned off).
+local Previews: any = { changed = {} }
+do
+	local KEY = "RoadBuilder_PreviewWindows"
+	Previews.on = plugin:GetSetting(KEY) ~= false
+	function Previews.set(on: boolean)
+		Previews.on = on
+		plugin:SetSetting(KEY, on)
+		for _, fn in Previews.changed do
+			task.spawn(fn, on)
+		end
+	end
+end
+
 local function save()
 	plugin:SetSetting(SETTINGS_KEY, S)
 	applyTuning()
+	for _, fn in onSave do
+		task.spawn(fn)
+	end
 end
 
 local function toColor(t: any): any
@@ -754,15 +791,43 @@ end
 
 -- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
 -- it as a script running too long: between roads, every setting as the panel has it, and between generated meshes.
+-- hold(fn) runs fn with none (a build that must not let anything else run meanwhile: see BridgePreview).
 local breathe: () -> ()
+local hold: (fn: () -> any) -> any
 do
-	local last = os.clock()
+	local last, held = os.clock(), 0
 	function breathe()
-		if task and os.clock() - last > 1 then
+		if held == 0 and task and os.clock() - last > 1 then
 			task.wait()
 			last = os.clock()
 		end
 	end
+	function hold(fn: () -> any): any
+		held += 1
+		local results = table.pack(pcall(fn))
+		held -= 1
+		if not results[1] then
+			error(results[2], 0)
+		end
+		return table.unpack(results, 2, results.n)
+	end
+end
+
+-- Uploads (AssetService:CreateAssetAsync: meshes, marking images) refused by Roblox's upload limit (too many too fast,
+-- or for now) are tried again after each of UPLOAD_WAITS seconds in turn; others once more after UPLOAD_RETRY.
+local UPLOAD_WAITS, UPLOAD_RETRY = { 5, 15, 30 }, 2
+-- Whether an upload's refusal reads as Roblox's upload limit.
+local function uploadLimited(why: string): boolean
+	local low = why:lower()
+	for _, words in {
+		"429", "too many", "rate limit", "ratelimit", "rate-limit", "rate limited", "throttl", "quota", "cooldown",
+		"try again later", "slow down",
+	} do
+		if low:find(words, 1, true) then
+			return true
+		end
+	end
+	return false
 end
 
 return {
@@ -798,6 +863,7 @@ return {
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
+	PIECE_KEYS = PIECE_KEYS,
 	MESH_COLLISIONS = MESH_COLLISIONS,
 	BRIDGE_TYPES = BRIDGE_TYPES,
 	DECK_STYLES = DECK_STYLES,
@@ -825,7 +891,13 @@ return {
 	S = S,
 	applyTuning = applyTuning,
 	save = save,
+	onSave = onSave,
+	Previews = Previews,
 	toColor = toColor,
 	breathe = breathe,
+	hold = hold,
+	UPLOAD_WAITS = UPLOAD_WAITS,
+	UPLOAD_RETRY = UPLOAD_RETRY,
+	uploadLimited = uploadLimited,
 	Tuning = Tuning,
 }

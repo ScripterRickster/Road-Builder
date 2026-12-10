@@ -37,7 +37,7 @@ local Connect: any = (function(): any
 	-- Settings that don't change how a built road looks (where its points sit, how they show, a ramp's own).
 	local LOOK_FREE = {
 		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true,
-		UnionParts = true, GeneratedMeshCollision = true,
+		TemplateUnionParts = true, GeneratedMeshCollision = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
 		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, RoundaboutRadius = true, RingWidth = true,
 		RingLanes = true, RingSides = true,

@@ -104,6 +104,17 @@ local function readRoad(model)
 			kept.BarrierMaterial, kept.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
 		end
 	end
+	-- (built with Union Parts on, before it went: every plain part merged, as every kind of piece set to Union merges them
+	-- on a Generated road, and Union Parts a Model Template road's; see Materials.unionFilter)
+	if kept.UnionParts == true then
+		kept.TemplateUnionParts = true
+		for _, k in Config.PIECE_KEYS do
+			if (kept[k] or DEFAULTS[k]) == "Part" then
+				kept[k] = "Union"
+			end
+		end
+	end
+	kept.UnionParts = nil
 	-- (where each way into a junction with turn lanes lay, see Plan2.junctionSlots: moved with it)
 	local turns: any = if type(data.turns) == "table" then data.turns else nil
 	if turns and moved ~= CFrame.identity then

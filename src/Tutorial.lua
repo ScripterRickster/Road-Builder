@@ -168,9 +168,10 @@ function PanelParts.tutorial(ui: any): any
 			T[name].Size = UDim2.new(1 / shown, -6 * (shown - 1) / shown, 1, 0)
 		end
 	end
-	-- (no step for the tabs only generated roads use while they're hidden)
+	-- (no step for the tabs only generated roads use while they're hidden, nor for what only template roads have while
+	-- that's hidden)
 	function T.applies(step: any): boolean
-		return not (step.generated and S.Style ~= "Generated")
+		return not (step.generated and S.Style ~= "Generated") and not (step.template and S.Style == "Generated")
 	end
 	function T.paint()
 		local step = T.steps[T.at]
@@ -375,8 +376,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "What To Build",
 			tab = "Build",
 			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
-				.. "Highway Ramp, a Roundabout or a Bridge. Click it to see each (right-click goes back), then set it to "
-				.. "< Road > again.",
+				.. "Highway Ramp, a Roundabout or a Bridge. Click it for the list and pick another, then set it back to "
+				.. "Road.",
 			targets = function()
 				return { T.row("Build", "Build") }
 			end,
@@ -397,7 +398,7 @@ function PanelParts.tutorial(ui: any): any
 				return st.away and ui.kind() == "Road"
 			end,
 			progress = function(st)
-				return if st.away then "Now set it back to < Road >." else nil
+				return if st.away then "Now set it back to Road." else nil
 			end,
 		},
 		{
@@ -565,12 +566,12 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Ramps, Roundabouts And Bridges",
 			generated = true,
-			text = "For a highway exit or entrance, set Build (Build tab) to < Highway Ramp > and follow the steps it "
-				.. "shows; the Ramps tab has its lanes. For a roundabout, set Build to < Roundabout >, press Place "
+			text = "For a highway exit or entrance, set Build (Build tab) to Highway Ramp and follow the steps it "
+				.. "shows; the Ramps tab has its lanes. For a roundabout, set Build to Roundabout, press Place "
 				.. "Roundabouts and click where each goes (on an intersection, its roads join it); the Roundabouts tab "
-				.. "has its size and look. For a bridge, set Build to < Bridge > and place its points like a road's; the "
-				.. "Bridges tab has its type (beam, truss, arch, suspension, cable-stayed, ...), templates and look. (The "
-				.. "three tabs outlined.)",
+				.. "has its size and look. For a bridge, set Build to Bridge and place its points like a road's; the "
+				.. "Bridges tab has its type (beam, truss, arch, suspension, cable-stayed, ...), templates, look and a "
+				.. "preview. (The three tabs outlined.)",
 			targets = function()
 				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts, tabs.buttons.Bridges }
 			end,
@@ -931,17 +932,20 @@ function PanelParts.tutorial(ui: any): any
 				.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (your own model). Auto Bridges gives every road "
 				.. "a bridge wherever it runs high over the ground. Bridge Templates fill in every bridge setting at once "
 				.. "(Golden Gate Style, a railway truss, ...), and you can save your own. Each type's settings (tower height, "
-				.. "suspension lines, truss pattern, arch rise, ...) show for the type chosen; piers stand on the ground below.",
+				.. "suspension lines, truss pattern, arch rise, ...) show for the type chosen; piers stand on the ground below. "
+				.. "Show Bridge Preview opens a window with a sample bridge as the settings build one; pointing at a choice "
+				.. "in a bridge list, or at a template, shows that one.",
 			targets = function()
 				return T.each(T.row("Bridges", "Bridge Type"), T.row("Bridges", "Auto Bridges (where raised)"),
-					T.row("Bridges", "Template"), T.button("Bridges", "^Apply Bridge Template"))
+					T.button("Bridges", "^Show Bridge Preview"), T.row("Bridges", "Template"),
+					T.button("Bridges", "^Apply Bridge Template"))
 			end,
 		},
 		{
 			title = "Highway Ramps",
 			tab = "Ramps",
 			generated = true,
-			text = "For an exit or entrance, set Build (Build tab) to < Highway Ramp >, press Place Ramp Points, click the "
+			text = "For an exit or entrance, set Build (Build tab) to Highway Ramp, press Place Ramp Points, click the "
 				.. "highway near its edge where the ramp leaves it, then along the ramp in driving order (an entrance finishes "
 				.. "on the highway instead), and press Build Ramp From Placed Points. Ramp Lanes, Taper Length and Merge / Exit "
 				.. "Lane Length (outlined) set the lanes it adds beside the highway; Apply Lengths To Selected Ramps changes "
@@ -955,7 +959,7 @@ function PanelParts.tutorial(ui: any): any
 			title = "Roundabouts",
 			tab = "Roundabouts",
 			generated = true,
-			text = "Set Build (Build tab) to < Roundabout >, press Place Roundabouts and click where each goes: on an "
+			text = "Set Build (Build tab) to Roundabout, press Place Roundabouts and click where each goes: on an "
 				.. "intersection, its roads join it as entries, with yield lines. Outer Radius, Ring Lanes and Island "
 				.. "(outlined) set its size and look; Entry Arrows marks an arrow in each lane coming in (Entry Arrow Style: "
 				.. "Right Turn, Lane Use or Fish-Hook).",
@@ -967,8 +971,10 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Union Parts",
 			tab = "Unions / MeshParts",
-			text = "Union Parts (outlined, off by default) merges each road's parts of one look into unions after it's built: "
-				.. "far fewer instances, at a slower build. A union can't be edited part by part: change a road by rebuilding it.",
+			template = true,
+			text = "Union Parts (outlined, off by default) merges a Model Template road's parts of one look into unions after "
+				.. "it's built: far fewer instances, at a slower build. A union can't be edited part by part: change a road by "
+				.. "rebuilding it. (A Generated road's pieces are merged by setting their kinds to Union instead.)",
 			targets = function()
 				return T.each(T.row("Unions / MeshParts", "Union Parts"))
 			end,
@@ -979,9 +985,9 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Unions / MeshParts",
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
-				.. "into unions after it's built (Union: as Union Parts does, that kind alone) or plain MeshParts (outlined). "
-				.. "Set All To ... sets every kind. Road Uses Custom Mesh and Lines Use Custom Mesh build them from a mesh of "
-				.. "your own instead.",
+				.. "into unions after it's built (Union; with every kind set to Union, every part is merged) or plain "
+				.. "MeshParts (outlined). Set All To ... sets every kind. Road Uses Custom Mesh and Lines Use Custom Mesh "
+				.. "build them from a mesh of your own instead.",
 			targets = function()
 				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"),
 					T.button("Unions / MeshParts", "^Set All To Union"),
@@ -993,7 +999,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Unions / MeshParts",
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
-				.. "into unions after it's built (Union: as Union Parts does, that kind alone), plain MeshParts (outlined) or "
+				.. "into unions after it's built (Union; with every kind set to Union, every part is merged), plain MeshParts "
+				.. "(outlined) or "
 				.. "Generated Mesh: its parts made into meshes after each build and uploaded to Roblox (a warning shows what "
 				.. "can go wrong first: uploads to your account, upload limits; Generated Mesh Collision keeps the parts "
 				.. "underneath for collision or lets the meshes collide). Set All To ... sets every kind. Road Uses Custom Mesh "
@@ -1010,7 +1017,7 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Path Settings",
 			tab = "Advanced",
-			text = "At the top of Advanced: how the points become a path. Smooth Curves (outlined) rounds the road through "
+			text = "On Advanced, after the presets: how the points become a path. Smooth Curves (outlined) rounds the road through "
 				.. "them (off: straight pieces between them); Simplify Curves & Inclines builds it from far fewer parts; Smooth "
 				.. "Climbing Bends keeps hills and climbing bends free of steps; Closed Loop joins the last point back to the "
 				.. "first; Height Offset is how far above the points the road's surface lies.",
@@ -1024,9 +1031,11 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Advanced",
 			text = "Fine tuning: levels, marking heights, barrier joints, intersection angles, placed point bars and more, kept "
 				.. "with each road like its other settings. The defaults suit nearly every road; Reset Advanced Settings "
-				.. "(outlined) puts them back.",
+				.. "(outlined) puts them back. At the top, Preview Windows (outlined) turns the Material Preview and Bridge "
+				.. "Preview windows off, for a computer whose graphics struggle with them.",
 			targets = function()
-				return T.each(T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"))
+				return T.each(T.row("Advanced", "Preview Windows"), T.row("Advanced", "Level Flat Bends"),
+					T.button("Advanced", "^Reset Advanced Settings"))
 			end,
 		},
 		quick["Save Road Points"],

@@ -177,6 +177,10 @@ end
 -- turn below), within their reach of q in plan (see newBridge). grade (optional): roads above that height don't count
 -- (those level with this one, where they meet it), what lies under them does.
 local function ground(b: any, q: any, s: number, grade: number?): (number?, boolean)
+	-- (a preview's: flat ground at that height, nothing else looked for; see BridgePreview)
+	if b.flat then
+		return b.flat, false
+	end
 	local y: number?, onRoad = nil, false
 	local from = q
 	for _ = 1, 8 do
@@ -1980,6 +1984,8 @@ function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		local model = Instance.new("Model")
 		model.Name = "Bridge"
 		local b = newBridge(pd, model, list, others or {})
+		-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
+		b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
 		-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast)
 		b.layout = ctx and ctx.layout
 		local kind = S.BridgeType

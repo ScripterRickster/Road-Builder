@@ -53,9 +53,9 @@ local UV_SCALE = 1 / 8
 local CACHE_KEY = "RoadBuilder_MeshAssets_v1"
 local CACHE_SIZE = 400
 -- seconds waited, one after another, while Roblox's upload limit is reached, before giving up on uploading for this
--- build; and before trying a failed upload once more
-local LIMIT_WAITS = { 5, 15, 30 }
-local RETRY_WAIT = 2
+-- build; and before trying a failed upload once more (see Config.uploadLimited)
+local LIMIT_WAITS = Config.UPLOAD_WAITS
+local RETRY_WAIT = Config.UPLOAD_RETRY
 
 local GeneratedMeshes = {}
 
@@ -92,6 +92,13 @@ GeneratedMeshes.WARNING = {
 	"Saving and sharing: the place keeps only the meshes' asset IDs, so it stays small, but the meshes load from Roblox "
 		.. "for everyone. If one fails to load (moderated, or not allowed in someone else's experience), that piece "
 		.. "of road is missing there until it's rebuilt.",
+	"Giving roads to other people (only if you want others to use your meshes: a model, place or kit of your roads "
+		.. "you hand out, or roads in a game someone else owns): your own games can always use the meshes, but other "
+		.. "people's can only if the meshes allow it. Meshes are uploaded Open Use (anyone may use them) unless your "
+		.. "account has Asset Privacy turned on (Creator Dashboard settings), which uploads them Restricted: those load "
+		.. "nowhere else until you set each one to Open Use (public; that can't be undone) or grant those people or games "
+		.. "permission, on the mesh's Permissions page in the Creator Dashboard (Development Items, Meshes). Not needed "
+		.. "for roads in your own games.",
 }
 
 --------------------------------------------------------------------------------
@@ -1012,20 +1019,6 @@ local function editableOf(laid: any): any?
 	return em
 end
 
--- Whether a refusal reads as Roblox's upload limit (too many uploads too fast, or for now).
-local function limited(why: string): boolean
-	local low = why:lower()
-	for _, words in {
-		"429", "too many", "rate limit", "ratelimit", "rate-limit", "rate limited", "throttl", "quota", "cooldown",
-		"try again later", "slow down",
-	} do
-		if low:find(words, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
 -- Uploads em as a Mesh asset: its URI, or nil with session.stop set (and session.why) once uploading should stop for
 -- this build: "permission" (refused), "limit" (Roblox's upload limit held through every wait) or "failed" (failing
 -- again on a second try).
@@ -1044,7 +1037,7 @@ local function upload(em: any, name: string, session: any, progress: (string) ->
 		local why = if ok then tostring(result) .. ": " .. tostring(idOrError) else tostring(result)
 		if ok and result == Enum.CreateAssetResult.PermissionDenied then
 			session.stop, session.why = "permission", why
-		elseif limited(why) then
+		elseif Config.uploadLimited(why) then
 			waits += 1
 			if waits > #LIMIT_WAITS then
 				session.stop, session.why = "limit", why

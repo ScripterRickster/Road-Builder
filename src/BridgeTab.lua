@@ -1,14 +1,15 @@
 --[[
 	BridgeTab: The panel's Bridges tab (bridgeTab), built apart from buildPanel (at the type checker's budget): the Bridge
-	Type and where bridges go; buttons making built roads bridges (or not); bridge templates (the built-in ones, your
-	own saved from the panel, and custom bridge models); each type's settings, shown for the type chosen; and how
-	bridges look.
+	Type and where bridges go, and the Bridge Preview (see BridgePreview); buttons making built roads bridges (or not);
+	bridge templates (the built-in ones, your own saved from the panel, and custom bridge models); each type's settings,
+	shown for the type chosen; and how bridges look.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local RoadData = require(script.Parent.RoadData)
 local Examples = require(script.Parent.Examples)
+local BridgePreview = require(script.Parent.BridgePreview)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -72,8 +73,9 @@ local function templateSettings(values: any): { [string]: any }
 end
 
 -- The Bridges tab, laid out on the tab open (see tabs.open) with ui's field makers and actions (section, note, row,
--- control, button, choiceField, numberField, toggleField, materialField, colorField, templateButton, refreshField, run,
--- setStatus, status, build). Returns { show }: show() shows the settings of the Bridge Type chosen (and hides the rest).
+-- control, button, choiceField, numberField, toggleField, materialField, colorField, templateButton, list (a dropdown,
+-- see pickers.list), refreshField, run, setStatus, status, build). Returns { show }: show() shows the settings of the
+-- Bridge Type chosen (and hides the rest).
 local function bridgeTab(ui: any): any
 	local tab: any = {}
 	local sections: any = {}
@@ -94,6 +96,20 @@ local function bridgeTab(ui: any): any
 			.. "road off any road under them), and an abutment closes each end. Bridge Type: Beam (girders on piers), "
 			.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (a bridge model of your own, see Bridge "
 			.. "Templates). Each type's settings show below it."
+	)
+	ui.button("Show Bridge Preview", function()
+		if not Config.Previews.on then
+			ui.setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Bridge Preview.")
+			return
+		end
+		BridgePreview.show(nil, nil, true, true)
+	end)
+	ui.note(
+		"Bridge Preview: a window showing a sample bridge (a straight road 400 studs long, 40 over flat ground) as these "
+			.. "settings build one, kept up to date as they change. Pointing at a choice in a bridge list (Bridge Type, "
+			.. "Tower Style, Pylon Style, ...) or at a template in Template shows that one instead; opening such a list "
+			.. "opens the window. Drag in it to turn the bridge, scroll to zoom. (Its cables are parts, as ropes don't show "
+			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it."
 	)
 	-- the built roads selected (any part of one), not ramps or roundabouts
 	local function selectedRoads(): { any }
@@ -163,22 +179,51 @@ local function bridgeTab(ui: any): any
 	)
 
 	ui.section("Bridge Templates")
+	-- (the template picked, by its place in allTemplates; each listed by its name, yours marked)
 	local pick = 1
 	local picker = ui.control(ui.row("Template"), "TextButton")
+	local function label(t: any): string
+		return t.name .. (if t.own then " (yours)" else "")
+	end
+	local function labels(): { string }
+		local out = {}
+		for i, t in allTemplates() do
+			out[i] = label(t)
+		end
+		return out
+	end
 	local function showPick()
 		local list = allTemplates()
 		pick = math.clamp(pick, 1, math.max(#list, 1))
 		local t = list[pick]
-		picker.Text = if t then "< " .. t.name .. (if t.own then " (yours)" else "") .. " >" else "< none >"
+		picker.Text = if t then label(t) else "(none)"
 	end
-	picker.MouseButton1Click:Connect(function()
-		pick = pick % #allTemplates() + 1
-		showPick()
-	end)
-	picker.MouseButton2Click:Connect(function()
-		pick = (pick - 2) % #allTemplates() + 1
-		showPick()
-	end)
+	-- (each shown in the Bridge Preview as the mouse passes over it, and the one picked once it's picked)
+	local function preview(name: string)
+		local t = allTemplates()[table.find(labels(), name) or 0]
+		if t then
+			BridgePreview.show(templateSettings(t.values), "Template: " .. label(t))
+		end
+	end
+	ui.list(picker, {
+		names = labels,
+		get = function(): string
+			local t = allTemplates()[pick]
+			return if t then label(t) else ""
+		end,
+		set = function(name: string)
+			pick = table.find(labels(), name) or pick
+			showPick()
+			preview(name)
+		end,
+		hover = preview,
+		leave = function()
+			BridgePreview.show()
+		end,
+		opened = function()
+			BridgePreview.show(nil, nil, true)
+		end,
+	})
 	showPick()
 	ui.button("Apply Bridge Template", function()
 		ui.run(function()
@@ -268,8 +313,8 @@ local function bridgeTab(ui: any): any
 		end)
 	end)
 	ui.note(
-		"Bridge templates fill in every bridge setting below at once: pick one in Template (left click on, right click "
-			.. "back) and press Apply Bridge Template. The built-in ones show each type at its best (Golden Gate Style, a "
+		"Bridge templates fill in every bridge setting below at once: pick one in Template (pointing at one shows it in "
+			.. "the Bridge Preview) and press Apply Bridge Template. The built-in ones show each type at its best (Golden Gate Style, a "
 			.. "railway truss, a stone viaduct, ...); Save Bridge As Template keeps the panel's bridge settings as a template "
 			.. "of your own under New Template Name (saving under a name you've used updates it), kept with the plugin for "
 			.. "every place, and Delete Bridge Template deletes the one picked (only your own). A custom bridge is a model of "

@@ -21,6 +21,7 @@ local RampChecks = require(script.Parent.RampChecks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
+local BridgePreview = require(script.Parent.BridgePreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 
 local plugin = PluginRef.plugin
@@ -471,6 +472,10 @@ local function buildPanel()
 			pv.window = window
 		end
 		function pv.show(field: any, name: string, open: boolean?)
+			-- (none with the preview windows off: see Config.Previews)
+			if not Config.Previews.on then
+				return
+			end
 			if not pv.window then
 				if not open then
 					return
@@ -512,19 +517,32 @@ local function buildPanel()
 				pv.show(field, if key == field.key then S[key] else pv.name)
 			end
 		end
+		-- (the preview windows turned off: closed)
+		table.insert(Config.Previews.changed, function(on: boolean)
+			if not on and pv.window then
+				pv.window.Enabled = false
+			end
+		end)
 	end
 
-	-- A material field's control (see materialField): button b, in its row f (22 tall), shows the setting and, clicked,
-	-- drops a list of names() down under the row (the row growing round it, so the rows below move down), the setting's
-	-- highlighted; clicked again, or another field's list opened (pickers.close), it closes. The Material Preview shows
-	-- each name the mouse passes over, and the setting again once it leaves the list; clicking one picks it. field: see
-	-- pickers.preview. Returns the function showing the setting.
-	function pickers.dropdown(f: any, b: any, field: any, names: () -> { string }): () -> ()
-		local key = field.key
+	-- A dropdown, for every field picking one of a list (choices, materials, what to build, templates): button b, a
+	-- control in its row (22 tall), shows the value and, clicked, drops a list of how.names() down under the row (the row
+	-- growing round it, so the rows below move down), the value (how.get()) highlighted and in sight; clicked again,
+	-- another list opened (pickers.close) or one picked, it closes. Clicking one picks it: how.set(name) (not for the
+	-- value itself). Each entry is named its name; optional: how.entry(name), the entry's text (else the name);
+	-- how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list; how.opened(), once it's open.
+	function pickers.list(b: any, how: any)
+		local f = b.Parent
 		local LINE, MOST = 20, 8
-		b.Size = UDim2.new(0.45, 0, 0, 22)
+		b.Size = UDim2.new(b.Size.X.Scale, b.Size.X.Offset, 0, 22)
 		b.TextXAlignment = Enum.TextXAlignment.Left
 		b.TextTruncate = Enum.TextTruncate.AtEnd
+		-- (the row's label stays at its top as it grows)
+		for _, c in f:GetChildren() do
+			if c:IsA("TextLabel") then
+				c.Size = UDim2.new(c.Size.X.Scale, c.Size.X.Offset, 0, 22)
+			end
+		end
 		local inset = Instance.new("UIPadding")
 		inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 6), UDim.new(0, 20)
 		inset.Parent = b
@@ -556,8 +574,8 @@ local function buildPanel()
 				pickers.close()
 			end
 			local th = settings().Studio.Theme
-			local list = names()
-			local at = table.find(list, S[key])
+			local list = how.names()
+			local at = table.find(list, how.get())
 			drop = Instance.new("ScrollingFrame")
 			drop.Name = "List"
 			drop.Position = UDim2.fromOffset(0, 24)
@@ -579,34 +597,39 @@ local function buildPanel()
 				e.TextSize = 14
 				e.TextXAlignment = Enum.TextXAlignment.Left
 				e.TextTruncate = Enum.TextTruncate.AtEnd
-				-- (the setting takes the plain name)
-				e.Text = name .. (if Materials.builtin(name) then "" else " (custom)")
+				e.Text = if how.entry then how.entry(name) else name
 				e.BackgroundColor3 = th:GetColor(if i == at then C.DialogMainButton else C.InputFieldBackground)
 				e.TextColor3 = th:GetColor(if i == at then C.DialogMainButtonText else C.MainText)
 				local pad = Instance.new("UIPadding")
 				pad.PaddingLeft = UDim.new(0, 6)
 				pad.Parent = e
-				e.MouseEnter:Connect(function()
-					pickers.preview.show(field, name)
-				end)
+				if how.hover then
+					e.MouseEnter:Connect(function()
+						how.hover(name)
+					end)
+				end
 				e.MouseButton1Click:Connect(function()
-					S[key] = name
-					save()
 					close()
-					refreshField[key]()
+					if name ~= how.get() then
+						how.set(name)
+					end
 				end)
 				e.Parent = drop
 			end
-			drop.MouseLeave:Connect(function()
-				pickers.preview.show(field, S[key])
-			end)
+			if how.leave then
+				drop.MouseLeave:Connect(function()
+					how.leave()
+				end)
+			end
 			drop.Parent = f
-			-- (the setting in sight, toward the middle where it can be)
+			-- (the value in sight, toward the middle where it can be)
 			drop.CanvasPosition = Vector2.new(0, math.clamp(((at or 1) - MOST / 2) * LINE, 0, math.max(#list - MOST, 0) * LINE))
 			arrow.Text = "\u{25B2}"
 			f.Size = UDim2.new(1, 0, 0, 24 + drop.Size.Y.Offset)
 			pickers.close = close
-			pickers.preview.show(field, S[key], true)
+			if how.opened then
+				how.opened()
+			end
 		end
 		b.MouseButton1Click:Connect(function()
 			if drop then
@@ -615,10 +638,6 @@ local function buildPanel()
 				open()
 			end
 		end)
-		return function()
-			b.Text = S[key] .. (if table.find(names(), S[key]) then "" else " (not found)")
-			pickers.preview.changed(key)
-		end
 	end
 
 	-- The Color Picker window, opened by a color field's swatch (see colorField) and kept for whichever was clicked last.
@@ -984,9 +1003,10 @@ local function buildPanel()
 		end)
 	end
 
-	-- Left click cycles forward, right click backward. options: the list, or a function giving it (asked on each click,
-	-- for lists that change; a value missing from such a list is kept and shown as missing). onChange(before) is told
-	-- what it was.
+	-- A choice: a dropdown of the options (see pickers.list). options: the list, or a function giving it (asked each time
+	-- the list opens, for lists that change; a value missing from such a list is kept and shown as missing).
+	-- onChange(before) is told what it was. A bridge setting's choices (see Config.BRIDGE_KEYS) show in the Bridge
+	-- Preview window as the mouse passes over them (opening the list opens it).
 	local function choiceField(text, key, options, onChange)
 		local live = type(options) == "function"
 		local function list()
@@ -1000,42 +1020,52 @@ local function buildPanel()
 		local others = refreshField[key]
 		refreshField[key] = function()
 			local missing = live and not table.find(list(), S[key])
-			b.Text = "< " .. S[key] .. (if missing then " (not found)" else "") .. " >"
+			b.Text = S[key] .. (if missing then " (not found)" else "")
 			if others then
 				others()
 			end
 		end
-		refreshField[key]()
-		local function step(dir)
-			local opts = list()
-			local before = S[key]
-			local at = table.find(opts, S[key]) or (if dir > 0 then 0 else 1)
-			S[key] = opts[(at + dir - 1) % #opts + 1]
-			save()
-			refreshField[key]()
-			if onChange then
-				onChange(before)
+		local how: any = {
+			names = list,
+			get = function()
+				return S[key]
+			end,
+			set = function(name)
+				local before = S[key]
+				S[key] = name
+				save()
+				refreshField[key]()
+				if onChange then
+					onChange(before)
+				end
+			end,
+		}
+		if table.find(Config.BRIDGE_KEYS, key) then
+			local name = pickers.name(text)
+			function how.hover(value)
+				BridgePreview.show({ [key] = value }, name .. ": " .. value)
+			end
+			function how.leave()
+				BridgePreview.show()
+			end
+			function how.opened()
+				BridgePreview.show(nil, nil, true)
 			end
 		end
-		b.MouseButton1Click:Connect(function()
-			step(1)
-		end)
-		b.MouseButton2Click:Connect(function()
-			step(-1)
-		end)
+		pickers.list(b, how)
+		refreshField[key]()
 	end
 
-	-- A material setting: a button showing it, dropping a list down under its row of the built-in materials, then every
-	-- custom material (MaterialVariant) in MaterialService, each shown in the Material Preview window as the mouse
-	-- passes over it, in the matching color setting (see pickers.dropdown).
+	-- A material setting: a dropdown (see pickers.list) of the built-in materials, then every custom material
+	-- (MaterialVariant) in MaterialService, each shown in the Material Preview window as the mouse passes over it, in the
+	-- matching color setting (see pickers.preview).
 	local function materialField(text, key, builtin)
-		local f, label = row(text)
-		label.Size = UDim2.new(0.55, -6, 0, 22)
+		local b = control(row(text), "TextButton")
 		local field = { key = key, color = (key:gsub("Material$", "Color")), name = pickers.name(text) }
-		refreshField[key] = pickers.dropdown(f, control(f, "TextButton"), field, function()
-			local names = table.clone(builtin)
-			if Materials.builtin(S[key]) and not table.find(names, S[key]) then
-				table.insert(names, S[key])
+		local function names()
+			local list = table.clone(builtin)
+			if Materials.builtin(S[key]) and not table.find(list, S[key]) then
+				table.insert(list, S[key])
 			end
 			local custom = {}
 			for _, v in Materials.custom() do
@@ -1044,9 +1074,37 @@ local function buildPanel()
 				end
 			end
 			table.sort(custom)
-			table.move(custom, 1, #custom, #names + 1, names)
-			return names
-		end)
+			table.move(custom, 1, #custom, #list + 1, list)
+			return list
+		end
+		pickers.list(b, {
+			names = names,
+			get = function()
+				return S[key]
+			end,
+			set = function(name)
+				S[key] = name
+				save()
+				refreshField[key]()
+			end,
+			-- (the setting takes the plain name)
+			entry = function(name)
+				return name .. (if Materials.builtin(name) then "" else " (custom)")
+			end,
+			hover = function(name)
+				pickers.preview.show(field, name)
+			end,
+			leave = function()
+				pickers.preview.show(field, S[key])
+			end,
+			opened = function()
+				pickers.preview.show(field, S[key], true)
+			end,
+		})
+		refreshField[key] = function()
+			b.Text = S[key] .. (if table.find(names(), S[key]) then "" else " (not found)")
+			pickers.preview.changed(key)
+		end
 		refreshField[key]()
 	end
 
@@ -1177,6 +1235,10 @@ local function buildPanel()
 			setStatus("Error: " .. tostring(err[1]))
 			warn("[Road Builder] " .. tostring(err[2]))
 		end
+	end
+	-- (the Bridge Preview builds nothing while an action runs: see BridgePreview.busy)
+	function BridgePreview.busy(): boolean
+		return busy ~= nil and coroutine.status(busy) ~= "dead"
 	end
 
 	-- lastBuild = { id, points, model, ramp = params or nil, settings = what it was built with, panel = the panel's
@@ -1900,8 +1962,28 @@ local function buildPanel()
 			"4. Press Build Ramp From Placed Points. Ctrl+Z undoes.",
 		}, "\n")
 
-		-- the plugin's fine tuning, after how the points become a path
+		-- the plugin's fine tuning, after how the points become a path; first, this computer's own preview windows
 		tabs.open("Advanced")
+		section("Preview Windows")
+		do
+			-- (not a road setting: see Config.Previews)
+			local previews = control(row("Preview Windows"), "TextButton")
+			previews.Text = if Config.Previews.on then "On" else "Off"
+			previews.MouseButton1Click:Connect(function()
+				Config.Previews.set(not Config.Previews.on)
+				previews.Text = if Config.Previews.on then "On" else "Off"
+				setStatus(if Config.Previews.on
+					then "Preview windows on: the Material Preview and the Bridge Preview show again."
+					else "Preview windows off: the Material Preview and the Bridge Preview stay closed (every list works as "
+						.. "before).")
+			end)
+		end
+		note(
+			"Preview Windows (on by default): the Material Preview (a material pointed at in a list) and the Bridge Preview "
+				.. "(Bridges tab), each a 3D view. Turn it off if your computer's graphics struggle with them: they close and "
+				.. "stay closed, and nothing is built for them. Kept for this computer, apart from the settings (no road keeps "
+				.. "it, and Reset All Settings leaves it)."
+		)
 		section("Presets")
 		-- Puts values (setting -> value) on the panel at once: each field showing it, kept, and what follows from them
 		-- (the placed points' bars, which tabs show, the roundabout summary) brought up to date.
@@ -2339,7 +2421,7 @@ local function buildPanel()
 				end
 				setStatus("The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now: the "
 					.. "next road you build (or Rebuild Last Road) uses them."
-					.. (if wasBridge then " It's a bridge all along: set Build to < Bridge > to build more like it." else ""))
+					.. (if wasBridge then " It's a bridge all along: set Build to Bridge to build more like it." else ""))
 			end)
 		end)
 
@@ -2355,12 +2437,14 @@ local function buildPanel()
 			tabs.tutorial.offer(true)
 		end)
 
+		-- (what Build makes, picked from a list: a ramp's shown as Highway Ramp)
+		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge" }
+		local function kindName(kind: string): string
+			return if kind == "Ramp" then "Highway Ramp" else kind
+		end
 		local function refreshKind()
 			local ramp, ring, bridge = buildKind == "Ramp", buildKind == "Roundabout", buildKind == "Bridge"
-			kindButton.Text = if ramp then "< Highway Ramp >"
-				elseif ring then "< Roundabout >"
-				elseif bridge then "< Bridge >"
-				else "< Road >"
+			kindButton.Text = kindName(buildKind)
 			help.Text = if ramp then RAMP_HELP elseif ring then ROUNDABOUT_HELP elseif bridge then BRIDGE_HELP else ROAD_HELP
 			selectionButton.Text = if ramp then "Build Ramp From Selection"
 				elseif ring then "Build Roundabout At Selection"
@@ -2373,22 +2457,24 @@ local function buildPanel()
 			rampFields.Visible = ramp
 			setPlacing(nil)
 		end
-		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge" }
-		local function switchKind(step: number)
-			buildKind = KINDS[((table.find(KINDS, buildKind) or 1) - 1 + step) % #KINDS + 1]
-			refreshKind()
-			setStatus(if buildKind == "Ramp"
-				then "Building a highway ramp: follow the steps above."
-				elseif buildKind == "Roundabout" then "Building a roundabout: follow the steps above (its settings: Roundabouts tab)."
-				elseif buildKind == "Bridge" then "Building a bridge: place its points like a road's (its settings: Bridges tab)."
-				else "Building a road.")
-		end
-		kindButton.MouseButton1Click:Connect(function()
-			switchKind(1)
-		end)
-		kindButton.MouseButton2Click:Connect(function()
-			switchKind(-1)
-		end)
+		pickers.list(kindButton, {
+			names = function()
+				return KINDS
+			end,
+			get = function()
+				return buildKind
+			end,
+			entry = kindName,
+			set = function(kind: string)
+				buildKind = kind
+				refreshKind()
+				setStatus(if buildKind == "Ramp"
+					then "Building a highway ramp: follow the steps above."
+					elseif buildKind == "Roundabout" then "Building a roundabout: follow the steps above (its settings: Roundabouts tab)."
+					elseif buildKind == "Bridge" then "Building a bridge: place its points like a road's (its settings: Bridges tab)."
+					else "Building a road.")
+			end,
+		})
 		refreshKind()
 	end
 	statusLabel.Parent = tabs.footer
@@ -2425,6 +2511,8 @@ local function buildPanel()
 				end
 				refresh()
 			end)
+			-- (the Bridge Preview builds with the custom bridge or barrier set: see BridgePreview)
+			BridgePreview.changed()
 			if afterRun then
 				afterRun()
 			end
@@ -2460,24 +2548,25 @@ local function buildPanel()
 			.. (if CLOUD_PLUGIN then "" else " Texture markings need an image made for each side (Create Marking Texture).")
 	)
 	do
-		-- (which example to insert, cycled like a choice: left click on, right click back)
-		local kinds, pick = { "Street", "Divided Road", "Highway" }, 1
+		-- (which example to insert, picked from a list)
+		local kinds, pick = { "Street", "Divided Road", "Highway" }, "Street"
 		local choice = control(row("Example Template"), "TextButton")
-		local function show()
-			choice.Text = "< " .. kinds[pick] .. " >"
-		end
-		show()
-		choice.MouseButton1Click:Connect(function()
-			pick = pick % #kinds + 1
-			show()
-		end)
-		choice.MouseButton2Click:Connect(function()
-			pick = (pick - 2) % #kinds + 1
-			show()
-		end)
+		choice.Text = pick
+		pickers.list(choice, {
+			names = function()
+				return kinds
+			end,
+			get = function()
+				return pick
+			end,
+			set = function(name: string)
+				pick = name
+				choice.Text = pick
+			end,
+		})
 		button("Insert Example Road Template", function()
 			run(function()
-				setStatus(PanelParts.insert("Road", kinds[pick]))
+				setStatus(PanelParts.insert("Road", pick))
 			end)
 		end)
 	end
@@ -2542,7 +2631,8 @@ local function buildPanel()
 	note(
 		"Click a Material to drop its list down: the built-in materials, then your custom materials (MaterialVariants "
 			.. "made in the Material Manager, kept in MaterialService). Point at one to see it in the Material Preview "
-			.. "window, on a sample in the matching Color; click it to pick it. Click a Color's swatch (beside its R, G, B) "
+			.. "window (unless Preview Windows is off, Advanced tab), on a sample in the matching Color; click it to pick it. "
+			.. "Click a Color's swatch (beside its R, G, B) "
 			.. "for the Color Picker: drag in its square and along its hue bar, or type an HTML (hex) color or R, G and B; "
 			.. "Revert goes back to the color it opened with."
 	)
@@ -2585,7 +2675,7 @@ local function buildPanel()
 		button("Create Marking Texture (uploads image)", function()
 			run(function()
 				setStatus("Uploading marking texture...")
-				local uri, symbolsUri = uploadMarkingTexture()
+				local uri, symbolsUri = uploadMarkingTexture(setStatus)
 				setStatus("Uploaded " .. uri .. (if symbolsUri then " (and the bike symbols, " .. symbolsUri .. ")" else "")
 					.. " for these settings. New images can take a minute to appear while Roblox reviews them.")
 			end)
@@ -2604,9 +2694,13 @@ local function buildPanel()
 		then "Texture markings add no parts: each road piece gets one Texture, the image whose ID is in Marking Texture ID: "
 			.. "one tile = full road width x one Dash + Gap length, centered and symmetric."
 		else "Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
-			.. "and uploaded to your Roblox account once per combination (reused after that). Your own image also works: "
+			.. "and uploaded to your Roblox account once per combination (reused after that; at Roblox's upload limit it "
+			.. "waits and tries again, as Generated Mesh does). Your own image also works: "
 			.. "one tile = full road width x one Dash + Gap length, centered and symmetric. With Bike Lanes In Texture (Bike "
-			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it.")
+			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it. Only if you give "
+			.. "these roads to other people: with Asset Privacy on (Creator Dashboard settings) images upload Restricted "
+			.. "and show only in your own games until you set them to Open Use or grant permission (the image's "
+			.. "Permissions page in the Creator Dashboard).")
 	toggleField("Markings Can Collide", "MarkingsCollide")
 	note(
 		"Off (the default): marking parts (lines, crosswalks, stop and yield lines, arrows, bike lane paint and symbols, an "
@@ -3123,6 +3217,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, materialField = materialField, colorField = colorField,
 		templateButton = templateButton, refreshField = refreshField, run = run, setStatus = setStatus, build = build,
+		list = pickers.list,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -3247,16 +3342,17 @@ local function buildPanel()
 		tabs.ringSummary = describe
 	end
 
-	-- (Union Parts for any road; what each kind of piece is built from only for Generated roads)
+	-- (Union Parts for Model Template roads; what each kind of piece is built from for Generated roads, Union merging
+	-- that kind's parts)
 	tabs.open("Unions / MeshParts")
-	header("Unions")
-	toggleField("Union Parts", "UnionParts")
+	tabs.unions = section("Unions")
+	toggleField("Union Parts", "TemplateUnionParts")
 	note(
-		"Union Parts (off by default): after each build, a road's plain parts of one look (material, transparency, "
-			.. "collision) are merged into unions, about 40 parts to a union, each keeping its colors: far fewer "
-			.. "instances, at a slower build. Unions can't be edited part by part (rebuild the road instead), and MeshParts "
-			.. "or parts carrying a decal or texture stay as they are, as does any batch whose union fails. Off, a "
-			.. "Generated road's kinds of piece set to Union below are merged all the same, the rest left as parts."
+		"Union Parts (off by default): after each build, a Model Template road's plain parts of one look (material, "
+			.. "transparency, collision) are merged into unions, about 40 parts to a union, each keeping its colors: far "
+			.. "fewer instances, at a slower build. Unions can't be edited part by part (rebuild the road instead), and "
+			.. "MeshParts or parts carrying a decal or texture stay as they are, as does any batch whose union fails. (A "
+			.. "Generated road's parts are merged by what each kind of piece is built from: Union.)"
 	)
 	-- (a copy from the Creator Store has no Generated Mesh: see Config.CLOUD_PLUGIN)
 	table.insert(generatedSections,
@@ -3387,17 +3483,19 @@ local function buildPanel()
 		end
 
 		local KINDS_NOTE = "What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that "
-			.. "kind's plain parts, as Union Parts above merges every kind's); %splain MeshParts (a MeshPart brick, no mesh "
+			.. "kind's plain parts of one look, about 40 to a union, each keeping its colors; with every kind set to Union, "
+			.. "every plain part is merged, those no kind's too); %splain MeshParts (a MeshPart brick, no mesh "
 			.. "of its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
 			.. "bends, sharp corners, corner fills, roundabout islands) stay parts)%s. A raised median's curbs go with the "
 			.. "median; a custom barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron "
-			.. "are no kind's (only Union Parts merges them)."
+			.. "are no kind's (merged only with every kind set to Union)."
 		note(if CLOUD_PLUGIN
 			then string.format(KINDS_NOTE, "or ", "")
 			else string.format(KINDS_NOTE, "", "; or Generated Mesh: that kind's plain parts made into meshes after each "
 				.. "build, those of one look (material, color) together, up to 20,000 triangles a mesh, uploaded to Roblox "
 				.. "as Mesh assets and put in as MeshParts in their place (a warning first: the uploads go to your account, "
-				.. "Roblox limits how many you can upload, and builds take longer; what can't be uploaded stays as parts)"))
+				.. "Roblox limits how many you can upload, and builds take longer; what can't be uploaded stays as parts; "
+				.. "only to give roads to other people, their meshes may need allowing for them)"))
 		local PIECES = {
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
@@ -3496,6 +3594,7 @@ local function buildPanel()
 	updateStyle = function()
 		local generated = S.Style == "Generated"
 		templateSection.Visible = not generated
+		tabs.unions.Visible = not generated
 		for _, f in generatedSections do
 			f.Visible = generated
 		end
