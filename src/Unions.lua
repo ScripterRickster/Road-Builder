@@ -93,7 +93,7 @@ end
 -- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
 -- the median: see Materials.kindFilter), the median, custom emergency lanes, bike lanes' paint, the platform and a bridge's
 -- parts (see Bridges). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
--- bridge's own parts) only Union Parts merges.
+-- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
 	RoadAs = { "Road", "RoadTaper", "Part" },
 	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
@@ -158,13 +158,19 @@ function Materials.kindFilter(set: any, as: string): any
 end
 
 -- Which of a road's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
--- it was built with: every one (true) with Union Parts; else on a Generated road those of the kinds of piece set to
--- "Union" (a function of the part, see Materials.kindFilter); or none (nil).
+-- it was built with: on a Generated road every one (true: those no kind's too) with every kind of piece set to "Union",
+-- else those of the kinds set to it (a function of the part, see Materials.kindFilter); on a Model Template road every
+-- one with Union Parts (TemplateUnionParts); or none (nil).
 function Materials.unionFilter(set: any): any
-	if set.UnionParts then
-		return true
+	if (set.Style or DEFAULTS.Style) ~= "Generated" then
+		return if set.TemplateUnionParts == true then true else nil
 	end
-	return Materials.kindFilter(set, "Union")
+	for key in Materials.KINDS do
+		if (set[key] or DEFAULTS[key]) ~= "Union" then
+			return Materials.kindFilter(set, "Union")
+		end
+	end
+	return true
 end
 
 return {}

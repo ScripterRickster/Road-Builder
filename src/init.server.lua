@@ -425,11 +425,12 @@ concern, contact:
 	    keeps them too, and after moving some (or adding some: one named 3.5 goes between 3 and 4, or deleting some),
 	    selecting a road's folder and pressing "Build Road From Selection" rebuilds that road through them with its own
 	    settings (or builds it again, if it was deleted); off, any selected points build a new road, as always.
-	  * "Union Parts" (Unions / MeshParts tab, off by default) merges each road's plain parts into unions after it's
-	    built: those of one look (material, transparency, collision; each keeps its colors) about 40 to a union, near
-	    one another, so a road is a handful of instances. Building takes longer, and a union can't be edited part by part
-	    (rebuild the road); MeshParts and parts carrying a decal or texture stay as they are, as does any batch whose
-	    union fails. Off, only the kinds of piece set to Union on that tab (a Generated road's lines, say) are merged.
+	  * "Union Parts" (Unions / MeshParts tab, Model Template roads, off by default) merges a template road's plain parts
+	    into unions after it's built: those of one look (material, transparency, collision; each keeps its colors) about
+	    40 to a union, near one another, so a road is a handful of instances. Building takes longer, and a union can't be
+	    edited part by part (rebuild the road); MeshParts and parts carrying a decal or texture stay as they are, as does
+	    any batch whose union fails. A Generated road's are merged by kind of piece instead: each kind set to Union on
+	    that tab (its lines, say), and with every kind set to Union ("Set All To Union") every plain part.
 	  * The first time the panel opens it offers a tutorial, Quick or In-Depth (or Skip), that shows round the panel a
 	    step at a time, outlining what each step is about and asking you to try it. Quick covers the basics (choosing
 	    what to build, placing points, building, changing settings, rebuilding, crossing roads, saving points); In-Depth
@@ -442,16 +443,20 @@ concern, contact:
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
 	    use are hidden); detail presets and
 	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
-	    Bends, Closed Loop), are at the top of Advanced.
+	    Bends, Closed Loop), are at the top of Advanced. Every field picking one of a list (each choice, material and
+	    template, and what to build) is a dropdown: click it for the list, click one to pick it.
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
 	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, platform) Parts merged into
-	    unions after it's built (Union: as Union Parts merges them all), or plain MeshParts, a MeshPart brick in place of
+	    unions after it's built (Union; every kind set to Union merges every plain part), or plain MeshParts, a MeshPart
+	    brick in place of
 	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
 	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
 	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
-	    be uploaded stays as parts), or for the road and its lines a custom mesh.
+	    be uploaded stays as parts; and only if you give the roads to other people, the meshes must allow it: with Asset
+	    Privacy on, uploads are Restricted until set to Open Use or shared on each mesh's Permissions page in the Creator
+	    Dashboard), or for the road and its lines a custom mesh.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -673,7 +678,11 @@ concern, contact:
 	ground ("Insert Example Bridge Template" puts a labelled one in the Workspace). Bridge Templates fill in every
 	bridge setting at once: built-in ones (Highway Overpass, Railway Truss, Stone Viaduct, Golden Gate Style, Gordie Howe
 	Style, Akashi Style, Oresund Style, Millau Style, ...) and
-	your own, saved from the panel ("Save Bridge As Template", kept with the plugin). "Make Selected Roads Bridges",
+	your own, saved from the panel ("Save Bridge As Template", kept with the plugin). "Show Bridge Preview" opens the
+	Bridge Preview window: a sample bridge (a straight road 400 studs long, 40 over flat ground) as the settings build
+	one, kept up to date as they change; pointing at a choice in a bridge setting's list (Bridge Type, Tower Style, ...)
+	or at a template in Template shows that one instead (opening such a list opens it). Drag in it to turn the bridge,
+	scroll to zoom; its cables are parts there (ropes don't show in it; Preview Windows, Advanced tab, turns it off). "Make Selected Roads Bridges",
 	"Apply Bridge Settings To Selected Roads" and "Remove Bridges From Selected Roads" change roads built already.
 	Bridge parts are named by role (BridgeDeck, BridgePier, ...) and built from what Bridges As sets (Part, Union,
 	MeshPart or Generated Mesh), in their own looks (deck, piers, towers, steel, cables). Cables, suspension lines,
@@ -682,15 +691,18 @@ concern, contact:
 	cylinder each, in the Cable look). A road's sidewalks and bike lanes carry on over its bridge: the deck spans them,
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
-	Advanced Settings (the Advanced tab): first the presets - "Detail Preset: Simple / Standard / Detailed" set how much
+	Advanced Settings (the Advanced tab): first "Preview Windows" (on by default): off, the Material Preview and Bridge
+	Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics struggle with
+	them (kept for this computer, apart from the settings: no road keeps it, and Reset All Settings leaves it); then the
+	presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
 	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
 	(pressed twice) puts every setting on every tab back to its default - then the path settings (how the points become a
 	path: Height Offset, Smooth
 	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then the fine tuning
 	behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing bends are
-	cut, barrier joints, intersection angles, placed-point bar size and more, with a reset. Like every setting they are
-	kept with each road, so a road always rebuilds with its own.
+	cut, barrier joints, intersection angles, placed-point bar size and more, with a reset. Like every setting (but
+	Preview Windows) they are kept with each road, so a road always rebuilds with its own.
 
 	Part-count optimizations:
 	  * Curves are sampled as a centripetal Catmull-Rom spline (heights as a shape-preserving cubic, so they never
@@ -724,7 +736,7 @@ concern, contact:
 	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
 	    query off too unless "Markings Can Collide" (Markings tab) is on.
 	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once, or
-	    your own by its ID).
+	    your own by its ID; at Roblox's upload limit the upload waits and tries again, 5, 15 and 30 seconds).
 	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
 	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
 	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
@@ -812,6 +824,7 @@ require(script.Network)
 require(script.RampChecks)
 require(script.PlacedPoints)
 require(script.Examples)
+require(script.BridgePreview)
 require(script.BridgeTab)
 require(script.Tutorial)
 

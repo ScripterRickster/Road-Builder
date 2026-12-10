@@ -70,7 +70,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TemplateAnalysis` | Analyzing a template Model into what is swept along a road. |
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
 | `TemplateRoads` | Model Template roads (the `TemplateRoad` table, `buildFromTemplate`). |
-| `Unions` | Union Parts and the kinds of piece built as Unions / MeshParts (`Materials.kindFilter`). |
+| `Unions` | Merging a road's plain parts into unions: the kinds of piece set to Union (every part with every kind set to it), or a Model Template road's with Union Parts (`Materials.unionFilter`, `Materials.kindFilter`). |
 | `Colliders` | The parts a road's meshes leave underneath to collide (Generated Mesh Collision: Invisible Parts) made fewer where nothing they collide with changes: a bend's wedges run over by the pieces either side, a sidewalk's tiles made one slab (`Colliders.simplify`). |
 | `GeneratedMeshes` | Generated Mesh: a road's kinds of piece made into meshes, uploaded and put in as MeshParts (`convertBuilt`), and the warning shown before it's used. Faces hidden inside other parts are left out and faces lying in one plane merged, so a mesh has far fewer triangles than its parts, the same shape (`coverOf`, `simplify`); a road made into meshes is laid level where its pieces overlap at bends, so its surface shows no steps (`RoadSurface`, `Config.LIFT_ATTRIBUTE`). |
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
@@ -91,7 +91,8 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
-| `BridgeTab` | The panel's Bridges tab: bridge type and settings, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
+| `BridgePreview` | The Bridge Preview window: a sample bridge built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a 3D view. |
+| `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
 | `Panel` | The panel (`buildPanel`). |
 
