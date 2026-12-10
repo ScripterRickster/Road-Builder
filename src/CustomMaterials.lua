@@ -14,7 +14,7 @@ local S = Config.S
 --   builtin(name) = the built-in material of that name, or nil
 --   custom() = every custom material in MaterialService (none named like a built-in one)
 --   forKey(key) = the built-in material and MaterialVariant name ("" for none) for material setting key; a custom
---     material that can't be found falls back to the setting's default (with a warning, once)
+--     material that can't be found falls back to the setting's default (with a warning, once: see Config.Output)
 --   paint(p, key) = sets part p's material (and custom material) from material setting key
 local Materials: any = (function(): any
 		local MaterialService = game:GetService("MaterialService")
@@ -47,9 +47,10 @@ local Materials: any = (function(): any
 				return v.BaseMaterial, v.Name
 			end
 		end
-		if not warned[name] then
+		-- (written once a name, and only while warnings are written: turned on later, the next build tells of it)
+		if not warned[name] and Config.Output.on.warnings then
 			warned[name] = true
-			warn(`Road Builder: no material or custom material (MaterialVariant in MaterialService) named '{name}', using {DEFAULTS[key]}.`)
+			Config.Output.warn(`no material or custom material (MaterialVariant in MaterialService) named '{name}', using {DEFAULTS[key]}.`)
 		end
 		return builtin(DEFAULTS[key]), ""
 	end

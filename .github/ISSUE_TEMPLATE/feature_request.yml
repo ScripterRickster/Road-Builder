@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! Describe it as clearly as you can - pictures of real roads, or of what you'd like it to look like, help a lot.
+        Thanks for the idea! Describe it as clearly as you can. If it's based on something real (a road, intersection, bridge, sign or marking), the real-life references section below lets you show it.
   - type: textarea
     id: idea
     attributes:
@@ -23,10 +23,19 @@ body:
     validations:
       required: true
   - type: textarea
+    id: real-life
+    attributes:
+      label: Real-life references (if needed)
+      description: |
+        Only if your suggestion is based on something real: photos, videos, diagrams, or map / Street View links of it (a road layout, intersection, bridge, sign, marking...). Drag images or videos into this box, or paste links, and say where it is or what to look at. Leave it empty if your idea doesn't need one.
+      placeholder: e.g. a photo of the interchange, or a Street View link to the bridge, with what it shows
+    validations:
+      required: false
+  - type: textarea
     id: examples
     attributes:
-      label: Examples or references
-      description: Screenshots, photos of real roads, sketches, or other tools that do it (drag images into this box).
+      label: Other examples
+      description: Sketches or mockups of what it should look like, screenshots, or other tools or plugins that do it (drag images into this box).
     validations:
       required: false
   - type: dropdown
@@ -45,6 +54,7 @@ body:
         - Intersections / turn lanes
         - Ramps
         - Roundabouts
+        - Bridges
         - Emergency lanes / platform
         - Generated Mesh
         - Unions / MeshParts

@@ -95,7 +95,8 @@ local function bridgeTab(ui: any): any
 			.. "to it. Bridges stop short of intersections; piers and towers stand on the ground below (moved along the "
 			.. "road off any road under them), and an abutment closes each end. Bridge Type: Beam (girders on piers), "
 			.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (a bridge model of your own, see Bridge "
-			.. "Templates). Each type's settings show below it."
+			.. "Templates). Each type's settings show below it.",
+		"Build: Bridge makes a road a bridge all along; Auto Bridges adds one wherever a road runs high."
 	)
 	ui.button("Show Bridge Preview", function()
 		if not Config.Previews.on then
@@ -110,7 +111,8 @@ local function bridgeTab(ui: any): any
 			.. "switched). Pointing at a choice in a bridge list (Bridge Type, "
 			.. "Tower Style, Pylon Style, ...) or at a template in Template shows that one instead; opening such a list "
 			.. "opens the window. Drag in it to turn the bridge, scroll to zoom. (Its cables are parts, as ropes don't show "
-			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it."
+			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it.",
+		"A 3D preview of these settings; point at a choice or template to see that one."
 	)
 	-- the built roads selected (any part of one), not ramps or roundabouts
 	local function selectedRoads(): { any }
@@ -176,7 +178,8 @@ local function bridgeTab(ui: any): any
 		"Make Selected Roads Bridges: the selected roads (any part of each) become bridges all along, with the panel's "
 			.. "bridge settings; Apply Bridge Settings To Selected Roads: they take the panel's bridge settings (Auto "
 			.. "Bridges too), staying bridges all along if they were; Remove Bridges From Selected Roads: no bridge, "
-			.. "Auto Bridges off. Everything else stays as each was built."
+			.. "Auto Bridges off. Everything else stays as each was built.",
+		"Make selected roads bridges, give them these bridge settings, or take their bridges away."
 	)
 
 	ui.section("Bridge Templates")
@@ -327,7 +330,8 @@ local function bridgeTab(ui: any): any
 			.. "each end of the bridge (turned round at the far end), each placed as it sits in the template, the parts "
 			.. "reaching down to its lowest point stretched down to the ground. Without a Pier or Abutment of its own the "
 			.. "bridge has the usual ones (Pier Style); a model with none of these four is all Span. Insert Example Bridge "
-			.. "Template puts a working one in the Workspace, its parts labelled, to look at or copy."
+			.. "Template puts a working one in the Workspace, its parts labelled, to look at or copy.",
+		"Templates fill in every bridge setting at once; save your own, or use your own model (Custom)."
 	)
 
 	ui.section("Deck And Piers")
@@ -341,7 +345,8 @@ local function bridgeTab(ui: any): any
 			.. "I-Beams (steel girders about every 7 studs across) or Slab, Deck Depth deep, one part each per straight "
 			.. "run of road. Piers stand every Pier Spacing, Pier Width thick: Hammerhead (one column under a cap as wide "
 			.. "as the deck), Twin Columns, Round Columns or Wall, each on a footing, down to the ground; None for none. A "
-			.. "truss bridge has a truss span between each two piers; a viaduct an arch."
+			.. "truss bridge has a truss span between each two piers; a viaduct an arch.",
+		"The deck under the road (its style and depth) and the piers holding it up."
 	)
 
 	sections.truss = ui.section("Truss")
@@ -354,14 +359,16 @@ local function bridgeTab(ui: any): any
 		"A truss stands each side of the deck (Through: over it, braced across the top wherever that clears traffic, 17 "
 			.. "studs up; Pony: lower, never braced over the road) or under it (Deck), Truss Height tall, in panels about "
 			.. "Panel Length long, of members Member Width thick. Warren: diagonals alternating; Warren With Verticals: "
-			.. "with posts too; Pratt: posts, diagonals sloping down toward the middle; Howe: sloping up toward it."
+			.. "with posts too; Pratt: posts, diagonals sloping down toward the middle; Howe: sloping up toward it.",
+		"A truss beside the deck (or under it): its position, pattern and size."
 	)
 	sections.cantilever = ui.section("Cantilever")
 	ui.numberField("Cantilever Height", "CantileverHeight", 3, 1000)
 	ui.numberField("Main Span (% of the bridge)", "MainSpan", 20, 100)
 	ui.note(
 		"A cantilever bridge is one long truss (the Truss settings above), Cantilever Height tall over its two main piers, "
-			.. "Main Span apart, and Truss Height at its ends and over the middle of the main span (its suspended span)."
+			.. "Main Span apart, and Truss Height at its ends and over the middle of the main span (its suspended span).",
+		"One long truss, tallest over its two main piers."
 	)
 	sections.arch = ui.section("Arch")
 	ui.choiceField("Arch Style", "ArchStyle", Config.ARCH_STYLES)
@@ -377,7 +384,8 @@ local function bridgeTab(ui: any): any
 			.. "Spacing, its feet below the deck on wide piers; Tied: the same, its feet on the deck; Deck: ribs under "
 			.. "the deck on columns, from the ground (or Arch Rise under the deck's girders); Viaduct: a stone arch "
 			.. "between every two piers (Pier Spacing), half-round (or Arch Rise high), the walls over it solid, in the "
-			.. "Pier look. Cables As: what the hangers are built as (see Bridge Looks)."
+			.. "Pier look. Cables As: what the hangers are built as (see Bridge Looks).",
+		"An arch over the middle span: through, tied, under the deck, or stone arches (Viaduct)."
 	)
 	sections.suspension = ui.section("Suspension")
 	ui.choiceField("Suspension Layout", "SuspensionLayout", Config.SUSPENSION_LAYOUTS)
@@ -401,7 +409,8 @@ local function bridgeTab(ui: any): any
 			.. "Inclined: in a zigzag, each two meeting at the deck (as the Severn Bridge's). Suspension Layout: Single "
 			.. "Tower, one tower (Main Span of the bridge from the far end, or halfway) and its cables self-anchored, tied "
 			.. "to the deck's ends instead of the ground (as the Bay Bridge's east span). Under 80 studs long, a suspension "
-			.. "bridge is a Beam bridge. Cables As: what the cables and suspension lines are built as (see Bridge Looks)."
+			.. "bridge is a Beam bridge. Cables As: what the cables and suspension lines are built as (see Bridge Looks).",
+		"Towers holding main cables, the deck hung from them on suspension lines (upright or zigzag)."
 	)
 	sections.stayed = ui.section("Cable-Stayed")
 	ui.numberField("Tower Height (over the road)", "TowerHeight", 25, 2000)
@@ -424,7 +433,8 @@ local function bridgeTab(ui: any): any
 			.. "near the top; Semi-Fan, spread over the top half; Harp, parallel. An A-Frame's, Diamond's or Inverted Y's "
 			.. "stays lean in over the road, so the deck's edges reach out far enough for them to clear traffic (where they "
 			.. "can't, or the legs would cross traffic, it's an H-Frame). Under 50 studs long, a Beam bridge. Cables As: "
-			.. "what the stays are built as (see Bridge Looks)."
+			.. "what the stays are built as (see Bridge Looks).",
+		"One to eight pylons, their stays running down to the deck: pick the pylon and stay style."
 	)
 	sections.custom = ui.section("Custom Bridge")
 	ui.numberField("Main Span (% of the bridge)", "MainSpan", 20, 100)
@@ -450,7 +460,8 @@ local function bridgeTab(ui: any): any
 			.. "suspension lines, hangers and stays. Bridges As (Unions / MeshParts tab) sets what bridges are built from. "
 			.. "Cables As (Suspension, Cable-Stayed, Arch): Rope Constraints (the default) builds cables, suspension lines, "
 			.. "hangers and stays as ropes, RopeConstraints on one invisible part per bridge, no part each (in the Cable "
-			.. "Color, as near as a BrickColor comes; Cable Material is for parts); Parts: a cylinder part each."
+			.. "Color, as near as a BrickColor comes; Cable Material is for parts); Parts: a cylinder part each.",
+		"The look of each part of a bridge. Cables As: ropes (the default, no parts) or parts."
 	)
 
 	function tab.show()
