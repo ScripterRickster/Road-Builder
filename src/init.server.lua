@@ -436,6 +436,12 @@ concern, contact:
 	    what to build, placing points, building, changing settings, rebuilding, crossing roads, saving points); In-Depth
 	    goes through every tab and what each part of it does. Each goes on by itself once you've tried a step, or press
 	    Next / Skip Step. Quit Tutorial ends it at any step, and "Start Tutorial" (Build tab) offers the choice again.
+	  * Updates: a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
+	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a notice above the
+	    status says so: the version out and the one you have, how to install it, and the release's page to copy ("Hide
+	    Until A Newer Version" hides it). The first time, Studio may ask whether Road Builder may reach api.github.com
+	    (Plugins tab > Manage Plugins changes it later). "Check For Updates" (Advanced tab) turns it off; "Check For
+	    Updates Now" looks at once and says what it found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
 	    Emergency, Platform, Bridges, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one
 	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
@@ -695,7 +701,8 @@ concern, contact:
 
 	Advanced Settings (the Advanced tab): first "Preview Windows" (on by default): off, the Material Preview and Bridge
 	Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics struggle with
-	them (kept for this computer, apart from the settings: no road keeps it, and Reset All Settings leaves it); then the
+	them; and "Check For Updates" (on by default, see Updates above) with "Check For Updates Now" (both kept for this
+	computer, apart from the settings: no road keeps them, and Reset All Settings leaves them); then the
 	presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
 	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
@@ -704,7 +711,7 @@ concern, contact:
 	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then the fine tuning
 	behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing bends are
 	cut, barrier joints, intersection angles, placed-point bar size and more, with a reset. Like every setting (but
-	Preview Windows) they are kept with each road, so a road always rebuilds with its own.
+	Preview Windows and Check For Updates) they are kept with each road, so a road always rebuilds with its own.
 
 	Part-count optimizations:
 	  * Curves are sampled as a centripetal Catmull-Rom spline (heights as a shape-preserving cubic, so they never
@@ -829,5 +836,6 @@ require(script.Examples)
 require(script.BridgePreview)
 require(script.BridgeTab)
 require(script.Tutorial)
+require(script.Updates)
 
 require(script.Panel).buildPanel()

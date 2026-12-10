@@ -1032,10 +1032,11 @@ function PanelParts.tutorial(ui: any): any
 			text = "Fine tuning: levels, marking heights, barrier joints, intersection angles, placed point bars and more, kept "
 				.. "with each road like its other settings. The defaults suit nearly every road; Reset Advanced Settings "
 				.. "(outlined) puts them back. At the top, Preview Windows (outlined) turns the Material Preview and Bridge "
-				.. "Preview windows off, for a computer whose graphics struggle with them.",
+				.. "Preview windows off, for a computer whose graphics struggle with them, and Check For Updates (outlined) "
+				.. "has the panel tell you when a newer Road Builder is out (Check For Updates Now looks at once).",
 			targets = function()
-				return T.each(T.row("Advanced", "Preview Windows"), T.row("Advanced", "Level Flat Bends"),
-					T.button("Advanced", "^Reset Advanced Settings"))
+				return T.each(T.row("Advanced", "Preview Windows"), T.row("Advanced", "Check For Updates"),
+					T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"))
 			end,
 		},
 		quick["Save Road Points"],

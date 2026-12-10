@@ -17,6 +17,12 @@ in your Studio Plugins folder (Plugins tab > Plugins Folder), then restart Studi
 release's file. If you have another copy of Road Builder installed, turn it off (Plugins tab > Manage Plugins) so you
 don't get two Road Builder buttons.
 
+The plugin tells you when a newer version is out: when its panel opens (at most every 6 hours) it asks GitHub for the
+latest release and, if that's newer than your copy, shows a notice at the bottom of the panel with the link. The first
+time, Studio may ask whether Road Builder may reach `api.github.com`: allow it (Plugins tab > Manage Plugins changes it
+later). Nothing but that request is sent. Check For Updates (Advanced tab) turns it off, and Check For Updates Now looks
+at once.
+
 ## Reporting issues
 
 Found a bug, or have an idea? [Open an issue](https://github.com/ScripterRickster/Road-Builder/issues/new/choose) and
@@ -94,6 +100,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BridgePreview` | The Bridge Preview window: a sample bridge built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a 3D view. |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
+| `Updates` | Telling when a newer version is out: the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the notice with its link. |
 | `Panel` | The panel (`buildPanel`). |
 
 How the modules fit together:
