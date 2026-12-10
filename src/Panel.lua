@@ -23,6 +23,7 @@ local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
 local BridgePreview = require(script.Parent.BridgePreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
+local Updates = require(script.Parent.Updates)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -1999,6 +2000,33 @@ local function buildPanel()
 				.. "stay closed, and nothing is built for them. Kept for this computer, apart from the settings (no road keeps "
 				.. "it, and Reset All Settings leaves it)."
 		)
+		section("Updates")
+		do
+			-- (not a road setting either: see Updates)
+			local updates = control(row("Check For Updates"), "TextButton")
+			updates.Text = if Updates.enabled() then "On" else "Off"
+			updates.MouseButton1Click:Connect(function()
+				Updates.setEnabled(not Updates.enabled())
+				updates.Text = if Updates.enabled() then "On" else "Off"
+				setStatus(if Updates.enabled()
+					then "Check For Updates on: the panel tells you when a newer Road Builder is out."
+					else "Check For Updates off: Road Builder won't look for a newer version by itself (Check For Updates Now "
+						.. "still does).")
+			end)
+		end
+		button("Check For Updates Now", function()
+			run(function()
+				Updates.checkNow(setStatus)
+			end)
+		end)
+		note(
+			"Check For Updates (on by default): a copy of Road Builder installed from a file never updates itself, so "
+				.. "when the panel opens (at most every 6 hours) it asks GitHub (api.github.com) for the latest release, and "
+				.. "while that's newer than this copy (" .. Config.VERSION_NAME .. ") a notice at the bottom of the panel says "
+				.. "how to get it. Nothing but the request is sent. The first time, Studio may ask whether Road Builder may "
+				.. "reach api.github.com: allow it (Plugins tab > Manage Plugins changes it later). Check For Updates Now "
+				.. "looks at once. Kept for this computer, like Preview Windows."
+		)
 		section("Presets")
 		-- Puts values (setting -> value) on the panel at once: each field showing it, kept, and what follows from them
 		-- (the placed points' bars, which tabs show, the roundabout summary) brought up to date.
@@ -3624,6 +3652,9 @@ local function buildPanel()
 		end
 		tabs.lay()
 	end
+
+	-- the notice of a newer release, above the tutorial and the status (see Updates)
+	Updates.notice({ footer = tabs.footer, theme = theme, newLabel = newLabel, setStatus = setStatus, widget = widget })
 
 	-- the tutorial (see PanelParts.tutorial)
 	tabs.tutorial = PanelParts.tutorial({
