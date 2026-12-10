@@ -525,7 +525,7 @@ local function buildPanel()
 		end)
 	end
 
-	-- A dropdown, for every field picking one of a list (choices, materials, what to build, templates): button b, a
+	-- A dropdown, for every field picking one of three or more (choices, materials, what to build, templates): button b, a
 	-- control in its row (22 tall), shows the value and, clicked, drops a list of how.names() down under the row (the row
 	-- growing round it, so the rows below move down), the value (how.get()) highlighted and in sight; clicked again,
 	-- another list opened (pickers.close) or one picked, it closes. Clicking one picks it: how.set(name) (not for the
@@ -1003,10 +1003,12 @@ local function buildPanel()
 		end)
 	end
 
-	-- A choice: a dropdown of the options (see pickers.list). options: the list, or a function giving it (asked each time
-	-- the list opens, for lists that change; a value missing from such a list is kept and shown as missing).
-	-- onChange(before) is told what it was. A bridge setting's choices (see Config.BRIDGE_KEYS) show in the Bridge
-	-- Preview window as the mouse passes over them (opening the list opens it).
+	-- A choice. Of two (a fixed list): a button showing "< value >", switching to the other when clicked (right click
+	-- back, as left: a list would only hide the one other). Of more: a dropdown of the options (see pickers.list), a
+	-- bridge setting's (see Config.BRIDGE_KEYS) shown in the Bridge Preview window as the mouse passes over them (opening
+	-- the list opens it). options: the list, or a function giving it (asked each time the list opens, for lists that
+	-- change: always a dropdown; a value missing from such a list is kept and shown as missing). onChange(before) is
+	-- told what it was.
 	local function choiceField(text, key, options, onChange)
 		local live = type(options) == "function"
 		local function list()
@@ -1016,29 +1018,42 @@ local function buildPanel()
 			S[key] = DEFAULTS[key]
 		end
 		local b = control(row(text), "TextButton")
+		local switch = not live and #options == 2
 		-- (a setting can have a field in two places: each shows what is set in the other)
 		local others = refreshField[key]
 		refreshField[key] = function()
 			local missing = live and not table.find(list(), S[key])
-			b.Text = S[key] .. (if missing then " (not found)" else "")
+			local shown = S[key] .. (if missing then " (not found)" else "")
+			b.Text = if switch then "< " .. shown .. " >" else shown
 			if others then
 				others()
 			end
+		end
+		local function set(name)
+			local before = S[key]
+			S[key] = name
+			save()
+			refreshField[key]()
+			if onChange then
+				onChange(before)
+			end
+		end
+		if switch then
+			for step, clicked in { [1] = b.MouseButton1Click, [-1] = b.MouseButton2Click } do
+				clicked:Connect(function()
+					local at = table.find(options, S[key]) or (if step > 0 then 0 else 1)
+					set(options[(at + step - 1) % #options + 1])
+				end)
+			end
+			refreshField[key]()
+			return
 		end
 		local how: any = {
 			names = list,
 			get = function()
 				return S[key]
 			end,
-			set = function(name)
-				local before = S[key]
-				S[key] = name
-				save()
-				refreshField[key]()
-				if onChange then
-					onChange(before)
-				end
-			end,
+			set = set,
 		}
 		if table.find(Config.BRIDGE_KEYS, key) then
 			local name = pickers.name(text)

@@ -443,8 +443,9 @@ concern, contact:
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
 	    use are hidden); detail presets and
 	    Reset All Settings, then how the points become a path (Height Offset, Smooth Curves, Simplify, Smooth Climbing
-	    Bends, Closed Loop), are at the top of Advanced. Every field picking one of a list (each choice, material and
-	    template, and what to build) is a dropdown: click it for the list, click one to pick it.
+	    Bends, Closed Loop), are at the top of Advanced. Every field picking one of three or more (choices, materials,
+	    templates, what to build) is a dropdown: click it for the list, click one to pick it. One picking one of two (as
+	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click).
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -680,7 +681,8 @@ concern, contact:
 	Style, Akashi Style, Oresund Style, Millau Style, ...) and
 	your own, saved from the panel ("Save Bridge As Template", kept with the plugin). "Show Bridge Preview" opens the
 	Bridge Preview window: a sample bridge (a straight road 400 studs long, 40 over flat ground) as the settings build
-	one, kept up to date as they change; pointing at a choice in a bridge setting's list (Bridge Type, Tower Style, ...)
+	one, kept up to date as they change (a choice of two, as Hanger Style, showing as it's switched); pointing at a
+	choice in a bridge setting's list (Bridge Type, Tower Style, ...)
 	or at a template in Template shows that one instead (opening such a list opens it). Drag in it to turn the bridge,
 	scroll to zoom; its cables are parts there (ropes don't show in it; Preview Windows, Advanced tab, turns it off). "Make Selected Roads Bridges",
 	"Apply Bridge Settings To Selected Roads" and "Remove Bridges From Selected Roads" change roads built already.
