@@ -83,6 +83,9 @@ function Mirror.tree(root: Instance, frame: CFrame?)
 			d.CFrame = Mirror.cframe(d.CFrame)
 		elseif d:IsA("JointInstance") then
 			d.C0, d.C1 = Mirror.cframe(d.C0), Mirror.cframe(d.C1)
+		elseif d:IsA("UIGradient") then
+			-- (a gradient across a part's face slants the other way in its mirror image: the part is turned, not reflected)
+			d.Rotation = -d.Rotation
 		elseif d:IsA("Model") then
 			table.insert(models, d)
 		end

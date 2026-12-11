@@ -1890,7 +1890,14 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			-- (an edge barrier moves out with the edge, cut along the joint where the other road's stands there too)
 			local onWalk = side ~= nil and walk ~= nil and sidewalkOn(side)
 			stats.barrier += along(off, tpl.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
-				return emitBarrier(model, tpl, poly, lift, isClosed, mirror, endJoins(gaps, from, to, atStart, atFinish))
+				local joins = endJoins(gaps, from, to, atStart, atFinish)
+				-- (an edge barrier's ends at the road's own ends have room beside them to flare, see Barrier's ends; one by a
+				-- junction or a median's has another barrier there, as has every end of a loop's: it has none of its own)
+				if side and tpl.ends then
+					joins = joins or {}
+					joins.flareStart, joins.flareFinish = atStart == true and not closed, atFinish == true and not closed
+				end
+				return emitBarrier(model, tpl, poly, lift, isClosed, mirror, joins)
 			end, raise, nil, function(fl: any): (number, boolean)
 				if fl.bay then
 					return if side then side * fl.bay.w[side] else fl.bay.centerBy, false

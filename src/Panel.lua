@@ -2943,17 +2943,20 @@ local function buildPanel()
 	choiceField("Median Barrier Type", "MedianBarrierType", BARRIER_TYPES)
 	choiceField("Median Barrier Position", "MedianBarrierPosition", MEDIAN_BARRIER_POSITIONS)
 	choiceField("Edge Barrier Type", "BarrierType", BARRIER_TYPES)
-	numberField("Barrier Height", "BarrierHeight", 0.2, 100)
+	numberField("Barrier Height (concrete)", "BarrierHeight", 0.2, 100)
 	numberField("Barrier Width (concrete)", "BarrierWidth", 0.1, 50)
 	materialField("Barrier Material (concrete)", "BarrierMaterial", BARRIER_MATERIALS)
 	colorField("Barrier Color (concrete)", "BarrierColor")
 	choiceField("Guardrail Style", "GuardrailStyle", GUARDRAIL_STYLES)
+	numberField("Guardrail Height", "GuardrailHeight", 0.2, 100)
 	numberField("Rail Height (0 = auto)", "RailHeight", 0, 100)
 	materialField("Rail Material", "RailMaterial", BARRIER_MATERIALS)
 	colorField("Rail Color", "RailColor")
 	materialField("Post Material", "PostMaterial", BARRIER_MATERIALS)
 	colorField("Post Color", "PostColor")
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
+	toggleField("Blockouts", "GuardrailBlockouts")
+	choiceField("Guardrail Ends", "GuardrailEnds", Config.GUARDRAIL_ENDS)
 	templateButton("Barrier", "Custom Barrier", function(inst)
 		return inst:IsA("BasePart") or inst:IsA("Model")
 	end, function()
@@ -2983,17 +2986,28 @@ local function buildPanel()
 			.. "middle (an open median always takes Sides). Median "
 			.. "Barrier Type and Edge Barrier Type set each kind: Concrete, a wall Barrier Height tall in the concrete "
 			.. "width, material and color; Guardrail, rails facing the road on posts every Guardrail Post Spacing, the top "
-			.. "rail's top Barrier Height up, in the Rail and Post Material and Color. Guardrail Style: W-Beam, one rail; "
+			.. "rail's top Guardrail Height up, in the Rail and Post Material and Color. Guardrail Style: W-Beam, one rail; "
 			.. "Thrie-Beam, a deeper one; Double Rail, two, one under the other; Cable, three cables on slim posts; Box "
-			.. "Beam, a square tube. Rail Height sets how deep each rail is (a cable barrier's spread, top to bottom); 0 "
-			.. "picks one to suit the Barrier Height. Custom: select any part, "
+			.. "Beam, a square tube; Thrie-Beam With Top Rail, a thrie-beam with a round rail over it on arms curving up "
+			.. "from its posts; Multi-Rail, several rails on posts with base plates (a bridge railing); Tube On Parapet, a "
+			.. "concrete parapet (in the concrete width, material and color, about two thirds of the Guardrail Height) "
+			.. "with a round rail along its top on curved brackets (one every Guardrail Post Spacing). Rail Height sets how "
+			.. "deep each rail is (a cable barrier's spread, top to bottom); 0 picks one to suit the Guardrail Height. "
+			.. "Blockouts (W-Beam, Thrie-Beam, Double Rail, Thrie-Beam With Top Rail) set the beams out from their posts, "
+			.. "a black block behind them at every post. Guardrail Ends, where a guardrail stops (not where it carries on "
+			.. "into another barrier or road): None; Marker, an end post with a yellow and black striped board facing "
+			.. "out; Buried, its rails sloping down into the ground over the last few studs; Flared, its rails bending "
+			.. "away from the road there at a road's own ends (by a junction or a ramp, or on a median, where another "
+			.. "barrier stands beside it, buried instead; no posts under either, but always at least one between its ends); "
+			.. "Cap, each rail rounded off (a Tube On Parapet's rail is rounded off for Buried and Flared too). Custom: "
+			.. "select any part, "
 			.. "MeshPart, union or Model and press 'Use Selected As Custom Barrier'. It stands on its lowest point and runs "
 			.. "along its longer side; parts spanning its whole length stretch along the road (or repeat at their own "
 			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "
 			.. "(RoadSpacing attribute to change; RoadMode works as on a road template). Turn the model around to face it "
 			.. "the other way. Insert Example Barrier puts a working one in the Workspace, its parts labelled with what "
 			.. "each does, to look at or copy.",
-		"Concrete barriers, guardrails (several styles) or a model of your own, at the edges and median."
+		"Concrete barriers, guardrails (many styles, blockouts, end treatments) or your own model, at the edges and median."
 	)
 
 	tabs.open("Sidewalks")

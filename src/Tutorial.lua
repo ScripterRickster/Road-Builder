@@ -794,7 +794,9 @@ function PanelParts.tutorial(ui: any): any
 			text = "Median Barrier, Left Edge Barrier and Right Edge Barrier (outlined) add barriers along the road; Median "
 				.. "Barrier Position stands a median barrier along each side of the median (Sides) or down its middle (Center). "
 				.. "Median Barrier Type and Edge Barrier Type: Concrete, Guardrail (rails on a post every Guardrail Post Spacing, in "
-				.. "the Guardrail Style: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam) or Custom, each its own; the "
+				.. "the Guardrail Style: W-Beam, Thrie-Beam, Double Rail, Cable, Box Beam, Thrie-Beam With Top Rail, Multi-Rail "
+				.. "or Tube On Parapet, Guardrail Height tall, with Blockouts and Guardrail Ends if you like) or Custom, each its "
+				.. "own; the "
 				.. "fields under them set their size and look. At an intersection an edge barrier follows the corner round "
 				.. "where both roads have one.",
 			targets = function()

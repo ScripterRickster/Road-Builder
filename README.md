@@ -72,7 +72,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `CurveFit` | Spline sampling of the waypoints and fitting it with the fewest chords (`fitPath`). |
 | `OffsetPath` | Piece faces and heights, and `offsetPath` (lines to either side of a road's centerline). |
 | `Emit` | Strips, wedges, triangles and lines (solid, dashed) laid along a polyline. |
-| `Barrier` | Barriers along a line (`emitBarrier`). |
+| `Barrier` | Barriers along a line (`emitBarrier`), and a guardrail's end treatments where it stops. |
 | `Path` | The path a road follows through its waypoints (`computePath`). |
 | `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes. |
 | `RoadSurface` | A Generated road's surface pieces (`roadSurface`). |
