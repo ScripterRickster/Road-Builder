@@ -3496,7 +3496,7 @@ local function buildPanel()
 				.. "(on the ground, or right where roads cross to turn that intersection into a roundabout), or select a part "
 				.. "and press Build Roundabout At Selection. Traffic goes round it counterclockwise (clockwise with Drive On: "
 				.. "Left, Road tab, which mirrors everything below: the Right Turn arrow turning left onto the ring, Lane "
-				.. "Use and Fish-Hook swapping right for left, the Island Dot in the right lane).",
+				.. "Use and Fish-Hook swapping right for left, the Island Dot beside right turns instead).",
 			"Set Build (Build tab) to Roundabout, press Place Roundabouts and click where each goes."
 		)
 		-- (what the settings below make, kept up to date as they change)
@@ -3564,7 +3564,7 @@ local function buildPanel()
 		note("How far back from the ring each road's crosswalk is (roads get one as set by Crosswalks, Intersections tab).")
 		toggleField("Entry Arrows", "EntryArrows")
 		choiceField("Entry Arrow Style", "EntryArrowStyle", { "Right Turn", "Lane Use", "Fish-Hook" })
-		toggleField("Island Dot In Left Lane", "EntryArrowDot")
+		toggleField("Island Dot On Left Turns", "EntryArrowDot")
 		note("Arrows in the lanes of every road coming in, just behind the yield line. Right Turn: in each lane, one turning "
 			.. "right onto the ring (the way its traffic goes round): 4 parts each; a lane with a turn arrow of its own (Turn "
 			.. "Lanes, Intersections tab) keeps that one. Lane Use: each lane's ways on round the ring, as one arrow: a turn "
@@ -3574,8 +3574,9 @@ local function buildPanel()
 			.. "round on; with more lanes coming in than the ring has (two into a one-lane ring, say), every lane can take "
 			.. "every exit. Fish-Hook: the "
 			.. "same, a left turn's arrow hooking "
-			.. "round the island (straight on branching off it). Island Dot In Left Lane: a dot standing for the island beside "
-			.. "the left-most lane's left turn (Lane Use, Fish-Hook). Off by default.",
+			.. "round the island (straight on branching off it). Island Dot On Left Turns: a dot standing for the island beside "
+			.. "every arrow's left turn round it, in whichever lane (the outer lane's too, where it can go on round to the "
+			.. "left; Lane Use, Fish-Hook). Off by default.",
 			"Arrows in each lane coming in: a right turn, the exits it leads to, or fish-hooks. Off by default.")
 		note(
 			"Roads crossing a roundabout or ending on it join it (Auto Intersections on): each stops at its edge with a curb "

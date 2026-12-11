@@ -674,8 +674,9 @@ concern, contact:
 	(right, straight on, or on round to the left), each lane further left the next ring lane in, which takes the exits
 	from the second one round on (so with more lanes coming in than the ring has, two into a one-lane ring say, each
 	lane can take every exit); a turn lane its own turn, the others not that way,
-	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot In Left Lane" adds the island's
-	dot beside the left-most lane's left turn. A ring with Right Bike Lane on has a bike lane round its outer edge.
+	"Fish-Hook" the same with a left turn's arrow hooking round the island; "Island Dot On Left Turns" adds the island's
+	dot beside every arrow's left turn round it, whichever lane it's in (the outer lanes' too, where they can go on round
+	to the left). A ring with Right Bike Lane on has a bike lane round its outer edge.
 
 	Drive On (Road tab): the side traffic keeps to. Right (the default, as in the US) or Left (right-hand drive, as in
 	the UK, Japan or Australia): a network keeping left is built as the mirror image of the same network keeping right
