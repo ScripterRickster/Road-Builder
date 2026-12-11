@@ -18,13 +18,14 @@ release's file. If you have another copy of Road Builder installed, turn it off 
 don't get two Road Builder buttons.
 
 The plugin tells you when a newer version is out, and gets it for you: when its panel opens (at most every 6 hours) it
-asks GitHub for the latest release and, if that's newer than your copy, shows a notice at the bottom of the panel.
+asks GitHub for the latest release and, if that's newer than your copy, a banner slides up at the bottom of the panel.
 Its **Download Update** button downloads the new version and opens a save window: there, go to your Plugins folder (on
 Windows, type `%LOCALAPPDATA%\Roblox\Plugins` as the file name and press Enter), set Save as type to Roblox XML Model
 Files (`*.rbxmx`) and save it as `RoadBuilder.rbxmx`, in place of your copy's file, then restart Studio (it loads plugins
 only as it starts). Studio may ask whether Road Builder may reach GitHub (`api.github.com`, and for the download
 `release-assets.githubusercontent.com`) and write scripts (to make the new version's scripts): allow it (Plugins tab >
-Manage Plugins changes it later). The notice also holds the release's link, to update by hand. Nothing but those
+Manage Plugins changes it later). The banner's Details also hold the release's link, to update by hand, and its × hides
+it until a newer version. Nothing but those
 requests is sent. Check For Updates (Advanced tab) turns the checks off, and Check For Updates Now looks at once. A copy
 installed from the Creator Store is kept up to date by Studio instead, and has none of this.
 
@@ -107,7 +108,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BridgePreview` | The Bridge Preview window: a sample bridge built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a 3D view. |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
-| `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the notice with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |
+| `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |
 | `Panel` | The panel (`buildPanel`). |
 
 How the modules fit together:

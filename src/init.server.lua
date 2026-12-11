@@ -438,11 +438,11 @@ concern, contact:
 	    Next / Skip Step. Quit Tutorial ends it at any step, and "Start Tutorial" (Build tab) offers the choice again.
 	  * Updates (a copy installed from a file only: one from the Creator Store is kept up to date by Studio, and has none
 	    of this): a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
-	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a notice above the
-	    status says so: the version out and the one you have, "Download Update", how to get it by hand, and the
-	    release's page to copy ("Hide Until A Newer Version" hides it). "Download Update" gets the release's
-	    RoadBuilder.rbxmx and opens a save window for it: there, go to your Plugins folder (on Windows, type
-	    %LOCALAPPDATA%\Roblox\Plugins as the file name and press Enter), set Save as type to Roblox XML Model Files
+	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a banner slides up at
+	    the bottom of the panel to say so: the version out and the one you have, "Download Update", "Details" (how to
+	    get it by hand, and the release's page to copy) and × (hides it until a newer version). "Download Update" gets
+	    the release's RoadBuilder.rbxmx and opens a save window for it: there, go to your Plugins folder (on Windows,
+	    type %LOCALAPPDATA%\Roblox\Plugins as the file name and press Enter), set Save as type to Roblox XML Model Files
 	    (*.rbxmx) and save it as this copy's file (RoadBuilder.rbxmx), in place of it; then restart Studio, which loads
 	    plugins only as it starts. Studio may ask whether Road Builder may reach GitHub
 	    (api.github.com, and its download server release-assets.githubusercontent.com) and write scripts (Script

@@ -1,18 +1,18 @@
 --[[
 	Updates: Telling when a newer Road Builder is out, and getting it. Only a copy installed from a file (README:
 	Install) has any of this: one from the Creator Store (Config.CLOUD_PLUGIN) is kept up to date by Studio, so it makes
-	no checks and shows no notice, and its Advanced tab has no Updates section.
+	no checks and shows no banner, and its Advanced tab has no Updates section.
 
 	A copy installed from a file never updates itself (a plugin can't write files), so the panel asks GitHub for the
 	repository's latest release (check: GitHub's API, its version, tag and page) whenever it's opened, at most every
 	CHECK_EVERY seconds (Check For Updates, Advanced tab: on by default, this computer's own choice, kept in the plugin's
 	settings like Preview Windows), or at once (checkNow: Check For Updates Now). While the latest release is newer than
-	this copy, a notice shows above the status (notice): the version out and the one you have, Download Update, how to
-	get it by hand, the release's page to copy, and Hide (until a newer one still). What was found is kept in the
-	plugin's settings, so the notice shows at once the next time. The first request may make Studio ask to let the
-	plugin reach api.github.com (Manage Plugins changes that later); one that fails changes nothing (only Check For
-	Updates Now says why; with General Logs on, see Config.Output, each check made by itself writes what it found in the
-	Output). Nothing but the requests themselves is sent.
+	this copy, a banner slides up at the bottom of the panel, below the status (notice): the version out and the one you
+	have, Download Update, Details (how to get it by hand, and the release's page to copy), and × (hidden until a newer
+	one still). What was found is kept in the plugin's settings, so the banner shows at once the next time. The first
+	request may make Studio ask to let the plugin reach api.github.com (Manage Plugins changes that later); one that
+	fails changes nothing (only Check For Updates Now says why; with General Logs on, see Config.Output, each check made
+	by itself writes what it found in the Output). Nothing but the requests themselves is sent.
 
 	Download Update (download) gets the release's plugin file from GitHub (RoadBuilder.rbxmx, through GitHub's API: its
 	download server, release-assets.githubusercontent.com, may need allowing too), makes the plugin it holds here (its
@@ -20,7 +20,7 @@
 	and opens a save window for it (Plugin:PromptSaveSelectionAsync, offering this copy's own name). The window opens
 	where the last one was left, offering a binary model (.rbxm), so the status says which folder, type and name to save
 	it as (in place of this copy's file in the Plugins folder); Studio loads it once restarted (it loads plugins only as
-	it starts). Studio doesn't tell whether it was saved, so the notice then says to restart Studio if it was. What it
+	it starts). Studio doesn't tell whether it was saved, so the banner then says to restart Studio if it was. What it
 	made is in the place only while the save window is open (in ServerStorage, in an undo recording cancelled after: no
 	undo step).
 ]]
@@ -164,35 +164,44 @@ local function saveSteps(file: string): string
 		.. "it as " .. file .. ", in place of the one there"
 end
 
--- the notice's parts and the panel's widget (see Updates.notice); whether Check For Updates Now found the newer one
+-- the banner's parts and the panel's widget (see Updates.notice); whether Check For Updates Now found the newer one
 -- shown (so it shows even with checks off); the version whose save window Download Update opened, once it has (the
--- notice then says to restart Studio, if it was saved: Studio doesn't tell)
+-- banner then says to restart Studio, if it was saved: Studio doesn't tell)
 local notice: any = nil
 local asked = false
 local downloaded: string? = nil
 
--- The notice shown while a newer release is known (with checks on, or asked for) and not hidden, saying which.
+-- The banner shown while a newer release is known (with checks on, or asked for) and not hidden, saying which: sliding
+-- up into view as it comes, its Details folded away.
 local function refresh()
 	if not notice then
 		return
 	end
 	local version, url = Updates.newer()
-	notice.card.Visible = version ~= nil and (Updates.enabled() or asked) and plugin:GetSetting(HIDDEN_KEY) ~= version
+	local show = version ~= nil and (Updates.enabled() or asked) and plugin:GetSetting(HIDDEN_KEY) ~= version
 	if version then
 		local file = fileName()
 		notice.title.Text = "Road Builder " .. Config.versionName(version) .. " is out"
 		if downloaded == version then
-			notice.body.Text = "Saved it in your Plugins folder as " .. file .. ", in place of the one there? Restart Studio "
+			notice.have.Text = "Saved it in your Plugins folder as " .. file .. ", in place of the one there? Restart Studio "
 				.. "to finish updating: Studio loads plugins only as it starts. Not there? Download Again opens the save "
 				.. "window again."
 			notice.download.Text = "Download Again"
 		else
-			notice.body.Text = "You have " .. Config.VERSION_NAME .. ". Download Update gets it and opens a save window: "
-				.. "there, " .. saveSteps(file) .. ", then restart Studio. Or get it by hand: open the link below in your "
-				.. "browser (click it, then copy it) and download " .. ASSET .. " from that release."
+			notice.have.Text = "You have " .. Config.VERSION_NAME .. "."
 			notice.download.Text = "Download Update"
 		end
+		notice.body.Text = notice.download.Text .. " gets it and opens a save window: there, " .. saveSteps(file)
+			.. ", then restart Studio. Or get it by hand: open the link below in your browser (click it, then copy it) and "
+			.. "download " .. ASSET .. " from that release."
 		notice.link.Text = url
+	end
+	if show and not notice.card.Visible then
+		notice.card.Visible = true
+		notice.fold(true)
+		notice.slide()
+	elseif not show then
+		notice.card.Visible = false
 	end
 end
 
@@ -500,7 +509,8 @@ function Updates.download(say: (string) -> ())
 	local f = found()
 	local tag = if type(f.tag) == "string" and string.find(f.tag, "^[%w%.%-_]+$") then f.tag else "v" .. version
 	local name = "Road Builder " .. Config.versionName(version)
-	local byHand = " Or get it by hand: open the link in the notice in your browser and download " .. ASSET .. " there."
+	local byHand = " Or get it by hand: open the link under the banner's Details in your browser and download " .. ASSET
+		.. " there."
 	say("Downloading " .. name .. " from GitHub... (Studio may ask whether Road Builder may reach GitHub's download "
 		.. "server, and write scripts: allow both.)")
 	local got, xml = pcall(function(): string
@@ -536,66 +546,124 @@ function Updates.download(say: (string) -> ())
 	end
 end
 
--- The notice, above the tutorial and the status in the panel's footer, and the checks made by themselves (each time the
--- panel opens, and a moment after Studio starts with it open). ui: the panel's footer, theme, newLabel, setStatus, run
--- (an action, as the panel's buttons run them) and widget. A copy from the Creator Store has neither.
+-- (how long the banner takes to slide up into view, in seconds)
+local SLIDE_TIME = 0.3
+
+-- The banner, at the bottom of the panel's footer (below the tutorial and the status), and the checks made by
+-- themselves (each time the panel opens, and a moment after Studio starts with it open). Coloured like Studio's main
+-- buttons, it says which version is out over the one you have, with Download Update, Details (unfolding how to get it
+-- by hand and the release's page, to copy: clicked, all of it selected) and × (Hide: until a newer version still). It
+-- slides up into view as it comes, and again each time the panel opens while it shows (see slide). ui: the panel's
+-- footer, theme, newLabel, setStatus, run (an action, as the panel's buttons run them) and widget. A copy from the
+-- Creator Store has neither.
 function Updates.notice(ui: any)
 	if Config.CLOUD_PLUGIN then
 		return
 	end
 	local C = Enum.StudioStyleGuideColor
+	-- (the banner inside a frame clipping it, as tall as it but while it slides up)
 	local card = Instance.new("Frame")
 	card.Name = "Update"
-	card.LayoutOrder = 0
+	card.LayoutOrder = 3
 	card.Size = UDim2.fromScale(1, 0)
-	card.AutomaticSize = Enum.AutomaticSize.Y
-	card.BorderSizePixel = 1
+	card.BackgroundTransparency = 1
+	card.BorderSizePixel = 0
+	card.ClipsDescendants = true
 	card.Visible = false
-	ui.theme(card, "BackgroundColor3", C.Titlebar)
-	ui.theme(card, "BorderColor3", C.DialogMainButton)
+	local banner = Instance.new("Frame")
+	banner.Name = "Banner"
+	banner.Size = UDim2.fromScale(1, 0)
+	banner.AutomaticSize = Enum.AutomaticSize.Y
+	banner.BorderSizePixel = 0
+	ui.theme(banner, "BackgroundColor3", C.DialogMainButton)
+	banner.Parent = card
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = banner
 	local inset = Instance.new("UIPadding")
-	inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
-	inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 6), UDim.new(0, 8)
-	inset.Parent = card
-	local lines = Instance.new("UIListLayout")
-	lines.SortOrder = Enum.SortOrder.LayoutOrder
-	lines.Padding = UDim.new(0, 4)
-	lines.Parent = card
-	local labels = {}
-	for k, name in { "Title", "Body" } do
-		local l = ui.newLabel("", k == 1, if k == 1 then C.MainText else C.DimmedText)
+	inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 8), UDim.new(0, 6)
+	inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 5), UDim.new(0, 8)
+	inset.Parent = banner
+	local function list(parent: Instance, across: boolean)
+		local l = Instance.new("UIListLayout")
+		l.FillDirection = if across then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+		l.SortOrder = Enum.SortOrder.LayoutOrder
+		l.Padding = UDim.new(0, if across then 6 else 4)
+		l.Parent = parent
+	end
+	list(banner, false)
+	local function frame(name: string, order: number, parent: Instance): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.LayoutOrder = order
+		f.BackgroundTransparency = 1
+		f.Size = UDim2.fromScale(1, 0)
+		f.AutomaticSize = Enum.AutomaticSize.Y
+		f.Parent = parent
+		return f
+	end
+	-- (its text, coloured as the main buttons' is)
+	local function label(name: string, order: number, bold: boolean, parent: Instance): TextLabel
+		local l = ui.newLabel("", bold, C.DialogMainButtonText)
 		l.Name = name
-		l.LayoutOrder = k
+		l.LayoutOrder = order
 		l.Size = UDim2.fromScale(1, 0)
 		l.AutomaticSize = Enum.AutomaticSize.Y
-		l.Parent = card
-		labels[k] = l
+		l.Parent = parent
+		return l
 	end
-	-- (Download Update first, then the release's page, to copy: clicked, all of it selected)
-	local function button(name: string, order: number, main: boolean): TextButton
+	-- which version is out, × beside it; then the one you have (or, downloaded, to restart Studio)
+	local top = frame("Top", 1, banner)
+	local title = label("Title", 1, true, top)
+	title.Size = UDim2.new(1, -24, 0, 0)
+	local hide = Instance.new("TextButton")
+	hide.Name = "Hide"
+	hide.Text = "×"
+	hide.AnchorPoint = Vector2.new(1, 0)
+	hide.Position = UDim2.fromScale(1, 0)
+	hide.Size = UDim2.fromOffset(20, 20)
+	hide.BackgroundTransparency = 1
+	hide.Font = Enum.Font.SourceSansBold
+	hide.TextSize = 22
+	ui.theme(hide, "TextColor3", C.DialogMainButtonText)
+	hide.Parent = top
+	local have = label("Have", 2, false, banner)
+	-- Download Update and Details, side by side
+	local strip = Instance.new("Frame")
+	strip.Name = "Actions"
+	strip.LayoutOrder = 3
+	strip.BackgroundTransparency = 1
+	strip.Size = UDim2.new(1, 0, 0, 24)
+	strip.Parent = banner
+	list(strip, true)
+	local function button(name: string, order: number, size: UDim2, bold: boolean): TextButton
 		local b = Instance.new("TextButton")
 		b.Name = name
 		b.LayoutOrder = order
-		b.Size = UDim2.new(1, 0, 0, 24)
-		b.Font = Enum.Font.SourceSansSemibold
+		b.Size = size
+		b.Font = if bold then Enum.Font.SourceSansBold else Enum.Font.SourceSansSemibold
 		b.TextSize = 14
-		b.BorderSizePixel = 1
-		ui.theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
-		ui.theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
-		ui.theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
-		b.Parent = card
+		b.BorderSizePixel = 0
+		ui.theme(b, "BackgroundColor3", C.DialogButton)
+		ui.theme(b, "TextColor3", C.DialogButtonText)
+		b.Parent = strip
 		return b
 	end
-	local download = button("Download", 3, true)
+	local download = button("Download", 1, UDim2.new(1, -86, 1, 0), true)
 	download.Text = "Download Update"
 	download.MouseButton1Click:Connect(function()
 		ui.run(function()
 			Updates.download(ui.setStatus)
 		end)
 	end)
+	local more = button("Details", 2, UDim2.new(0, 80, 1, 0), false)
+	-- (unfolded by Details: how to get it, and the release's page)
+	local steps = frame("Steps", 4, banner)
+	list(steps, false)
+	local body = label("Body", 1, false, steps)
 	local link = Instance.new("TextBox")
 	link.Name = "Link"
-	link.LayoutOrder = 4
+	link.LayoutOrder = 2
 	link.Size = UDim2.new(1, 0, 0, 22)
 	link.ClipsDescendants = true
 	link.Font = Enum.Font.SourceSans
@@ -603,9 +671,8 @@ function Updates.notice(ui: any)
 	link.TextXAlignment = Enum.TextXAlignment.Left
 	link.ClearTextOnFocus = false
 	link.TextEditable = false
-	link.BorderSizePixel = 1
+	link.BorderSizePixel = 0
 	ui.theme(link, "BackgroundColor3", C.InputFieldBackground)
-	ui.theme(link, "BorderColor3", C.Border)
 	ui.theme(link, "TextColor3", C.LinkText)
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
@@ -614,25 +681,68 @@ function Updates.notice(ui: any)
 		link.SelectionStart = 1
 		link.CursorPosition = #link.Text + 1
 	end)
-	link.Parent = card
-	local hide = button("Hide", 5, false)
-	hide.Text = "Hide Until A Newer Version"
+	link.Parent = steps
+	local function fold(folded: boolean)
+		steps.Visible = not folded
+		more.Text = if folded then "Details" else "Less"
+	end
+	fold(true)
+	more.MouseButton1Click:Connect(function()
+		fold(steps.Visible)
+	end)
 	hide.MouseButton1Click:Connect(function()
 		plugin:SetSetting(HIDDEN_KEY, (Updates.newer()) or "")
 		asked = false
 		refresh()
-		ui.setStatus("Update notice hidden: it shows again once a newer version than that is out (or at once with Check "
+		ui.setStatus("Update banner hidden: it shows again once a newer version than that is out (or at once with Check "
 			.. "For Updates Now, Advanced tab).")
 	end)
+	-- Sliding up into view: the frame round it as tall as the banner shows of it, from none of it to all of it over
+	-- SLIDE_TIME, easing out (the banner's height as laid out each frame), then kept as tall as it is (Details unfolded
+	-- or not, the panel made narrower or wider).
+	local sliding: number? = nil
+	local slides = 0
+	local function fit()
+		if sliding == nil then
+			card.Size = UDim2.new(1, 0, 0, math.ceil(banner.AbsoluteSize.Y))
+		end
+	end
+	local function slide()
+		slides += 1
+		local mine = slides
+		sliding = mine
+		card.Size = UDim2.fromScale(1, 0)
+		task.spawn(function()
+			local t = 0
+			while t < SLIDE_TIME do
+				t += task.wait()
+				if sliding ~= mine then
+					return
+				end
+				local k = 1 - (1 - math.min(t / SLIDE_TIME, 1)) ^ 3
+				card.Size = UDim2.new(1, 0, 0, math.ceil(banner.AbsoluteSize.Y * k))
+			end
+			sliding = nil
+			fit()
+		end)
+	end
+	banner:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	card.Parent = ui.footer
-	notice = { card = card, title = labels[1], body = labels[2], download = download, link = link, widget = ui.widget }
-	ui.widget:GetPropertyChangedSignal("Enabled"):Connect(look)
+	notice = {
+		card = card, title = title, have = have, body = body, download = download, link = link, widget = ui.widget,
+		fold = fold, slide = slide,
+	}
+	ui.widget:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if ui.widget.Enabled and card.Visible then
+			slide()
+		end
+		look()
+	end)
 	task.delay(3, look)
 	refresh()
 end
-
 -- Looks at once (Check For Updates Now; it waits for the answer), saying what it found with say: a newer release shows
--- its notice (with checks off too, or hidden before).
+-- its banner (with checks off too, or hidden before).
 function Updates.checkNow(say: (string) -> ())
 	say("Looking on GitHub for the latest Road Builder...")
 	local version, _, why = Updates.check()
@@ -647,7 +757,7 @@ function Updates.checkNow(say: (string) -> ())
 	if order > 0 then
 		plugin:SetSetting(HIDDEN_KEY, "")
 		asked = true
-		say(string.format("Road Builder %s is out (you have %s): Download Update, in the notice at the bottom of the panel, "
+		say(string.format("Road Builder %s is out (you have %s): Download Update, in the banner at the bottom of the panel, "
 			.. "gets it.", Config.versionName(version), Config.VERSION_NAME))
 	elseif order == 0 then
 		say(string.format("Road Builder is up to date: %s is the latest release.", Config.VERSION_NAME))
@@ -658,7 +768,7 @@ function Updates.checkNow(say: (string) -> ())
 	refresh()
 end
 
--- Check For Updates turned on or off: off, no check is made by itself and the notice hides; on, one is made when due.
+-- Check For Updates turned on or off: off, no check is made by itself and the banner hides; on, one is made when due.
 function Updates.setEnabled(on: boolean)
 	plugin:SetSetting(ON_KEY, on)
 	asked = false

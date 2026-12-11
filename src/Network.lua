@@ -405,10 +405,26 @@ local function buildCore(target: any, recs: any)
 			end
 		end
 	end
-	-- (a ramp with an entry into a roundabout (or a road) rebuilds with that ring, the ring with it: it opens for the entry)
-	for id, info in legs do
-		if ramps[id] or roads[info.ring] then
-			ramps[id], roads[info.ring] = true, true
+	-- (a ramp with an entry into a roundabout (or a road) rebuilds with that ring, the ring with it: it opens for the entry;
+	-- and a roundabout rebuilding with Lane Use or Fish-Hook Entry Arrows, every road joined to it too: their arrows show
+	-- the exits round it (see Ring.exits), which a road coming, going or changing there changes. Until neither adds more.)
+	local spreading = true
+	while spreading do
+		spreading = false
+		for id, info in legs do
+			if (ramps[id] or roads[info.ring]) and not (ramps[id] and roads[info.ring]) then
+				ramps[id], roads[info.ring], spreading = true, true, true
+			end
+		end
+		for id in table.clone(roads) do
+			local rset = recs[id] and recs[id].roundabout and recs[id].settings
+			if rset and rset.EntryArrows == true and (rset.EntryArrowStyle or DEFAULTS.EntryArrowStyle) ~= "Right Turn" then
+				for other in joinsFor(id).partners do
+					if not roads[other] and not legIds[other] and recs[other] and not recs[other].ramp then
+						roads[other], spreading = true, true
+					end
+				end
+			end
 		end
 	end
 	-- every ramp on a road being rebuilt shapes that road's openings, rebuilt itself or not
