@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.7.0"
+local VERSION = "1.8.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -95,8 +95,15 @@ local TEMPLATE_TAGS = {
 }
 local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
 -- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
--- cables, or a square tube
-local GUARDRAIL_STYLES = { "W-Beam", "Thrie-Beam", "Double Rail", "Cable", "Box Beam" }
+-- cables, a square tube, a thrie-beam with a round rail over it on curved arms, several rails on posts with base plates
+-- (a bridge's), or a round rail on curved brackets along a concrete parapet
+local GUARDRAIL_STYLES = {
+	"W-Beam", "Thrie-Beam", "Double Rail", "Cable", "Box Beam", "Thrie-Beam With Top Rail", "Multi-Rail", "Tube On Parapet",
+}
+-- what a guardrail has at an open end (where it stops, not where it carries on into another barrier or road): nothing,
+-- an end post with a striped marker board, its rails sloping down into the ground, bending away from the road, or
+-- rounded off
+local GUARDRAIL_ENDS = { "None", "Marker", "Buried", "Flared", "Cap" }
 -- a two-way road's median (see MedianType), and where a median barrier stands on it (see MedianBarrierPosition)
 local MEDIAN_TYPES = { "None", "Painted", "Raised", "Grass", "Open", "Turn Lane" }
 local MEDIAN_BARRIER_POSITIONS = { "Sides", "Center" }
@@ -247,15 +254,19 @@ local DEFAULTS = {
 	BarrierWidth = 1.5,
 	BarrierMaterial = "Concrete",
 	BarrierColor = { 190, 190, 185 },
-	-- a guardrail: its style (see GUARDRAIL_STYLES), how deep each rail is (0: by style, from the Barrier Height, the
-	-- top rail's top), the look of its rails and of its posts, a post every Post Spacing studs (0: none)
+	-- a guardrail: its style (see GUARDRAIL_STYLES), its height (its top rail's top, Guardrail Height up), how deep each
+	-- rail is (0: by style, from the Guardrail Height), the look of its rails and of its posts, a post every Post Spacing
+	-- studs (0: none), blockouts (spacer blocks between its posts and rails) and its open ends (see GUARDRAIL_ENDS)
 	GuardrailStyle = "W-Beam",
+	GuardrailHeight = 2.8,
 	RailHeight = 0,
 	RailMaterial = "Metal",
 	RailColor = { 150, 152, 158 },
 	PostMaterial = "Metal",
 	PostColor = { 150, 152, 158 },
 	PostSpacing = 10,
+	GuardrailBlockouts = false,
+	GuardrailEnds = "None",
 	MedianWidth = 6,
 	-- a two-way road's median: "None" (just the center line), "Painted" (two lines Median Width apart), "Raised" /
 	-- "Grass" (an island between them), "Open" (nothing between them: no road there, terrain shows through), "Turn Lane"
@@ -720,6 +731,10 @@ do
 			S.RailColor, S.PostColor = table.clone(S.BarrierColor), table.clone(S.BarrierColor)
 			S.BarrierMaterial, S.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
 		end
+		-- (saved before a guardrail had a height of its own: the Barrier Height, which it stood to)
+		if saved.GuardrailHeight == nil then
+			S.GuardrailHeight = S.BarrierHeight
+		end
 		-- (saved with Union Parts on, before it went: every kind of piece built as parts merged into unions, as it merged
 		-- them, and a template road's too)
 		if saved.UnionParts == true then
@@ -892,6 +907,7 @@ return {
 	TEMPLATE_TAGS = TEMPLATE_TAGS,
 	BARRIER_TYPES = BARRIER_TYPES,
 	GUARDRAIL_STYLES = GUARDRAIL_STYLES,
+	GUARDRAIL_ENDS = GUARDRAIL_ENDS,
 	MEDIAN_TYPES = MEDIAN_TYPES,
 	MEDIAN_BARRIER_POSITIONS = MEDIAN_BARRIER_POSITIONS,
 	BARRIER_FITS = BARRIER_FITS,

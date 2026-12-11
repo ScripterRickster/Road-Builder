@@ -494,9 +494,15 @@ concern, contact:
 
 	Barriers (Generated): a median barrier between two solid lines (Median Barrier Position: one along each side of the
 	median, facing its lanes, or one down its middle), and edge barriers on either side (the shoulder
-	widens to keep them off the edge lines), each of its own type: Concrete, Guardrail (rails on posts, in their own
-	rail and post looks: W-Beam, Thrie-Beam, Double Rail, Cable or Box Beam, the rails as deep as Rail Height or by
-	style), or any part, MeshPart, union or Model ("Use Selected As Custom Barrier"): it stands on its lowest point
+	widens to keep them off the edge lines), each of its own type: Concrete (Barrier Height tall), Guardrail (rails on
+	posts, in their own rail and post looks, the top rail's top Guardrail Height up: W-Beam, Thrie-Beam, Double Rail,
+	Cable, Box Beam, Thrie-Beam With Top Rail (a round rail over the beam on curved arms), Multi-Rail (several rails on
+	posts with base plates) or Tube On Parapet (a round rail on curved brackets along a concrete parapet), the rails as
+	deep as Rail Height or by style; Blockouts set beams out from their posts on blocks, and Guardrail Ends finish its
+	open ends: an end post with a striped Marker board, Buried or Flared rails (sloping into the ground or bending away
+	over the last few studs, following the road; Flared only at a road's own ends, buried by a junction, a ramp or on a
+	median) or a rounded Cap), or any part, MeshPart, union or Model ("Use Selected As Custom
+	Barrier"): it stands on its lowest point
 	and runs along its longer side; parts spanning its length stretch along each straight run (or tile), shorter
 	parts and nested Models repeat (the same attributes as a template's; what has RoadMode = Ignore takes no room).
 	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way.

@@ -97,7 +97,7 @@ end
 Materials.KINDS = {
 	RoadAs = { "Road", "RoadTaper", "Part" },
 	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
-	BarriersAs = { "Barrier", "Guardrail", "Post" },
+	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker" },
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
 	MedianAs = { "Median" },
 	ShouldersAs = { "Shoulder" },

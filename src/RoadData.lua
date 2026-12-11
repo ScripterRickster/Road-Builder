@@ -104,6 +104,10 @@ local function readRoad(model)
 			kept.BarrierMaterial, kept.BarrierColor = DEFAULTS.BarrierMaterial, table.clone(DEFAULTS.BarrierColor)
 		end
 	end
+	-- (built before a guardrail had a height of its own: the Barrier Height, as built)
+	if kept.GuardrailHeight == nil then
+		kept.GuardrailHeight = kept.BarrierHeight or DEFAULTS.BarrierHeight
+	end
 	-- (built with Union Parts on, before it went: every plain part merged, as every kind of piece set to Union merges them
 	-- on a Generated road, and Union Parts a Model Template road's; see Materials.unionFilter)
 	if kept.UnionParts == true then

@@ -106,15 +106,25 @@ local function barrierTemplate(median: boolean?): any
 	end
 	local T, h = S.Thickness, S.BarrierHeight
 	local sink = math.max(math.min(Tuning.BARRIER_SINK, T - Tuning.LEVEL_STEP), 0.01)
-	local function part(name: string, size: any, materialKey: string, color: any): any
-		local p: any = Instance.new(if S.BarriersAs == "MeshPart" then "MeshPart" else "Part")
+	-- (a block: a plain MeshPart brick with Barriers: MeshPart; shape "Cylinder" or "Ball": a Part. No materialKey: plastic)
+	local function part(name: string, size: any, materialKey: string?, color: any, shape: string?): any
+		local p: any = Instance.new(if shape == nil and S.BarriersAs == "MeshPart" then "MeshPart" else "Part")
 		p.Name = name
 		p.Anchored = true
 		p.CanTouch = false
 		p.TopSurface = Enum.SurfaceType.Smooth
 		p.BottomSurface = Enum.SurfaceType.Smooth
-		Materials.paint(p, materialKey)
+		if materialKey then
+			Materials.paint(p, materialKey)
+		else
+			p.Material = Enum.Material.Plastic
+		end
 		p.Color = toColor(color)
+		if shape == "Cylinder" then
+			p.Shape = Enum.PartType.Cylinder
+		elseif shape == "Ball" then
+			p.Shape = Enum.PartType.Ball
+		end
 		p.Size = size
 		return p
 	end
@@ -126,18 +136,69 @@ local function barrierTemplate(median: boolean?): any
 		}
 	end
 	if kind == "Guardrail" then
-		-- rails facing the road on posts set behind them, the top rail's top Barrier Height up: one W-beam, a deeper
-		-- thrie-beam, two beams a beam's depth apart, a square box beam; or three cables over Rail Height down from the top,
-		-- on slim posts. Rail Height: each rail's depth (0: by style, from the Barrier Height).
+		-- rails facing the road on posts set behind them, the top rail's top Guardrail Height up: one W-beam, a deeper
+		-- thrie-beam, two beams a beam's depth apart, a square box beam; three cables over Rail Height down from the top,
+		-- on slim posts; a thrie-beam with a round rail over it on arms curving up from its posts; several rails on posts
+		-- with base plates; or a concrete parapet (in the concrete barrier's width and look) with a round rail along its
+		-- top on curved brackets. Rail Height: each rail's depth (0: by style, from the Guardrail Height). Blockouts: the
+		-- beams that far out from their posts, a block behind them at every post. Its open ends: see bt.ends.
+		h = S.GuardrailHeight
 		local style, given = S.GuardrailStyle, S.RailHeight
 		local function depth(auto: number): number
 			return if given > 0 then math.min(given, h) else auto
 		end
 		local strips: { any } = {}
+		local repeats: { any } = {}
 		local function rail(x: number, w: number, top: number, height: number)
-			table.insert(strips, strip("Guardrail", x, w, top, height, false, "RailMaterial", S.RailColor))
+			local s = strip("Guardrail", x, w, top, height, false, "RailMaterial", S.RailColor)
+			s.rail = true
+			table.insert(strips, s)
 		end
+		-- (a round rail d across, its middle cy up: a cylinder along the run, as a sidewalk's rounded curb is)
+		local function tube(x: number, d: number, cy: number)
+			local size = Vector3.new(1, d, d)
+			table.insert(strips, {
+				base = part("Guardrail", size, "RailMaterial", S.RailColor, "Cylinder"), x = x, y = cy,
+				rot = CFrame.Angles(0, math.pi / 2, 0), size = size, axis = 1, yAxis = 2, thicken = false, tile = false,
+				lo = x - d / 2, hi = x + d / 2, shrink = 0.01, rail = true, round = true,
+			})
+		end
+		-- (a part standing at every post, its middle x across and y up, along studs thick along the run, turned about the
+		-- run by rot; left out near a buried or flared end like the posts, see emitBarrier)
+		local function every(base: any, x: number, y: number, along: number, thicken: boolean, rot: any?)
+			if S.PostSpacing > 0 then
+				table.insert(repeats, {
+					base = base, isModel = false, partCount = 1, x = x, y = y, rot = rot or CFrame.identity, thicken = thicken,
+					spacing = S.PostSpacing, phase = S.PostSpacing / 2, back = along / 2, front = along / 2, post = true,
+				})
+			end
+		end
+		-- (an arm at every post from (x0, y0) straight up, then curving over toward the road (a quarter circle in three
+		-- pieces) to (x1, y1), where a round rail sits on it, and on straight if the curve is cut short)
+		local function arm(x0: number, y0: number, x1: number, y1: number, thick: number)
+			local R = math.max(math.min(x0 - x1, y1 - y0), 0)
+			local function bar(a: any, b: any)
+				local v = b - a
+				if v.Magnitude >= 0.02 then
+					every(part("Bracket", Vector3.new(v.Magnitude + thick * 0.6, thick, thick), "PostMaterial", S.PostColor),
+						(a.X + b.X) / 2, (a.Y + b.Y) / 2, thick, false, CFrame.Angles(0, 0, math.atan2(v.Y, v.X)))
+				end
+			end
+			local c = Vector2.new(x0 - R, y1 - R)
+			bar(Vector2.new(x0, y0), Vector2.new(x0, y1 - R))
+			for k = 1, 3 do
+				local a0, a1 = math.rad(30 * (k - 1)), math.rad(30 * k)
+				bar(c + Vector2.new(math.cos(a0), math.sin(a0)) * R, c + Vector2.new(math.cos(a1), math.sin(a1)) * R)
+			end
+			bar(Vector2.new(x0 - R, y1), Vector2.new(x1, y1))
+		end
+		-- blockouts: the beams that far out toward the road (the rest of the barrier where it was), a block behind each
+		local blocked = S.GuardrailBlockouts and (style == "W-Beam" or style == "Thrie-Beam" or style == "Double Rail"
+			or style == "Thrie-Beam With Top Rail")
+		local b = if blocked then 0.45 else 0
 		local postW, postX, postTop, lo, hi = 0.45, 0.125, h - 0.15, -0.45, 0.35
+		local arms: any = nil
+		local plates = false
 		if style == "Cable" then
 			local c = 0.16
 			local band = math.clamp(depth(math.max(0.6, h * 0.4)), 0, math.max(h - c - 0.2, 0))
@@ -146,31 +207,123 @@ local function barrierTemplate(median: boolean?): any
 			end
 			postW, postX, postTop, lo, hi = 0.2, 0.1, h, -0.16, 0.2
 		elseif style == "Box Beam" then
-			local b = depth(math.max(0.5, h * 0.25))
-			local w = math.min(b, 0.8)
-			rail(-0.1 - w / 2, w, h, b)
+			local bb = depth(math.max(0.5, h * 0.25))
+			local w = math.min(bb, 0.8)
+			rail(-0.1 - w / 2, w, h, bb)
 			lo = -0.1 - w
 		elseif style == "Double Rail" then
 			local r = depth(math.max(0.35, h * 0.2))
-			rail(-0.275, 0.35, h, r)
+			rail(-0.275 - b, 0.35, h, r)
 			-- (the second under it where it clears the road)
 			if h - 3 * r >= 0.1 then
-				rail(-0.275, 0.35, h - 2 * r, r)
+				rail(-0.275 - b, 0.35, h - 2 * r, r)
 			end
+		elseif style == "Thrie-Beam With Top Rail" then
+			-- (the beam lower, its posts stopping under its top; the round rail at the top over the beam, on the arms)
+			local d = math.clamp(h * 0.11, 0.25, 0.5)
+			local beamTop = h * 0.62
+			rail(-0.275 - b, 0.35, beamTop, math.min(depth(math.max(0.8, h * 0.3)), math.max(beamTop - 0.15, 0.3)))
+			tube(-0.275 - b, d, h - d / 2)
+			postTop = math.max(beamTop - 0.15, 0.2)
+			arms = { postX, postTop, -0.275 - b, h - d + 0.05, 0.16 }
+		elseif style == "Multi-Rail" then
+			-- (as many rails as fit, each its depth and a little more apart, down from the top; rectangular posts on plates)
+			local r = depth(math.max(0.3, h * 0.11))
+			local n = math.clamp(math.floor((h - 0.3) / (2.2 * r)) + 1, 2, 5)
+			for k = 0, n - 1 do
+				local top = h - k * 2.2 * r
+				if k == 0 or top - r >= 0.1 then
+					rail(-0.2, 0.3, top, r)
+				end
+			end
+			postW, postX, postTop, lo, hi = 0.35, 0.125, h - 0.05, -0.35, 0.525
+			plates = true
+		elseif style == "Tube On Parapet" then
+			-- (the parapet as a concrete barrier is, its top about two thirds up; the rail along its road side, on brackets
+			-- bolted to its top, instead of posts)
+			local w, d = S.BarrierWidth, math.clamp(h * 0.16, 0.3, 0.6)
+			local top = math.clamp(h * 0.62, 0.2, math.max(h - d - 0.2, 0.2))
+			table.insert(strips, strip("Barrier", 0, w, top, top + sink, true, "BarrierMaterial", S.BarrierColor))
+			local x = -w / 2 + d / 2 + 0.05
+			tube(x, d, h - d / 2)
+			local R = math.min(0.35, math.max(h - d - top - 0.1, 0))
+			every(part("Bracket", Vector3.new(0.5, 0.08, 0.4), "PostMaterial", S.PostColor), x + R, top + 0.04, 0.4, false)
+			arms = { x + R, top + 0.08, x, h - d + 0.05, 0.16 }
+			postW, lo, hi = 0, -w / 2, w / 2
 		else
-			rail(-0.275, 0.35, h, depth(if style == "Thrie-Beam" then math.max(0.8, h * 0.5) else math.max(0.5, h * 0.3)))
+			rail(-0.275 - b, 0.35, h, depth(if style == "Thrie-Beam" then math.max(0.8, h * 0.5) else math.max(0.5, h * 0.3)))
 		end
-		local repeats: { any } = {}
-		if S.PostSpacing > 0 then
-			table.insert(repeats, {
-				base = part("Post", Vector3.new(postW, postTop + sink, postW), "PostMaterial", S.PostColor), isModel = false,
-				partCount = 1, x = postX, y = (postTop - sink) / 2, rot = CFrame.identity, thicken = true,
-				spacing = S.PostSpacing, phase = S.PostSpacing / 2, back = postW / 2, front = postW / 2,
-			})
+		lo -= b
+		if postW > 0 then
+			every(part("Post", Vector3.new(postW, postTop + sink, postW), "PostMaterial", S.PostColor), postX,
+				(postTop - sink) / 2, postW, true)
+		end
+		if plates then
+			every(part("Post", Vector3.new(0.75, 0.12, 0.6), "PostMaterial", S.PostColor), 0.15, 0.06, 0.6, true)
+		end
+		if blocked then
+			for _, s in table.clone(strips) do
+				if s.rail and not s.round then
+					every(part("Blockout", Vector3.new(b, math.min(s.size.Y * 0.8, 1.2), 0.35), nil, { 40, 40, 42 }),
+						-0.1 - b / 2, s.y, 0.35, false)
+				end
+			end
+		end
+		if arms then
+			arm(arms[1], arms[2], arms[3], arms[4], arms[5])
+		end
+		-- its open ends (see emitBarrier): an end post and a striped marker board; the rails sloping into the ground
+		-- or bending away from the road over the last few studs (a parapet's round rail rounded off instead); or the
+		-- rails rounded off
+		local kindOfEnd = S.GuardrailEnds
+		if style == "Tube On Parapet" and (kindOfEnd == "Buried" or kindOfEnd == "Flared") then
+			kindOfEnd = "Cap"
+		end
+		local ends: any = nil
+		if kindOfEnd ~= "None" then
+			ends = {
+				kind = kindOfEnd, cut = if kindOfEnd == "Buried" then h * 6 elseif kindOfEnd == "Flared" then h * 4.5 else 0,
+				flare = h * 0.9, sink = sink, floor = -(T - 0.05),
+			}
+			if kindOfEnd == "Marker" then
+				local boardH = math.max(h * 0.9, 1)
+				local board = part("EndMarker", Vector3.new(1.6, boardH, 0.1), nil, { 245, 200, 30 })
+				board.Material = Enum.Material.SmoothPlastic
+				-- (yellow and black stripes across its face, as a hazard marker's: a gradient a stripe's width each colour)
+				local gui = Instance.new("SurfaceGui")
+				gui.Name = "Stripes"
+				gui.Face = Enum.NormalId.Front
+				gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+				gui.PixelsPerStud = 40
+				gui.LightInfluence = 1
+				local face = Instance.new("Frame")
+				face.Size = UDim2.fromScale(1, 1)
+				face.BorderSizePixel = 0
+				face.BackgroundColor3 = Color3.new(1, 1, 1)
+				local stripes = Instance.new("UIGradient")
+				local keys = {}
+				for k = 0, 7 do
+					local color = if k % 2 == 0 then Color3.fromRGB(245, 200, 30) else Color3.fromRGB(25, 25, 25)
+					table.insert(keys, ColorSequenceKeypoint.new(if k == 0 then 0 else k / 8 + 0.002, color))
+					table.insert(keys, ColorSequenceKeypoint.new(if k == 7 then 1 else (k + 1) / 8 - 0.002, color))
+				end
+				stripes.Color = ColorSequence.new(keys)
+				stripes.Rotation = 45
+				stripes.Parent = face
+				face.Parent = gui
+				gui.Parent = board
+				ends.board, ends.boardBottom = board, 0.3
+				ends.boardX = (lo + hi) / 2
+				ends.post = part("Post", Vector3.new(math.max(postW, 0.3), 1, math.max(postW, 0.3)), "PostMaterial", S.PostColor)
+				ends.postX, ends.postTop = if postW > 0 then postX else 0, 0.3 + boardH - 0.1
+			elseif kindOfEnd == "Cap" then
+				ends.cap = part("Guardrail", Vector3.one, "RailMaterial", S.RailColor, "Cylinder")
+				ends.ball = part("Guardrail", Vector3.one, "RailMaterial", S.RailColor, "Ball")
+			end
 		end
 		return {
 			strips = strips, repeats = repeats, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 3 * Tuning.LEVEL_STEP,
-			inset = Tuning.LEVEL_STEP,
+			inset = Tuning.LEVEL_STEP, ends = ends,
 		}
 	end
 	local w = S.BarrierWidth

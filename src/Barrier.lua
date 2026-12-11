@@ -319,6 +319,188 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		local step: number = bt.levelStep or 0.005
 		levelOfRun[i] = levels[i] * step + (if shift[i] then math.max(0.3 * step, 0.0025) else 0) + (levelBase or 0)
 	end
+	-- A guardrail's open ends (bt.ends, see barrierTemplate: not where it carries on into another barrier or road, nor
+	-- round a loop). A buried or flared end takes its rails' last cutStart / cutFinish studs along the line (past the
+	-- pull back): as long as the end takes, sharing what the barrier has beyond a post's spacing (as the posts are stretched
+	-- to fit, so at least one stands under the level rail between them), none where that's less than a stud. It flares
+	-- only where the caller says there's room beside it (joins.flareStart / flareFinish: a road's own ends, see
+	-- BuildGenerated), else it's buried: a median's, a ramp's or one by a junction would cross what's beside it.
+	local ends: any = bt.ends
+	local pull0: number = bt.pullBack or 0
+	local openStart = not closed and not (joins and (joins.start or joins.flushStart))
+	local openFinish = not closed and not (joins and (joins.finish or joins.flushFinish))
+	-- (how far along the line each of its points is)
+	local along: { number } = table.create(m, 0)
+	for k = 2, m do
+		along[k] = along[k - 1] + (line[k] - line[k - 1]).Magnitude
+	end
+	local length: number = along[m]
+	local cutStart, cutFinish = 0, 0
+	local kindStart: string?, kindFinish: string? = ends and ends.kind, ends and ends.kind
+	-- (how far a post, and all that stands at it, reaches back and on along the line: they're left out together)
+	local postBack, postFront = 0, 0
+	if ends and ends.cut > 0 and not closed then
+		-- (the posts' spacing as the repeats below stretch it, a whole number of them fitting)
+		local total0 = 0
+		for k = 2, #poly do
+			total0 += (poly[k] - poly[k - 1]).Magnitude
+		end
+		local keep = 0
+		for _, rp: any in bt.repeats do
+			if rp.post then
+				postBack, postFront = math.max(postBack, rp.back), math.max(postFront, rp.front)
+				keep = math.max(keep, total0 / math.max(1, math.round(total0 / rp.spacing)))
+			end
+		end
+		-- (a hair over, so a post right by where an end begins isn't left out by a rounding)
+		keep += postBack + postFront + 0.1
+		local room = math.max(length - 2 * pull0 - keep, 0)
+		local each = math.min(ends.cut, if openStart and openFinish then room / 2 else room)
+		if each >= 1 then
+			cutStart, cutFinish = if openStart then each else 0, if openFinish then each else 0
+		end
+		if ends.kind == "Flared" then
+			kindStart = if joins and joins.flareStart then "Flared" else "Buried"
+			kindFinish = if joins and joins.flareFinish then "Flared" else "Buried"
+		end
+	end
+	-- (the point `x` studs along the line, and the run it's on)
+	local function pointAt(x: number): (any, number)
+		for k = 1, runs do
+			if x <= along[k + 1] or k == runs then
+				local len = along[k + 1] - along[k]
+				return line[k]:Lerp(line[k + 1], if len > 1e-9 then math.clamp((x - along[k]) / len, 0, 1) else 0), k
+			end
+		end
+		return line[m], runs
+	end
+	-- The treatment `kind` of the open end at the line's first point (or its last: atFinish), its rails cut back by cut
+	-- (see cutStart): an end post just past it with a marker board on it facing out, its stripes sloping down toward the
+	-- road; each rail rounded off (a box rail by an upright cylinder, a round one by a ball); or each rail, over the cut,
+	-- through the line's points there, sloping from where it was cut down into the road (no lower than ends.floor) or
+	-- bending ends.flare away from the road, in a piece a run a hair thinner than the rail (alternately two hairs, and
+	-- two more for each rail before it: rails one above another meet low down), so none of their faces lie in one plane
+	-- where they overlap. Returns the parts made.
+	local function emitEnd(atFinish: boolean, kind: string, cut: number): number
+		local run = if atFinish then runs else 1
+		local d: any = dirs[run]
+		if not d then
+			return 0
+		end
+		local count = 0
+		local r: any, u: any = frameFor(d)
+		local level: number = levelOfRun[run]
+		local inward: number = level + (bt.inset or 0)
+		local out: any = if atFinish then d else -d
+		local E: any = (if atFinish then line[m] else line[1]) - out * pull0
+		if kind == "Marker" then
+			local flatOut = Vector3.new(out.X, 0, out.Z)
+			local flatR = Vector3.new(r.X, 0, r.Z)
+			if flatOut.Magnitude < 1e-4 or flatR.Magnitude < 1e-4 then
+				return 0
+			end
+			flatOut, flatR = flatOut.Unit, flatR.Unit
+			local down: number = math.max((if atFinish then lift[#lift] else lift[1]) or 0, 0)
+			local post: any = ends.post:Clone()
+			local pw: number = post.Size.X
+			post.Size = Vector3.new(pw, ends.postTop + ends.sink + down, pw)
+			local foot: any = E + flatOut * 0.25
+			local at: any = foot + flatR * (sx * (ends.postX - inward)) + Vector3.yAxis * ((ends.postTop - ends.sink - down) / 2)
+			post.CFrame = CFrame.lookAt(at, at + flatOut)
+			post.Parent = parent
+			local board: any = ends.board:Clone()
+			local mid: any = foot + flatOut * (pw / 2 + 0.06) + flatR * (sx * (ends.boardX - inward))
+				+ Vector3.yAxis * (ends.boardBottom + board.Size.Y / 2)
+			board.CFrame = CFrame.lookAt(mid, mid + flatOut)
+			-- (seen from the front, its right is the part's left: stripes falling to whichever side the road is on)
+			local stripes: any = board:FindFirstChild("UIGradient", true)
+			if stripes and (-sx * flatR):Dot(-board.CFrame.RightVector) > 0 then
+				stripes.Rotation = -45
+			end
+			board.Parent = parent
+			return 2
+		end
+		if kind == "Cap" then
+			for _, s: any in bt.strips do
+				if s.rail then
+					local h: number = s.size.Y
+					local w: number = if s.round then s.size.Z else s.size.X
+					local mid: any = E + r * (sx * (s.x - inward)) + u * (s.y + level)
+					local c: any = (if s.round then ends.ball else ends.cap):Clone()
+					-- (a hair over the rail, top and bottom, so neither end lies in its top or bottom)
+					if s.round then
+						c.Size = Vector3.one * (h + 0.02)
+						c.CFrame = CFrame.new(mid)
+					else
+						c.Size = Vector3.new(h + 0.02, w + 0.3, w + 0.3)
+						c.CFrame = CFrame.fromMatrix(mid, u, r)
+					end
+					c.Parent = parent
+					count += 1
+				end
+			end
+			return count
+		end
+		if cut <= 0 then
+			return 0
+		end
+		-- (the stretch it takes, by distance along the line: its points there, from the end in)
+		local x0 = if atFinish then length - pull0 - cut else pull0
+		local x1 = x0 + cut
+		local xs = { x0 }
+		for k = 2, m - 1 do
+			if along[k] > x0 + 1e-6 and along[k] < x1 - 1e-6 then
+				table.insert(xs, along[k])
+			end
+		end
+		table.insert(xs, x1)
+		local nth = 0
+		for _, s: any in bt.strips do
+			if s.rail then
+				nth += 1
+				local h: number = s.size.Y
+				local w: number = if s.round then s.size.Z else s.size.X
+				local low: number = math.max(-h / 2 + 0.02, ends.floor + h / 2)
+				for j = 1, #xs - 1 do
+					local xa, xb = xs[j], xs[j + 1]
+					local pa: any, pb: any = pointAt(xa), pointAt(xb)
+					local _, k = pointAt((xa + xb) / 2)
+					local rr: any, uu: any = frameFor(dirs[k] or d)
+					local lv: number = levelOfRun[k]
+					local inw: number = lv + (bt.inset or 0)
+					-- (how far from the end, 0, to the cut, 1)
+					local function at(p: any, x: number): any
+						local f = math.clamp((if atFinish then x1 - x else x - x0) / cut, 0, 1)
+						local across = s.x - inw + (if kind == "Flared" then (1 - f) * ends.flare else 0)
+						local up = lv + (if kind == "Buried" then low + (s.y - low) * f else s.y)
+						return p + rr * (sx * across) + uu * up
+					end
+					local A: any, B: any = at(pa, xa), at(pb, xb)
+					local v: any = B - A
+					if v.Magnitude > 1e-3 then
+						local look: any = v.Unit
+						-- (reaching a little on into the rail toward the cut, closing the joint with what it bends from)
+						local into: any = if atFinish then -look else look
+						local reach: number = if s.round then 0 else w / 4
+						local mid: any = (A + B) / 2 + into * (reach / 2)
+						local cf: any = if kind == "Buried"
+							then CFrame.fromMatrix(mid, rr, (-look):Cross(rr), -look)
+							else CFrame.fromMatrix(mid, uu:Cross(-look), uu, -look)
+						local thin: number = 0.006 + 0.004 * (j % 2) + 0.008 * (nth - 1)
+						local size: any = withLength(s.size, s.axis, v.Magnitude + reach)
+						local piece: any = s.base:Clone()
+						piece.Size = if s.axis == 1
+							then Vector3.new(size.X, size.Y - thin, size.Z - thin)
+							else Vector3.new(size.X - thin, size.Y - thin, size.Z)
+						piece.CFrame = cf * turn * s.rot
+						piece.Parent = parent
+						count += 1
+					end
+				end
+			end
+		end
+		return count
+	end
 	for i = 1, runs do
 		local d: any = dirs[i]
 		if d then
@@ -409,6 +591,20 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				if after == nil and not (i == runs and joins and joins.flushFinish) then
 					b -= d * pull
 				end
+				-- (a rail where a buried or flared end takes over: none on a run wholly within it, cut where it begins on
+				-- the run it begins on, see emitEnd)
+				if s.rail and (cutStart > 0 or cutFinish > 0) then
+					local first, last = pull0 + cutStart, length - pull0 - cutFinish
+					if (cutStart > 0 and along[i + 1] <= first) or (cutFinish > 0 and along[i] >= last) then
+						continue
+					end
+					if cutStart > 0 and along[i] < first then
+						a = line[i] + d * (first - along[i])
+					end
+					if cutFinish > 0 and along[i + 1] > last then
+						b = line[i] + d * (last - along[i])
+					end
+				end
 				local len: number = math.max((b - a):Dot(d), 0.05)
 				local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
 				local pieceLen: number = len / pieces
@@ -442,6 +638,14 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				end
 				made += pieces
 			end
+		end
+	end
+	if ends and ends.kind ~= "None" then
+		if openStart then
+			made += emitEnd(false, kindStart :: string, cutStart)
+		end
+		if openFinish then
+			made += emitEnd(true, kindFinish :: string, cutFinish)
 		end
 	end
 	if #bt.repeats == 0 then
@@ -479,7 +683,10 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		local i = 1
 		for k = 0, count - 1 do
 			local s = (rp.phase + k * rp.spacing) * scale
-			if closed or (s - rp.back >= -0.01 and s + rp.front <= total + 0.01) then
+			-- (a post, or what stands at one, under where a buried or flared end slopes or bends away: left out)
+			local cleared = rp.post
+				and ((cutStart > 0 and s - postBack < pull0 + cutStart) or (cutFinish > 0 and s + postFront > total - pull0 - cutFinish))
+			if not cleared and (closed or (s - rp.back >= -0.01 and s + rp.front <= total + 0.01)) then
 				while i < n - 1 and csum[i + 1] < s do
 					i += 1
 				end
