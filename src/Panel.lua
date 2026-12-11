@@ -3071,16 +3071,25 @@ local function buildPanel()
 	numberField("Stop Line Gap", "StopLineGap", 0, 50)
 	choiceField("Crosswalks", "Crosswalks", CROSSWALK_MODES)
 	choiceField("Crosswalk Style", "CrosswalkStyle", CROSSWALK_STYLES)
+	choiceField("Crosswalk Path", "CrosswalkPath", Config.CROSSWALK_PATHS)
+	choiceField("Stripe Direction", "StripeDirection", Config.STRIPE_DIRECTIONS)
 	numberField("Crosswalk Width", "CrosswalkWidth", 1, 100)
 	numberField("Crosswalk Stripe Width", "StripeWidth", 0.2, 20)
 	numberField("Crosswalk Stripe Gap", "StripeGap", 0.2, 20)
 	note(
 		"Stop lines: on every approach, the minor road's only, or none. Crosswalks: Zebra stripes or two Lines, Where "
-			.. "Sidewalks are on either road (or a template road's verge), Always or Never. Generated roads only. Both lie "
-			.. "square across the road, each crosswalk curb to curb just past both corners' curb returns (sidewalk to "
-			.. "sidewalk, even where turn lanes or a slanting road move a corner out; into a roundabout, Crosswalk Setback "
-			.. "back from the ring).",
-		"Where stop lines and crosswalks go at intersections, and the crosswalks' style."
+			.. "Sidewalks are on either road (or a template road's verge), Always or Never. Generated roads only. Crosswalk "
+			.. "Path, Straight Across: a road's crosswalk and stop line lie square across it, the crosswalk curb to curb "
+			.. "just past both corners' curb returns (sidewalk to sidewalk, even where turn lanes or a slanting road move a "
+			.. "corner out; into a roundabout, Crosswalk Setback back from the ring). Follow Intersection: they lie along "
+			.. "the edge of the road it meets instead, as that road's bike lane runs where it's carried across the mouth, "
+			.. "slanting where the roads meet at a slant and curving round a bend in it (round a roundabout's ring, the "
+			.. "yield line too), still clear of the curb returns; and those a road lays across itself either side of a side "
+			.. "road lie along that road's edge, at its slant (straight across where a slip lane's island lies at that "
+			.. "corner, or where it widens into added turn lanes there). Stripe Direction: where a Zebra crosswalk lies at "
+			.. "a slant, its stripes Square To Crosswalk (each straight across it, from one side to the other) or Along "
+			.. "Traffic (each along the road it crosses, slanting across it).",
+		"Stop lines and crosswalks at intersections: their style, whether they follow the intersection, and which way slanted stripes lie."
 	)
 	choiceField("Guide Lines", "GuideLines", { "None", "Turns", "Turns And Straight" })
 	note(

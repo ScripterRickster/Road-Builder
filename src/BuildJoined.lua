@@ -130,14 +130,19 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local markLo, markHi = -endLayout.innerL + edgeClear, endLayout.innerR - edgeClear
 	-- At a slant (skew studs further along per stud right) the marks reach further back than their zone across a line's
 	-- width: the outermost, a stop line or the crosswalk's bars, as a box turned along the slant, deeper along the road
-	-- than it is wide; zebra stripes square across the road.
-	local function reachPast(skew: number, cw: boolean, stop: boolean): number
+	-- than it is wide; zebra stripes square across the road. (marksReach: theirs alone, in the look of the road with
+	-- settings set, this one's by default)
+	local function marksReach(skew: number, cw: boolean, stop: boolean, set: any?): number
+		local look: any = set or S
 		local slant = math.sqrt(1 + skew * skew) - 1
-		return math.abs(skew) * S.LineWidth / 2
-			+ (if stop then S.StopLineWidth / 2 * slant
-				elseif not cw then 0
-				elseif S.CrosswalkStyle == "Lines" then S.LineWidth * 0.75 * slant
-				else math.abs(skew) * S.StripeWidth / 2)
+		return if stop then (tonumber(look.StopLineWidth) or DEFAULTS.StopLineWidth) / 2 * slant
+			elseif not cw then 0
+			elseif (look.CrosswalkStyle or DEFAULTS.CrosswalkStyle) == "Lines"
+				then (tonumber(look.LineWidth) or DEFAULTS.LineWidth) * 0.75 * slant
+			else math.abs(skew) * (tonumber(look.StripeWidth) or DEFAULTS.StripeWidth) / 2
+	end
+	local function reachPast(skew: number, cw: boolean, stop: boolean): number
+		return math.abs(skew) * S.LineWidth / 2 + marksReach(skew, cw, stop)
 	end
 	local function wantCrosswalk(other: any): boolean
 		if S.Crosswalks == "Always" then
@@ -180,6 +185,79 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local near = ap.sJ + off
 		return unwrap(J.hp.project(q).s + off, if closed then near % total else near)
 	end
+	-- Crosswalk Path Follow Intersection, where this road is the major one: its marks either side of a junction lie along
+	-- the edge of the way in at that end (ap's road, coming in along ap.dIn), at a slant across this road where that runs
+	-- across it (sg: this road's frame there): studs further along per stud right (none where it runs nearly along it).
+	local function legSlant(ap: any, sg: any): number
+		local d = flatUnit(ap.dIn)
+		local across = d:Dot(flatUnit(sg.r))
+		if math.abs(across) < 0.25 then
+			return 0
+		end
+		return d:Dot(flatUnit(sg.d)) / across
+	end
+	-- (whether the road running through junction j widens into added turn lanes there for its traffic moving dir)
+	local function widensAt(j: any, dir: number): boolean
+		local mb = (j.majorBay or {})[dir]
+		return mb ~= nil and ((mb.w[1] or 0) > 0.05 or (mb.w[-1] or 0) > 0.05)
+	end
+	-- (the marks at one end of a junction along this road (dir 1: where its traffic moving forward arrives, ends = the
+	-- corners there, see the mouths below): their slant, and where they lie on its centreline, each corner's side clear
+	-- of it; straight across round a slip lane's corner, landing on its island, and where this road widens into added
+	-- turn lanes there (square: see the mouths). frame: the road's frame at s, if not this one's (see the Guide Lines))
+	local function legEnd(ends: { any }, dir: number, frame: ((number) -> any)?): (number, number)
+		local first = ends[1]
+		for _, e in ends do
+			if dir * (e.s - first.s) < 0 then
+				first = e
+			end
+		end
+		for _, e in ends do
+			if e.square then
+				return 0, first.s
+			end
+		end
+		local k = legSlant(first.ap, if frame then frame(first.s) else select(2, roadPoint(ctx, first.s)))
+		if k == 0 then
+			return 0, first.s
+		end
+		local at: number? = nil
+		for _, e in ends do
+			local c = e.s - k * e.ap.major.hp.project(e.q).lateral
+			at = if at == nil then c elseif dir > 0 then math.min(at, c) else math.max(at, c)
+		end
+		return k, at :: number
+	end
+	-- (the corners of ways in aps nearest either end along the road they meet (lows: by its start), as the mouths below
+	-- have them: where the marks there must clear, see legEnd; along(ap, q): how far along that road q lies)
+	local function legCorners(aps: { any }, along: (any, any) -> number): ({ any }, { any })
+		local lows, highs = {}, {}
+		for _, ap in aps do
+			local ends = {}
+			for _, c in ap.corners do
+				table.insert(ends, { s = along(ap, if c.between then c.between.Q else c.tJ), c = c })
+			end
+			table.sort(ends, function(x, y)
+				return x.s < y.s
+			end)
+			for i, list in (if #ends > 0 then { lows, highs } else {}) do
+				local c = ends[if i == 1 then 1 else #ends].c
+				-- (overlapping the next one's by a hair, as the mouths do; round a slip lane's corner (straight across, see
+				-- legEnd), as round the plain one it stands for)
+				local s = ends[if i == 1 then 1 else #ends].s
+				if c.markJ then
+					s = along(ap, c.markJ)
+				elseif c.between then
+					s = if i == 1 then s - 0.01 else s + 0.01
+				end
+				table.insert(list, {
+					s = s, ap = ap, q = c.markJ or (if c.between then c.between.Q else c.tJ),
+					square = c.slip ~= nil or widensAt(ap.j, if i == 1 then 1 else -1),
+				})
+			end
+		end
+		return lows, highs
+	end
 
 	-- as the major road
 	local legs: { any } = {}
@@ -200,6 +278,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local cutLo, cutHi = {}, {}
 		-- (where crosswalks across it land on slip lanes' islands: { side, s, the crosswalk's side by the junction })
 		local isles: { any } = {}
+		-- (its mouths' bike crossings curving from one side's bays to the other's, from here on, see below)
+		local shiftedFrom = #shiftedMouths + 1
 		for _, ap in aps do
 			local ends = {}
 			for _, c in ap.corners do
@@ -362,6 +442,42 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		local cw, stop = wantCrosswalk(other), S.StopLines == "All Approaches"
 		local zone = (if cw then cwDepth else 0) + (if stop then stopDepth else 0)
+		-- (Crosswalk Path Follow Intersection: its marks either side along the edge of the way in at that end, see legEnd;
+		-- lo and hi then where they lie on its centreline, kLo and kHi their slants. Clear of every corner of the roads
+		-- stopping at it at one spot, alike for each of their junctions, whose legs merge below: see roadJoins' hubs)
+		local kLo, kHi = 0, 0
+		if S.CrosswalkPath == "Follow Intersection" then
+			local lows, highs = legCorners(aps[1].j.hubAps or aps, alongMajor)
+			local k, at = legEnd(lows, 1)
+			if k ~= 0 then
+				kLo, lo = k, at
+			end
+			k, at = legEnd(highs, -1)
+			if k ~= 0 then
+				kHi, hi = k, at
+			end
+		end
+		-- (a range at one end of the junction (dir 1: lo's) along it from l0 to l1 across, at that end's slant: a gap
+		-- reaching over the marks all across there, or (clear) one kept short of them all across; the marks' square ends,
+		-- and a line's own, reaching past that slant, see reachPast)
+		local function slanted(r: any, dir: number, l0: number, l1: number, clear: boolean?): any
+			local k = if dir > 0 then kLo else kHi
+			if k == 0 then
+				return r
+			end
+			local reach = math.abs(k) * S.LineWidth / 2 + math.max(marksReach(k, cw, false), marksReach(k, false, stop))
+			local moved = table.clone(r)
+			local a, b = math.min(k * l0, k * l1), math.max(k * l0, k * l1)
+			if clear then
+				local by = if dir > 0 then a - reach else b + reach
+				moved[1] += by
+				moved[2] += by
+			else
+				moved[1] += a - reach
+				moved[2] += b + reach
+			end
+			return moved
+		end
 		-- Traffic coming up to a side road on its side turns across a bike lane there: the lane's line and paint in short
 		-- dashes over Bike Dash Length before the junction's marks, so it moves over into it to turn (not where it turns from
 		-- an added lane past the bike lane: a bike pocket, see bikePocket)
@@ -375,12 +491,22 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				and not (turn and turn.bike == "Protected Corner") and not (slipFirst[side] and dir == side)
 			then
 				local near = if dir > 0 then lo - zone - Tuning.LEVEL_STEP else hi + zone + Tuning.LEVEL_STEP
+				local inner, outer = shoulderSpan(endLayout, side, true)
+				local edgeAt = edgeLineAt(endLayout, side)
+				local dashes = slanted({ math.min(near, near - dir * dash), math.max(near, near - dir * dash), "Dotted" }, dir,
+					side * (inner or edgeAt), side * (outer or edgeAt), true)
 				for _, field in bikeFields(side) do
-					add(field, side, { math.min(near, near - dir * dash), math.max(near, near - dir * dash), "Dotted" })
+					add(field, side, table.clone(dashes))
 				end
 			end
 		end
-		add("medianGaps", nil, { lo - zone, hi + zone, "Gap" })
+		-- (following the ways in's edges, the median, raised, cut back as far as the marks slant across it, and their square
+		-- ends reach past that)
+		local medianBy = endLayout.median + math.abs(endLayout.center)
+		local function medianCut(k: number): number
+			return math.abs(k) * medianBy + math.max(marksReach(k, cw, false), marksReach(k, false, stop))
+		end
+		add("medianGaps", nil, { lo - zone - medianCut(kLo), hi + zone + medianCut(kHi), "Gap" })
 		-- (its crosswalks run curb to curb: the edge lines and emergency lanes either side open over them and the stop lines -
 		-- a stop line's depth only beside the lanes coming in there, everything carrying on from the crosswalk beside those
 		-- leaving; round a slip lane's island, a bike lane's paint and outer line painted on beside it, see above, too)
@@ -389,9 +515,24 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local dir = if S.TwoWay then side else 1
 				local loDepth = if dir > 0 then zone else cwDepth
 				local hiDepth = if dir < 0 then zone else cwDepth
+				-- (at a slant: the edge line where it runs, the rest from there out to the curb)
+				local lE, lC = side * edgeLineAt(endLayout, side), side * ctx.W / 2
 				for _, field in (if slipSides[side] then { "lineRanges", "shoulderGaps", "bikeRanges", "bikeOuter" } else { "lineRanges", "shoulderGaps" }) do
-					add(field, side, { lo - loDepth - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" })
-					add(field, side, { hi - Tuning.LEVEL_STEP, hi + hiDepth + Tuning.LEVEL_STEP, "Gap" })
+					local l1 = if field == "lineRanges" then lE else lC
+					add(field, side, slanted({ lo - loDepth - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }, 1, lE, l1))
+					add(field, side, slanted({ hi - Tuning.LEVEL_STEP, hi + hiDepth + Tuning.LEVEL_STEP, "Gap" }, -1, lE, l1))
+				end
+				-- (following the ways in's edges, at a slant reaching into a mouth beside them: a bike lane's paint and outer
+				-- line, crossing the mouth in dashes after their gaps, open over them too)
+				if ctx.bike[side] and not slipSides[side] then
+					for _, field in { "bikeRanges", "bikeOuter" } do
+						if kLo ~= 0 then
+							add(field, side, slanted({ lo - loDepth - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }, 1, lE, lC))
+						end
+						if kHi ~= 0 then
+							add(field, side, slanted({ hi - Tuning.LEVEL_STEP, hi + hiDepth + Tuning.LEVEL_STEP, "Gap" }, -1, lE, lC))
+						end
+					end
 				end
 			end
 		elseif stop then
@@ -401,9 +542,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			for _, side in { 1, -1 } do
 				if ctx.bike[side] then
 					local dir = if S.TwoWay then side else 1
-					local gap = if dir > 0
+					local inner, outer = shoulderSpan(endLayout, side, true)
+					local edgeAt = edgeLineAt(endLayout, side)
+					local gap = slanted(if dir > 0
 						then { lo - zone - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }
-						else { hi - Tuning.LEVEL_STEP, hi + zone + Tuning.LEVEL_STEP, "Gap" }
+						else { hi - Tuning.LEVEL_STEP, hi + zone + Tuning.LEVEL_STEP, "Gap" }, dir, side * (inner or edgeAt),
+						side * (outer or edgeAt))
 					add("lineRanges", side, gap)
 					if endLayout.spans[side].line or endLayout.spans[side].twoWay then
 						add("bikeLineGaps", side, table.clone(gap))
@@ -414,14 +558,35 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 			end
 		end
+		-- (and where the bays move a bike lane over at a mouth, its crossing curving over it begins and ends clear of the
+		-- marks, at the bike lane's own place there: unmoved at an end with no bays, the only one at a slant; without
+		-- crosswalks, at the end whose stop line reaches across it alone, beside the lanes coming in there)
+		for i = (if zone > 0 then shiftedFrom else #shiftedMouths + 1), #shiftedMouths do
+			local sm = shiftedMouths[i]
+			local inner, outer = shoulderSpan(endLayout, sm.side, true)
+			local dir = if S.TwoWay then sm.side else 1
+			if inner and outer then
+				local a, b = sm.side * inner, sm.side * outer
+				if kLo ~= 0 and (cw or dir > 0) then
+					local reach = math.abs(kLo) * S.LineWidth / 2 + math.max(marksReach(kLo, cw, false), marksReach(kLo, false, stop))
+					sm.s0 = math.max(sm.s0, lo + math.max(kLo * a, kLo * b) + reach)
+				end
+				if kHi ~= 0 and (cw or dir < 0) then
+					local reach = math.abs(kHi) * S.LineWidth / 2 + math.max(marksReach(kHi, cw, false), marksReach(kHi, false, stop))
+					sm.s1 = math.min(sm.s1, hi + math.min(kHi * a, kHi * b) - reach)
+				end
+			end
+		end
 		-- the lines stop before each leg's marks, which lie across the road as it runs at the junction (see onSurface):
-		-- round a bend that's at a slant to where it runs at their far side
+		-- round a bend that's at a slant to where it runs at their far side (and, following a way in's edge, at its slant
+		-- too)
 		for _, leg in { { lo, hi, -1 }, { lo, hi, 1 } } do
 			local edge = if leg[3] < 0 then lo else hi
 			local _, atEdge = roadPoint(ctx, edge)
 			local _, atFar = roadPoint(ctx, edge + leg[3] * zone)
 			local r, d = Vector3.new(atEdge.r.X, 0, atEdge.r.Z), Vector3.new(atFar.d.X, 0, atFar.d.Z)
 			local skew = if r.Magnitude > 1e-6 and d.Magnitude > 1e-6 then r.Unit:Dot(d.Unit) else 0
+			skew += if leg[3] < 0 then kLo else kHi
 			local core: any = if leg[3] < 0 then { lo - zone, hi, "Gap" } else { lo, hi + zone, "Gap" }
 			core.skew, core.spread = skew, reachPast(skew, cw, stop)
 			add("coreRanges", nil, core)
@@ -430,7 +595,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local j = aps[1].j
 		table.insert(legs, {
 			lo = lo, hi = hi, cw = cw, stop = stop, turn = j.turn and j.turn[aps[1].major.rec.id] or {}, bays = j.majorBay or {},
-			cutLo = cutLo, cutHi = cutHi, aps = table.clone(aps), zone = zone, isles = isles,
+			cutLo = cutLo, cutHi = cutHi, aps = table.clone(aps), zone = zone, isles = isles, kLo = kLo, kHi = kHi,
 		})
 	end
 	-- (where three or more roads cross at one spot, the junctions of those stopping at this one overlap: one leg either
@@ -458,6 +623,13 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					last.cutHi[side] = cut
 				end
 			end
+			-- (the merged ends' slants those of the ends kept)
+			if leg.lo < last.lo then
+				last.kLo = leg.kLo
+			end
+			if leg.hi > last.hi then
+				last.kHi = leg.kHi
+			end
 			last.lo, last.hi = math.min(last.lo, leg.lo), math.max(last.hi, leg.hi)
 			last.cw, last.stop, last.turn, last.bays = last.cw or leg.cw, last.stop or leg.stop, turn, bays
 			last.zone = math.max(last.zone, leg.zone)
@@ -478,8 +650,13 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	for _, leg in legs do
 		leg.ramps = {}
 		for _, band in (if walkRamps and leg.cw then { { leg.lo - cwDepth, leg.lo, 1 }, { leg.hi, leg.hi + cwDepth, -1 } } else {}) do
-			local r0, r1, F = Plan2.rampSpan(band[1], band[2])
-			for _, side in (if r0 and r1 and F then { 1, -1 } else {}) do
+			for _, side in { 1, -1 } do
+				-- (at a slant, see legEnd: where its crosswalk meets the curb that side)
+				local by = (if band[3] > 0 then leg.kLo else leg.kHi) * side * ctx.W / 2
+				local r0, r1, F = Plan2.rampSpan(band[1] + by, band[2] + by)
+				if not (r0 and r1 and F) then
+					continue
+				end
 				local isle = false
 				for _, q in leg.isles do
 					isle = isle or (q.side == side and math.abs(q.s - (if band[3] > 0 then band[2] else band[1])) < 0.5)
@@ -519,7 +696,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		for _, leg in legs do
 			local zone = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
-			table.insert(spans, { leg.lo - zone, leg.hi + zone })
+			table.insert(spans, {
+				leg.lo - zone - math.abs(leg.kLo) * ctx.W / 2, leg.hi + zone + math.abs(leg.kHi) * ctx.W / 2,
+			})
 		end
 		table.sort(spans, function(x: any, y: any): boolean
 			return x[1] < y[1]
@@ -573,9 +752,40 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		return math.max(markLo - lo, 0), math.max(hi - markHi, 0)
 	end
 	-- a bar across the road from l0 to l1, depth along it, centred at s (where a junction's edge crosses at a slant,
-	-- skew studs further along per stud right), following the surface across
-	local function bar(geo: any, s: number, depth: number, l0: number, l1: number, name: string, skew: number?): number
+	-- skew studs further along per stud right; or, skew a function following that edge round a bend, see slantFor: in
+	-- pieces a few studs across, each straight between its ends on it), following the surface across
+	local function bar(geo: any, s: number, depth: number, l0: number, l1: number, name: string, skew: any): number
 		l0, l1 = math.max(l0, markLo), math.min(l1, markHi)
+		if type(skew) == "function" then
+			local function P(l: number): any
+				return onSurface(geo, s + skew(s, l), l)
+			end
+			for _ = 1, 2 do
+				local w = math.min(4, l1 - l0)
+				if w < 0.05 then
+					return 0
+				end
+				local cut0 = strays(geo, P(l0), P(l0 + w), depth)
+				local _, cut1 = strays(geo, P(l1 - w), P(l1), depth)
+				l0, l1 = l0 + cut0, l1 - cut1
+			end
+			if l1 - l0 < 0.05 then
+				return 0
+			end
+			-- (one strip where it runs straight across, as along a straight road's edge)
+			local mid = (l0 + l1) / 2
+			local n = if math.abs(skew(s, mid) - (skew(s, l0) + skew(s, l1)) / 2) < 0.01
+				then 1
+				else math.max(1, math.ceil((l1 - l0) / 4))
+			local made = 0
+			for i = 0, n - 1 do
+				local la, lb = l0 + (l1 - l0) * i / n, l0 + (l1 - l0) * (i + 1) / n
+				local m = (la + lb) / 2
+				made += emitStrip(model, src.white, P(la), P(lb), depth, Tuning.MARK_H, Tuning.MARK_TOP, name,
+					normalAt(geo, s + skew(s, m), m))
+			end
+			return made
+		end
 		local k = skew or 0
 		for _ = 1, 2 do
 			local cut0, cut1 = strays(geo, onSurface(geo, s + k * l0, l0), onSurface(geo, s + k * l1, l1), depth)
@@ -588,12 +798,118 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local mid = (l0 + l1) / 2
 		return emitStrip(model, src.white, a, b, depth, Tuning.MARK_H, Tuning.MARK_TOP, name, normalAt(geo, s + k * mid, mid))
 	end
-	local function crosswalk(geo: any, s0: number, s1: number, l0: number, l1: number, skew: number?): number
+	-- (Stripe Direction Square To Crosswalk, it lying at a slant: each stripe square to it, from its one side to the other,
+	-- spaced along it as Zebra stripes are straight across the road, none reaching past markLo or markHi; along(s, l):
+	-- where its side through s on the centreline lies l across, see crosswalk)
+	local function squareStripes(geo: any, s0: number, s1: number, l0: number, l1: number, along: (number, number) -> number): number
+		local w, sm = S.StripeWidth, (s0 + s1) / 2
+		local function flatAt(s: number, l: number): any
+			local q = onSurface(geo, s, l)
+			return Vector3.new(q.X, 0, q.Z)
+		end
+		-- (its middle across the road, finely: each point, the lateral there and how far along the middle it lies)
+		local n = math.max(2, math.ceil((l1 - l0) / 0.25))
+		local ls, pts, run = {}, {}, { 0 }
+		for i = 0, n do
+			local l = l0 + (l1 - l0) * i / n
+			ls[i + 1], pts[i + 1] = l, flatAt(along(sm, l), l)
+			if i > 0 then
+				run[i + 1] = run[i] + (pts[i + 1] - pts[i]).Magnitude
+			end
+		end
+		local total = run[n + 1]
+		-- (t along its middle: the lateral there, the point, its way along it and across it (toward s1's side), and how
+		-- deep it is square to it)
+		local function at(t: number): (number, any, any, any, number)
+			local i = 1
+			while i < n and run[i + 1] < t do
+				i += 1
+			end
+			local span = run[i + 1] - run[i]
+			local f = if span > 1e-9 then math.clamp((t - run[i]) / span, 0, 1) else 0
+			local l = ls[i] + (ls[i + 1] - ls[i]) * f
+			local v = pts[i + 1] - pts[i]
+			local T = if v.Magnitude > 1e-9 then v.Unit else Vector3.xAxis
+			local N = Vector3.new(-T.Z, 0, T.X)
+			local e = flatAt(along(s1, l), l) - flatAt(along(s0, l), l)
+			if e:Dot(N) < 0 then
+				N = -N
+			end
+			return l, pts[i]:Lerp(pts[i + 1], f), T, N, math.abs(e:Dot(N))
+		end
+		-- (how far a stripe at t would reach past markLo, and past markHi: its corners')
+		local function past(t: number): (number, number)
+			local _, p, T, N, depth = at(t)
+			local lo, hi = math.huge, -math.huge
+			for _, a in { -1, 1 } do
+				for _, b in { -1, 1 } do
+					local lat = geo.hp.project(p + T * (a * w / 2) + N * (b * depth / 2)).lateral
+					lo, hi = math.min(lo, lat), math.max(hi, lat)
+				end
+			end
+			return markLo - lo, hi - markHi
+		end
+		-- (the first and the last places along it one fits, by halving)
+		local a, b = 0, total
+		for _ = 1, 30 do
+			local m = (a + b) / 2
+			if (past(m)) <= 0 then
+				b = m
+			else
+				a = m
+			end
+		end
+		local tA = b
+		a, b = 0, total
+		for _ = 1, 30 do
+			local m = (a + b) / 2
+			if select(2, past(m)) <= 0 then
+				a = m
+			else
+				b = m
+			end
+		end
+		local tB = a
+		if tB < tA then
+			return 0
+		end
+		-- (spaced to fill it, the outermost where they first fit: as many as keep the gaps nearest Stripe Gap)
+		local gap, width = S.StripeGap, tB - tA + w
+		local count = math.max(1, math.floor((width + gap) / (w + gap)))
+		if (width - (count + 1) * w) / count > 0 then
+			local over, under = (width - count * w) / math.max(count - 1, 1), (width - (count + 1) * w) / count
+			if count == 1 or math.abs(under - gap) < math.abs(over - gap) then
+				count += 1
+			end
+		end
+		if count > 1 then
+			gap = (width - count * w) / (count - 1)
+		end
+		local first = tA + (width - (count * w + (count - 1) * gap)) / 2
+		local made = 0
+		for k = 0, count - 1 do
+			local l, p, _, N, depth = at(first + k * (w + gap))
+			local p0, p1 = p - N * (depth / 2), p + N * (depth / 2)
+			made += emitStrip(model, src.white, Vector3.new(p0.X, surfaceHeight(geo, p0), p0.Z),
+				Vector3.new(p1.X, surfaceHeight(geo, p1), p1.Z), w, Tuning.MARK_H, Tuning.MARK_TOP, "Crosswalk",
+				normalAt(geo, along(sm, l), l))
+		end
+		return made
+	end
+	-- (skew: as for bar, a number or a function)
+	local function crosswalk(geo: any, s0: number, s1: number, l0: number, l1: number, skew: any): number
 		local slant = skew or 0
 		if S.CrosswalkStyle == "Lines" then
 			local depth = S.LineWidth * 1.5
 			return bar(geo, s0 + depth / 2, depth, l0, l1, "Crosswalk", slant)
 				+ bar(geo, s1 - depth / 2, depth, l0, l1, "Crosswalk", slant)
+		end
+		-- (where a stripe through s on the centreline lies l across: at the slant, or following the edge)
+		local function along(s: number, l: number): number
+			return if type(slant) == "function" then s + slant(s, l) else s + slant * l
+		end
+		if S.StripeDirection ~= "Along Traffic" and (type(slant) == "function" or slant ~= 0) then
+			return squareStripes(geo, s0, s1, l0, l1, along)
 		end
 		local w, gap, width = S.StripeWidth, S.StripeGap, l1 - l0
 		-- (spaced to fill it, the outermost at its ends: as many as keep the gaps nearest Stripe Gap)
@@ -617,7 +933,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				if hi - lo <= 0.05 then
 					break
 				end
-				local a, b = onSurface(geo, s0 + slant * l, l), onSurface(geo, s1 + slant * l, l)
+				local a, b = onSurface(geo, along(s0, l), l), onSurface(geo, along(s1, l), l)
 				local axis = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 				local side = if axis.Magnitude > 1e-6 then Vector3.new(-axis.Z, 0, axis.X).Unit * ((hi - lo) / 2) else Vector3.zero
 				-- (along both its sides: a bend in the road under it lies between its ends)
@@ -632,8 +948,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 			if hi - lo > 0.05 then
 				local l = (lo + hi) / 2
-				made += emitStrip(model, src.white, onSurface(geo, s0 + slant * l, l), onSurface(geo, s1 + slant * l, l), hi - lo,
-					Tuning.MARK_H, Tuning.MARK_TOP, "Crosswalk", normalAt(geo, (s0 + s1) / 2 + slant * l, l))
+				made += emitStrip(model, src.white, onSurface(geo, along(s0, l), l), onSurface(geo, along(s1, l), l), hi - lo,
+					Tuning.MARK_H, Tuning.MARK_TOP, "Crosswalk", normalAt(geo, along((s0 + s1) / 2, l), l))
 			end
 		end
 		return made
@@ -837,15 +1153,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		return shape
 	end
 	local dotBase: any = nil
-	-- an arrow in each turn lane a little back from the stop line at `back` (traffic moving dir; skew: see bar): a shaft,
-	-- then a bar and a head toward the way it turns, lying on the surface (geo, see onSurface), centred in the lane and
-	-- sized to it; and (sp.entry: into a roundabout with Entry Arrows) by its style (sp.style): Right Turn, one turning
-	-- right onto the ring, the way its traffic goes round, in each lane coming in without one of its own; Lane Use, in
-	-- every lane coming in one showing its ways on round it (a turn lane its turn, the others every exit they can take,
-	-- see the lanes below: one arrow, a branch for each), Fish-Hook the
+	-- an arrow in each turn lane a little back from the stop line at `back` (traffic moving dir; skew: see bar, a number or
+	-- a function): a shaft, then a bar and a head toward the way it turns, lying on the surface (geo, see onSurface),
+	-- centred in the lane and sized to it; and (sp.entry: into a roundabout with Entry Arrows) by its style (sp.style):
+	-- Right Turn, one turning right onto the ring, the way its traffic goes round, in each lane coming in without one of
+	-- its own; Lane Use, in every lane coming in one showing its ways on round it (a turn lane its turn, the others every
+	-- exit they can take, see the lanes below: one arrow, a branch for each), Fish-Hook the
 	-- same with a left turn's arrow hooking round the island, and (sp.dot) the island's dot beside every arrow's left turn
 	-- round it, whichever lane it's in (the outer lanes' too, where they can go on round to the left)
-	local function turnArrows(geo: any, sp: any, back: number, dir: number, skew: number?): number
+	local function turnArrows(geo: any, sp: any, back: number, dir: number, skew: any): number
 		if not (sp.arrows or sp.entry) then
 			return 0
 		end
@@ -907,7 +1223,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				past += if lane[1] > g.after then g.by else 0
 			end
 			local mid, way, shape = sp.edge + sp.toRight * ((lane[1] - 0.5) * sp.w + past), lane[2], lane[3]
-			local at = back + slant * mid - dir * (S.StopLineGap + S.StopLineWidth + 2 + (1.9 + 1.6 * math.abs(slant)) * size)
+			-- (following a junction's edge round a bend, see slantFor: where it lies across this lane, and its slant there)
+			local at = if type(slant) == "function"
+				then back + slant(back, mid) - dir * (S.StopLineGap + S.StopLineWidth + 2
+					+ (1.9 + 1.6 * math.abs(slant(back, mid + 0.5) - slant(back, mid - 0.5))) * size)
+				else back + slant * mid - dir * (S.StopLineGap + S.StopLineWidth + 2 + (1.9 + 1.6 * math.abs(slant)) * size)
 			local function lifted(q: any): any
 				return q + Vector3.yAxis * Tuning.MARK_TOP
 			end
@@ -1032,12 +1352,35 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		return sp.edge + sp.toRight * (i * sp.w + past)
 	end
 	-- (how far back from its end the marks of a road stopping here at approach ap begin, its crosswalk's near side: past
-	-- both its corners' curb returns, or its end's slant, see the stretch loop; or without one, where its lines go on)
-	local function marksBack(ap: any): number
+	-- both its corners' curb returns, or its end's slant, see the stretch loop; or without one, where its lines go on;
+	-- with its Crosswalk Path Follow Intersection, along this road's edge, at l1 across it (to its right, its traffic
+	-- going out), as far back as clears its corners there)
+	local function marksBack(ap: any, l1: number?): number
 		local m, mset = ap.minor, ap.minor.rec.settings
 		local mode = mset.Crosswalks or DEFAULTS.Crosswalks
 		local walks = mode == "Always" or (mode ~= "Never"
 			and (m.sidewalk[1] or m.sidewalk[-1] or ctx.sidewalk[1] or ctx.sidewalk[-1]) == true)
+		local stopsAt = if (mset.StopLines or DEFAULTS.StopLines) ~= "None"
+			then (tonumber(mset.StopLineGap) or DEFAULTS.StopLineGap) + (tonumber(mset.StopLineWidth) or DEFAULTS.StopLineWidth)
+			else 0
+		if mset.CrosswalkPath == "Follow Intersection" and l1 then
+			local fwd = ap.dIn * ap.dirIn
+			local rM, away, along = Vector3.new(-fwd.Z, 0, fwd.X), -flatUnit(ap.dIn), flatUnit(ap.along)
+			local cross = along:Dot(rM)
+			if math.abs(cross) > 0.25 then
+				-- (the marks' near side a line along this road's edge, ratio studs further back per stud across; clear of the
+				-- crosswalk's stripes' or bars' square ends there, and the line's own, reaching past that slant: see reachPast)
+				local ratio = along:Dot(away) / cross
+				local e = Vector3.new(ap.e.X, 0, ap.e.Z)
+				local d0 = 1
+				for _, c in (if walks then ap.corners else {}) do
+					local q = Vector3.new(c.tM.X, 0, c.tM.Z) - e
+					d0 = math.max(d0, q:Dot(away) - q:Dot(rM) * ratio)
+				end
+				return d0 + l1 * ratio
+					+ (if walks then -(math.abs(ratio) * S.LineWidth / 2 + marksReach(ratio, true, false, mset)) else stopsAt)
+			end
+		end
 		local across = math.abs(ap.along:Dot(Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)))
 		local back = 1 + (if across > 0.05 then math.abs(ap.along:Dot(ap.dIn)) / across * m.W / 2 else 0)
 		if walks then
@@ -1046,13 +1389,16 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 			return back
 		end
-		return back + (if (mset.StopLines or DEFAULTS.StopLines) ~= "None"
-			then (tonumber(mset.StopLineGap) or DEFAULTS.StopLineGap) + (tonumber(mset.StopLineWidth) or DEFAULTS.StopLineWidth)
-			else 0)
+		return back + stopsAt
 	end
 	-- (this road's ends at junctions, for its lines carried straight across them: { en, geo }; those lines: the ones
 	-- between lanes going the same way)
 	local crossing: { any } = {}
+	-- (where an end's marks begin l across it: at its base, or following the edge, as far along as they slant there and
+	-- clear of them, the outermost's square ends and a line's own reaching past that slant: see reachPast)
+	local function marksFrom(en: any, l: number): number
+		return if en.follow then en.base + en.slant(en.base, l) + en.dir * en.reachIn else en.base
+	end
 	local throughLines: { number } = {}
 	for _, line in (if guides and S.GuideLines == "Turns And Straight" then markingLines(src.barrier and src.barrier.width,
 		src.medianBarrier and src.medianBarrier.width) else {}) do
@@ -1149,6 +1495,83 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local t = ((q.X - sg.a.X) * fx + (q.Z - sg.a.Z) * fz) / math.max(fx * fx + fz * fz, 1e-9)
 				return (if atEnd then hp2.cum[#spd.segs] else 0) + t
 			end
+			-- Where marks across the stretch through s (on its centreline) lie l studs right of it, as how much further along
+			-- than s: at the end's slant skew; or, following the edge of the road ap meets (Crosswalk Path Follow
+			-- Intersection), round a bend in it too: where that road's centreline lies as far off as from s (a roundabout's
+			-- middle, its ring a circle), looked for from the slant's guess on (traffic moving dir comes nearer it going
+			-- along), then halving the span it's in (the slant's guess where it isn't found within reach)
+			local function slantFor(ap: any, dir: number, skew: number, follow: boolean): (number, number) -> number
+				if not follow then
+					return function(_: number, l: number): number
+						return skew * l
+					end
+				end
+				local J, side = ap.major, ap.side
+				-- (round a roundabout, the ring as the circle it stands for, not its sides: as far from its middle)
+				local center = J.roundabout and J.roundabout.center
+				local geoEnd = { pd = spd, hp = hp2, W = ctx.W }
+				local reachJ = ctx.W + (J.W or 0) + 50
+				local memo: { [string]: number } = {}
+				local function off(s: number, l: number): number
+					local p, sg = roadPoint(geoEnd, s)
+					local q = p + sg.r * l
+					if center then
+						return Vector3.new(q.X - center.X, 0, q.Z - center.Z).Magnitude
+					end
+					return side * J.hp.project(q).lateral
+				end
+				return function(s: number, l: number): number
+					if math.abs(l) < 1e-6 then
+						return 0
+					end
+					local key = s .. "|" .. l
+					local known = memo[key]
+					if known then
+						return known
+					end
+					local want = off(s, 0)
+					-- (u: studs further along, toward the road it meets; gap(u) > 0 short of it, < 0 past it)
+					local function gap(u: number): number
+						return off(s + dir * u, l) - want
+					end
+					local u = dir * skew * l
+					local step = math.max(1, math.abs(l) / 4)
+					local a, b = u, u
+					if gap(u) >= 0 then
+						b = u + step
+						while gap(b) > 0 do
+							a, step = b, step * 2
+							if step > reachJ then
+								return skew * l
+							end
+							b = a + step
+						end
+					else
+						a = u - step
+						while gap(a) < 0 do
+							b, step = a, step * 2
+							if step > reachJ then
+								return skew * l
+							end
+							a = b - step
+						end
+					end
+					for _ = 1, 40 do
+						local m = (a + b) / 2
+						if gap(m) >= 0 then
+							a = m
+						else
+							b = m
+						end
+						if b - a < 1e-4 then
+							break
+						end
+					end
+					local by = dir * (a + b) / 2
+					memo[key] = by
+					return by
+				end
+			end
 			for _, info in { { st.start, -1 }, { st.finish, 1 } } do
 				local ap, dir = info[1], info[2]
 				if ap then
@@ -1157,7 +1580,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					-- it (see Ring.entryMarks). Elsewhere the crosswalk and stop line lie square across the road, clear of it
 					-- (base moved back), and a crosswalk past both corners' curb returns too, so it runs curb to curb from the
 					-- one corner to the other however they lie (one moved out by turn lanes, the roads meeting at a slant), the
-					-- lines stopping square before them.
+					-- lines stopping square before them. With Crosswalk Path Follow Intersection they all follow the major
+					-- road's edge instead, round its bends too (slant, see slantFor): into a roundabout its crosswalk curving
+					-- round the ring as well; elsewhere a stud in from its end, a crosswalk's sides past the curb returns.
 					local sgE = if dir > 0 then spd.segs[#spd.segs] else spd.segs[1]
 					local across = ap.along:Dot(flatUnit(sgE.r))
 					local skew = if math.abs(across) > 0.05 then ap.along:Dot(flatUnit(sgE.d)) / across else 0
@@ -1165,28 +1590,70 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local cw, stop = wantCrosswalk(ap.major), S.StopLines ~= "None"
 					-- added turn lanes (ap.bay, see junctionApproaches): how far it widens each side (1: its right)
 					local widen: any = if ap.bay then { [1] = ap.bay[dir] or 0, [-1] = ap.bay[-dir] or 0 } else nil
-					local square = not ap.major.roundabout
-					-- (how much further back than base the marks start: square across, with a crosswalk or not)
+					local follow = S.CrosswalkPath == "Follow Intersection"
+					local square = not ap.major.roundabout and not follow
+					local slant = slantFor(ap, dir, skew, follow)
+					-- (this end of the stretch, as buildGenerated has its bays: see opts.bays below)
+					local endKey = if dir > 0 then "finish" else "start"
+					-- (where a corner's crosswalk side must lie past, and the point there: past a slip lane's corner as past the
+					-- plain one it stands for, see approachCorners, its crosswalk landing on the island there, see
+					-- Plan2.islandCross)
+					local function cornerAt(cn: any): (number, any)
+						local u, K2, d = nil, nil, nil
+						if cn.slip then
+							u, K2, d = Plan2.islandCross(ap, cn, cwDepth, true)
+						end
+						local q = if u then K2 + d * u else cn.markM or cn.tM
+						return alongEnd(q, dir > 0), q
+					end
+					-- (how much further back than base the marks start: square across, with a crosswalk or not; following the
+					-- edge, with one, its sides past the curb returns where they meet them)
 					local function setback(c: boolean): number
 						local back = 0
 						for _, sd in (if square then { 1, -1 } else {}) do
 							back = math.max(back, -dir * skew * sd * (ctx.W / 2 + (if widen then widen[sd] else 0)))
 						end
 						for _, cn in (if square and c then ap.corners else {}) do
-							-- (past a slip lane's corner as past the plain one it stands for: see approachCorners; its crosswalk
-							-- landing on the island there, see Plan2.islandCross)
-							local u, K2, d = nil, nil, nil
-							if cn.slip then
-								u, K2, d = Plan2.islandCross(ap, cn, cwDepth, true)
+							back = math.max(back, dir * (base - cornerAt(cn)))
+						end
+						for _ = 1, (if follow and c and not ap.major.roundabout then 3 else 0) do
+							local need = 0
+							for _, cn in ap.corners do
+								-- (at that point's own lateral: on the island, inside the curb, round a slip lane's corner)
+								local at, q = cornerAt(cn)
+								local l = (Vector3.new(q.X, 0, q.Z) - Vector3.new(sgE.a.X, 0, sgE.a.Z)):Dot(flatUnit(sgE.r))
+								need = math.max(need, dir * (base + slant(base - dir * back, l) - at))
 							end
-							back = math.max(back, dir * (base - alongEnd(if u then K2 + d * u else cn.markM or cn.tM, dir > 0)))
+							back = need
 						end
 						return back
+					end
+					-- (following the edge: how much further back than at its middle the marks through s reach across the road,
+					-- bays and all, and the most they slant there, studs along per stud across)
+					local function bow(s: number): (number, number)
+						local wl, wr = if widen then widen[-1] else 0, if widen then widen[1] else 0
+						local most, steepest, last = 0, 0, nil
+						for k = 0, 8 do
+							local l = -ctx.W / 2 - wl + (ctx.W + wl + wr) * k / 8
+							local by = slant(s, l)
+							most = math.max(most, -dir * by)
+							if last then
+								steepest = math.max(steepest, math.abs(by - last[2]) / math.max(l - last[1], 1e-6))
+							end
+							last = { l, by }
+						end
+						return most, steepest
 					end
 					-- (on a stub too short for them, no stop line, then no crosswalk, rather than marks past its end; a stretch
 					-- with a junction at its other end too shares itself between the two)
 					local avail = (if (if dir > 0 then st.start else st.finish) then hp2.total / 2 else hp2.total) - 1
 					local function reaches(c: boolean, s: boolean): number
+						if follow and not ap.major.roundabout then
+							local back = setback(c)
+							local zoneHere = (if c then cwDepth else 0) + (if s then stopDepth else 0)
+							local most, steepest = bow(base - dir * (back + zoneHere))
+							return zoneHere + back + most + reachPast(steepest, c, s)
+						end
 						return (if c then cwDepth else 0) + (if s then stopDepth else 0)
 							+ (if square then setback(c) else math.abs(skew) * ctx.W / 2 + reachPast(skew, c, s))
 					end
@@ -1199,8 +1666,17 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					if square then
 						base -= dir * setback(cw)
 						skew = 0
+					elseif follow and not ap.major.roundabout then
+						base -= dir * setback(cw)
 					end
 					local zone = (if cw then cwDepth else 0) + (if stop then stopDepth else 0)
+					-- (following the edge: the most its marks slant across the road, for how far past them a line's width
+					-- reaches, as skew is straight across: see reachPast)
+					local tilt = if follow then select(2, bow(base - dir * zone)) else skew
+					-- (how much further along at l across the marks through s lie: at the slant left, or following the edge)
+					local function slantBy(s: number, l: number): number
+						return if follow then slant(s, l) else skew * l
+					end
 					-- (coming in to a roundabout, see Ring: a yield line just in from its edge, the ring's Yield Lines, and
 					-- the crosswalk its Crosswalk Setback back from that, square across the road, the lines broken by both)
 					local turnMine = ap.j.turn and ap.j.turn[ctx.rec.id]
@@ -1210,11 +1686,44 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local swapSide = if S.TwoWay then dir else 1
 					local swapping = ap.slipSwapM == true and not widen and not ap.major.roundabout and turnHere ~= nil
 						and ctx.bike[swapSide] == true and not endLayout.spans[swapSide].out
+					-- (how far the edge line on `side`, and a bike lane beside it, lies moved over at this end, as buildGenerated's
+					-- lineShift and bikeShift have it: out with the edge by the bays, but with the lanes beside it where turn
+					-- lanes are added past a bike lane (a bike pocket); in by the lanes turning past a bike lane by the curb
+					-- swapping with them, see below)
+					local function edgeShift(side: number): number
+						local turning = if swapping and side == swapSide then turnSpans(turnHere, dir) else nil
+						if turning and turning.right > 0 then
+							return -side * turning.right * turning.w
+						elseif not widen then
+							return 0
+						elseif ctx.bike[side] and not endLayout.spans[side].out
+							and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW)
+						then
+							return bayShiftAt(widen, dir, ap.bayLanes, side * edgeLineAt(endLayout, side))
+						end
+						return side * widen[side]
+					end
+					-- (where the marks' far side crosses the edge line on `side`, as it lies there: following the edge, at their
+					-- slant there; else on the centreline)
+					local function marksEndAt(side: number): number
+						local s0 = base - dir * zone
+						return if follow then s0 + slant(s0, side * edgeLineAt(endLayout, side) + edgeShift(side)) else s0
+					end
 					-- (into a roundabout with Entry Arrows: an arrow turning onto it in each lane coming in, none on a stub
 					-- too short for them)
 					local entryArrows = ap.major.roundabout ~= nil and ap.major.rec.settings.EntryArrows == true
 						and (arriving(endLayout, dir)) ~= nil
 					local function entryOf(arrows: boolean): any
+						-- (following the ring, its crosswalk curves with the yield line: the arrows between them reaching no
+						-- further across the end's slant than that, but on back where the marks curve back across the road)
+						if follow then
+							local e = Ring.entryMarks(S, ap.major.rec.settings, endLayout.laneW, cw, arrows, tilt, 0)
+							if e.arrowsTo then
+								e.arrowsTo += (bow(base - dir * e.arrows))
+								e.reach = math.max(e.reach, e.arrowsTo)
+							end
+							return e
+						end
 						return Ring.entryMarks(S, ap.major.rec.settings, endLayout.laneW, cw, arrows, skew)
 					end
 					local entry: any = if ap.major.roundabout
@@ -1232,7 +1741,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							walkBand = { math.min(s0, s1) - Tuning.LEVEL_STEP, math.max(s0, s1) + Tuning.LEVEL_STEP, "Gap" }
 						end
 					end
-					local reachOut = reachPast(skew, cw and not entry, stop)
+					local reachOut = reachPast(tilt, cw and not entry, stop)
 					-- (where a bike lane's dashes before the marks start, each side; see below)
 					local dashFrom: { [number]: number } = {}
 					-- (and where one going on round a slip lane's island with the lanes turning there ends, by the curb return)
@@ -1251,9 +1760,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						-- step sooner, so its end doesn't lie in theirs: beside the lanes leaving (a two-way road's left side
 						-- going in), at the crosswalk, the stop line reaching across the lanes coming in alone)
 						local leaving = S.TwoWay and side ~= dir and not entry
-						local depth = if leaving then (if cw then cwDepth else 0) + reachPast(skew, cw, false) else zone + reachOut
-						local zoneAt = base + skew * side * (edgeLineAt(endLayout, side) + (if widen then widen[side] else 0))
-							- dir * depth
+						local depth = if leaving then (if cw then cwDepth else 0) + reachPast(tilt, cw, false) else zone + reachOut
+						-- (where the edge line runs, bays and all)
+						local edgeL = side * edgeLineAt(endLayout, side) + (if follow then edgeShift(side) else 0)
+						local zoneAt = if follow then base - dir * depth + slant(base - dir * depth, edgeL)
+							else base + skew * side * (edgeLineAt(endLayout, side) + (if widen then widen[side] else 0))
+								- dir * depth
 						local stopAt = if dir > 0 then math.min(sT, zoneAt) else math.max(sT, zoneAt)
 						-- (round a slip lane's corner the edge line and a bike lane inside the island's side (all of them, with no
 						-- turn lanes going on round it; else one between the lanes going on and the turn lanes: a bike pocket)
@@ -1319,6 +1831,16 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local bikeEnd = lineStop
 							if entry and entry.walk and not ringBike then
 								local before = base - dir * (entry.walk[2] + Tuning.LEVEL_STEP)
+								if follow then
+									-- (round the ring: where the crosswalk's far side crosses it, the furthest back across it)
+									local inner, outer = shoulderSpan(endLayout, side, true)
+									local most = math.huge
+									for _, off in { inner or edgeLineAt(endLayout, side), outer or edgeLineAt(endLayout, side) } do
+										local l = side * off + edgeShift(side)
+										most = math.min(most, dir * (before + slant(before, l)))
+									end
+									before = dir * most
+								end
 								bikeEnd = if dir > 0 then math.min(before, stopAt) else math.max(before, stopAt)
 								for _, field in bikeFields(side) do
 									put(field, if dir > 0 then { bikeEnd, 1e9, "Gap" } else { -1e9, bikeEnd, "Gap" })
@@ -1342,6 +1864,21 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							-- edge line does)
 							if endLayout.spans[side].line or endLayout.spans[side].twoWay then
 								put("bikeLineGaps", table.clone(lineGap))
+							end
+							-- (following the edge, its paint and its own lines, whatever restyles them, stop clear of the marks all
+							-- across it as it lies there, see edgeShift)
+							if follow then
+								local inner, outer = shoulderSpan(endLayout, side, true)
+								local paintStop = lineStop
+								for _, off in (if inner and outer then { inner, outer } else {}) do
+									local z = base - dir * depth + slant(base - dir * depth, side * off + edgeShift(side))
+									paintStop = if dir > 0 then math.min(paintStop, z) else math.max(paintStop, z)
+								end
+								for _, field in { "bikeRanges", "bikeLineGaps" } do
+									put(field, if dir > 0
+										then { paintStop - Tuning.LEVEL_STEP, 1e9, "Gap" }
+										else { -1e9, paintStop + Tuning.LEVEL_STEP, "Gap" })
+								end
 							end
 						end
 						-- (the sidewalk runs on into the curb return, mitred there, and an edge barrier where it runs on round
@@ -1371,13 +1908,40 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 							end
 						end
-						for field, g in { lineRanges = lineGap, barrierGaps = barrierGap, shoulderGaps = if dir > 0 then { stopAt, 1e9, "Gap" } else { -1e9, stopAt, "Gap" } } do
+						-- (the emergency lane and a bike lane's paint, following the edge: clear of the marks all across them, as they
+						-- lie there, see edgeShift; not one going on inside a slip lane's island, painted on to the marks)
+						local laneStop = stopAt
+						if follow and not inside then
+							for _, bike in { false, true } do
+								local inner, outer = shoulderSpan(endLayout, side, bike)
+								local by = if bike then edgeShift(side) else side * (if widen then widen[side] else 0)
+								for _, off in (if inner and outer then { inner, outer } else {}) do
+									local z = base - dir * depth + slant(base - dir * depth, side * off + by)
+									laneStop = if dir > 0 then math.min(laneStop, z) else math.max(laneStop, z)
+								end
+							end
+						end
+						for field, g in { lineRanges = lineGap, barrierGaps = barrierGap, shoulderGaps = if dir > 0 then { laneStop, 1e9, "Gap" } else { -1e9, laneStop, "Gap" } } do
 							opts[field][side] = opts[field][side] or {}
 							table.insert(opts[field][side], g)
 						end
 						if walkBand then
-							table.insert(opts.lineRanges[side], walkBand)
-							table.insert(opts.shoulderGaps[side], walkBand)
+							-- (round the ring: where the crosswalk crosses the edge line, and all across the emergency lane)
+							local lineBand, laneBand = walkBand, walkBand
+							if follow then
+								lineBand, laneBand = table.clone(walkBand), table.clone(walkBand)
+								-- (and as far as it slants across the line's own width)
+								local function reach(s: number): number
+									return math.abs(slant(s, edgeL + S.LineWidth / 2) - slant(s, edgeL - S.LineWidth / 2)) / 2
+								end
+								lineBand[1] += slant(walkBand[1], edgeL) - reach(walkBand[1])
+								lineBand[2] += slant(walkBand[2], edgeL) + reach(walkBand[2])
+								local outerL = side * (ctx.W / 2 + (if widen then widen[side] else 0))
+								laneBand[1] = math.min(lineBand[1], walkBand[1] + slant(walkBand[1], outerL))
+								laneBand[2] = math.max(lineBand[2], walkBand[2] + slant(walkBand[2], outerL))
+							end
+							table.insert(opts.lineRanges[side], lineBand)
+							table.insert(opts.shoulderGaps[side], laneBand)
 						end
 						opts.sidewalkGaps[side] = opts.sidewalkGaps[side] or {}
 						table.insert(opts.sidewalkGaps[side], walkGap)
@@ -1396,8 +1960,14 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					for _, c in (if band and wr then ap.corners else {}) do
 						local side = c.mSide * dir
 						local sT = alongEnd(c.tM, dir > 0)
-						local r0, r1, F = Plan2.rampSpan(band[1], band[2])
-						if ctx.sidewalk[side] and r0 and r1 and F and dir * (sT - (if dir > 0 then band[2] else band[1])) >= -1e-3 then
+						-- (following the edge: where the crosswalk's sides meet the curb, at its slant there)
+						local b0, b1 = band[1], band[2]
+						if follow then
+							local curbL = side * (ctx.W / 2 + (if widen then widen[side] else 0))
+							b0, b1 = band[1] + slant(band[1], curbL), band[2] + slant(band[2], curbL)
+						end
+						local r0, r1, F = Plan2.rampSpan(b0, b1)
+						if ctx.sidewalk[side] and r0 and r1 and F and dir * (sT - (if dir > 0 then b1 else b0)) >= -1e-3 then
 							local keep = if ctx.barrier[side] and ctx.bt then ctx.bt.width else 0
 							-- (stopping square either side: running straight on)
 							local _, sg = roadPoint({ pd = spd, hp = hp2, W = ctx.W }, (r0 + r1) / 2)
@@ -1408,12 +1978,30 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 					end
 					local core: any = if dir > 0 then { base - zone, 1e9, "Gap" } else { -1e9, base + zone, "Gap" }
-					core.skew, core.spread = skew, reachOut
+					if follow then
+						-- (each line stopping where the marks' far side crosses it, as it lies there, moved over by any bays: see
+						-- buildGenerated; the median's island and barriers, all across them, see its along)
+						local from = base - dir * zone
+						core.shift, core.spread, core.at = function(l: number): number
+							return slant(from, l)
+						end, reachOut, endKey
+					else
+						core.skew, core.spread = skew, reachOut
+					end
 					table.insert(opts.coreRanges, core)
 					table.insert(opts.medianGaps, core)
 					if walkBand then
-						table.insert(opts.coreRanges, walkBand)
-						table.insert(opts.medianGaps, walkBand)
+						local band2 = walkBand
+						if follow then
+							-- (round the ring: each line broken where the crosswalk crosses it)
+							band2 = table.clone(walkBand)
+							local mid = (walkBand[1] + walkBand[2]) / 2
+							band2.shift, band2.spread, band2.at = function(l: number): number
+								return slant(mid, l)
+							end, math.abs(tilt) * S.LineWidth / 2, endKey
+						end
+						table.insert(opts.coreRanges, band2)
+						table.insert(opts.medianGaps, band2)
 					end
 					local J = ap.major
 					local function onMajor(q: any): number
@@ -1462,7 +2050,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					if spans and not widen then
 						local near, far = base - dir * zone, base - dir * (zone + spans.length)
 						for _, off in turnLines(spans) do
-							table.insert(opts.turnRanges, { off = off, lo = math.min(near, far), hi = math.max(near, far), skew = skew })
+							local range: any = { off = off, lo = math.min(near, far), hi = math.max(near, far) }
+							if follow then
+								range.shift, range.at = function(l: number): number
+									return slant(near, l)
+								end, endKey
+							else
+								range.skew = skew
+							end
+							table.insert(opts.turnRanges, range)
 						end
 						-- (those among its own lanes turning, going on round a slip lane's island: end at its nose)
 						local keep = if S.TwoWay then dir else 1
@@ -1503,7 +2099,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								-- arrows, see junctionApproaches: at the least)
 								local least = 0
 								for _, l in { side * ctx.W / 2, side * (ctx.W / 2 + w) } do
-									least = math.max(least, lead - dir * skew * l + zone + 1)
+									least = math.max(least, lead - dir * slantBy(base - dir * zone, l) + zone + 1)
 								end
 								if entry then
 									least = math.max(least, entry.reach + 2)
@@ -1517,10 +2113,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								-- (each group of lines, a bay's own, from where the one parting it from the lanes going on starts:
 								-- the turn length back from the marks there, at their slant; the edge out that far for them all)
 								local starts: any = {}
-								local h = math.max(lead + zone + spans.length - dir * skew * (if side > 0 then b else a), least)
+								local turnFrom = base - dir * (zone + spans.length)
+								local h = math.max(lead + zone + spans.length - dir * slantBy(turnFrom, if side > 0 then b else a), least)
 								for _, bl in lines do
 									if bl.side == side and bl.style == "Solid" then
-										starts[bl.group] = math.max(lead + zone + spans.length - dir * skew * bl.off, least)
+										starts[bl.group] = math.max(lead + zone + spans.length - dir * slantBy(turnFrom, bl.off), least)
 										h = math.max(h, starts[bl.group])
 									end
 								end
@@ -1537,7 +2134,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								-- end there, and a mixing zone's shared lane with them, the bike lane going on beside the island)
 								local nose = if side == dir and slipCut[side] then slipNose[side] else nil
 								if mixing then
-									mixingZone(opts, side, endS - dir * (h + bay.lens[side]), endS - dir * h, nose or base - dir * zone)
+									mixingZone(opts, side, endS - dir * (h + bay.lens[side]), endS - dir * h, nose or marksEndAt(side))
 									weaveAt[side] = endS - dir * (h + bay.lens[side])
 								elseif ctx.bike[side] and Plan2.bikePocket(ap.bayLanes, widen, side, dir, endLayout.laneW) then
 									local s0, s1 = endS - dir * (h + bay.lens[side]), endS - dir * h
@@ -1548,7 +2145,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								for _, bl in lines do
 									if bl.side == side and not (mixing and bl.group == "right" and bl.style == "Solid") then
 										-- (clear of the marks at a slant across its width, as the lines ending there are)
-										local stopAt = base - dir * (zone + reachOut) + skew * bl.off
+										local stopAt = base - dir * (zone + reachOut)
+											+ slantBy(base - dir * (zone + reachOut), bl.off)
 										if nose and bl.group == "right" and dir * (stopAt - nose) > 0 then
 											stopAt = nose
 										end
@@ -1557,10 +2155,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 										if entry and entry.walk and hl - 1 - entry.walk[2] < 4 then
 											-- (none left in a stub past a roundabout's crosswalk)
 											startAt = base - dir * entry.walk[1]
+											if follow then
+												startAt += slant(startAt, bl.off)
+											end
+										end
+										-- (and none over its crosswalk: following the ring, where that crosses this line)
+										local gap = walkBand
+										if follow and walkBand then
+											gap = { walkBand[1] + slant(walkBand[1], bl.off), walkBand[2] + slant(walkBand[2], bl.off), "Gap" }
 										end
 										table.insert(opts.bayLines, {
 											off = bl.off, lo = math.min(stopAt, startAt), hi = math.max(stopAt, startAt), style = bl.style,
-											gap = walkBand,
+											gap = gap,
 										})
 									end
 								end
@@ -1636,7 +2242,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local design = turnHere and turnHere.bike
 					local keepSide = if S.TwoWay then dir else 1
 					if (design == "Separated" or design == "Protected Corner") and ctx.bike[keepSide] then
-						local stopAt = weaveAt[keepSide] or dashFrom[keepSide] or slipEnd[keepSide] or base - dir * zone
+						local stopAt = weaveAt[keepSide] or dashFrom[keepSide] or slipEnd[keepSide] or marksEndAt(keepSide)
 						stopAt -= dir * 1
 						separator(opts, keepSide, stopAt - dir * math.max(turnHere.length or 60, 10), stopAt, len,
 							design == "Protected Corner" and not weaveAt[keepSide] and not dashFrom[keepSide] and not slipEnd[keepSide])
@@ -1644,7 +2250,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					table.insert(ends, {
 						ap = ap, dir = dir, base = base, skew = skew, cw = cw, stop = stop, turn = spans, widen = widen, entry = entry,
 						walked = walked, ramps = ramps, arrows = arrowSpans, slipCut = slipCut, slipNose = slipNose, swap = swapBy,
-						slipArrow = slipArrow, slipEnd = slipEnd,
+						slipArrow = slipArrow, slipEnd = slipEnd, follow = follow, slant = if follow then slant else nil,
+						-- (by the junction the crosswalk's outermost, if any)
+						reachIn = if follow then reachPast(tilt, cw, stop and not cw) else nil,
 					})
 				end
 			end
@@ -1665,6 +2273,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local zone = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
 				for _, side in { { lo, 1 }, { hi, -1 } } do
 					local edge, dir = side[1], side[2]
+					-- (its marks' slant at that end, see legEnd)
+					local kEnd = if dir > 0 then leg.kLo else leg.kHi
 					local mb = leg.bays[dir]
 					local cuts = if dir > 0 then leg.cutLo else leg.cutHi
 					-- (where traffic weaves across a bike lane to added turn lanes past it, each side: see pocketWeave)
@@ -1717,7 +2327,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							for _, s2 in { 1, -1 } do
 								local w = mb.w[s2]
 								if w > 0.05 then
-									local least = math.abs(endS - edge) + zone + 1
+									-- (clear of the marks all across the bays, at their slant)
+									local least = math.abs(endS - edge) + zone + 1 + math.abs(kEnd) * (ctx.W / 2 + w)
 									local h, l = least + mb.length, mb.ratio * w
 									-- (on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there,
 									-- however short the stretch: see buildGenerated's flares)
@@ -1735,7 +2346,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									local mixing = s2 == dir and leg.turn[dir] ~= nil and leg.turn[dir].bike == "Mixing Zone"
 										and ctx.bike[s2] == true and Plan2.bikePocket(mb.lanes, mb.w, s2, dir, endLayout.laneW)
 									if mixing then
-										mixingZone(opts, s2, endS - dir * (h + l), endS - dir * h, nose or edge - dir * zone)
+										mixingZone(opts, s2, endS - dir * (h + l), endS - dir * h,
+											nose or edge - dir * zone + kEnd * s2 * edgeLineAt(endLayout, s2))
 										weaveAt[s2] = endS - dir * (h + l)
 									elseif ctx.bike[s2] and Plan2.bikePocket(mb.lanes, mb.w, s2, dir, endLayout.laneW) then
 										pocketWeave(opts, s2, endS - dir * (h + l), endS - dir * h, w, laneBy, nil)
@@ -1747,8 +2359,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									local stopAt, startAt = edge - dir * zone, endS - dir * h
 									for _, bl in lines do
 										if bl.side == s2 and not (mixing and bl.group == "right" and bl.style == "Solid") then
-											-- (the turn lanes going on round a slip lane's island: theirs end at its nose)
-											local to = if nose and bl.group == "right" and dir * (stopAt - nose) > 0 then nose else stopAt
+											-- (the turn lanes going on round a slip lane's island: theirs end at its nose; the rest
+											-- at the marks, at their slant across)
+											local lineStop = stopAt + kEnd * bl.off
+											local to = if nose and bl.group == "right" and dir * (lineStop - nose) > 0 then nose else lineStop
 											table.insert(opts.bayLines, {
 												off = bl.off, lo = math.min(to, startAt), hi = math.max(to, startAt), style = bl.style,
 											})
@@ -1763,7 +2377,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						else
 							local near, far = edge - dir * zone, edge - dir * (zone + spans.length)
 							for _, off in turnLines(spans) do
-								table.insert(opts.turnRanges, { off = off, lo = math.min(near, far), hi = math.max(near, far) })
+								local range: any = { off = off, lo = math.min(near, far), hi = math.max(near, far) }
+								if kEnd ~= 0 then
+									range.skew = kEnd
+								end
+								table.insert(opts.turnRanges, range)
 							end
 							-- (those among its own lanes turning, going on round a slip lane's island: end at its nose)
 							if nose and dir * (near - nose) > 0 then
@@ -1777,7 +2395,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 						table.insert(legTurns, {
 							spans = spans, back = edge - dir * (if leg.cw then cwDepth else 0), dir = dir, at = edge, aps = leg.aps,
-							nose = nose, arrowAt = if nose then slipArrow else nil,
+							nose = nose, arrowAt = if nose then slipArrow else nil, skew = kEnd,
 						})
 					end
 					if slipCut then
@@ -1797,7 +2415,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							mouth = mouth or a.side == keepSide
 						end
 						local dashed = not protected and mouth and S.BikeDashLength > 0.05 and not weaveAt[keepSide]
-						local near = weaveAt[keepSide] or edge - dir * (zone + (if dashed then S.BikeDashLength else 0))
+						-- (at the marks' slant where the bike lane runs)
+						local lK = keepSide * edgeLineAt(endLayout, keepSide)
+						local near = weaveAt[keepSide] or edge - dir * (zone + (if dashed then S.BikeDashLength else 0)) + kEnd * lK
 						-- (or before a slip lane its traffic turns off into across the bike lane, see the mouths above; or that it
 						-- goes on round with the turn lanes there, by the curb, ending where the curb return leaves the edge)
 						local cut = false
@@ -1807,7 +2427,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						near -= dir * 1
 						local L = math.max(leg.turn[dir].length or 60, 10)
 						separator(opts, keepSide, near - dir * L, near, len, protected and not weaveAt[keepSide] and not cut)
-						local far = (if dir > 0 then hi else lo) + dir * (zone + 1)
+						local far = (if dir > 0 then hi else lo) + dir * (zone + 1) + (if dir > 0 then leg.kHi else leg.kLo) * lK
 						separator(opts, keepSide, far + dir * L, far, len, protected)
 					end
 				end
@@ -1824,7 +2444,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		local geo = { pd = spd, hp = hp2, W = ctx.W }
 		local layout = info.layout
-		local function marks(edge: number, dir: number, cw: boolean, stop: boolean, skew: number?, widen: any?, across: any?, cut: any?)
+		local function marks(edge: number, dir: number, cw: boolean, stop: boolean, skew: any, widen: any?, across: any?, cut: any?)
 			-- traffic moving `dir` along the stretch reaches the junction at `edge` (on the centerline; skew: see bar),
 			-- across the road widened by widen's bays (see junctionApproaches) each side (across: the geo to lay them on): the
 			-- crosswalk curb to curb (the edge lines stop short of it), the stop line across the lanes coming in; cut
@@ -1881,7 +2501,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local p, sg = roadPoint(geo, en.base)
 						local l = (Vector3.new(shape.outline[1].X, p.Y, shape.outline[1].Z) - p):Dot(flatUnit(sg.r))
 						local k = en.skew or 0
-						bands.minor = { onSurface(geo, en.base + k * l, l), onSurface(geo, en.base - en.dir * cwDepth + k * l, l) }
+						local s1 = en.base - en.dir * cwDepth
+						bands.minor = if en.follow
+							then { onSurface(geo, en.base + en.slant(en.base, l), l), onSurface(geo, s1 + en.slant(s1, l), l) }
+							else { onSurface(geo, en.base + k * l, l), onSurface(geo, en.base - en.dir * cwDepth + k * l, l) }
 					end
 					local want, width = Plan2.majorCrosswalk(en.ap)
 					local u = if shape and want then Plan2.islandCross(en.ap, c, width) else nil
@@ -1915,7 +2538,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local count = math.max(1, math.floor((hi - lo + gap) / (w + gap)))
 					local start = lo + (hi - lo - (count * w + (count - 1) * gap)) / 2
 					local function at(s: number, l: number): any
-						return onSurface(geo, s + en.skew * l, l) + Vector3.yAxis * Tuning.MARK_TOP
+						local by = if en.follow then en.slant(s, l) else en.skew * l
+						return onSurface(geo, s + by, l) + Vector3.yAxis * Tuning.MARK_TOP
 					end
 					for k = 0, count - 1 do
 						local x = start + k * (w + gap)
@@ -1924,24 +2548,28 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								at(en.base - en.dir * entry.yieldDepth, x + w / 2), Tuning.MARK_H, "YieldLine")
 						else
 							stats.junction += bar(geo, en.base - en.dir * (entry.yieldDepth / 2), entry.yieldDepth, x, x + w,
-								"YieldLine", en.skew)
+								"YieldLine", if en.follow then en.slant else en.skew)
 						end
 					end
 				end
 				if entry.walk then
 					local s0, s1 = en.base - en.dir * entry.walk[1], en.base - en.dir * entry.walk[2]
 					markLo, markHi = -ctx.W / 2 - wl + 0.05, ctx.W / 2 + wr - 0.05
-					stats.junction += crosswalk(geo, math.min(s0, s1), math.max(s0, s1), markLo, markHi, 0)
+					-- (square across, or round the ring following its edge)
+					stats.junction += crosswalk(geo, math.min(s0, s1), math.max(s0, s1), markLo, markHi,
+						if en.follow then en.slant else 0)
 				end
 				markLo, markHi = keepLo, keepHi
 			else
-				marks(en.base, en.dir, en.cw, en.stop, en.skew, en.widen, nil, en.slipCut)
+				marks(en.base, en.dir, en.cw, en.stop, if en.follow then en.slant else en.skew, en.widen, nil, en.slipCut)
 			end
 			if en.arrows then
-				-- (behind a roundabout's crosswalk, square across as that is, where they wouldn't clear it in front)
+				-- (behind a roundabout's crosswalk, square across as that is (or round the ring with it, following its edge),
+				-- where they wouldn't clear it in front)
 				local behind = entry and entry.walk and entry.arrows >= entry.walk[2]
 				local back = if entry then en.base - en.dir * entry.arrows
 					else en.base - en.dir * (if en.cw then cwDepth else 0)
+				local arrowSlant = if en.follow then en.slant elseif behind then 0 else en.skew
 				-- (right turn lanes going on round a slip lane's island: theirs before its nose and what's laid across the
 				-- slip lane, see Plan2.slipShape)
 				local nose = en.slipCut[en.dir] and en.slipArrow[en.dir]
@@ -1949,9 +2577,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local turning, others = table.clone(en.arrows), table.clone(en.arrows)
 					turning.left, others.right = 0, 0
 					stats.junction += turnArrows(geo, turning, nose + en.dir * (S.StopLineGap + S.StopLineWidth), en.dir, 0)
-					stats.junction += turnArrows(geo, others, back, en.dir, if behind then 0 else en.skew)
+					stats.junction += turnArrows(geo, others, back, en.dir, arrowSlant)
 				else
-					stats.junction += turnArrows(geo, en.arrows, back, en.dir, if behind then 0 else en.skew)
+					stats.junction += turnArrows(geo, en.arrows, back, en.dir, arrowSlant)
 				end
 			end
 			-- Guide Lines: from its turn lanes onto the road it stops at, a line from each boundary of theirs with a lane
@@ -1966,6 +2594,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local d0 = flatUnit(sgEnd.d) * en.dir
 				local totalJ = J.hp.total
 				local lo, hi = math.huge, -math.huge
+				-- (this road's ways in there)
+				local here: { any } = {}
 				for _, a2 in joins.cuts do
 					for _, c in (if a2.j == ap.j then a2.corners else {}) do
 						local s = J.hp.project(if c.between then c.between.Q else c.tJ).s
@@ -1973,6 +2603,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							s = ap.sJ + ((s - ap.sJ + totalJ / 2) % totalJ - totalJ / 2)
 						end
 						lo, hi = math.min(lo, s), math.max(hi, s)
+					end
+					if a2.j == ap.j then
+						table.insert(here, a2)
 					end
 				end
 				local jset: any = J.rec.settings
@@ -1982,6 +2615,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local jzone = if jcw or (jset.StopLines or DEFAULTS.StopLines) ~= "All Approaches"
 					then 0
 					else (tonumber(jset.StopLineGap) or DEFAULTS.StopLineGap) + (tonumber(jset.StopLineWidth) or DEFAULTS.StopLineWidth)
+				local jFollow = (jset.CrosswalkPath or DEFAULTS.CrosswalkPath) == "Follow Intersection"
 				for _, turn in (if lo <= hi then { { sp.left, -1 }, { sp.right, 1 } } else {}) do
 					-- (none for right turn lanes going on round a slip lane's island)
 					if turn[1] >= 1 and not (turn[2] > 0 and en.slipCut[en.dir]) then
@@ -1991,10 +2625,36 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local inner, outer, nJ, wJ = lanesOf(J, dirJ)
 						if inner and outer then
 							local c1, sg1 = J.hp.point(if dirJ > 0 then hi + jzone else lo - jzone)
-							local r1, d1 = flatUnit(sg1.r), flatUnit(sg1.d) * dirJ
+							-- (following the ways in's edges there, J's marks at that end at a slant: clear of every corner of
+							-- the roads stopping at it there, see legEnd and roadJoins' hubs)
+							local kJ, atJ = 0, 0
+							if jFollow then
+								local lows, highs = legCorners(ap.j.hubAps or here, function(_: any, q: any): number
+									local s = J.hp.project(q).s
+									if J.hp.closed then
+										s = ap.sJ + ((s - ap.sJ + totalJ / 2) % totalJ - totalJ / 2)
+									end
+									return s
+								end)
+								kJ, atJ = legEnd(if dirJ > 0 then highs else lows, -dirJ, function(s: number): any
+									local _, sg = J.hp.point(s)
+									return sg
+								end)
+							end
 							for k = 1, math.min(turn[1], nJ - 1, sp.n - 1) do
-								local q = c1 + r1 * (if turn[2] < 0 then inner + dirJ * k * wJ else outer - dirJ * k * wJ)
-								stats.junction += guideLine(J, onSurface(geo, en.base, turnBoundary(sp, k, turn[2])), d0,
+								local lat = if turn[2] < 0 then inner + dirJ * k * wJ else outer - dirJ * k * wJ
+								if kJ ~= 0 then
+									-- (clear of its crosswalk there, the stripes' or bars' square ends and the line's own reaching
+									-- past that slant: see reachPast)
+									local reachJ = if jcw then math.abs(kJ) * S.LineWidth / 2 + marksReach(kJ, true, false, jset) else 0
+									c1, sg1 = J.hp.point(atJ + kJ * lat + dirJ * (jzone - reachJ))
+								end
+								local r1, d1 = flatUnit(sg1.r), flatUnit(sg1.d) * dirJ
+								local q = c1 + r1 * lat
+								-- (from where its marks begin there: following the edge, at their slant)
+								local l0 = turnBoundary(sp, k, turn[2])
+								local from = marksFrom(en, l0)
+								stats.junction += guideLine(J, onSurface(geo, from, l0), d0,
 									Vector3.new(q.X, 0, q.Z), d1, if turn[2] < 0 then 5 else 6)
 							end
 						end
@@ -2011,9 +2671,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local turning, others = table.clone(lt.spans), table.clone(lt.spans)
 				turning.left, others.right = 0, 0
 				stats.junction += turnArrows(geo, turning, (lt.arrowAt or lt.nose) + lt.dir * (S.StopLineGap + S.StopLineWidth), lt.dir)
-				stats.junction += turnArrows(acrossAt(geo, lt.at), others, lt.back, lt.dir)
+				stats.junction += turnArrows(acrossAt(geo, lt.at), others, lt.back, lt.dir, lt.skew)
 			else
-				stats.junction += turnArrows(acrossAt(geo, lt.at), lt.spans, lt.back, lt.dir)
+				stats.junction += turnArrows(acrossAt(geo, lt.at), lt.spans, lt.back, lt.dir, lt.skew)
 			end
 			-- Guide Lines: from this road's turn lanes (as above) into the road joining it on that side, where that road's
 			-- marks begin
@@ -2035,11 +2695,13 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					local d0, away = flatUnit(sgAt.d) * lt.dir, -ap.dIn
 					local fwd = ap.dIn * ap.dirIn
 					local rM = Vector3.new(-fwd.Z, 0, fwd.X)
-					local e = Vector3.new(ap.e.X, 0, ap.e.Z) + away * marksBack(ap)
+					local e0 = Vector3.new(ap.e.X, 0, ap.e.Z)
 					for k = 1, math.min(turn[1], nM - 1, lt.spans.n - 1) do
 						local l1 = if turn[2] < 0 then inner + -ap.dirIn * k * wM else outer - -ap.dirIn * k * wM
-						stats.junction += guideLine(ctx, onSurface(g, lt.at, turnBoundary(lt.spans, k, turn[2])), d0, e + rM * l1,
-							away, if turn[2] < 0 then 2 else 3)
+						-- (from where its marks begin there, at their slant, to where that road's do, at theirs)
+						local l0 = turnBoundary(lt.spans, k, turn[2])
+						stats.junction += guideLine(ctx, onSurface(g, lt.at + lt.skew * l0, l0), d0,
+							e0 + away * marksBack(ap, l1) + rM * l1, away, if turn[2] < 0 then 2 else 3)
 					end
 				end
 			end
@@ -2052,13 +2714,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local reachOut = (if leg.cw then cwDepth else 0) + (if leg.stop then stopDepth else 0)
 				local widen = legWiden[leg]
 				local cuts = legCut[leg]
-				local drawn = { [1] = lo - reachOut >= 0 and lo <= len, [-1] = hi >= 0 and hi + reachOut <= len }
+				-- (at a slant, see legEnd, reaching further along on one side)
+				local reachLo, reachHi = reachOut + math.abs(leg.kLo) * ctx.W / 2, reachOut + math.abs(leg.kHi) * ctx.W / 2
+				local drawn = { [1] = lo - reachLo >= 0 and lo <= len, [-1] = hi >= 0 and hi + reachHi <= len }
 				if drawn[1] then
-					marks(lo, 1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "1"], acrossAt(geo, lo),
+					marks(lo, 1, leg.cw, leg.stop, leg.kLo, widen and widen[tostring(k) .. "1"], acrossAt(geo, lo),
 						cuts and cuts[tostring(k) .. "1"])
 				end
 				if drawn[-1] then
-					marks(hi, -1, leg.cw, leg.stop, nil, widen and widen[tostring(k) .. "-1"], acrossAt(geo, hi),
+					marks(hi, -1, leg.cw, leg.stop, leg.kHi, widen and widen[tostring(k) .. "-1"], acrossAt(geo, hi),
 						cuts and cuts[tostring(k) .. "-1"])
 				end
 				-- Guide Lines (Turns And Straight): its lines between lanes going on, across the junction from the one leg's
@@ -2075,8 +2739,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local dir = if S.TwoWay then side else 1
 						local cut = cuts and cuts[tostring(k) .. dir]
 						if not (cut and cut[side] and side * (if dir > 0 then offLo else offHi) > cut[side] + 1e-3) then
-							stats.junction += guideLine(ctx, onSurface(acrossAt(geo, lo), lo, offLo), flatUnit(sLo.d),
-								onSurface(acrossAt(geo, hi), hi, offHi), flatUnit(sHi.d), 1)
+							stats.junction += guideLine(ctx, onSurface(acrossAt(geo, lo), lo + leg.kLo * offLo, offLo), flatUnit(sLo.d),
+								onSurface(acrossAt(geo, hi), hi + leg.kHi * offHi, offHi), flatUnit(sHi.d), 1)
 						end
 					end
 				end
@@ -2135,8 +2799,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							end
 						end
 						if not (cut and side * (if into == a.en then offA else offB) > cut + 1e-3) and not onBike then
-							stats.junction += guideLine(a.en.ap.major, onSurface(a.geo, a.en.base, offA), flatUnit(sa.d),
-								onSurface(b.geo, b.en.base, offB), flatUnit(sb.d), 4)
+							stats.junction += guideLine(a.en.ap.major, onSurface(a.geo, marksFrom(a.en, offA), offA), flatUnit(sa.d),
+								onSurface(b.geo, marksFrom(b.en, offB), offB), flatUnit(sb.d), 4)
 						end
 					end
 				end
@@ -2210,8 +2874,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local dA, dB = flatUnit(sa.d), flatUnit(sb.d)
 							local shA, shB = crossShift(a.en, side), crossShift(b.en, side)
 							bikeCrossing(J, function(off: number): { any }
-								return Plan2.crossingPath(J, onSurface(a.geo, a.en.base, side * off + shA), dA, a.en.ap.e,
-									a.en.ap.along, onSurface(b.geo, b.en.base, side * off + shB), dB, b.en.ap.e, b.en.ap.along,
+								local lA, lB = side * off + shA, side * off + shB
+								return Plan2.crossingPath(J, onSurface(a.geo, marksFrom(a.en, lA), lA), dA, a.en.ap.e,
+									a.en.ap.along, onSurface(b.geo, marksFrom(b.en, lB), lB), dB, b.en.ap.e, b.en.ap.along,
 									(hi - lo) / 2 + S.LineWidth)
 							end, lo, hi, Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021, endLayout.spans[side].twoWay)
 						end

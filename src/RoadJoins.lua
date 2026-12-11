@@ -438,6 +438,15 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			end
 			for _, hub in hubs do
 				local members = hub.members
+				-- (every approach there, for the marks either side of them all following the ways in's edges: see
+				-- buildJoined's legEnd)
+				local hubAps = {}
+				for _, sp in members do
+					table.move(sp.aps, 1, #sp.aps, #hubAps + 1, hubAps)
+				end
+				for _, sp in members do
+					sp.j.hubAps = hubAps
+				end
 				local usable = #members >= 2
 				for _, sp in members do
 					usable = usable and sp.j.keys ~= nil and sp.j.keys[majorId] ~= nil and sp.j.withBays ~= nil

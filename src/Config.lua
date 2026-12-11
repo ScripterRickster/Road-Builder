@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.9.2"
+local VERSION = "1.10.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -176,6 +176,10 @@ end
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
 local CROSSWALK_MODES = { "Where Sidewalks", "Always", "Never" }
 local CROSSWALK_STYLES = { "Zebra", "Lines" }
+local CROSSWALK_PATHS = { "Straight Across", "Follow Intersection" }
+-- how a zebra crosswalk's stripes lie where it runs at a slant across the road (Follow Intersection): square to it, or
+-- along the road's traffic
+local STRIPE_DIRECTIONS = { "Square To Crosswalk", "Along Traffic" }
 -- the side traffic keeps to: Right (left-hand drive, as in the US) or Left (right-hand drive, as in the UK, Japan or
 -- Australia: see Mirror)
 local DRIVE_SIDES = { "Right", "Left" }
@@ -368,6 +372,14 @@ local DEFAULTS = {
 	StopLineGap = 2,
 	Crosswalks = "Where Sidewalks",
 	CrosswalkStyle = "Zebra",
+	-- (Straight Across: a road's crosswalks and stop lines square across it; Follow Intersection: those where it meets a
+	-- road along that road's edge, slanting and curving with it (round a roundabout's ring, its yield line too), as that
+	-- road's bike lane runs where it's carried across the mouth, and those it lays across itself beside a side road along
+	-- that road's edge)
+	CrosswalkPath = "Straight Across",
+	-- (a zebra crosswalk's stripes where it lies at a slant across the road, following the intersection: Square To
+	-- Crosswalk, each from its one side to the other; Along Traffic, each along the road it crosses)
+	StripeDirection = "Square To Crosswalk",
 	CrosswalkWidth = 8,
 	StripeWidth = 2,
 	StripeGap = 2,
@@ -952,6 +964,8 @@ return {
 	STOP_LINE_MODES = STOP_LINE_MODES,
 	CROSSWALK_MODES = CROSSWALK_MODES,
 	CROSSWALK_STYLES = CROSSWALK_STYLES,
+	CROSSWALK_PATHS = CROSSWALK_PATHS,
+	STRIPE_DIRECTIONS = STRIPE_DIRECTIONS,
 	POINT_MARKERS = POINT_MARKERS,
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
