@@ -843,7 +843,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- right onto the ring, the way its traffic goes round, in each lane coming in without one of its own; Lane Use, in
 	-- every lane coming in one showing its ways on round it (a turn lane its turn, the others every exit they can take,
 	-- see the lanes below: one arrow, a branch for each), Fish-Hook the
-	-- same with a left turn's arrow hooking round the island, and (sp.dot) the island's dot beside it in the left-most lane
+	-- same with a left turn's arrow hooking round the island, and (sp.dot) the island's dot beside every arrow's left turn
+	-- round it, whichever lane it's in (the outer lanes' too, where they can go on round to the left)
 	local function turnArrows(geo: any, sp: any, back: number, dir: number, skew: number?): number
 		if not (sp.arrows or sp.entry) then
 			return 0
@@ -929,7 +930,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						end
 					end
 				end
-				local dot = if sp.dot and lane[1] == 1 then shape.dot else nil
+				local dot = if sp.dot then shape.dot else nil
 				if dot then
 					reach(dot[1], dot[2], dot[3])
 				end
