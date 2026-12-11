@@ -593,7 +593,13 @@ concern, contact:
 	barriers run on to where their lines cross and meet there, mitred); stop lines and crosswalks (Zebra or two
 	Lines) mark the approaches, square across each road (one stopping there runs straight in under them), each crosswalk
 	from curb to curb just past both corners' curb returns, so it runs from sidewalk to sidewalk wherever turn lanes
-	or a road meeting at a slant move a corner out, lying on the road even where it slopes across. Roads further apart in height pass
+	or a road meeting at a slant move a corner out, lying on the road even where it slopes across; or (Crosswalk Path
+	Follow Intersection) a road's crosswalk and stop line lie along the edge of the road it meets instead, as that road's
+	bike lane runs where it's carried across the mouth: slanting where the roads meet at a slant, curving round a bend in
+	it and round a roundabout's ring (its yield line too), still clear of the curb returns; and those it lays across
+	itself either side of a side road lie along that road's edge, at its slant (straight across at a slip lane's island
+	or where it widens into added turn lanes); a slanted crosswalk's zebra stripes lie square to it (Stripe Direction
+	Square To Crosswalk) or along the road it crosses (Along Traffic). Roads further apart in height pass
 	over one another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
 	can have its own left and right turn lanes (Intersections tab, Pick Approach): marked on its own lanes, or added
 	(the road widens before the stop line, the road that stops there and the one running through alike: on a two-way

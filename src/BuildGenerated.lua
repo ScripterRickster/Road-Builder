@@ -912,7 +912,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 		end
 		for _, r in opts.medianGaps or {} do
-			pave(r[1], r[2], r.skew or 0)
+			if r.shift then
+				-- (marks following a junction's edge round a bend: at the slant they lie at across the median, where it lies
+				-- at that end of the road)
+				local fl = if r.at then flares[r.at] else nil
+				local m = c0 + (if fl and fl.bay then fl.bay.centerBy or 0 else 0)
+				local k = (r.shift(m + 1) - r.shift(m - 1)) / 2
+				local by, spread = r.shift(m) - k * m, r.spread or 0
+				-- (and under what the marks' square ends reach past it, see buildJoined's reachPast)
+				pave(r[1] + by - spread, r[2] + by + spread, k)
+			else
+				pave(r[1], r[2], r.skew or 0)
+			end
 		end
 		for e, fl in flares do
 			local moves = false
@@ -1415,10 +1426,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 			if ranges and not line[4] then
 				-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right,
-				-- and wider by spread, what the marks along that edge reach past it across the line's width)
+				-- and wider by spread, what the marks along that edge reach past it across the line's width; or, its
+				-- marks following that edge round a bend (shift: how much further along at l across), as far as that
+				-- moves them at the line)
 				local slanted = nil
 				for k, r in ranges do
-					if r.skew and r.skew ~= 0 then
+					if r.shift then
+						slanted = slanted or table.clone(ranges)
+						local moved = table.clone(r)
+						-- (where the line lies at that end of the road: moved over by a bay there, see lineShift)
+						local fl = if r.at then flares[r.at] else nil
+						local by, spread = r.shift(line[1] + (if fl then lineShift(line, fl) else 0)), r.spread or 0
+						moved[1] += by - spread
+						moved[2] += by + spread
+						slanted[k] = moved
+					elseif r.skew and r.skew ~= 0 then
 						slanted = slanted or table.clone(ranges)
 						local moved = table.clone(r)
 						local spread = r.spread or math.abs(r.skew) * lw / 2
@@ -1435,7 +1457,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local solid: { any } = {}
 				for _, tr in opts.turnRanges do
 					if math.abs(tr.off - line[1]) < 1e-3 then
-						local slant = (tr.skew or 0) * line[1]
+						local fl = if tr.at then flares[tr.at] else nil
+						local slant = if tr.shift then tr.shift(line[1] + (if fl then lineShift(line, fl) else 0))
+							else (tr.skew or 0) * line[1]
 						table.insert(solid, { tr.lo + slant, tr.hi + slant, tr.style or "Solid" })
 					end
 				end
@@ -1486,6 +1510,23 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- corner that begins past the road's own end, a gap from there on with its joint, see buildJoined: that gap's end)
 	local cutHeads: any = nil
 	local function along(off: number, width: number, gaps: any, emit: any, raise: number?, short: number?, shift: any?, half: number?): number
+		-- (a gap ending on marks that follow a junction's edge (shift, see buildJoined): kept clear of them all across the
+		-- strip where it lies at that end of the road (moved over with a bay there), its ends square to the road)
+		local clear: any = nil
+		for k, r in gaps or {} do
+			if r.shift then
+				clear = clear or table.clone(gaps)
+				local fl = if r.at then flares[r.at] else nil
+				local at = off + (if fl and shift then (shift(fl)) else 0)
+				local a, b, m = r.shift(at - width / 2), r.shift(at + width / 2), table.clone(r)
+				-- (and of what the marks' square ends reach past it: see buildJoined's reachPast)
+				local spread = r.spread or 0
+				m[1] += math.min(a, b) - spread
+				m[2] += math.max(a, b) + spread
+				clear[k] = m
+			end
+		end
+		gaps = clear or gaps
 		local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, off, halfW, width)
 		cutHeads = nil
 		if shift then

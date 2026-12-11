@@ -199,9 +199,10 @@ end
 -- at all), yieldDepth, zone (the yield line and the gap behind it, where the lines along the road stop), walk = { near,
 -- far } (with walks: its crosswalk, Crosswalk Setback back, clear of the yield line), arrows (where its turn arrows are
 -- laid back from, see buildJoined's turnArrows: behind the yield line, or behind the crosswalk where they wouldn't clear
--- it in front; skew = how far the road's end runs on along it per stud across), arrowsTo (with arrows: how far back
--- they reach), reach (how far back all of them reach) }.
-function Ring.entryMarks(set: any, rset: any, laneW: number, walks: boolean, arrows: boolean, skew: number?): any
+-- it in front; skew = how far the road's end runs on along it per stud across; spread, where given, how much further
+-- either way than that the arrows reach across the end's slant: 0 where the crosswalk slants with it, see Crosswalk
+-- Path), arrowsTo (with arrows: how far back they reach), reach (how far back all of them reach) }.
+function Ring.entryMarks(set: any, rset: any, laneW: number, walks: boolean, arrows: boolean, skew: number?, spread: number?): any
 	local yield = rset.YieldLines or DEFAULTS.YieldLines
 	local slw = tonumber(set.StopLineWidth) or DEFAULTS.StopLineWidth
 	local depth = if yield == "Shark Teeth" then 2.5 else slw
@@ -213,8 +214,8 @@ function Ring.entryMarks(set: any, rset: any, laneW: number, walks: boolean, arr
 	local size = math.clamp((laneW - (tonumber(set.LineWidth) or DEFAULTS.LineWidth)) * 0.55 / 3.15, 0.25, 2.5)
 	local slant = math.abs(skew or 1)
 	local lead = (tonumber(set.StopLineGap) or DEFAULTS.StopLineGap) + slw + 2 + (1.9 + 1.6 * slant) * size
-	local spread = slant * (tonumber(set.Width) or DEFAULTS.Width)
-	local tip, tail = lead - 2.9 * size - spread, lead + 3 * size + spread
+	local across = if spread ~= nil then spread else slant * (tonumber(set.Width) or DEFAULTS.Width)
+	local tip, tail = lead - 2.9 * size - across, lead + 3 * size + across
 	if walks then
 		local near = math.max(math.max(tonumber(rset.CrosswalkSetback) or DEFAULTS.CrosswalkSetback, 0), zone + 0.5)
 		local far = near + (tonumber(set.CrosswalkWidth) or DEFAULTS.CrosswalkWidth)

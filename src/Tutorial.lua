@@ -874,9 +874,11 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Intersections",
 			generated = true,
 			text = "Stop Lines (outlined): on every approach, the minor road's only, or none. Crosswalks: Where Sidewalks are, "
-				.. "Always or Never, as Zebra stripes or two Lines (Crosswalk Style), each running from curb to curb.",
+				.. "Always or Never, as Zebra stripes or two Lines (Crosswalk Style), each running from curb to curb, "
+				.. "Straight Across the road or following the intersection's edge (Crosswalk Path), a slanted one's stripes "
+				.. "square to it or along the traffic (Stripe Direction).",
 			targets = function()
-				return T.rows("Intersections", { "Stop Lines", "Crosswalks", "Crosswalk Style" })
+				return T.rows("Intersections", { "Stop Lines", "Crosswalks", "Crosswalk Style", "Crosswalk Path", "Stripe Direction" })
 			end,
 		},
 		{
