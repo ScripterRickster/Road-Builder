@@ -66,11 +66,16 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	-- A road's turn lanes entry (raw, as kept: see Plan2.junctionSlots) as they're laid: { left, right, added (style "Added
 	-- Lanes", else "Existing Lanes"), arrows, length, bike (its bike lane design there), slip (a slip lane at its right
 	-- corner), slipRadius (its curb return's, 0: automatic) }; nil for none. A Pocket or Mixing Zone design has a right
-	-- turn lane added at least (the bike lane between it and the lanes going on, or merging into it).
-	local function turnOf(raw: any): any
+	-- turn lane added at least (the bike lane between it and the lanes going on, or merging into it); where the bike lane
+	-- there is two-way (twoWayBike), neither: Conventional (its riders coming the other way would have to cross the turn
+	-- lane, or ride in it against its traffic).
+	local function turnOf(raw: any, twoWayBike: boolean?): any
 		local left = if type(raw) == "table" then math.max(math.floor(tonumber(raw.left) or 0), 0) else 0
 		local right = if type(raw) == "table" then math.max(math.floor(tonumber(raw.right) or 0), 0) else 0
 		local bike = if type(raw) == "table" and table.find(Plan2.BIKE_DESIGNS, raw.bike) then raw.bike else "Conventional"
+		if twoWayBike and (bike == "Pocket" or bike == "Mixing Zone") then
+			bike = "Conventional"
+		end
 		local slip = type(raw) == "table" and raw.slip == true
 		local added = type(raw) == "table" and raw.style == "Added Lanes"
 		if (bike == "Pocket" or bike == "Mixing Zone") and (right == 0 or not added) then
@@ -86,12 +91,21 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			slip = slip, slipRadius = if slip and type(raw) == "table" then math.max(tonumber(raw.slipRadius) or 0, 0) else 0,
 		}
 	end
+	-- (whether road rec's bike lane beside its traffic moving dir, the side laid sees, is two-way)
+	local function twoWayBike(rec: any, dir: number): boolean
+		local set = rec.settings
+		if dir > 0 or set.TwoWay == false then
+			return set.RightBikeLane == true and set.RightBikeDirection == "Two-Way"
+		end
+		return set.LeftBikeLane == true and set.LeftBikeDirection == "Two-Way"
+	end
 	-- Road rec's turn lanes for traffic moving dir along it as they're laid (turn: see turnOf): right turns of its own lanes
 	-- going on round a slip lane's island past a bike lane by the curb on that side swap with it (swap: the bike lane moves
 	-- in past them before the island, see buildJoined; where the road runs through the junction, they're added instead, the
-	-- bike lane between them and the lanes going on: a bike pocket), as they're added where an emergency lane lies there.
-	-- Not where all its lanes turn right (no lanes going on for it to lie beside: it goes on round the island with them),
-	-- nor where no lane's left to turn right beside those turning left.
+	-- bike lane between them and the lanes going on: a bike pocket), as they're added where an emergency lane lies there,
+	-- or a two-way bike lane (which never goes between them and the lanes going on: it goes on round the island with
+	-- them). Not where all its lanes turn right (no lanes going on for it to lie beside: it goes on round the island with
+	-- them), nor where no lane's left to turn right beside those turning left.
 	local function laid(rec: any, turn: any, dir: number): any
 		local set = rec.settings
 		local right = dir > 0 or set.TwoWay == false
@@ -99,7 +113,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		local n = math.max(math.floor(tonumber(set.LanesPerDirection) or DEFAULTS.LanesPerDirection), 1)
 		local turning = if turn then math.min(turn.right, math.max(n - turn.left, 0)) else 0
 		if turn and turn.slip and not turn.added and turning > 0 and bike == true then
-			if (if right then set.RightShoulder else set.LeftShoulder) == true then
+			if (if right then set.RightShoulder else set.LeftShoulder) == true or twoWayBike(rec, dir) then
 				turn.added = true
 			elseif turning < n then
 				turn.swap = true
@@ -112,7 +126,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	local function turnsAt(rec: any, jKey: string): any
 		local turns: any = {}
 		for _, dir in { 1, -1 } do
-			turns[dir] = laid(rec, turnOf(rec.turns and rec.turns[jKey .. (if dir > 0 then "+" else "-")]), dir)
+			turns[dir] = laid(rec, turnOf(rec.turns and rec.turns[jKey .. (if dir > 0 then "+" else "-")], twoWayBike(rec, dir)), dir)
 		end
 		return turns
 	end
@@ -192,7 +206,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				j.keys[c.rec.id] = oId .. "#" .. sl.k
 				j.turn = j.turn or {}
 				j.turn[c.rec.id] = {
-					[1] = laid(c.rec, turnOf(found[sl] and found[sl][1]), 1), [-1] = laid(c.rec, turnOf(found[sl] and found[sl][-1]), -1),
+					[1] = laid(c.rec, turnOf(found[sl] and found[sl][1], twoWayBike(c.rec, 1)), 1),
+					[-1] = laid(c.rec, turnOf(found[sl] and found[sl][-1], twoWayBike(c.rec, -1)), -1),
 				}
 			end
 		end

@@ -3342,6 +3342,8 @@ local function buildPanel()
 	table.insert(generatedSections, section("Bike Lanes"))
 	toggleField("Left Bike Lane", "LeftBikeLane")
 	toggleField("Right Bike Lane", "RightBikeLane")
+	choiceField("Left Bike Lane Direction", "LeftBikeDirection", Config.BIKE_DIRECTIONS)
+	choiceField("Right Bike Lane Direction", "RightBikeDirection", Config.BIKE_DIRECTIONS)
 	numberField("Bike Lane Width", "BikeLaneWidth", 0.5, 100)
 	choiceField("Bike Lane Position", "BikeLanePosition", { "Next To Traffic", "Next To Sidewalk" })
 	note(
@@ -3350,8 +3352,26 @@ local function buildPanel()
 			.. "at the road's edge (by the curb or sidewalk, or an edge barrier), a white line of its own between the two; "
 			.. "with no emergency lane there, the same as Next To Traffic. Like an emergency lane its width comes out of the "
 			.. "road's Width, so widen the road (Road tab) by as much to keep the traffic lanes as wide. A roundabout's ring "
-			.. "takes the Right Bike Lane for its outer edge. Off by default.",
-		"A bike lane along each side you pick, next to traffic or by the sidewalk. Off by default."
+			.. "takes the Right Bike Lane for its outer edge. Off by default. Direction: One-Way (the default: its riders "
+			.. "going the way the traffic beside it goes) or Two-Way (both ways within the Bike Lane Width, so make it wider: "
+			.. "a dashed line in the Center Color down its middle, each way's riders keeping to their own half, a bicycle and "
+			.. "an arrow each way; at an intersection, no Pocket or Mixing Zone design for it, Conventional instead).",
+		"Bike lanes on the sides you pick: one-way or two-way, next to traffic or by the sidewalk. Off by default."
+	)
+	header("Buffer")
+	numberField("Buffer Width (0 = none)", "BikeBufferWidth", 0, 50)
+	choiceField("Buffer Separator", "BikeBufferSeparator", Config.BIKE_BUFFER_SEPARATORS)
+	note(
+		"Buffer Width: a painted buffer this wide (0, the default: none) between each bike lane and the traffic beside "
+			.. "it (Next To Sidewalk, past an emergency lane: between it and that lane, as by a parking lane), a white line "
+			.. "each side and hatched across at a slant; like the bike lane it comes out of the road's Width. Wherever the "
+			.. "bike lane is painted whole (not where it's dashed for traffic crossing it, nor across a junction or a road's "
+			.. "mouth), the Buffer Separator stands down its middle: Posts (white flexible delineator posts every 10 studs), "
+			.. "Curbs (low concrete curbs in the Curb look, 6 studs long and 3 apart) or Posts And Curbs (a post on each "
+			.. "curb), 2 studs clear of each stretch's ends. An approach's Separated or Protected Corner design (Intersections "
+			.. "tab) puts its raised curb strip down the buffer instead; its Painted Buffer separator is the buffer. With "
+			.. "Markings As: Texture, the buffer's lines are painted into the texture, but not its hatching.",
+		"A painted, hatched buffer between bike lane and traffic, with posts or curbs in it if you like."
 	)
 	header("Look")
 	toggleField("Paint Bike Lanes", "BikeLanePaint")
@@ -3366,7 +3386,8 @@ local function buildPanel()
 	note(
 		"Painted: its own surface in the material and color here, one thin part per straight run (off: plain road, its "
 			.. "line and symbols alone). Bike symbols: a bicycle in the lane, upright to the traffic using it, about every "
-			.. "Symbol Every studs along each stretch of it (12 parts each)."
+			.. "Symbol Every studs along each stretch of it (12 parts each; a two-way lane's each way in its own half, with "
+			.. "an arrow ahead of it)."
 			.. (if CLOUD_PLUGIN then "" else " Bike Lanes In Texture (off by default): with "
 				.. "Markings As: Texture (Markings tab), the paint, its lines and the symbols are painted into the marking texture "
 				.. "instead (no parts at all; the symbols in a second image, made along with it by Create Marking Texture: one on "
@@ -3409,7 +3430,8 @@ local function buildPanel()
 			.. "the curb, traffic turning across it at the corner (only Pocket puts it between them and the lanes going on; "
 			.. "round a slip lane's island it's always there; there the road's own lanes turning (Existing Lanes) swap with a "
 			.. "bike lane by the curb, the bike lane moving in past them before the turn lanes). Bike Lane "
-			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between).",
+			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between). A two-way bike lane takes "
+			.. "no Pocket or Mixing Zone (Conventional instead), nor goes between turn lanes and the lanes going on.",
 		"Each approach can have its own bike lane design (Intersections tab), and a separator style."
 	)
 

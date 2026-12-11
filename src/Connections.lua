@@ -129,6 +129,7 @@ local Connect: any = (function(): any
 		end
 		return get("TwoWay") == true and get("LeftSidewalk") == get("RightSidewalk") and get("LeftBarrier") == get("RightBarrier")
 			and get("LeftShoulder") == get("RightShoulder") and get("LeftBikeLane") == get("RightBikeLane")
+			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection"))
 	end
 
 	-- Whether a road with settings `look` can carry on from (or into) the end of road rec: a Generated road always (taken

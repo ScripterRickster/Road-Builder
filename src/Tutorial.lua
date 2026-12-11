@@ -837,7 +837,9 @@ function PanelParts.tutorial(ui: any): any
 			text = "Turn on Left Bike Lane or Right Bike Lane (outlined), then press Rebuild Last Road (Build tab, outlined). "
 				.. "A bike lane runs inside the road's Width beside its edge line (or, Bike Lane Position: Next To Sidewalk, "
 				.. "past an emergency lane at the road's edge), in a color of its own with a bike symbol every Symbol Every "
-				.. "studs; before an intersection its line turns to dashes where traffic turns across it.",
+				.. "studs; before an intersection its line turns to dashes where traffic turns across it. Each can be Two-Way "
+				.. "(a line down its middle, riders each way in their own half), and a Buffer can keep it from the traffic, "
+				.. "with posts or curbs in it.",
 			targets = function()
 				return T.each(T.row("Bike Lanes", "Left Bike Lane"), T.row("Bike Lanes", "Right Bike Lane"), tabs.buttons.Build)
 			end,

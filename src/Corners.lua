@@ -59,8 +59,12 @@ function Plan2.bikePocket(lanes: any, widen: any, side: number, dir: number, lan
 	if not widen or (widen[side] or 0) <= 0.05 then
 		return false
 	end
-	-- (a bike lane past an emergency lane moves out with the edge, the turn lanes inside it: see laneLayout)
+	-- (a bike lane past an emergency lane moves out with the edge, the turn lanes inside it: see laneLayout; a two-way one
+	-- stays by the curb, its riders coming the other way never to cross traffic turning)
 	if S.BikeLanePosition == "Next To Sidewalk" and (if side > 0 then S.RightShoulder else S.LeftShoulder) then
+		return false
+	end
+	if (if side > 0 then S.RightBikeDirection else S.LeftBikeDirection) == "Two-Way" then
 		return false
 	end
 	local right = if lanes then lanes.right or 0 else math.round((widen[dir] or 0) / math.max(laneW, 1e-3))
@@ -82,11 +86,14 @@ function Plan2.bikeShifted(mb: any, side: number, dir: number): boolean
 		return false
 	end
 	-- (past an emergency lane, with the edge: wherever that side widens; and one staying by the curb past right turns
-	-- added inside it, see Plan2.bikePocket)
+	-- added inside it, see Plan2.bikePocket, or a two-way one on a one-way road's left past left turns added inside it)
 	if S.BikeLanePosition == "Next To Sidewalk" and (if side > 0 then S.RightShoulder else S.LeftShoulder) then
 		return (mb.w[side] or 0) > 0.05
 	end
-	if side == dir and (mb.w[side] or 0) > 0.05 and not Plan2.bikePocket(mb.lanes, mb.w, side, dir, 1) then
+	local twoWayLane = (if side > 0 then S.RightBikeDirection else S.LeftBikeDirection) == "Two-Way"
+	if (side == dir or (not S.TwoWay and twoWayLane)) and (mb.w[side] or 0) > 0.05
+		and not Plan2.bikePocket(mb.lanes, mb.w, side, dir, 1)
+	then
 		return true
 	end
 	local lanes = mb.lanes

@@ -18,6 +18,7 @@ local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local laneLayout = Lanes.laneLayout
 local markingLines = Lanes.markingLines
+local ARROW_STROKES = Lanes.BIKE_ARROW
 local barrierWidths = PieceTemplates.barrierWidths
 
 local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
@@ -41,8 +42,8 @@ function Materials.markingContent(bw: number?, mbw: number?): { any }
 	end
 	for _, line in lines do
 		table.insert(out, {
-			lo = line[1] - lw / 2, hi = line[1] + lw / 2, color = toColor(if line[3] then S.CenterColor else S.MarkingColor),
-			dashed = line[2] == "Dashed",
+			lo = line[1] - lw / 2, hi = line[1] + lw / 2,
+			color = toColor(if line[3] or line.centerColor then S.CenterColor else S.MarkingColor), dashed = line[2] == "Dashed",
 		})
 	end
 	return out
@@ -56,7 +57,9 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 		local parts = { "bike symbols", S.Width, math.max(S.BikeSymbolSpacing, 10), tostring(S.TwoWay), table.concat(S.MarkingColor, ",") }
 		for _, side in { 1, -1 } do
 			local b = layout.spans[side].bike
-			table.insert(parts, if b then string.format("%.4f %.4f", b[1], b[2]) else "-")
+			table.insert(parts, if b
+				then string.format("%.4f %.4f", b[1], b[2]) .. (if layout.spans[side].twoWay then " both ways" else "")
+				else "-")
 		end
 		-- (a bicycle has a front: for a road built mirrored, drawn flipped)
 		if Mirror.active then
@@ -82,8 +85,10 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 	if S.LeftBikeLane or S.RightBikeLane then
 		key ..= string.format("|bike %s %s", tostring(S.LeftBikeLane), tostring(S.RightBikeLane))
 		local content = Materials.markingContent(bw, mbw)
-		if S.BikeLanePosition ~= DEFAULTS.BikeLanePosition or S.BikeLanesInTexture then
-			-- (where its lines and paint lie: past an emergency lane, or painted in)
+		if S.BikeLanePosition ~= DEFAULTS.BikeLanePosition or S.BikeLanesInTexture or S.BikeBufferWidth >= 0.05
+			or S.LeftBikeDirection == "Two-Way" or S.RightBikeDirection == "Two-Way"
+		then
+			-- (where its lines and paint lie: past an emergency lane or a buffer, painted in, or down a two-way one's middle)
 			local bands = {}
 			for _, c in content do
 				table.insert(bands, string.format("%.3f %.3f %s", c.lo, c.hi, c.color:ToHex()))
@@ -121,7 +126,8 @@ end
 -- shows it on a road piece laid face up (see emitStrip: the image's left at the piece's right, its top at its start),
 -- the dashes centred in it (so either way along suits). symbols: instead the bike symbols' image (Bike Lanes In
 -- Texture): one tile = full road width x Symbol Every studs, a bicycle in each bike lane in the middle of it, upright to
--- its traffic (see buildGenerated's bikeSymbols: white strokes and wheel rings, the paint showing through the rest). For
+-- its traffic (a two-way one's each way in its own half, an arrow ahead of each), see buildGenerated's bikeSymbols:
+-- white strokes and wheel rings, the paint showing through the rest. For
 -- a road built mirrored (see Mirror), flipped across: its pieces, mirrored back, show it flipped again.
 local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): any
 	local W: number = S.Width
@@ -161,7 +167,7 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 			{ -1, 0, -0.1, -0.02 }, { -0.36, 0.74, 0.695, 0.74 }, { 0.38, 1.02, 0.7, 1.02 }, { -0.64, 0.96, -0.24, 0.96 },
 			{ -1, 0, -0.36, 0.74 }, { -0.1, -0.02, 0.769, 0.56 }, { -0.1, -0.02, -0.43, 0.95 }, { 1, 0, 0.6, 1.02 },
 		}
-		local function inside(x: number, y: number): boolean
+		local function inside(x: number, y: number, arrow: boolean?): boolean
 			for _, w in { -1, 1 } do
 				local d2 = (x - w) * (x - w) + y * y
 				if d2 <= 0.72 * 0.72 and d2 >= 0.52 * 0.52 then
@@ -179,33 +185,53 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 					end
 				end
 			end
+			-- (and an arrow ahead of it, its strokes half as wide again)
+			for _, st in (if arrow then ARROW_STROKES else {}) do
+				local dx, dy = st[3] - st[1], st[4] - st[2]
+				local len = math.sqrt(dx * dx + dy * dy)
+				local t = ((x - st[1]) * dx + (y - st[2]) * dy) / len
+				local n = math.abs((x - st[1]) * dy - (y - st[2]) * dx) / len
+				if t >= -0.15 and t <= len + 0.15 and n <= 0.15 then
+					return true
+				end
+			end
 			return false
 		end
 		for _, side in { 1, -1 } do
-			local b = layout.spans[side].bike
+			local sp = layout.spans[side]
+			local b = sp.bike
 			if b then
-				local sc = 0.75 * (b[2] - b[1]) / 3.44
-				local mid = side * (b[1] + b[2]) / 2
-				-- (upright to its traffic: the way the road runs, or on a two-way road's left back the other way)
-				local travel = if side > 0 or not S.TwoWay then 1 else -1
-				-- its pixels row by row along the road (from its start), in runs across it
-				for row = 0, size.Y - 1 do
-					local y = travel * ((row + 0.5) / size.Y * tile - tile / 2) / sc + 0.2
-					if y >= -0.8 and y <= 1.2 then
-						local from: number? = nil
-						local c0 = math.max(math.floor((W / 2 - mid - 1.8 * sc) / W * size.X), 0)
-						local c1 = math.min(math.ceil((W / 2 - mid + 1.8 * sc) / W * size.X), size.X - 1)
-						for col = c0, c1 + 1 do
-							local on = false
-							if col <= c1 then
-								local off = W / 2 - (col + 0.5) / size.X * W
-								on = inside(travel * (off - mid) / sc, y)
-							end
-							if on and not from then
-								from = col
-							elseif not on and from then
-								rect(from, row, col - from, 1, white)
-								from = nil
+				-- (upright to its traffic: the way the road runs, or on a two-way road's left back the other way; a two-way bike
+				-- lane's riders each way in their own half, keeping to their right, an arrow ahead of each bicycle)
+				local marks = { { lo = b[1], hi = b[2], travel = if side > 0 or not S.TwoWay then 1 else -1 } }
+				if sp.twoWay then
+					local m = (b[1] + b[2]) / 2
+					marks = { { lo = m, hi = b[2], travel = side, arrow = true }, { lo = b[1], hi = m, travel = -side, arrow = true } }
+				end
+				for _, mk in marks do
+					local sc = 0.75 * (mk.hi - mk.lo) / 3.44
+					local mid = side * (mk.lo + mk.hi) / 2
+					local travel = mk.travel
+					local top = if mk.arrow then 3.3 else 1.2
+					-- its pixels row by row along the road (from its start), in runs across it
+					for row = 0, size.Y - 1 do
+						local y = travel * ((row + 0.5) / size.Y * tile - tile / 2) / sc + 0.2
+						if y >= -0.8 and y <= top then
+							local from: number? = nil
+							local c0 = math.max(math.floor((W / 2 - mid - 1.8 * sc) / W * size.X), 0)
+							local c1 = math.min(math.ceil((W / 2 - mid + 1.8 * sc) / W * size.X), size.X - 1)
+							for col = c0, c1 + 1 do
+								local on = false
+								if col <= c1 then
+									local off = W / 2 - (col + 0.5) / size.X * W
+									on = inside(travel * (off - mid) / sc, y, mk.arrow)
+								end
+								if on and not from then
+									from = col
+								elseif not on and from then
+									rect(from, row, col - from, 1, white)
+									from = nil
+								end
 							end
 						end
 					end

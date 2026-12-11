@@ -74,7 +74,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Emit` | Strips, wedges, triangles and lines (solid, dashed) laid along a polyline. |
 | `Barrier` | Barriers along a line (`emitBarrier`), and a guardrail's end treatments where it stops. |
 | `Path` | The path a road follows through its waypoints (`computePath`). |
-| `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes. |
+| `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes, bike lanes (one-way or two-way) and their buffers. |
 | `RoadSurface` | A Generated road's surface pieces (`roadSurface`). |
 | `Platform` | The platform under a road. |
 | `RingPaving` | Roundabouts: the `Ring` table and paving a ring. |
