@@ -2117,10 +2117,11 @@ local function buildPanel()
 			note(
 				"Check For Updates (on by default): a copy of Road Builder installed from a file never updates itself, so "
 					.. "when the panel opens (at most every 6 hours) it asks GitHub (api.github.com) for the latest release, "
-					.. "and while that's newer than this copy (" .. Config.VERSION_NAME .. ") a notice at the bottom of the "
-					.. "panel says so. Its Download Update gets it and opens a save window: save it in your Plugins folder "
-					.. "(on Windows, type %LOCALAPPDATA%\\Roblox\\Plugins as the file name and press Enter) as Roblox XML Model "
-					.. "Files (*.rbxmx), in place of this copy's file, then restart Studio. Nothing but the requests is sent. "
+					.. "and while that's newer than this copy (" .. Config.VERSION_NAME .. ") a banner slides up at the bottom "
+					.. "of the panel to say so. Its Download Update gets it and opens a save window: save it in your Plugins "
+					.. "folder (on Windows, type %LOCALAPPDATA%\\Roblox\\Plugins as the file name and press Enter) as Roblox "
+					.. "XML Model Files (*.rbxmx), in place of this copy's file, then restart Studio; its Details show how to "
+					.. "get it by hand, and × hides it until a newer version. Nothing but the requests is sent. "
 					.. "Studio may ask whether Road Builder may reach GitHub (and, downloading, write scripts): allow it "
 					.. "(Plugins tab > Manage Plugins changes it later). Check For Updates Now looks at once. Kept for this "
 					.. "computer, like Preview Windows.",
@@ -3865,7 +3866,7 @@ local function buildPanel()
 		tabs.lay()
 	end
 
-	-- the notice of a newer release, above the tutorial and the status (see Updates)
+	-- the banner telling of a newer release, below the tutorial and the status (see Updates)
 	Updates.notice({
 		footer = tabs.footer, theme = theme, newLabel = newLabel, setStatus = setStatus, run = run, widget = widget,
 	})
