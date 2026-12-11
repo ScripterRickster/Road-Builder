@@ -1035,10 +1035,20 @@ function PanelParts.tutorial(ui: any): any
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
 				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
 				.. "(Short) or in full (Full); Preview Windows (outlined) turns the Material Preview and Bridge "
-				.. "Preview windows off, for a computer whose graphics struggle with them; Check For Updates (outlined) "
-				.. "has the panel tell you when a newer Road Builder is out (Check For Updates Now looks at once); and the "
-				.. "Output Window's Errors, Warnings and General Logs (outlined) set what Road Builder writes in Studio's Output.",
+				.. "Preview windows off, for a computer whose graphics struggle with them; "
+				-- (a copy from the Creator Store has no Check For Updates: see Updates)
+				.. (if Config.CLOUD_PLUGIN
+					then ""
+					else "Check For Updates (outlined) has the panel tell you when a newer Road Builder is out, and get it "
+						.. "(Check For Updates Now looks at once); ")
+				.. "and the Output Window's Errors, Warnings and General Logs (outlined) set what Road Builder writes in "
+				.. "Studio's Output.",
 			targets = function()
+				if Config.CLOUD_PLUGIN then
+					return T.each(T.row("Advanced", "Descriptions"), T.row("Advanced", "Preview Windows"),
+						T.row("Advanced", "Errors"), T.row("Advanced", "Warnings"), T.row("Advanced", "General Logs"),
+						T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"))
+				end
 				return T.each(T.row("Advanced", "Descriptions"), T.row("Advanced", "Preview Windows"),
 					T.row("Advanced", "Check For Updates"), T.row("Advanced", "Errors"), T.row("Advanced", "Warnings"),
 					T.row("Advanced", "General Logs"), T.row("Advanced", "Level Flat Bends"),
