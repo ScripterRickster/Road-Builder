@@ -23,6 +23,7 @@ Mirror.SIDES = {
 	{ "LeftBarrier", "RightBarrier" },
 	{ "LeftShoulder", "RightShoulder" },
 	{ "LeftBikeLane", "RightBikeLane" },
+	{ "LeftBikeDirection", "RightBikeDirection" },
 }
 
 -- Whether settings `set` build for traffic keeping left.

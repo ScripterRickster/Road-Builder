@@ -162,9 +162,10 @@ local function junctionApproaches(j: any): { any }
 				local tSide = if slip == "minor" then mSide * ap.dirIn else ap.side
 				local lay = turner.layout
 				if lanes and wide > 0.05 and lay then
-					-- (and what lies past the turn lanes added, by the curb: an emergency lane, or a bike lane past one,
-					-- which they go inside; not a bike lane they go past, a bike pocket, see Plan2.bikePocket)
+					-- (and what lies past the turn lanes added, by the curb: an emergency lane, or a bike lane past one or a
+					-- two-way one, which they go inside; not a bike lane they go past, a bike pocket, see Plan2.bikePocket)
 					local pocket = turner.bike and turner.bike[tSide] == true and not (turner.bikeOut and turner.bikeOut[tSide])
+						and not (turner.bikeTwoWay and turner.bikeTwoWay[tSide])
 					local shoulder = turner.shoulder and turner.shoulder[tSide] == true
 					local past = 0
 					if shoulder or (turner.bike and turner.bike[tSide] == true and not pocket) then

@@ -148,6 +148,9 @@ local function roadContext(rec: any): any
 			bikeW = math.max(S.BikeLaneWidth, 0.5),
 			-- (past an emergency lane on that side, at the road's edge: see laneLayout)
 			bikeOut = { [1] = layout.spans[1].out, [-1] = layout.spans[-1].out },
+			-- (its buffer's width, 0 for none, and whether it's two-way: where it lies across the road, and what's on it)
+			bikeBuffer = { [1] = layout.spans[1].buffer and S.BikeBufferWidth or 0, [-1] = layout.spans[-1].buffer and S.BikeBufferWidth or 0 },
+			bikeTwoWay = { [1] = layout.spans[1].twoWay == true, [-1] = layout.spans[-1].twoWay == true },
 			-- sidewalks (outside the road's edge, where a ramp's pavement goes: they open for it)
 			sidewalk = { [1] = S.RightSidewalk, [-1] = S.LeftSidewalk },
 			sidewalkW = S.SidewalkWidth,
@@ -210,7 +213,8 @@ function TemplateRoad.context(rec: any): any
 			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
 			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
 			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
-			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, bikeOut = no, platform = false,
+			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, bikeOut = no, bikeBuffer = { [1] = 0, [-1] = 0 },
+			bikeTwoWay = no, platform = false,
 			sidewalk = { [1] = prof.verge[1] ~= nil, [-1] = prof.verge[-1] ~= nil },
 			sidewalkW = math.max(prof.vergeW[1], prof.vergeW[-1]), verge = prof.verge,
 			join = S.AutoIntersections, reach = S.JoinDistance,

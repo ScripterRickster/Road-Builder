@@ -283,7 +283,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				if Plan2.bikeShifted(mbs[1], ap.side, 1) or Plan2.bikeShifted(mbs[-1], ap.side, -1) then
 					table.insert(shiftedMouths, { side = ap.side, s0 = inner[1], s1 = inner[2], mbs = mbs })
 				else
-					local fields = bikeFields(ap.side)
+					-- (its buffer's line on the traffic's side, the edge line, open across it: the bike lane's own line carries
+					-- on beside its paint instead)
+					local fields = if endLayout.spans[ap.side].buffer then { "bikeRanges" } else bikeFields(ap.side)
 					table.insert(fields, "bikeOuter")
 					for _, field in fields do
 						add(field, ap.side, { inner[1], inner[2], "Dotted" })
@@ -394,7 +396,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		elseif stop then
 			-- (a bike lane's line opens where the stop line reaches across it, beside the lanes coming in: see marks; past
-			-- an emergency lane, the stop line reaches across that too, and both lines open)
+			-- an emergency lane, the stop line reaches across that too, and both lines open; so do a bike lane's own lines,
+			-- past its buffer and down a two-way one's middle)
 			for _, side in { 1, -1 } do
 				if ctx.bike[side] then
 					local dir = if S.TwoWay then side else 1
@@ -402,7 +405,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						then { lo - zone - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }
 						else { hi - Tuning.LEVEL_STEP, hi + zone + Tuning.LEVEL_STEP, "Gap" }
 					add("lineRanges", side, gap)
-					if endLayout.spans[side].out then
+					if endLayout.spans[side].line or endLayout.spans[side].twoWay then
 						add("bikeLineGaps", side, table.clone(gap))
 					end
 					if slipSides[side] then
@@ -1334,8 +1337,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 								dashFrom[side] = near - dir * dash
 							end
-							-- (its own line past an emergency lane stops where the edge line does)
-							if endLayout.spans[side].out then
+							-- (its own lines, past an emergency lane or its buffer and down a two-way one's middle, stop where the
+							-- edge line does)
+							if endLayout.spans[side].line or endLayout.spans[side].twoWay then
 								put("bikeLineGaps", table.clone(lineGap))
 							end
 						end
@@ -2087,16 +2091,17 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 	end
 	-- (how far a bike lane on `side` lies moved over at road end en, for its crossing over the road it crosses, see the
-	-- Bike Crossings below: in past turn lanes by the curb swapping with it, see the minor ends above; or with its bays,
-	-- or past an emergency lane with the edge)
+	-- Bike Crossings below: in past turn lanes by the curb swapping with it, see the minor ends above; or with its bays:
+	-- out with the edge past an emergency lane, or by the curb with turn lanes added inside it (a two-way one's always
+	-- are), else with the lanes beside it, a bike pocket's, as shiftedMouths' shiftAt has it)
 	local function crossShift(en: any, side: number): number
 		if en.swap and en.swap[side] then
 			return -side * en.swap[side]
 		elseif not en.widen then
 			return 0
 		end
-		return if endLayout.spans[side].out
-			then side * en.widen[side]
+		return if endLayout.spans[side].out or not Plan2.bikePocket(en.ap.bayLanes, en.widen, side, en.dir, endLayout.laneW)
+			then side * (en.widen[side] or 0)
 			else bayShiftAt(en.widen, en.dir, en.ap.bayLanes, side * edgeLineAt(endLayout, side))
 	end
 	-- Guide Lines (Turns And Straight): where this road crosses one at a junction, its lines between lanes going the
@@ -2145,8 +2150,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- (one along curve(off), off = its unsigned offset across, lo..hi as shoulderSpan has it, on road J's surface: the
 	-- paint's top `top`, the lines' lineTop; each of the lines' dashes beside one of the paint's, square to it, where they
 	-- lie whether painted or not: so they keep to its sides round its bends, as lines each along a curve of its own,
-	-- bending at its own places, wouldn't)
-	local function bikeCrossing(J: any, curve: any, lo: number, hi: number, top: number, lineTop: number?)
+	-- bending at its own places, wouldn't; twoWay: and down its middle, in the Center Color, as along the road)
+	local function bikeCrossing(J: any, curve: any, lo: number, hi: number, top: number, lineTop: number?, twoWay: boolean?)
 		local lw = S.LineWidth
 		local paint = src.bike.surface
 		local m = (lo + hi) / 2
@@ -2162,25 +2167,29 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			made = emitPolyline(model, paint, mid, false, hi - lo, table.create(#mid, 0), top, "BikeLane")
 		end
 		stats.bike += made
-		-- (a dash from a to b on J's surface, bent where it would stand off it by more than the fold gap)
-		local function dashOn(a: any, b: any, depth: number): number
+		-- (a dash from a to b on J's surface in lineSrc's look, bent where it would stand off it by more than the fold gap)
+		local function dashOn(a: any, b: any, depth: number, lineSrc: any): number
 			local ha, hb = surfaceHeight(J, a), surfaceHeight(J, b)
 			local c = (a + b) / 2
 			local bow = surfaceHeight(J, c) - (ha + hb) / 2
 			if math.abs(bow) > Tuning.FOLD_GAP and depth < 3 then
-				return dashOn(a, c, depth + 1) + dashOn(c, b, depth + 1)
+				return dashOn(a, c, depth + 1, lineSrc) + dashOn(c, b, depth + 1, lineSrc)
 			end
 			local up = math.max(bow, 0)
-			return emitStrip(model, src.white, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), lw,
+			return emitStrip(model, lineSrc, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), lw,
 				Tuning.MARK_H + math.abs(bow), lineTop or Tuning.MARK_TOP, "Dash")
 		end
 		-- (which way across the paint's dashes the offsets grow)
 		local sgn = if Plan2.cross(mid[2] - mid[1], curve(hi)[1] - mid[1]) >= 0 then 1 else -1
-		for _, off in { lo - lw / 2, hi - lw / 2 - Tuning.LEVEL_STEP } do
+		local lines: { any } = { { lo - lw / 2, src.white }, { hi - lw / 2 - Tuning.LEVEL_STEP, src.white } }
+		if twoWay and src.center then
+			table.insert(lines, { m, src.center })
+		end
+		for _, ln in lines do
 			for _, sec in sections do
-				local c = Vector3.new(sec.at.X, 0, sec.at.Z) + sec.across * (sgn * (off - m))
+				local c = Vector3.new(sec.at.X, 0, sec.at.Z) + sec.across * (sgn * (ln[1] - m))
 				local along = Vector3.new(sec.across.Z, 0, -sec.across.X) * 1.5
-				stats.bike += dashOn(c - along, c + along, 0)
+				stats.bike += dashOn(c - along, c + along, 0, ln[2])
 			end
 		end
 	end
@@ -2203,7 +2212,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								return Plan2.crossingPath(J, onSurface(a.geo, a.en.base, side * off + shA), dA, a.en.ap.e,
 									a.en.ap.along, onSurface(b.geo, b.en.base, side * off + shB), dB, b.en.ap.e, b.en.ap.along,
 									(hi - lo) / 2 + S.LineWidth)
-							end, lo, hi, Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021)
+							end, lo, hi, Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021, endLayout.spans[side].twoWay)
 						end
 					end
 				end
@@ -2234,7 +2243,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			bikeCrossing(ctx, function(off: number): { any }
 				return Plan2.guideCurve(ctx, onSurface(ctx, sm.s0, side * off + sh0), d0, onSurface(ctx, sm.s1, side * off + sh1),
 					d1)
-			end, lo, hi, Tuning.SHOULDER_TOP + 0.0025, nil)
+			end, lo, hi, Tuning.SHOULDER_TOP + 0.0025, nil, endLayout.spans[side].twoWay)
 		end
 	end
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform

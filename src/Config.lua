@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.8.0"
+local VERSION = "1.9.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -104,6 +104,12 @@ local GUARDRAIL_STYLES = {
 -- an end post with a striped marker board, its rails sloping down into the ground, bending away from the road, or
 -- rounded off
 local GUARDRAIL_ENDS = { "None", "Marker", "Buried", "Flared", "Cap" }
+-- a bike lane's traffic (see LeftBikeDirection): one way, as the traffic beside it, or both ways, each keeping to its
+-- own half
+local BIKE_DIRECTIONS = { "One-Way", "Two-Way" }
+-- what stands in a bike lane's buffer (see BikeBufferWidth): nothing, flexible delineator posts, low precast concrete
+-- curbs with gaps between them, or both (a post on each curb)
+local BIKE_BUFFER_SEPARATORS = { "None", "Posts", "Curbs", "Posts And Curbs" }
 -- a two-way road's median (see MedianType), and where a median barrier stands on it (see MedianBarrierPosition)
 local MEDIAN_TYPES = { "None", "Painted", "Raised", "Grass", "Open", "Turn Lane" }
 local MEDIAN_BARRIER_POSITIONS = { "Sides", "Center" }
@@ -296,7 +302,12 @@ local DEFAULTS = {
 	-- sides dotted. Bike Lane Position: "Next To Traffic"
 	-- (beside the edge line) or "Next To Sidewalk" (past an emergency lane on that side, at the road's edge, with a line
 	-- of its own between the two). Bike Lanes In Texture: with texture markings, its paint, lines and symbols painted into
-	-- the marking texture (the symbols a second one) instead of built from parts
+	-- the marking texture (the symbols a second one) instead of built from parts. Left / Right Bike Direction: "One-Way"
+	-- (with the traffic beside it) or "Two-Way" (Bike Lane Width for both ways: a dashed line in the Center Color down
+	-- its middle, its riders keeping to their own half, a symbol and arrow each way). Bike Buffer Width: a painted buffer
+	-- this wide (0: none) between it and the traffic (or the emergency lane, Next To Sidewalk), a line each side and
+	-- hatched across, with what Bike Buffer Separator puts in it (see BIKE_BUFFER_SEPARATORS) wherever the bike lane is
+	-- painted whole (not where traffic crosses it)
 	LeftBikeLane = false,
 	RightBikeLane = false,
 	BikeLaneWidth = 6,
@@ -310,6 +321,10 @@ local DEFAULTS = {
 	BikeConflictPaint = "Dashed",
 	BikeLanePosition = "Next To Traffic",
 	BikeLanesInTexture = false,
+	LeftBikeDirection = "One-Way",
+	RightBikeDirection = "One-Way",
+	BikeBufferWidth = 0,
+	BikeBufferSeparator = "None",
 	PointMarker = "Road Width",
 	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
 	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
@@ -908,6 +923,8 @@ return {
 	BARRIER_TYPES = BARRIER_TYPES,
 	GUARDRAIL_STYLES = GUARDRAIL_STYLES,
 	GUARDRAIL_ENDS = GUARDRAIL_ENDS,
+	BIKE_DIRECTIONS = BIKE_DIRECTIONS,
+	BIKE_BUFFER_SEPARATORS = BIKE_BUFFER_SEPARATORS,
 	MEDIAN_TYPES = MEDIAN_TYPES,
 	MEDIAN_BARRIER_POSITIONS = MEDIAN_BARRIER_POSITIONS,
 	BARRIER_FITS = BARRIER_FITS,

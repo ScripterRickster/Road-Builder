@@ -30,6 +30,7 @@ local sidewalkOn = Lanes.sidewalkOn
 local edgeLineAt = Lanes.edgeLineAt
 local markingLines = Lanes.markingLines
 local shoulderSpan = Lanes.shoulderSpan
+local ARROW_STROKES = Lanes.BIKE_ARROW
 local roadSurface = RoadSurface.roadSurface
 local emitPlatform = Platform.emitPlatform
 local Ring = RingPaving.Ring
@@ -732,6 +733,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 	table.sort(ownCenters)
+	-- (whether the road it meets as m, see meeting, has a bike lane's buffer on `side` as wide as this one's, or neither has)
+	local function sameBuffer(m: any, side: number): boolean
+		local own = if layout.spans[side].buffer then S.BikeBufferWidth else 0
+		return math.abs(((m.bikeBuffer or {})[side] or 0) - own) < 1e-3
+	end
 	-- Where its lines meet those of the road it carries on into end to end (m, as seen from this one: see buildNetwork),
 	-- as offsets across it ({ edge = [side], center, median, centers (offsets from center), laneW? }): that road's, where
 	-- it's wider (this one widens to meet it) or where it is the joint's own (m.fixed: half of a two-way road's end and
@@ -839,13 +845,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- How a bike lane on `side` (its paint, symbols and lines) moves where the road widens or meets another (see taper):
 	-- beside the edge line, with the lanes beside it as that line does (see lineShift); past an emergency lane, out with
 	-- the edge as that lane does. strip: and whether it runs on over the other road's there, which carries one on in the
-	-- same place.
+	-- same place (as far out: where the other's lies alike, its buffer as wide).
 	local function bikeShift(side: number, strip: boolean?): (fl: any) -> (number, boolean)
 		local out = layout.spans[side].out
 		local edgeLine: any = { side * edgeLineAt(layout, side), "Solid", false, side }
 		return function(fl: any): (number, boolean)
 			local theirs = strip == true and not fl.bay and fl.m ~= nil and fl.m.bike ~= nil and fl.m.bike[side] == true
-				and (fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == out
+				and (fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == out and sameBuffer(fl.m, side)
 			if not out then
 				return lineShift(edgeLine, fl), theirs
 			elseif fl.bay then
@@ -1439,7 +1445,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 			end
 			stats.marking +=
-				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lw, line[2], ranges, chordDip, bikeDashes(line[4]))
+				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lw, line[2], ranges, chordDip,
+					-- (beside its bike lane's dashes, unless its buffer lies between them: its own dots)
+					if line[4] and layout.spans[line[4]].buffer then nil else bikeDashes(line[4]))
 		end
 		-- the lines between added turn lanes and the lanes going on, and among them (see buildJoined), over their stretch
 		for _, bl in opts.bayLines or {} do
@@ -1552,6 +1560,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						end
 						-- (where the other road's lies in the same place: its bike lane, if any, the same side of it)
 						local same = ((fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == layout.spans[side].out)
+							and sameBuffer(fl.m, side)
 						return side * fl.delta, fl.m.shoulder[side] == true and same
 					end, width / 2)
 			end
@@ -1568,8 +1577,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- of it (whole: { from, to } by centerline distance) as many as Bike Symbol Spacing divides it into (one where there's
 	-- room for one), each on one straight run of it, upright to its traffic: a bicycle seen side on, wheels across the
 	-- lane, its wheels a white disc each with the lane's look over the middle (rings), its frame eight strokes. Their
-	-- tops lie at four heights a little apart, so no two that overlap lie in one plane. Returns the part count.
-	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?): number
+	-- tops lie at four heights a little apart, so no two that overlap lie in one plane. travelBy: one half of a two-way
+	-- bike lane (poly its middle, width its own), the way its riders go along the road (1, or -1 back), an arrow ahead of
+	-- each bicycle pointing that way (see Lanes.BIKE_ARROW). Returns the part count.
+	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?, travelBy: number?): number
 		local pts, ats = table.clone(poly), table.create(#at)
 		local reached = at[1]
 		for k = 1, #at do
@@ -1580,11 +1591,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			table.insert(pts, poly[1])
 			table.insert(ats, at[1] + total)
 		end
-		-- (drawn in units: wheels' middles at x = -1 and 1, rings 0.62 out and 0.2 wide; y up the bicycle)
+		-- (drawn in units: wheels' middles at x = -1 and 1, rings 0.62 out and 0.2 wide; y up the bicycle; with an arrow
+		-- ahead of it, the two together half as long as they reach, centred where it's placed)
 		local sc = 0.75 * width / 3.44
-		local half = 0.92 * sc
+		local arrow = travelBy ~= nil
+		local half = (if arrow then 1.95 else 0.92) * sc
 		local stroke = 0.2 * sc
-		local travel = if side > 0 or not S.TwoWay then 1 else -1
+		local travel = travelBy or (if side > 0 or not S.TwoWay then 1 else -1)
 		-- (x0, y0, x1, y1, height level: strokes at one level never touch)
 		local strokes = {
 			{ -1, 0, -0.1, -0.02, 1 }, -- chain stay
@@ -1641,6 +1654,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
 					"BikeSymbol", up)
 			end
+			-- (a two-way bike lane's arrow: its shaft and its head's two strokes each at a height of its own, as they touch)
+			for level, st in (if arrow and not shared then ARROW_STROKES else {}) do
+				local a, b = P(st[1], st[2]), P(st[3], st[4])
+				local ext = (b - a).Unit * (stroke * 0.75)
+				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
+					"BikeSymbol", up)
+			end
 		end
 		local spacing = math.max(S.BikeSymbolSpacing, 10)
 		for _, run in whole do
@@ -1662,7 +1682,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 								local t = math.clamp((s - A) / (B - A), room / v.Magnitude, 1 - room / v.Magnitude)
 								local sAt = A + t * (B - A)
 								if sAt - half - 1 >= from and sAt + half + 1 <= to then
-									place(pts[k]:Lerp(pts[k + 1], t), v.Unit * travel)
+									place(pts[k]:Lerp(pts[k + 1], t) - v.Unit * (travel * (if arrow then sc else 0)), v.Unit * travel)
 								end
 							end
 							break
@@ -1683,6 +1703,168 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					local c = pts[k]:Lerp(pts[k + 1], (mk.s - A) / (B - A)) + r * (side * travel * mk.shift)
 					place(c - fw * (1.2 * sc), v.Unit * travel, true)
 					break
+				end
+			end
+		end
+		return made
+	end
+	-- A bike lane's buffer on `side` (buf = { inner, outer }, see laneLayout), moving with it, wherever the bike lane is
+	-- painted whole (see bikePlan's ranges: not where traffic crosses it, nor where it opens, nor where its own lines
+	-- open, bikeLineGaps: across a stop line, say): hatched across (Markings As Parts: a line at a slant every three
+	-- buffers' widths or so, at least 4 studs, clear of the lines either side and of each stretch's ends) and, Bike
+	-- Buffer Separator, down its middle: flexible delineator posts every 10 studs, low precast concrete curbs 6 studs long
+	-- with 3 between (in the curb's look), or a post on each curb; all 2 studs clear of each stretch's ends, and a stud
+	-- clear of an approach's own separator where that's built (opts.separators, see below), where they're left out.
+	-- Returns the part count.
+	local function bikeBuffer(side: number, buf: any): number
+		local made = 0
+		local bw = buf[2] - buf[1]
+		local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, side * (buf[1] + buf[2]) / 2, halfW, bw)
+		taper(poly, lift, at, nil, bikeShift(side), bw / 2)
+		shortOfEnds(poly, 2 * Tuning.LEVEL_STEP)
+		-- (its stretches, as point lists: extra ranges left out too)
+		local function stretches(extra: { any }): { any }
+			local ranges: { any } = {}
+			for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
+				for _, r in (opts[field] and opts[field][side]) or {} do
+					table.insert(ranges, { r[1], r[2], if r[3] == "Solid" then "Solid" else "Gap" })
+				end
+			end
+			table.move(extra, 1, #extra, #ranges + 1, ranges)
+			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
+			if not pieces then
+				local pts = table.clone(poly)
+				if closed then
+					table.insert(pts, poly[1])
+				end
+				return { pts }
+			end
+			local list = {}
+			for _, pc in pieces do
+				if pc.style == "Solid" then
+					table.insert(list, pc.poly)
+				end
+			end
+			return list
+		end
+		if not (src.textured or opts.noMarkings) then
+			local every = math.max(4, 3 * bw)
+			local reach = (bw / 2 - lw / 2) * 0.95
+			for _, pts in stretches({}) do
+				local len = 0
+				for k = 2, #pts do
+					len += (pts[k] - pts[k - 1]).Magnitude
+				end
+				local run = 0
+				for k = 2, #pts do
+					local a, b = pts[k - 1], pts[k]
+					local seg = (b - a).Magnitude
+					local fw = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+					if seg > 1e-6 and fw.Magnitude > 1e-6 then
+						-- (along the road as it climbs, out from it on this side, mirrored either side of the road)
+						local d = (b - a) / seg
+						local right = Vector3.new(-fw.Z, 0, fw.X).Unit
+						local up = right:Cross(d).Unit
+						local t = (every / 2 - run) % every
+						while t <= seg and run + t <= len - reach - lw do
+							local c = a:Lerp(b, t / seg)
+							made += emitStrip(model, src.white, c - right * (side * reach) - d * reach, c + right * (side * reach) + d * reach,
+								lw, Tuning.MARK_H, Tuning.MARK_TOP, "Line", up)
+							t += every
+						end
+						run += seg
+					end
+				end
+			end
+		end
+		local kind = S.BikeBufferSeparator
+		if opts.noBarriers or not (kind == "Posts" or kind == "Curbs" or kind == "Posts And Curbs") then
+			return made
+		end
+		local curbs, posts = kind ~= "Posts", kind ~= "Curbs"
+		local cw, ch = math.clamp(bw * 0.4, 0.5, 1), 0.5
+		-- (a curb from A to B along the buffer's middle, square to the road as it climbs, a tenth of a stud into it)
+		local function curb(A: any, B: any): (number, any)
+			local v = B - A
+			local flat = Vector3.new(v.X, 0, v.Z)
+			if v.Magnitude < 0.5 or flat.Magnitude < 1e-6 then
+				return 0, nil
+			end
+			local fw = v.Unit
+			local right = Vector3.new(-flat.Z, 0, flat.X).Unit
+			local up = right:Cross(fw).Unit
+			local p: any = Instance.new("Part")
+			p.Name = "Separator"
+			p.Anchored, p.CanTouch = true, false
+			p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+			Materials.paint(p, "CurbMaterial")
+			p.Color = toColor(S.CurbColor)
+			p.Size = Vector3.new(cw, ch + 0.1, v.Magnitude)
+			p.CFrame = CFrame.fromMatrix((A + B) / 2 + up * ((ch - 0.1) / 2), right, up, -fw)
+			p.Parent = model
+			return 1, up
+		end
+		-- (a delineator post standing at p, `base` up: a dark foot, the white post 3 studs tall, two grey reflective bands
+		-- near its top; counted in made)
+		local function post(p: any, up: any, base: number)
+			local across = up:Cross(Vector3.zAxis)
+			across = if across.Magnitude > 1e-3 then across.Unit else Vector3.xAxis
+			for _, piece in { { 0.7, 0.12, 0.04, { 45, 45, 48 } }, { 0.3, 3, 1.5, { 240, 240, 240 } },
+				{ 0.34, 0.16, 2.28, { 175, 178, 185 } }, { 0.34, 0.16, 2.63, { 175, 178, 185 } } }
+			do
+				local c: any = Instance.new("Part")
+				c.Name = "BikePost"
+				c.Shape = Enum.PartType.Cylinder
+				c.Anchored, c.CanTouch = true, false
+				c.TopSurface, c.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+				c.Material = Enum.Material.SmoothPlastic
+				c.Color = toColor(piece[4])
+				c.Size = Vector3.new(piece[2], piece[1], piece[1])
+				c.CFrame = CFrame.fromMatrix(p + up * (base + piece[3]), up, across)
+				c.Parent = model
+				made += 1
+			end
+		end
+		-- (beside an approach's separator, where it's built: a raised strip down the buffer, not a painted one, which is the
+		-- buffer itself; nor with texture markings, see below)
+		local extra: { any } = {}
+		local stripped = bike ~= nil and not (src.textured or opts.noMarkings) and S.BikeSeparator ~= "Painted Buffer"
+		for _, r in (if stripped then (opts.separators and opts.separators[side]) or {} else {}) do
+			table.insert(extra, { r[1] - 1, r[2] + 1, "Gap" })
+		end
+		for _, pts in stretches(extra) do
+			local acc = { 0 }
+			for k = 2, #pts do
+				acc[k] = acc[k - 1] + (pts[k] - pts[k - 1]).Magnitude
+			end
+			local len = acc[#pts]
+			-- (the point d studs along it)
+			local function pointAt(d: number): any
+				for k = 2, #pts do
+					if d <= acc[k] or k == #pts then
+						local seg = acc[k] - acc[k - 1]
+						return pts[k - 1]:Lerp(pts[k], if seg > 1e-9 then math.clamp((d - acc[k - 1]) / seg, 0, 1) else 0)
+					end
+				end
+				return pts[1]
+			end
+			local room = len - 4
+			if curbs then
+				local n = math.floor((room + 3) / 9)
+				local from = 2 + (room - (9 * n - 3)) / 2
+				for i = 0, n - 1 do
+					local A, B = pointAt(from + 9 * i), pointAt(from + 9 * i + 6)
+					local count, up = curb(A, B)
+					made += count
+					if posts and up then
+						post((A + B) / 2, up, ch)
+					end
+				end
+			elseif room >= 0 then
+				local n = math.floor(room / 10) + 1
+				local from = 2 + (room - 10 * (n - 1)) / 2
+				for i = 0, n - 1 do
+					post(pointAt(from + 10 * i), Vector3.yAxis, 0)
 				end
 			end
 		end
@@ -1728,41 +1910,94 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 				whole = { { at[1], if closed then at[1] + total else hi } }
 			end
-			-- (and the shared-lane marks of a mixing zone, see buildJoined, symbols or not)
+			-- (and the shared-lane marks of a mixing zone, see buildJoined, symbols or not; a two-way bike lane's each way in
+			-- its own half, its riders keeping to their right: by the road's edge the way the road runs on its right side,
+			-- back the other way on its left, the other half the other way, see Lanes.BIKE_ARROW)
+			local sp = layout.spans[side]
 			local marks = opts.sharrows and opts.sharrows[side]
 			if not opts.noMarkings and (S.BikeSymbols or marks) then
-				stats.bike += bikeSymbols(poly, at, if S.BikeSymbols then whole else {}, side, width, marks)
+				if sp.twoWay then
+					local mid = (plan.inner + plan.outer) / 2
+					for _, h in { { mid, plan.outer, side }, { plan.inner, mid, -side } } do
+						local hw = h[2] - h[1]
+						local hpoly, hlift, _, _, hat = offsetPath(path, segs, closed, roundAt, side * (h[1] + h[2]) / 2, halfW, hw)
+						taper(hpoly, hlift, hat, nil, bikeShift(side), hw / 2)
+						shortOfEnds(hpoly, 2 * Tuning.LEVEL_STEP)
+						stats.bike += bikeSymbols(hpoly, hat, if S.BikeSymbols then whole else {}, side, hw, nil, h[3])
+					end
+				else
+					stats.bike += bikeSymbols(poly, at, if S.BikeSymbols then whole else {}, side, width, marks)
+				end
 			end
-			-- past an emergency lane, its own line between the two (opening and dashed with its paint, and where the marks
-			-- across a junction's end cross it: opts.bikeLineGaps), moving with it
-			local own = layout.spans[side].line
-			if own and not (src.textured or opts.noMarkings) then
-				local lpoly, llift, _, ldip, lat = offsetPath(path, segs, closed, roundAt, side * own, halfW, lw)
-				ldip = taper(lpoly, llift, lat, ldip, bikeShift(side), lw / 2)
-				shortOfEnds(lpoly, Tuning.LEVEL_STEP)
+			-- its own lines (opening and dashed with its paint, and where the marks across a junction's end cross them:
+			-- opts.bikeLineGaps), moving with it: past an emergency lane or its buffer, the line between them; past an
+			-- emergency lane, its buffer's line on that lane's side; down a two-way one's middle, dashed in the Center Color
+			if not (src.textured or opts.noMarkings) then
 				local lineRanges: { any } = {}
 				for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
 					for _, r in (opts[field] and opts[field][side]) or {} do
 						table.insert(lineRanges, r)
 					end
 				end
-				stats.marking += emitLineRanges(model, src.white, lpoly, llift, lat, closed, total, lw, "Solid",
-					if #lineRanges > 0 then lineRanges else nil, ldip, plan.sections)
+				-- (the buffer's line past it, past an emergency lane, open wherever the bike lane isn't painted whole, as the
+				-- buffer is; a two-way one's middle dashed wherever its paint is whole, dotted beside its dashes)
+				local bufferRanges: { any } = {}
+				local middleRanges: { any } = {}
+				for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
+					for _, r in (opts[field] and opts[field][side]) or {} do
+						table.insert(bufferRanges, if field == "bikeRanges" and r[3] ~= "Solid" then { r[1], r[2], "Gap" } else r)
+						table.insert(middleRanges, if r[3] == "Solid" then { r[1], r[2], "Dashed" } else r)
+					end
+				end
+				-- (each beside its paint's dashes where they're dashed, but the buffer's line past it: its own dots)
+				local own: { any } = {}
+				if sp.line then
+					table.insert(own, { sp.line, "Solid", src.white, plan.sections, lineRanges })
+				end
+				if sp.bufferLine then
+					table.insert(own, { sp.bufferLine, "Solid", src.white, nil, bufferRanges })
+				end
+				if sp.twoWay then
+					table.insert(own, { (plan.inner + plan.outer) / 2, "Dashed", src.center, plan.sections, middleRanges })
+				end
+				for _, ln in own do
+					local lpoly, llift, _, ldip, lat = offsetPath(path, segs, closed, roundAt, side * ln[1], halfW, lw)
+					ldip = taper(lpoly, llift, lat, ldip, bikeShift(side), lw / 2)
+					shortOfEnds(lpoly, Tuning.LEVEL_STEP)
+					stats.marking += emitLineRanges(model, ln[3], lpoly, llift, lat, closed, total, lw, ln[2],
+						if #ln[5] > 0 then ln[5] else nil, ldip, ln[4])
+				end
 			end
+		end
+	end
+	-- its buffer (see laneLayout), moving with it, wherever the bike lane is painted whole (not where traffic crosses it,
+	-- nor where it opens): hatched across between its lines, a line at a slant every three buffers' widths or so; and
+	-- what Bike Buffer Separator puts down its middle (not beside an approach's own separator, see below), painted in or
+	-- not
+	for _, side in (if opts.noShoulders then {} else { 1, -1 }) do
+		local buf = layout.spans[side].buffer
+		if buf then
+			stats.bike += bikeBuffer(side, buf)
 		end
 	end
 
 	-- Separators (opts.separators[side] = { { lo, hi, noseLo?, noseHi? } } by centerline distance: an approach's Separated
 	-- or Protected Corner bike lane, see buildJoined) along the bike lane's side toward the lanes, moving with it: a
 	-- raised strip in the curb's look, its ends rounded (noseLo / noseHi: a corner island's wider round end there, out
-	-- into the lanes beside it), or (Bike Lane Separator: Painted Buffer) a buffer two lines wide hatched across.
+	-- into the lanes beside it), or (Bike Lane Separator: Painted Buffer) a buffer two lines wide hatched across. Where
+	-- the bike lane has a buffer of its own (see laneLayout), the strip stands down its middle, no wider than it, and a
+	-- painted one is that buffer, already there.
 	for side, list in (if bike and not (src.textured or opts.noMarkings) then opts.separators or {} else {}) do
 		local inner = shoulderSpan(layout, side, true)
-		if inner and #list > 0 then
-			local spans = layout.spans[side]
-			local lineAt = if spans.out and spans.line then spans.line else edgeLineAt(layout, side)
-			local painted = S.BikeSeparator == "Painted Buffer"
+		local spans = layout.spans[side]
+		local buf = spans.buffer
+		local painted = S.BikeSeparator == "Painted Buffer"
+		if inner and #list > 0 and not (painted and buf) then
+			local lineAt = if buf then (buf[1] + buf[2]) / 2 elseif spans.out and spans.line then spans.line else edgeLineAt(layout, side)
 			local sw = if painted then math.clamp(S.BikeLaneWidth / 4, 1, 2) else math.clamp(S.BikeLaneWidth / 5, 0.8, 1.4)
+			if buf then
+				sw = math.min(sw, math.max(buf[2] - buf[1] - lw, 0.3))
+			end
 			local h, thick = S.CurbHeight, S.Thickness
 			local depth = h + math.max(thick - Tuning.LEVEL_STEP, 0.01)
 			local function curbPart(shape: string?): any

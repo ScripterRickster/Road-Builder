@@ -553,6 +553,20 @@ concern, contact:
 	the curb (moving out with the widened edge) and traffic turning across it at the corner; round a slip lane's island
 	it's between them and the lanes going on, as for Pocket (but where all of the road's own lanes turn onto it, or past
 	an emergency lane with Next To Sidewalk, it goes on round the island with them).
+	Left / Right Bike Lane Direction "Two-Way": both ways within the Bike Lane Width, a dashed line in the Center Color
+	down its middle (dotted across junctions and mouths with its paint), each way's riders keeping to their own half
+	(keeping right: by the road's edge, the way the road runs on its right side and back the other way on its left),
+	a bicycle and an arrow each way (15 parts each; painted
+	in with the texture too); no Pocket or Mixing Zone for it (Conventional instead), nor turn lanes past it. Buffer
+	Width (0: none): a painted buffer between the bike lane and the traffic (or, Next To Sidewalk past an emergency
+	lane, that lane), a white line either side (the edge line and one of the bike lane's own; past an emergency lane,
+	one between the two too), hatched across at a slant every three buffers' widths or so, at least 4 studs, wherever
+	the bike lane is painted whole; there Buffer Separator stands down its middle: Posts (flexible delineator posts
+	every 10 studs, 4 parts each), Curbs (low precast curbs in the Curb look, 6 studs long, 3 apart) or Posts And
+	Curbs (a post on each curb), 2 studs clear of each stretch's ends and a stud clear of an approach's own separator,
+	which stands down the buffer instead of on the edge line (a Painted Buffer one: the buffer itself). Where the bike
+	lane is dashed, its buffer's far line dots on its own; across junctions and mouths it's left open, the bike lane's
+	own line carrying on beside its crossing.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on

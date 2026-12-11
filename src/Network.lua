@@ -547,7 +547,7 @@ local function buildCore(target: any, recs: any)
 						W = ownCtx.W, edge = { [1] = L.innerR, [-1] = L.innerL }, center = L.center, median = 0, laneW = L.laneW,
 						centers = { -meets(-1), meets(1) }, perDir = ownCtx.perDir, twoWay = true, fixed = true,
 						sidewalk = ownCtx.sidewalk, barrier = ownCtx.barrier, shoulder = ownCtx.shoulderParts, bike = ownCtx.bike,
-						bikeOut = ownCtx.bikeOut,
+						bikeOut = ownCtx.bikeOut, bikeBuffer = ownCtx.bikeBuffer, bikeTwoWay = ownCtx.bikeTwoWay,
 						platform = ownCtx.platform,
 					}
 				end
@@ -574,12 +574,14 @@ local function buildCore(target: any, recs: any)
 				local function outer(t: any): any
 					return { [k] = t[half] == true, [-k] = false }
 				end
+				local buffers = other.bikeBuffer or {}
 				opts.merge = opts.merge or {}
 				opts.merge[e] = {
 					W = other.W / 2 - half * c, edge = edge, center = s * ((c + half * (L.median + inner)) / 2 - mid), median = 0,
 					laneW = L.laneW, centers = {}, perDir = other.perDir, twoWay = false, fixed = true,
 					sidewalk = outer(other.sidewalk), barrier = outer(other.barrier), shoulder = outer(other.shoulderParts),
-					bike = outer(other.bike), bikeOut = outer(other.bikeOut or {}), platform = other.platform,
+					bike = outer(other.bike), bikeOut = outer(other.bikeOut or {}), bikeTwoWay = outer(other.bikeTwoWay or {}),
+					bikeBuffer = { [k] = buffers[half] or 0, [-k] = 0 }, platform = other.platform,
 				}
 			elseif other then
 				local own, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
@@ -611,6 +613,8 @@ local function buildCore(target: any, recs: any)
 					shoulder = { [1] = other.shoulderParts[s], [-1] = other.shoulderParts[-s] },
 					bike = { [1] = other.bike[s], [-1] = other.bike[-s] },
 					bikeOut = { [1] = (other.bikeOut or {})[s] == true, [-1] = (other.bikeOut or {})[-s] == true },
+					bikeBuffer = { [1] = (other.bikeBuffer or {})[s] or 0, [-1] = (other.bikeBuffer or {})[-s] or 0 },
+					bikeTwoWay = { [1] = (other.bikeTwoWay or {})[s] == true, [-1] = (other.bikeTwoWay or {})[-s] == true },
 					platform = other.platform,
 				}
 			end
