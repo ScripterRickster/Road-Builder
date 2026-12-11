@@ -436,12 +436,19 @@ concern, contact:
 	    what to build, placing points, building, changing settings, rebuilding, crossing roads, saving points); In-Depth
 	    goes through every tab and what each part of it does. Each goes on by itself once you've tried a step, or press
 	    Next / Skip Step. Quit Tutorial ends it at any step, and "Start Tutorial" (Build tab) offers the choice again.
-	  * Updates: a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
+	  * Updates (a copy installed from a file only: one from the Creator Store is kept up to date by Studio, and has none
+	    of this): a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
 	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a notice above the
-	    status says so: the version out and the one you have, how to install it, and the release's page to copy ("Hide
-	    Until A Newer Version" hides it). The first time, Studio may ask whether Road Builder may reach api.github.com
-	    (Plugins tab > Manage Plugins changes it later). "Check For Updates" (Advanced tab) turns it off; "Check For
-	    Updates Now" looks at once and says what it found.
+	    status says so: the version out and the one you have, "Download Update", how to get it by hand, and the
+	    release's page to copy ("Hide Until A Newer Version" hides it). "Download Update" gets the release's
+	    RoadBuilder.rbxmx and opens a save window for it: there, go to your Plugins folder (on Windows, type
+	    %LOCALAPPDATA%\Roblox\Plugins as the file name and press Enter), set Save as type to Roblox XML Model Files
+	    (*.rbxmx) and save it as this copy's file (RoadBuilder.rbxmx), in place of it; then restart Studio, which loads
+	    plugins only as it starts. Studio may ask whether Road Builder may reach GitHub
+	    (api.github.com, and its download server release-assets.githubusercontent.com) and write scripts (Script
+	    Injection, to make the new version's scripts): allow it (Plugins tab > Manage Plugins changes it later).
+	    "Check For Updates" (Advanced tab) turns the checks off; "Check For Updates Now" looks at once and says what it
+	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
 	    Emergency, Platform, Bridges, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one
 	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
@@ -704,7 +711,8 @@ concern, contact:
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material Preview and Bridge
 	Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics struggle with
-	them; "Check For Updates" (on by default, see Updates above) with "Check For Updates Now"; and "Output Window": what
+	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
+	Updates Now"; and "Output Window": what
 	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
 	happened; the status says what went wrong either way), "Warnings" (on: something built otherwise than set, as a
 	custom material that can't be found) and "General Logs" (off: a line for what each action did, and for each check

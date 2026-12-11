@@ -2093,34 +2093,40 @@ local function buildPanel()
 				.. "it, and Reset All Settings leaves it).",
 			"The Material and Bridge Preview windows (3D views): turn them off if your graphics struggle."
 		)
-		section("Updates")
-		do
-			-- (not a road setting either: see Updates)
-			local updates = control(row("Check For Updates"), "TextButton")
-			updates.Text = if Updates.enabled() then "On" else "Off"
-			updates.MouseButton1Click:Connect(function()
-				Updates.setEnabled(not Updates.enabled())
+		-- (a copy from the Creator Store is kept up to date by Studio: no Updates section, see Updates)
+		if not CLOUD_PLUGIN then
+			section("Updates")
+			do
+				-- (not a road setting either: see Updates)
+				local updates = control(row("Check For Updates"), "TextButton")
 				updates.Text = if Updates.enabled() then "On" else "Off"
-				setStatus(if Updates.enabled()
-					then "Check For Updates on: the panel tells you when a newer Road Builder is out."
-					else "Check For Updates off: Road Builder won't look for a newer version by itself (Check For Updates Now "
-						.. "still does).")
+				updates.MouseButton1Click:Connect(function()
+					Updates.setEnabled(not Updates.enabled())
+					updates.Text = if Updates.enabled() then "On" else "Off"
+					setStatus(if Updates.enabled()
+						then "Check For Updates on: the panel tells you when a newer Road Builder is out."
+						else "Check For Updates off: Road Builder won't look for a newer version by itself (Check For "
+							.. "Updates Now still does).")
+				end)
+			end
+			button("Check For Updates Now", function()
+				run(function()
+					Updates.checkNow(setStatus)
+				end)
 			end)
+			note(
+				"Check For Updates (on by default): a copy of Road Builder installed from a file never updates itself, so "
+					.. "when the panel opens (at most every 6 hours) it asks GitHub (api.github.com) for the latest release, "
+					.. "and while that's newer than this copy (" .. Config.VERSION_NAME .. ") a notice at the bottom of the "
+					.. "panel says so. Its Download Update gets it and opens a save window: save it in your Plugins folder "
+					.. "(on Windows, type %LOCALAPPDATA%\\Roblox\\Plugins as the file name and press Enter) as Roblox XML Model "
+					.. "Files (*.rbxmx), in place of this copy's file, then restart Studio. Nothing but the requests is sent. "
+					.. "Studio may ask whether Road Builder may reach GitHub (and, downloading, write scripts): allow it "
+					.. "(Plugins tab > Manage Plugins changes it later). Check For Updates Now looks at once. Kept for this "
+					.. "computer, like Preview Windows.",
+				"Tells you when a newer Road Builder is out, and gets it (it asks GitHub: allow api.github.com)."
+			)
 		end
-		button("Check For Updates Now", function()
-			run(function()
-				Updates.checkNow(setStatus)
-			end)
-		end)
-		note(
-			"Check For Updates (on by default): a copy of Road Builder installed from a file never updates itself, so "
-				.. "when the panel opens (at most every 6 hours) it asks GitHub (api.github.com) for the latest release, and "
-				.. "while that's newer than this copy (" .. Config.VERSION_NAME .. ") a notice at the bottom of the panel says "
-				.. "how to get it. Nothing but the request is sent. The first time, Studio may ask whether Road Builder may "
-				.. "reach api.github.com: allow it (Plugins tab > Manage Plugins changes it later). Check For Updates Now "
-				.. "looks at once. Kept for this computer, like Preview Windows.",
-			"Tells you when a newer Road Builder is out (it asks GitHub: allow api.github.com)."
-		)
 		section("Output Window")
 		-- (each kind of line Road Builder writes in Studio's Output on or off: see Config.Output)
 		for _, kind in { { "Errors", "errors" }, { "Warnings", "warnings" }, { "General Logs", "logs" } } do
@@ -3823,7 +3829,9 @@ local function buildPanel()
 	end
 
 	-- the notice of a newer release, above the tutorial and the status (see Updates)
-	Updates.notice({ footer = tabs.footer, theme = theme, newLabel = newLabel, setStatus = setStatus, widget = widget })
+	Updates.notice({
+		footer = tabs.footer, theme = theme, newLabel = newLabel, setStatus = setStatus, run = run, widget = widget,
+	})
 
 	-- the tutorial (see PanelParts.tutorial)
 	tabs.tutorial = PanelParts.tutorial({

@@ -41,8 +41,12 @@ jobs:
           function Read-Source([string]$path) {
               $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8).Replace("`r`n", "`n")
               if ($text -match '[\x00-\x08\x0B\x0C\x0E-\x1F]') { throw "$path contains a control character XML can't hold." }
-              # (CDATA can't hold ']]>': split it across two sections)
-              return '<![CDATA[' + $text.Replace(']]>', ']]]]><![CDATA[>') + ']]>'
+              # (Studio reads a script's source in a model file from one CDATA section only, so ']]>', which would end
+              # it, can't be split across two: the source must not hold it)
+              if ($text.Contains(']]>')) {
+                  throw "$path contains ']]>', where Studio would stop reading the script (write it another way, as `"]]`" .. `">`")."
+              }
+              return '<![CDATA[' + $text + ']]>'
           }
 
           $modules = @(Get-ChildItem $src -File -Filter '*.lua' |
@@ -137,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<'EOF'
-          **Install it as a local plugin:** download `RoadBuilder.rbxmx` below and put it in your Roblox Studio Plugins folder (in Studio: Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the newest release's file. The panel's title shows which version you have.
+          **Install it as a local plugin:** download `RoadBuilder.rbxmx` below and put it in your Roblox Studio Plugins folder (in Studio: Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the newest release's file: the plugin tells you when one is out, and from V 1.7 on its Download Update button gets it for you. The panel's title shows which version you have.
 
           If you have another copy of Road Builder installed, turn it off (Plugins tab > Manage Plugins) so you don't get two Road Builder buttons.
           EOF

@@ -1,14 +1,28 @@
 --[[
-	Updates: Telling when a newer Road Builder is out. A copy installed from a file (README: Install) never updates
-	itself, so the panel asks GitHub for the repository's latest release (check: GitHub's API, its version and page)
-	whenever it's opened, at most every CHECK_EVERY seconds (Check For Updates, Advanced tab: on by default, this
-	computer's own choice, kept in the plugin's settings like Preview Windows), or at once (checkNow: Check For Updates
-	Now). While the latest release is newer than this copy, a notice shows above the status (notice): the version out
-	and the one you have, how to install it, the release's page to copy, and Hide (until a newer one still). What was
-	found is kept in the plugin's settings, so the notice shows at once the next time. The first request may make Studio
-	ask to let the plugin reach api.github.com (Manage Plugins changes that later); one that fails changes nothing (only
-	Check For Updates Now says why; with General Logs on, see Config.Output, each check made by itself writes what it
-	found in the Output). Nothing but the request itself is sent.
+	Updates: Telling when a newer Road Builder is out, and getting it. Only a copy installed from a file (README:
+	Install) has any of this: one from the Creator Store (Config.CLOUD_PLUGIN) is kept up to date by Studio, so it makes
+	no checks and shows no notice, and its Advanced tab has no Updates section.
+
+	A copy installed from a file never updates itself (a plugin can't write files), so the panel asks GitHub for the
+	repository's latest release (check: GitHub's API, its version, tag and page) whenever it's opened, at most every
+	CHECK_EVERY seconds (Check For Updates, Advanced tab: on by default, this computer's own choice, kept in the plugin's
+	settings like Preview Windows), or at once (checkNow: Check For Updates Now). While the latest release is newer than
+	this copy, a notice shows above the status (notice): the version out and the one you have, Download Update, how to
+	get it by hand, the release's page to copy, and Hide (until a newer one still). What was found is kept in the
+	plugin's settings, so the notice shows at once the next time. The first request may make Studio ask to let the
+	plugin reach api.github.com (Manage Plugins changes that later); one that fails changes nothing (only Check For
+	Updates Now says why; with General Logs on, see Config.Output, each check made by itself writes what it found in the
+	Output). Nothing but the requests themselves is sent.
+
+	Download Update (download) gets the release's plugin file from GitHub (RoadBuilder.rbxmx, through GitHub's API: its
+	download server, release-assets.githubusercontent.com, may need allowing too), makes the plugin it holds here (its
+	Script and ModuleScripts, read by parseModel: Studio may ask to let Road Builder write scripts, Script Injection)
+	and opens a save window for it (Plugin:PromptSaveSelectionAsync, offering this copy's own name). The window opens
+	where the last one was left, offering a binary model (.rbxm), so the status says which folder, type and name to save
+	it as (in place of this copy's file in the Plugins folder); Studio loads it once restarted (it loads plugins only as
+	it starts). Studio doesn't tell whether it was saved, so the notice then says to restart Studio if it was. What it
+	made is in the place only while the save window is open (in ServerStorage, in an undo recording cancelled after: no
+	undo step).
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -16,12 +30,17 @@ local Config = require(script.Parent.Config)
 
 local plugin = PluginRef.plugin
 local HttpService = game:GetService("HttpService")
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local Selection = Config.Selection
 
 local REPOSITORY = "ScripterRickster/Road-Builder"
-local API = "https://api.github.com/repos/" .. REPOSITORY .. "/releases/latest"
+local RELEASES = "https://api.github.com/repos/" .. REPOSITORY .. "/releases/"
+local API = RELEASES .. "latest"
 local PAGE = "https://github.com/" .. REPOSITORY .. "/releases/latest"
--- the plugin's settings kept: Check For Updates (false: off), what the last check found ({ version, url, checked: the
--- os.time() it was tried }) and the version whose notice was hidden
+-- the plugin file every release holds (see .github/workflows/release.yml)
+local ASSET = "RoadBuilder.rbxmx"
+-- the plugin's settings kept: Check For Updates (false: off), what the last check found ({ version, url, tag: its
+-- release's, checked: the os.time() it was tried }) and the version whose notice was hidden
 local ON_KEY, FOUND_KEY, HIDDEN_KEY = "RoadBuilder_CheckUpdates", "RoadBuilder_LatestRelease", "RoadBuilder_UpdateHidden"
 -- seconds between the checks made by themselves (GitHub answers a computer 60 times an hour)
 local CHECK_EVERY = 6 * 60 * 60
@@ -56,8 +75,9 @@ local function found(): any
 	return if type(f) == "table" then f else {}
 end
 
+-- Whether checks are made by themselves: Check For Updates on (never on a copy from the Creator Store).
 function Updates.enabled(): boolean
-	return plugin:GetSetting(ON_KEY) ~= false
+	return not Config.CLOUD_PLUGIN and plugin:GetSetting(ON_KEY) ~= false
 end
 
 -- The latest release found, while it's newer than this copy: its version ("1.6.0") and page; nil otherwise.
@@ -79,7 +99,7 @@ local function ask(): (string?, string?, string?)
 	local ok, body = pcall(function(): string
 		return HttpService:GetAsync(API, true)
 	end)
-	local version: string?, url: string?, why: string? = nil, nil, nil
+	local version: string?, url: string?, tag: string?, why: string? = nil, nil, nil, nil
 	if ok then
 		local decoded, data = pcall(function(): any
 			return HttpService:JSONDecode(body)
@@ -90,6 +110,8 @@ local function ask(): (string?, string?, string?)
 			url = if type(data.html_url) == "string" and string.find(data.html_url, "^https://github%.com/")
 				then data.html_url
 				else PAGE
+			-- (to find the release by, for Download Update)
+			tag = if string.find(data.tag_name, "^[%w%.%-_]+$") then data.tag_name else nil
 		else
 			why = "GitHub's answer had no release in it"
 		end
@@ -100,7 +122,7 @@ local function ask(): (string?, string?, string?)
 	local f = found()
 	f.checked = os.time()
 	if version then
-		f.version, f.url = version, url
+		f.version, f.url, f.tag = version, url, tag
 	end
 	plugin:SetSetting(FOUND_KEY, f)
 	return version, url, why
@@ -126,10 +148,28 @@ function Updates.check(): (string?, string?, string?)
 	return version, url, why
 end
 
+-- This copy's file in the Plugins folder (Studio names a plugin loaded from a file user_<its path there>, as
+-- user_RoadBuilder.rbxmx); RoadBuilder.rbxmx if it can't tell.
+local function fileName(): string
+	local path = string.match(plugin.Name, "^user_(.+%.rbxmx?)$")
+	return if path then string.match(path, "([^/\\]+)$") or ASSET else ASSET
+end
+
+-- How to save the plugin made in place of this copy's file (file), in the save window: it opens where the last one was
+-- left, offering a binary model (.rbxm), so it says which folder (on Windows, typed as the file name), type and name.
+local function saveSteps(file: string): string
+	local kind = if string.find(file, "%.rbxmx$") then "Roblox XML Model Files (*.rbxmx)" else "Roblox Model Files (*.rbxm)"
+	return "go to your Plugins folder (Plugins tab > Plugins Folder shows where; on Windows, type "
+		.. "%LOCALAPPDATA%\\Roblox\\Plugins as the file name and press Enter), set Save as type to " .. kind .. " and save "
+		.. "it as " .. file .. ", in place of the one there"
+end
+
 -- the notice's parts and the panel's widget (see Updates.notice); whether Check For Updates Now found the newer one
--- shown (so it shows even with checks off)
+-- shown (so it shows even with checks off); the version whose save window Download Update opened, once it has (the
+-- notice then says to restart Studio, if it was saved: Studio doesn't tell)
 local notice: any = nil
 local asked = false
+local downloaded: string? = nil
 
 -- The notice shown while a newer release is known (with checks on, or asked for) and not hidden, saying which.
 local function refresh()
@@ -139,14 +179,19 @@ local function refresh()
 	local version, url = Updates.newer()
 	notice.card.Visible = version ~= nil and (Updates.enabled() or asked) and plugin:GetSetting(HIDDEN_KEY) ~= version
 	if version then
+		local file = fileName()
 		notice.title.Text = "Road Builder " .. Config.versionName(version) .. " is out"
-		notice.body.Text = "You have " .. Config.VERSION_NAME .. ". To update: open the link below in your browser (click "
-			.. "it, then copy it), download RoadBuilder.rbxmx from that release, put it in your Plugins folder (Plugins tab "
-			.. "> Plugins Folder) in place of the one there, and restart Studio."
-			-- (a copy from the Creator Store: see Config.CLOUD_PLUGIN)
-			.. (if Config.CLOUD_PLUGIN
-				then " Then turn this Creator Store copy off (Plugins tab > Manage Plugins), so you don't have two."
-				else "")
+		if downloaded == version then
+			notice.body.Text = "Saved it in your Plugins folder as " .. file .. ", in place of the one there? Restart Studio "
+				.. "to finish updating: Studio loads plugins only as it starts. Not there? Download Again opens the save "
+				.. "window again."
+			notice.download.Text = "Download Again"
+		else
+			notice.body.Text = "You have " .. Config.VERSION_NAME .. ". Download Update gets it and opens a save window: "
+				.. "there, " .. saveSteps(file) .. ", then restart Studio. Or get it by hand: open the link below in your "
+				.. "browser (click it, then copy it) and download " .. ASSET .. " from that release."
+			notice.download.Text = "Download Update"
+		end
 		notice.link.Text = url
 	end
 end
@@ -174,10 +219,330 @@ local function look()
 	end
 end
 
+--------------------------------------------------------------------------------
+-- Download Update
+--------------------------------------------------------------------------------
+
+-- (a GET of url, the redirects GitHub answers with followed should Studio not follow them itself: the body, or an
+-- error saying why not)
+local function fetch(url: string, accept: string?): string
+	for _ = 1, 5 do
+		local response: any = HttpService:RequestAsync({
+			Url = url,
+			Method = "GET",
+			Headers = if accept then { Accept = accept } else nil,
+		})
+		local code = tonumber(response.StatusCode) or 0
+		if code >= 300 and code < 400 then
+			local to: any = nil
+			for k, v in response.Headers or {} do
+				if string.lower(tostring(k)) == "location" then
+					to = v
+				end
+			end
+			if type(to) ~= "string" or not string.find(to, "^https://") then
+				error(string.format("GitHub answered HTTP %d without saying where to", code), 0)
+			end
+			url, accept = to, nil
+		elseif not response.Success then
+			error(string.format("GitHub answered HTTP %d %s", code, tostring(response.StatusMessage or "")), 0)
+		else
+			return tostring(response.Body)
+		end
+	end
+	error("GitHub sent it on too many times", 0)
+end
+
+-- (where GitHub's API keeps the plugin file of the release tagged tag)
+local function assetOf(tag: string): string
+	local data: any = HttpService:JSONDecode(fetch(RELEASES .. "tags/" .. tag))
+	for _, a in if type(data) == "table" and type(data.assets) == "table" then data.assets else {} do
+		if type(a) == "table" and a.name == ASSET and type(a.url) == "string"
+			and string.sub(a.url, 1, #RELEASES) == RELEASES and string.find(a.url, "^assets/%d+$", #RELEASES + 1)
+		then
+			return a.url
+		end
+	end
+	error("its release has no " .. ASSET, 0)
+end
+
+-- (XML's escapes in text, &lt; &gt; &amp; &quot; &apos; and characters by number, made what they stand for)
+local ENTITIES = { lt = "<", gt = ">", amp = "&", quot = '"', apos = "'" }
+-- (where CDATA ends, written so this script's own source never holds it: Studio stops reading a script's source in a
+-- model file there, see build.ps1)
+local CDATA_END = "]]" .. ">"
+local function unescape(s: string): string
+	return (string.gsub(s, "&(#?)([xX]?)(%w+);", function(hash: string, x: string, v: string): string?
+		if hash == "" then
+			return if x == "" then ENTITIES[v] else nil
+		end
+		local n = tonumber(v, if x == "" then 10 else 16)
+		return if n and n < 0x110000 and not (n >= 0xD800 and n < 0xE000) then utf8.char(n) else nil
+	end))
+end
+
+-- (an element's text: its CDATA sections as they are, the rest unescaped)
+local function textOf(raw: string): string
+	local out, at = {}, 1
+	while true do
+		local open = string.find(raw, "<![CDATA[", at, true)
+		if not open then
+			table.insert(out, unescape(string.sub(raw, at)))
+			return table.concat(out)
+		end
+		table.insert(out, unescape(string.sub(raw, at, open - 1)))
+		local close = string.find(raw, CDATA_END, open + 9, true)
+		if not close then
+			error("it's cut short", 0)
+		end
+		table.insert(out, string.sub(raw, open + 9, close - 1))
+		at = close + 3
+	end
+end
+
+-- (the closing tag of the element called tag whose text starts at i: where it starts and ends, CDATA passed over)
+local function closeOf(xml: string, i: number, tag: string): (number, number)
+	local close = "</" .. tag .. ">"
+	while true do
+		local lt = string.find(xml, "<", i, true)
+		if not lt then
+			error("it's cut short", 0)
+		end
+		if string.sub(xml, lt, lt + 8) == "<![CDATA[" then
+			local e = string.find(xml, CDATA_END, lt + 9, true)
+			if not e then
+				error("it's cut short", 0)
+			end
+			i = e + 3
+		elseif string.sub(xml, lt, lt + #close - 1) == close then
+			return lt, lt + #close - 1
+		else
+			i = lt + 1
+		end
+	end
+end
+
+-- (an attribute's value in a tag)
+local function attributeOf(tag: string, name: string): string?
+	local v = string.match(tag, "%s" .. name .. '%s*=%s*"([^"]*)"') or string.match(tag, "%s" .. name .. "%s*=%s*'([^']*)'")
+	return if v then unescape(v) else nil
+end
+
+-- The instances a model file (.rbxmx, Roblox's XML) holds: { class, name, source, enabled, children } each, the
+-- outermost in order. Only what a plugin's scripts need is read (their names, sources and whether they're disabled:
+-- enabled false); any other property is left out.
+local function parseModel(xml: string): { any }
+	local roots, open = {}, {}
+	local properties = false
+	local i = 1
+	while true do
+		local lt = string.find(xml, "<", i, true)
+		if not lt then
+			break
+		end
+		local comment = string.sub(xml, lt, lt + 3) == "<!--"
+		if comment or string.sub(xml, lt, lt + 8) == "<![CDATA[" then
+			-- (a comment, or CDATA outside a property's text: passed over)
+			local _, e = string.find(xml, if comment then "-->" else CDATA_END, lt + (if comment then 4 else 9), true)
+			if not e then
+				error("it's cut short", 0)
+			end
+			i = e + 1
+		else
+			local gt = string.find(xml, ">", lt + 1, true)
+			if not gt then
+				error("it's cut short", 0)
+			end
+			local tag = string.sub(xml, lt + 1, gt - 1)
+			i = gt + 1
+			local slash, name = string.match(tag, "^(/?)([%w_:%.%-]+)")
+			local empty = string.sub(tag, -1) == "/"
+			local item = open[#open]
+			if name == "Item" then
+				if slash == "/" then
+					if not item then
+						error("it isn't a model file", 0)
+					end
+					table.remove(open)
+				else
+					local node = { class = attributeOf(tag, "class") or "", name = "", children = {} }
+					table.insert(if item then item.children else roots, node)
+					if not empty then
+						table.insert(open, node)
+					end
+				end
+				properties = false
+			elseif name == "Properties" then
+				properties = slash == "" and not empty
+			elseif properties and item and slash == "" then
+				-- (a property: its value is the element's text, up to its closing tag)
+				local value = ""
+				if not empty then
+					local s, e = closeOf(xml, i, name :: string)
+					value = string.sub(xml, i, s - 1)
+					i = e + 1
+				end
+				local property = attributeOf(tag, "name")
+				if property == "Name" then
+					item.name = textOf(value)
+				elseif property == "Source" then
+					item.source = textOf(value)
+				elseif property == "Disabled" then
+					item.enabled = textOf(value) ~= "true"
+				elseif property == "Enabled" then
+					item.enabled = textOf(value) ~= "false"
+				end
+			end
+		end
+	end
+	if #open > 0 then
+		error("it's cut short", 0)
+	end
+	return roots
+end
+
+-- (what Download Update makes of a plugin file: its scripts, and folders of them; anything else needs installing by
+-- hand)
+local MAKES = { Script = true, LocalScript = true, ModuleScript = true, Folder = true }
+
+-- (why the model a plugin file holds (see parseModel) can't be installed from here, or nil: it must be one Script, of
+-- scripts and folders only, its Config saying it's version)
+local function unfit(roots: { any }, version: string): string?
+	if #roots ~= 1 or roots[1].class ~= "Script" then
+		return "it isn't a plugin file"
+	end
+	local function other(node: any): string?
+		if not MAKES[node.class] then
+			return node.class
+		end
+		for _, child in node.children do
+			local found = other(child)
+			if found then
+				return found
+			end
+		end
+		return nil
+	end
+	local class = other(roots[1])
+	if class then
+		return "it holds a " .. class .. ", which only installing it by hand brings"
+	end
+	for _, child in roots[1].children do
+		local v = if child.name == "Config" then string.match(child.source or "", '\nlocal VERSION = "(%d+%.%d+%.%d+)"') else nil
+		if v and v ~= version then
+			return "it's " .. Config.versionName(v) .. ", not " .. Config.versionName(version)
+		end
+	end
+	return nil
+end
+
+-- (the instances a node of the model describes, made; an error should Studio not let Road Builder write a script)
+local function make(node: any): Instance
+	local inst: any = Instance.new(node.class)
+	inst.Name = node.name
+	if node.class ~= "Folder" then
+		inst.Source = node.source or ""
+		if node.enabled == false and node.class ~= "ModuleScript" then
+			inst.Enabled = false
+		end
+	end
+	for _, child in node.children do
+		make(child).Parent = inst
+	end
+	return inst
+end
+
+-- (root put in the place, selected and offered in the save window as file, then taken out again and the selection put
+-- back: false if Studio says it wasn't saved; true otherwise, as Studio says for a window closed unsaved too. It's in
+-- the place only meanwhile, in an undo recording cancelled after (no undo step), and taken out too should Studio unload
+-- the plugin while the window is open, as when the place is closed.)
+local function offer(root: Instance, file: string): boolean
+	local before = Selection:Get()
+	local began, recording = pcall(ChangeHistoryService.TryBeginRecording, ChangeHistoryService, "Download Road Builder")
+	local done = false
+	local function finish()
+		if done then
+			return
+		end
+		done = true
+		if began and recording then
+			pcall(ChangeHistoryService.FinishRecording, ChangeHistoryService, recording,
+				Enum.FinishRecordingOperation.Cancel)
+		end
+		root:Destroy()
+		pcall(function()
+			Selection:Set(before)
+		end)
+	end
+	local unloading = plugin.Unloading:Connect(finish)
+	local ok, saved = pcall(function(): boolean
+		root.Parent = game:GetService("ServerStorage")
+		Selection:Set({ root })
+		-- (the name without its type: given RoadBuilder.rbxmx, Studio would offer rbxmx.rbxm)
+		return plugin:PromptSaveSelectionAsync(string.match(file, "^(.+)%.[^%.]+$") or file) ~= false
+	end)
+	unloading:Disconnect()
+	finish()
+	if not ok then
+		error(saved, 0)
+	end
+	return saved
+end
+
+-- Download Update: the newer release found, got from GitHub, made here and offered in a save window (see the
+-- header), saying how it goes with say.
+function Updates.download(say: (string) -> ())
+	local version = Updates.newer()
+	if not version or Config.CLOUD_PLUGIN then
+		say("There's no newer Road Builder to download: Check For Updates Now (Advanced tab) looks again.")
+		return
+	end
+	local f = found()
+	local tag = if type(f.tag) == "string" and string.find(f.tag, "^[%w%.%-_]+$") then f.tag else "v" .. version
+	local name = "Road Builder " .. Config.versionName(version)
+	local byHand = " Or get it by hand: open the link in the notice in your browser and download " .. ASSET .. " there."
+	say("Downloading " .. name .. " from GitHub... (Studio may ask whether Road Builder may reach GitHub's download "
+		.. "server, and write scripts: allow both.)")
+	local got, xml = pcall(function(): string
+		return fetch(assetOf(tag), "application/octet-stream")
+	end)
+	if not got then
+		say("Couldn't download " .. name .. " (" .. tostring(xml) .. "). If Studio asked whether Road Builder may reach "
+			.. "GitHub (api.github.com, release-assets.githubusercontent.com), allow it (Plugins tab > Manage Plugins "
+			.. "changes it later) and press Download Update again." .. byHand)
+		return
+	end
+	local read, roots = pcall(parseModel, xml)
+	local why = if read then unfit(roots, version) else tostring(roots)
+	if why then
+		say("The file downloaded for " .. name .. " can't be installed from here (" .. why .. ")." .. byHand)
+		return
+	end
+	local made, root = pcall(make, roots[1])
+	if not made then
+		say("Studio didn't let Road Builder write the scripts of " .. name .. " (" .. tostring(root) .. "): allow Script "
+			.. "Injection for Road Builder (Plugins tab > Manage Plugins) and press Download Update again." .. byHand)
+		return
+	end
+	local file = fileName()
+	say(name .. " is downloaded: in the save window, " .. saveSteps(file) .. ".")
+	if offer(root, file) then
+		downloaded = version
+		refresh()
+		say("If you saved " .. name .. " in your Plugins folder as " .. file .. ", restart Studio to finish updating (Studio "
+			.. "loads plugins only as it starts); if not, press Download Again.")
+	else
+		say(name .. " wasn't saved (the save window was closed): press Download Update to try again.")
+	end
+end
+
 -- The notice, above the tutorial and the status in the panel's footer, and the checks made by themselves (each time the
--- panel opens, and a moment after Studio starts with it open). ui: the panel's footer, theme, newLabel, setStatus and
--- widget.
+-- panel opens, and a moment after Studio starts with it open). ui: the panel's footer, theme, newLabel, setStatus, run
+-- (an action, as the panel's buttons run them) and widget. A copy from the Creator Store has neither.
 function Updates.notice(ui: any)
+	if Config.CLOUD_PLUGIN then
+		return
+	end
 	local C = Enum.StudioStyleGuideColor
 	local card = Instance.new("Frame")
 	card.Name = "Update"
@@ -206,10 +571,31 @@ function Updates.notice(ui: any)
 		l.Parent = card
 		labels[k] = l
 	end
-	-- (the release's page, to copy: clicked, all of it selected)
+	-- (Download Update first, then the release's page, to copy: clicked, all of it selected)
+	local function button(name: string, order: number, main: boolean): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.LayoutOrder = order
+		b.Size = UDim2.new(1, 0, 0, 24)
+		b.Font = Enum.Font.SourceSansSemibold
+		b.TextSize = 14
+		b.BorderSizePixel = 1
+		ui.theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
+		ui.theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
+		ui.theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
+		b.Parent = card
+		return b
+	end
+	local download = button("Download", 3, true)
+	download.Text = "Download Update"
+	download.MouseButton1Click:Connect(function()
+		ui.run(function()
+			Updates.download(ui.setStatus)
+		end)
+	end)
 	local link = Instance.new("TextBox")
 	link.Name = "Link"
-	link.LayoutOrder = 3
+	link.LayoutOrder = 4
 	link.Size = UDim2.new(1, 0, 0, 22)
 	link.ClipsDescendants = true
 	link.Font = Enum.Font.SourceSans
@@ -229,17 +615,8 @@ function Updates.notice(ui: any)
 		link.CursorPosition = #link.Text + 1
 	end)
 	link.Parent = card
-	local hide = Instance.new("TextButton")
-	hide.Name = "Hide"
-	hide.LayoutOrder = 4
-	hide.Size = UDim2.new(1, 0, 0, 24)
-	hide.Font = Enum.Font.SourceSansSemibold
-	hide.TextSize = 14
-	hide.BorderSizePixel = 1
+	local hide = button("Hide", 5, false)
 	hide.Text = "Hide Until A Newer Version"
-	ui.theme(hide, "BackgroundColor3", C.Button)
-	ui.theme(hide, "TextColor3", C.ButtonText)
-	ui.theme(hide, "BorderColor3", C.ButtonBorder)
 	hide.MouseButton1Click:Connect(function()
 		plugin:SetSetting(HIDDEN_KEY, (Updates.newer()) or "")
 		asked = false
@@ -247,9 +624,8 @@ function Updates.notice(ui: any)
 		ui.setStatus("Update notice hidden: it shows again once a newer version than that is out (or at once with Check "
 			.. "For Updates Now, Advanced tab).")
 	end)
-	hide.Parent = card
 	card.Parent = ui.footer
-	notice = { card = card, title = labels[1], body = labels[2], link = link, widget = ui.widget }
+	notice = { card = card, title = labels[1], body = labels[2], download = download, link = link, widget = ui.widget }
 	ui.widget:GetPropertyChangedSignal("Enabled"):Connect(look)
 	task.delay(3, look)
 	refresh()
@@ -271,8 +647,8 @@ function Updates.checkNow(say: (string) -> ())
 	if order > 0 then
 		plugin:SetSetting(HIDDEN_KEY, "")
 		asked = true
-		say(string.format("Road Builder %s is out (you have %s): the notice at the bottom of the panel says how to get it.",
-			Config.versionName(version), Config.VERSION_NAME))
+		say(string.format("Road Builder %s is out (you have %s): Download Update, in the notice at the bottom of the panel, "
+			.. "gets it.", Config.versionName(version), Config.VERSION_NAME))
 	elseif order == 0 then
 		say(string.format("Road Builder is up to date: %s is the latest release.", Config.VERSION_NAME))
 	else
