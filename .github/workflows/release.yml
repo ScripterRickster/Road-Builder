@@ -118,6 +118,11 @@ jobs:
               exit 1
             else
               echo "Version $base -> $v ($name)."
+              # (what's new in it, for its release's notes and the plugin's update banner: see the Publish step)
+              if ! tr -d '\r' < CHANGELOG.md | grep -qxF "## $name"; then
+                echo "::error file=CHANGELOG.md::Add a section for $name to CHANGELOG.md: a line '## $name', then what's new in it, a few short items. It heads the release's notes, and the plugin's update banner shows it."
+                exit 1
+              fi
             fi
           elif git rev-parse -q --verify "refs/tags/v$v" > /dev/null; then
             if git diff --quiet "v$v" HEAD -- src; then
@@ -140,11 +145,19 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
-          cat > notes.md <<'EOF'
-          **Install it as a local plugin:** download `RoadBuilder.rbxmx` below and put it in your Roblox Studio Plugins folder (in Studio: Plugins tab > Plugins Folder), then restart Studio. To update, replace it with the newest release's file: the plugin tells you when one is out, and from V 1.7 on its Download Update button gets it for you. The panel's title shows which version you have.
+          # what's new in it first (its section of CHANGELOG.md, see the Version step: the plugin's update banner shows
+          # it, see Updates.summary in src/Updates.lua), then how to install it
+          section=$(tr -d '\r' < CHANGELOG.md 2> /dev/null | awk -v h="## $NAME" '$0 == h { on = 1; next } /^## / { if (on) exit } on' || true)
+          {
+            if [ -n "$(printf '%s' "$section" | tr -d '[:space:]')" ]; then
+              printf "## What's new\n%s\n\n" "$section"
+            fi
+            cat <<'EOF'
+          ## Install
 
-          If you have another copy of Road Builder installed, turn it off (Plugins tab > Manage Plugins) so you don't get two Road Builder buttons.
+          Download `RoadBuilder.rbxmx` below into your Roblox Studio Plugins folder (Plugins tab > Plugins Folder), in place of any older copy, then restart Studio. From then on the plugin tells you when a newer version is out, and its Download Update button gets it for you. If you have another copy of Road Builder installed, turn it off (Plugins tab > Manage Plugins).
           EOF
+          } > notes.md
           printf '\n%s, built from %s.\n' "$NAME" "$GITHUB_SHA" >> notes.md
           gh release create "$TAG" build/RoadBuilder.rbxmx --target "$GITHUB_SHA" --title "$NAME" \
             --notes-file notes.md --generate-notes --latest

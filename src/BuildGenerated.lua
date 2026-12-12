@@ -2146,18 +2146,79 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 
 	-- a raised median's island (see prepareSources), open over junctions as the median barrier is, moving with the
-	-- middle of the lanes where they move (a bay; a road it widens to meet)
+	-- middle of the lanes where they move (a bay; a road it widens to meet). With Median End Sidewalk, running on to the
+	-- crosswalks instead (opts.islandGaps in place of the median barrier's gaps there, opts.medianGaps' refuge ones; see
+	-- buildJoined), its ends there (opts.islandPaved) paved in the sidewalk's look as two halves side by side, each left
+	-- out where a ramp up onto it lies on its side (opts.islandRamps[side])
 	if src.median and not opts.noMedian then
-		stats.sidewalk += along(layout.center, src.median.width, opts.medianGaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
-			return emitBarrier(model, src.median, poly, lift, isClosed, false, endJoins(opts.medianGaps, from, to, atStart, atFinish))
-		end, nil, nil, function(fl: any): (number, boolean)
+		local function shiftOf(fl: any): (number, boolean)
 			if fl.bay then
 				return fl.bay.centerBy, false
 			elseif fl.joint then
 				return 0, false
 			end
 			return fl.m.center - layout.center, false
-		end)
+		end
+		local islandGaps: any = opts.medianGaps
+		if opts.islandGaps then
+			islandGaps = {}
+			for _, r in opts.medianGaps or {} do
+				if not r.refuge then
+					table.insert(islandGaps, r)
+				end
+			end
+			table.move(opts.islandGaps, 1, #opts.islandGaps, #islandGaps + 1, islandGaps)
+		end
+		local paved = src.median.paved
+		local pavedAt: { any } = if paved then opts.islandPaved or {} else {}
+		local mainGaps: any = islandGaps
+		if #pavedAt > 0 then
+			mainGaps = table.clone(islandGaps or {})
+			table.move(pavedAt, 1, #pavedAt, #mainGaps + 1, mainGaps)
+		end
+		stats.sidewalk += along(layout.center, src.median.width, mainGaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+			return emitBarrier(model, src.median, poly, lift, isClosed, false, endJoins(mainGaps, from, to, atStart, atFinish))
+		end, nil, nil, shiftOf)
+		if #pavedAt > 0 then
+			-- (everywhere but its paved ends: round a loop, those wrapped onto it first, as splitLine has them)
+			local pieces = {}
+			for _, r in pavedAt do
+				if closed and r[2] - r[1] < total then
+					local a = r[1] % total
+					local b = a + (r[2] - r[1])
+					table.insert(pieces, { a, math.min(b, total) })
+					if b > total then
+						table.insert(pieces, { 0, b - total })
+					end
+				else
+					table.insert(pieces, { r[1], r[2] })
+				end
+			end
+			table.sort(pieces, function(a: any, b: any): boolean
+				return a[1] < b[1]
+			end)
+			local reached, last = if closed then 0 else -1e9, if closed then total else 1e9
+			local elsewhere = {}
+			for _, r in pieces do
+				if r[1] > reached then
+					table.insert(elsewhere, { reached, r[1], "Gap" })
+				end
+				reached = math.max(reached, r[2])
+			end
+			if last > reached then
+				table.insert(elsewhere, { reached, last, "Gap" })
+			end
+			local half = src.median.width / 2
+			for _, side in { -1, 1 } do
+				local gaps = table.clone(islandGaps or {})
+				table.move(elsewhere, 1, #elsewhere, #gaps + 1, gaps)
+				local ramps = opts.islandRamps and opts.islandRamps[side] or {}
+				table.move(ramps, 1, #ramps, #gaps + 1, gaps)
+				stats.sidewalk += along(layout.center + side * half / 2, half, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+					return emitBarrier(model, paved, poly, lift, isClosed, false, endJoins(gaps, from, to, atStart, atFinish))
+				end, nil, nil, shiftOf)
+			end
+		end
 	end
 
 	if (bt or mbt) and not opts.noBarriers then

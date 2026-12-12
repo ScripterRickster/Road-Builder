@@ -21,7 +21,9 @@ local RampChecks = require(script.Parent.RampChecks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
+local SamplePreview = require(script.Parent.SamplePreview)
 local BridgePreview = require(script.Parent.BridgePreview)
+local GuardrailPreview = require(script.Parent.GuardrailPreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 
@@ -1109,16 +1111,22 @@ local function buildPanel()
 			end,
 			set = set,
 		}
-		if table.find(Config.BRIDGE_KEYS, key) then
+		-- (a bridge setting's or a guardrail's: each choice pointed at shown in its preview window, which opening the list
+		-- opens; see SamplePreview)
+		local preview = if table.find(Config.BRIDGE_KEYS, key)
+			then BridgePreview
+			elseif table.find(GuardrailPreview.KEYS, key) then GuardrailPreview
+			else nil
+		if preview then
 			local name = pickers.name(text)
 			function how.hover(value)
-				BridgePreview.show({ [key] = value }, name .. ": " .. value)
+				preview.show({ [key] = value }, name .. ": " .. value)
 			end
 			function how.leave()
-				BridgePreview.show()
+				preview.show()
 			end
 			function how.opened()
-				BridgePreview.show(nil, nil, true)
+				preview.show(nil, nil, true)
 			end
 		end
 		pickers.list(b, how)
@@ -1319,8 +1327,8 @@ local function buildPanel()
 			Config.Output.log(statusLabel.Text)
 		end
 	end
-	-- (the Bridge Preview builds nothing while an action runs: see BridgePreview.busy)
-	function BridgePreview.busy(): boolean
+	-- (the preview windows build nothing while an action runs: see SamplePreview.busy)
+	function SamplePreview.busy(): boolean
 		return busy ~= nil and coroutine.status(busy) ~= "dead"
 	end
 
@@ -2081,17 +2089,17 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material Preview and the Bridge Preview show again."
-					else "Preview windows off: the Material Preview and the Bridge Preview stay closed (every list works as "
+					then "Preview windows on: the Material, Bridge and Guardrail Previews show again."
+					else "Preview windows off: the Material, Bridge and Guardrail Previews stay closed (every list works as "
 						.. "before).")
 			end)
 		end
 		note(
-			"Preview Windows (on by default): the Material Preview (a material pointed at in a list) and the Bridge Preview "
-				.. "(Bridges tab), each a 3D view. Turn it off if your computer's graphics struggle with them: they close and "
-				.. "stay closed, and nothing is built for them. Kept for this computer, apart from the settings (no road keeps "
-				.. "it, and Reset All Settings leaves it).",
-			"The Material and Bridge Preview windows (3D views): turn them off if your graphics struggle."
+			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Bridge Preview "
+				.. "(Bridges tab) and the Guardrail Preview (Barriers tab), each a 3D view. Turn it off if your computer's "
+				.. "graphics struggle with them: they close and stay closed, and nothing is built for them. Kept for this "
+				.. "computer, apart from the settings (no road keeps it, and Reset All Settings leaves it).",
+			"The Material, Bridge and Guardrail Preview windows (3D views): turn them off if your graphics struggle."
 		)
 		-- (a copy from the Creator Store is kept up to date by Studio: no Updates section, see Updates)
 		if not CLOUD_PLUGIN then
@@ -2935,6 +2943,17 @@ local function buildPanel()
 			.. "median, a few more parts for the road on bends. Open needs Parts markings (Markings As).",
 		"What divides a two-way road: lines, a raised or grass island, open ground or a turn lane."
 	)
+	choiceField("Median End (raised, grass)", "MedianEnd", Config.MEDIAN_ENDS)
+	note(
+		"Where a raised or grass median's island meets an intersection's crosswalk: Before Stop Line, it stops short of "
+			.. "the stop line, as the median barrier does; Sidewalk, it runs on past the stop line to the crosswalk, its end "
+			.. "(three quarters of a crosswalk's width) paved in the Sidewalks tab's look, the crosswalk crossing the road "
+			.. "in front of it; Sidewalk With Ramps, the same, but the paved end carries on across the crosswalk at its "
+			.. "height, the crosswalk's stripes either side of it, and a ramp up onto it from the crosswalk on each side (a "
+			.. "landing between them, the tactile paving's pad on each ramp's foot). A median barrier still stops before "
+			.. "the stop line.",
+		"How a raised or grass median ends at a crosswalk: before the stop line, paved, or with ramps."
+	)
 
 	tabs.open("Barriers")
 	table.insert(generatedSections, section("Barriers"))
@@ -2958,6 +2977,21 @@ local function buildPanel()
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
 	toggleField("Blockouts", "GuardrailBlockouts")
 	choiceField("Guardrail Ends", "GuardrailEnds", Config.GUARDRAIL_ENDS)
+	button("Show Guardrail Preview", function()
+		if not Config.Previews.on then
+			setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Guardrail Preview.")
+			return
+		end
+		GuardrailPreview.show(nil, nil, true)
+	end)
+	note(
+		"Guardrail Preview: a window showing a sample guardrail as these settings build one (along the right edge of a "
+			.. "straight road 40 studs long, both its ends open), kept up to date as they change. Pointing at a choice in "
+			.. "Guardrail Style or Guardrail Ends shows that one instead; opening either list opens the window. Drag in it "
+			.. "to turn it, scroll to zoom. Preview Windows (Advanced tab) turns it off on a computer whose graphics "
+			.. "struggle with it.",
+		"A 3D preview of the guardrail settings; point at a style or end to see it."
+	)
 	templateButton("Barrier", "Custom Barrier", function(inst)
 		return inst:IsA("BasePart") or inst:IsA("Model")
 	end, function()
@@ -3073,6 +3107,7 @@ local function buildPanel()
 	choiceField("Crosswalk Style", "CrosswalkStyle", CROSSWALK_STYLES)
 	choiceField("Crosswalk Path", "CrosswalkPath", Config.CROSSWALK_PATHS)
 	choiceField("Stripe Direction", "StripeDirection", Config.STRIPE_DIRECTIONS)
+	toggleField("Diagonal Crosswalks", "DiagonalCrosswalks")
 	numberField("Crosswalk Width", "CrosswalkWidth", 1, 100)
 	numberField("Crosswalk Stripe Width", "StripeWidth", 0.2, 20)
 	numberField("Crosswalk Stripe Gap", "StripeGap", 0.2, 20)
@@ -3086,10 +3121,16 @@ local function buildPanel()
 			.. "slanting where the roads meet at a slant and curving round a bend in it (round a roundabout's ring, the "
 			.. "yield line too), still clear of the curb returns; and those a road lays across itself either side of a side "
 			.. "road lie along that road's edge, at its slant (straight across where a slip lane's island lies at that "
-			.. "corner, or where it widens into added turn lanes there). Stripe Direction: where a Zebra crosswalk lies at "
+			.. "corner, or where it widens into added turn lanes there). Corner To Corner: as Follow Intersection, but at "
+			.. "the intersection itself, each crosswalk from one corner to the next in line with the sidewalks along the "
+			.. "road it crosses, each corner's own ramp serving both crosswalks there (round a roundabout, or a slip lane's "
+			.. "island, as Follow Intersection). Stripe Direction: where a Zebra crosswalk lies at "
 			.. "a slant, its stripes Square To Crosswalk (each straight across it, from one side to the other) or Along "
-			.. "Traffic (each along the road it crosses, slanting across it).",
-		"Stop lines and crosswalks at intersections: their style, whether they follow the intersection, and which way slanted stripes lie."
+			.. "Traffic (each along the road it crosses, slanting across it). Diagonal Crosswalks (the road running "
+			.. "through's): where roads join it on both sides, crosswalks across the intersection too, from each corner's "
+			.. "ramp (Detailed sidewalks lay one at every corner for them) to the opposite one, as far as they lie clear of "
+			.. "the other crosswalks and stop lines (Corner To Corner: from where those meet at each corner).",
+		"Stop lines and crosswalks at intersections: their style, path, slanted stripes, and diagonal crossings."
 	)
 	choiceField("Guide Lines", "GuideLines", { "None", "Turns", "Turns And Straight" })
 	note(

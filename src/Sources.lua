@@ -232,6 +232,58 @@ local function prepareSources(): any
 				strips = strips, repeats = {}, lo = -half, hi = half, width = 2 * half, length = 1, pullBack = Tuning.LEVEL_STEP,
 				levelStep = Tuning.LEVEL_STEP,
 			}
+			-- Median End Sidewalk: its end by an intersection's crosswalk paved in the sidewalk's look, Curb Height tall like
+			-- the rest of it, laid as two halves (x across each from its middle: see buildGenerated); With Ramps, a ramp up
+			-- onto it from the crosswalk on each side (see Plan2.walkRamp), reaching half way in to a landing level with it
+			-- that runs on to its middle, the sidewalks' tactile pad on its foot
+			if S.MedianEnd ~= "Before Stop Line" then
+				local function piece(className: string, name: string): any
+					local p: any = Instance.new(className)
+					p.Name = name
+					p.Anchored = true
+					p.CanTouch = false
+					p.TopSurface = Enum.SurfaceType.Smooth
+					p.BottomSurface = Enum.SurfaceType.Smooth
+					Materials.paint(p, "SidewalkMaterial")
+					p.Color = toColor(S.SidewalkColor)
+					return p
+				end
+				local slab = piece(if S.MedianAs == "MeshPart" then "MeshPart" else "Part", "Refuge")
+				local size = Vector3.new(half, depth, 1)
+				slab.Size = size
+				median.paved = {
+					strips = { {
+						base = slab, x = 0, y = h - depth / 2, rot = CFrame.identity, size = size, axis = 3, yAxis = 2, thicken = true,
+						tile = false, lo = -half / 2, hi = half / 2,
+					} },
+					repeats = {}, lo = -half / 2, hi = half / 2, width = half, length = 1, pullBack = Tuning.LEVEL_STEP,
+					levelStep = Tuning.LEVEL_STEP,
+				}
+				if S.MedianEnd == "Sidewalk With Ramps" then
+					local ramp: any = {
+						slope = piece("WedgePart", "CurbRamp"), under = piece("Part", "CurbRamp"), h = h, down = depth - h, w = half,
+					}
+					if S.TactilePaving == "Textured" or S.TactilePaving == "Domes" then
+						for _, k in { "pad", "dome" } do
+							if k == "pad" or S.TactilePaving == "Domes" then
+								local p: any = Instance.new("Part")
+								p.Name = "TactilePaving"
+								p.Anchored, p.CanTouch, p.CanCollide, p.CanQuery, p.CastShadow = true, false, false, false, false
+								p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+								p.Material = if k == "pad" and S.TactilePaving == "Textured"
+									then Enum.Material.DiamondPlate
+									else Enum.Material.SmoothPlastic
+								p.Color = toColor(S.TactileColor)
+								if k == "dome" then
+									p.Shape = Enum.PartType.Cylinder
+								end
+								ramp[k] = p
+							end
+						end
+					end
+					median.ramp = ramp
+				end
+			end
 		end
 	end
 	local sources: any = {

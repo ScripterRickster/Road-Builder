@@ -439,8 +439,9 @@ concern, contact:
 	  * Updates (a copy installed from a file only: one from the Creator Store is kept up to date by Studio, and has none
 	    of this): a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
 	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a banner slides up at
-	    the bottom of the panel to say so: the version out and the one you have, "Download Update", "Details" (how to
-	    get it by hand, and the release's page to copy) and × (hides it until a newer version). "Download Update" gets
+	    the bottom of the panel to say so: the version out and the one you have, "Download Update", "Details" (what's
+	    new in it, from the release's notes, how to install it in short, and the release's page to copy) and × (hides
+	    it until a newer version). "Download Update" gets
 	    the release's RoadBuilder.rbxmx and opens a save window for it: there, go to your Plugins folder (on Windows,
 	    type %LOCALAPPDATA%\Roblox\Plugins as the file name and press Enter), set Save as type to Roblox XML Model Files
 	    (*.rbxmx) and save it as this copy's file (RoadBuilder.rbxmx), in place of it; then restart Studio, which loads
@@ -505,7 +506,10 @@ concern, contact:
 	Barrier"): it stands on its lowest point
 	and runs along its longer side; parts spanning its length stretch along each straight run (or tile), shorter
 	parts and nested Models repeat (the same attributes as a template's; what has RoadMode = Ignore takes no room).
-	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way.
+	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way. "Show Guardrail Preview" opens
+	the Guardrail Preview: a sample guardrail as the settings build one (along the right edge of a short straight road,
+	its ends open) in a 3D view, kept up to date as they change; pointing at a choice in Guardrail Style's or Guardrail
+	Ends' list shows that one instead (opening either list opens it). Drag to turn it, scroll to zoom.
 
 	Emergency lanes (Generated): an empty lane on either side between the edge line and the road edge. "Same As
 	Road" only moves the edge line in (no parts); "Custom" lays one thin surface part per straight run over it, in
@@ -598,9 +602,15 @@ concern, contact:
 	bike lane runs where it's carried across the mouth: slanting where the roads meet at a slant, curving round a bend in
 	it and round a roundabout's ring (its yield line too), still clear of the curb returns; and those it lays across
 	itself either side of a side road lie along that road's edge, at its slant (straight across at a slip lane's island
-	or where it widens into added turn lanes); a slanted crosswalk's zebra stripes lie square to it (Stripe Direction
-	Square To Crosswalk) or along the road it crosses (Along Traffic). Roads further apart in height pass
-	over one another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
+	or where it widens into added turn lanes); or (Corner To Corner) as those, but at the intersection itself, each from
+	corner to corner in line with the sidewalks along the road it crosses, each corner's own ramp serving them; a slanted
+	crosswalk's zebra stripes lie square to it (Stripe Direction Square To Crosswalk) or along the road it crosses (Along
+	Traffic); and with Diagonal Crosswalks (the road running through's), where roads join it on both sides, crosswalks
+	cross the intersection too, from each corner's ramp to the opposite one, clear of the other crosswalks and stop lines
+	(Corner To Corner, from where those meet at each corner). A raised or grass median's island stops before the stop
+	line, or (Median End) runs on to the crosswalk, its end paved in the sidewalk's look, or carries that end on across
+	the crosswalk at its height with a ramp up onto it from each side. Roads further apart in height pass over one
+	another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
 	can have its own left and right turn lanes (Intersections tab, Pick Approach): marked on its own lanes, or added
 	(the road widens before the stop line, the road that stops there and the one running through alike: on a two-way
 	road the left turns lie beside its middle with the lanes going on moved out past them and the right turns past
@@ -736,8 +746,9 @@ concern, contact:
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
-	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material Preview and Bridge
-	Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics struggle with
+	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge
+	and Guardrail Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics
+	struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
 	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
@@ -772,8 +783,8 @@ concern, contact:
 	    stay one part per straight run. Otherwise such curves are re-fitted with the longest chords that keep every
 	    step within the Slope Step (each chord turns only as much as its grade allows). Markings and template lines
 	    ride over the surface instead of sinking into it, and strips along the road wide enough to show a step there
-	    (sidewalks, a raised median's island, bike lane paint, emergency lanes) are laid as triangles too, level across
-	    the same bisectors, so they meet without one.
+	    (sidewalks, a raised median's island, bike lane paint, emergency lanes; a bridge's girders, however deep) are
+	    laid as triangles too, level across the same bisectors, so they meet without one.
 	  * Bends use mitered overlaps (zero extra parts); only turns sharper than the Miter Limit get one filler cylinder,
 	    and lines arc around it with as few chords as weave within the Curve Tolerance. (Overlapping pieces take turns in
 	    height a Level Step apart; lines and paint on them sit their lift above the highest.) On the flat, "Level Flat
@@ -876,7 +887,9 @@ require(script.Network)
 require(script.RampChecks)
 require(script.PlacedPoints)
 require(script.Examples)
+require(script.SamplePreview)
 require(script.BridgePreview)
+require(script.GuardrailPreview)
 require(script.BridgeTab)
 require(script.Tutorial)
 require(script.Updates)

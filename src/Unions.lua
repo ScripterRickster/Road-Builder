@@ -91,7 +91,8 @@ end
 -- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union", "MeshPart" or "Generated Mesh",
 -- see RoadAs): the names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the
 -- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
--- the median: see Materials.kindFilter), the median, custom emergency lanes, bike lanes' paint, the platform and a bridge's
+-- the median: see Materials.kindFilter), the median (its paved ends too, see Median End), custom emergency lanes, bike
+-- lanes' paint, the platform and a bridge's
 -- parts (see Bridges). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
 -- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
@@ -99,7 +100,7 @@ Materials.KINDS = {
 	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
 	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker" },
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
-	MedianAs = { "Median" },
+	MedianAs = { "Median", "Refuge" },
 	ShouldersAs = { "Shoulder" },
 	BikeLanesAs = { "BikeLane" },
 	PlatformAs = { "Platform" },

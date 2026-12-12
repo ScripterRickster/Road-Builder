@@ -14,7 +14,9 @@ local wedgeOf = Emit.wedgeOf
 local plainBlock = Emit.plainBlock
 local twistedJoints = Emit.twistedJoints
 local sectionPoint = Emit.sectionPoint
+local twistedSplit = Emit.twistedSplit
 local emitTwisted = Emit.emitTwisted
+local emitPrism = Emit.emitPrism
 local capReach = Emit.capReach
 local Tuning = Config.Tuning
 
@@ -26,6 +28,11 @@ local Tuning = Config.Tuning
 -- overlapping at a bend take levels a hair apart (bt.levelStep, default 0.005): up, and in toward the road unless
 -- bt.fixed (a strip spanning both sides of its line, or lined up with others' sides, keeps them where they are); and
 -- bt.overreach (optional) runs each one on past a joint, so its ends don't lie in those of another strip on its line.
+-- bt.anyDepth (optional: a bridge's girders, see Bridges' sweep): where the road climbs round a bend, every plain block
+-- strip of it laid as triangles, however deep (a deep one's sides show the step its top would), fixed or not, split so
+-- nothing opens up below (see Emit.emitTwisted's ridge); a box beside them meets them at the strip's top; and where two
+-- pieces' ends, each square below its own top, lean apart below the joint they share, a wedge fills between them (the
+-- joint wedges, after the runs), so no slot opens below a joint either.
 -- joins (optional) = { start, finish }: the heading of a barrier in
 -- another model that an open end runs on into (a ramp's, where it leaves the road), so that joint is mitred too, and
 -- startAt / finishAt (optional): where that joint is, { p = a point on the plane that joint's mitre lies in (a junction
@@ -298,14 +305,15 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 	end
 	-- Strips laid as triangles where the road climbs round a bend (see Emit.twistedJoints): a plain block across a
 	-- straight template, at least as wide as it is deep, not under the road (a platform's lies in the road's slab), nor
-	-- tiled but in grooved tiles (a sidewalk's). Each one's joints that step: twists[s][k].
+	-- tiled but in grooved tiles (a sidewalk's); with bt.anyDepth, any plain block strip. Each one's joints that step:
+	-- twists[s][k].
 	local twists: { [any]: { [number]: boolean } } = {}
-	if not bt.fixed then
+	if not bt.fixed or bt.anyDepth then
 		for _, s: any in bt.strips do
 			local lo: number, hi: number = s.lo or bt.lo, s.hi or bt.hi
 			local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
-			if not s.whole and (not s.tile or s.groove) and s.axis == 3 and s.yAxis == 2 and s.rot == CFrame.identity
-				and hi - lo >= math.max(h, 1) and plainBlock(s.base)
+			if (bt.anyDepth or (not s.whole and hi - lo >= math.max(h, 1))) and (not s.tile or s.groove) and s.axis == 3
+				and s.yAxis == 2 and s.rot == CFrame.identity and plainBlock(s.base)
 			then
 				local t = twistedJoints(dirs, closed, math.max(math.abs(lo), math.abs(hi)))
 				if next(t) then
@@ -501,6 +509,15 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		end
 		return count
 	end
+	-- (bt.anyDepth: each strip's runs' ends, for the joint wedges after them: faces[s][i] = { first, last = a run laid as
+	-- triangles' ends, downFirst, downLast = the way down each end, depth })
+	local faces: { [any]: { [number]: any } } = {}
+	-- the way down square below triangle a, b, c (as a wedge laid on it reaches down)
+	local function downOf(a: any, b: any, c: any): any
+		local n: any = (b - a):Cross(c - a)
+		n = if n.Magnitude > 1e-9 then n.Unit else -Vector3.yAxis
+		return if n.Y > 0 then -n else n
+	end
 	for i = 1, runs do
 		local d: any = dirs[i]
 		if d then
@@ -542,10 +559,12 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 						if other and dirs[other] and twisted(other) then
 							lv = math.max(lv, levelOfRun[other])
 						end
-						local inw = lv + (bt.inset or 0)
+						-- (bt.fixed: where it lies, half that wider each side instead, as a box)
+						local inw = (if bt.fixed then 0 else lv) + (bt.inset or 0)
+						local wider = if bt.fixed then lv / 2 else 0
 						local up = s.y + h / 2 + lv
-						return sectionPoint(p, d, otherDir, sx * ((s.lo or bt.lo) - inw), up),
-							sectionPoint(p, d, otherDir, sx * ((s.hi or bt.hi) - inw), up)
+						return sectionPoint(p, d, otherDir, sx * ((s.lo or bt.lo) - inw - wider), up),
+							sectionPoint(p, d, otherDir, sx * ((s.hi or bt.hi) - inw + wider), up)
 					end
 					local pA: any, pB: any = line[i], line[i % m + 1]
 					if before == nil and not (i == 1 and joins and joins.flushStart) then
@@ -559,6 +578,16 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 					local len: number = math.max((pB - pA):Dot(d), 0.05)
 					local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
 					local wedge = wedgeOf(s.base)
+					if bt.anyDepth and pieces == 1 and not s.shrink then
+						-- (its ends and the way down each of the triangles holding them, for the joint wedges)
+						local split = twistedSplit(a0, a1, b1, b0, true)
+						faces[s] = faces[s] or {}
+						faces[s][i] = {
+							first = { a0, a1 }, last = { b0, b1 }, depth = h + extra,
+							downFirst = downOf(a0, a1, if split then b1 else b0),
+							downLast = downOf(if split then a0 else a1, b1, b0),
+						}
+					end
 					for k = 0, pieces - 1 do
 						-- (grooved tiles: a groove apart; a strip a hair short of each end of the run: its shrink)
 						local c0 = if k > 0 then (s.groove or 0) / 2 else s.shrink or 0
@@ -566,7 +595,7 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 						local f0, f1 = (len * k / pieces + c0) / len, (len * (k + 1) / pieces - c1) / len
 						if f1 - f0 > 1e-4 then
 							made += emitTwisted(parent, wedge, a0:Lerp(b0, f0), a1:Lerp(b1, f0), a1:Lerp(b1, f1), a0:Lerp(b0, f1),
-								h + extra, s.base.Name)
+								h + extra, s.base.Name, bt.anyDepth)
 						end
 					end
 					continue
@@ -583,8 +612,14 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				-- (bt.overreach: further on at a joint, hidden in the next run, so its end doesn't lie in another strip's
 				-- along the same line)
 				local over: number = bt.overreach or 0
-				local a: any = line[i] - d * (if e0 then capReach(reach(d, before, e0, yLo, yHi, false), d) + over else 0)
-				local b: any = line[i % m + 1] + d * (if e1 then capReach(reach(d, after, e1, yLo, yHi, true), d) + over else 0)
+				-- (bt.anyDepth: by a run laid as triangles, whose end lies along the bisector at the strip's top, at its top
+				-- too, so the two ends meet there; below, see the joint wedges)
+				local topBefore = bt.anyDepth and prevRun ~= nil and twisted(prevRun)
+				local topAfter = bt.anyDepth and nextRun ~= nil and twisted(nextRun)
+				local a: any = line[i]
+					- d * (if e0 then capReach(reach(d, before, e0, if topBefore then yHi else yLo, yHi, false), d) + over else 0)
+				local b: any = line[i % m + 1]
+					+ d * (if e1 then capReach(reach(d, after, e1, if topAfter then yHi else yLo, yHi, true), d) + over else 0)
 				if before == nil and not (i == 1 and joins and joins.flushStart) then
 					a += d * pull
 				end
@@ -637,6 +672,58 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 					end
 				end
 				made += pieces
+				if bt.anyDepth and twists[s] then
+					-- (its ends, square to the run, run straight down it, for the joint wedges)
+					faces[s] = faces[s] or {}
+					faces[s][i] = { depth = h + extra, downFirst = -u, downLast = -u }
+				end
+			end
+		end
+	end
+	-- The joint wedges: where two runs of a strip laid as triangles, or one and a box (bt.anyDepth), meet (their tops along
+	-- the same line, level across, see topBefore), each piece's end is square below its own top, so below that line the two
+	-- lean apart wherever the one beyond leans on further than the one before it: a wedge fills between them there, its
+	-- edges along that line and the two ends' bottom edges (all of it hidden between them but its bottom, which carries the
+	-- one before's on to the one beyond's), so nothing opens up below the joint, nor sticks out beside it.
+	for _, s: any in (if bt.anyDepth then bt.strips else {}) do
+		local list = faces[s]
+		for i = 1, (if list then runs else 0) do
+			local j: number? = if i < runs then i + 1 elseif closed then 1 else nil
+			local A, B = list[i], j and list[j]
+			if not (A and B and (A.last or B.first) and dirs[i]) then
+				continue
+			end
+			local edge = A.last or B.first
+			local e0, along = edge[1], edge[2] - edge[1]
+			local length = along.Magnitude
+			local depth = math.max(A.depth, B.depth)
+			if length < 1e-3 or depth < 1e-3 then
+				continue
+			end
+			along /= length
+			-- (each end's way down, square to the line they share, and the way on from it)
+			local function square(v: any): any?
+				local w = v - along * v:Dot(along)
+				return if w.Magnitude > 1e-6 then w.Unit else nil
+			end
+			local nA, nB = square(A.downLast), square(B.downFirst)
+			local on = Vector3.new(-along.Z, 0, along.X)
+			if on:Dot(flatOf(dirs[i])) < 0 then
+				on = -on
+			end
+			if not (nA and nB) or depth * (nB - nA):Dot(on) <= Tuning.JOINT_HOLE or nA:Dot(nB) < 0.5 then
+				continue
+			end
+			local wedge = wedgeOf(s.base)
+			local P, Q = e0 + nA * depth, e0 + nB * depth
+			local c = nA:Dot(nB)
+			if depth * (1 / c - 1) <= Tuning.JOINT_HOLE then
+				-- (one wedge, square to the end before's bottom edge: its far corner a hair beyond the other's)
+				made += emitPrism(parent, wedge, P, e0, e0 + nB * (depth / c), along, length, s.base.Name)
+			else
+				local F = P:Lerp(Q, 0.5)
+				made += emitPrism(parent, wedge, F, e0, P, along, length, s.base.Name)
+					+ emitPrism(parent, wedge, F, e0, Q, along, length, s.base.Name)
 			end
 		end
 	end

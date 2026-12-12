@@ -1,0 +1,388 @@
+--[[
+	SamplePreview: The panel's 3D preview windows (the Bridge Preview, see BridgePreview; the Guardrail Preview, see
+	GuardrailPreview): a sample as the panel's settings build one, or with some of them changed (a choice the mouse is
+	over in a setting's list, a template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A
+	sample is a straight road through spec.points, built as Network.buildNetwork builds one but apart from the Workspace,
+	standing on the window's own ground (see Bridges.build: previewGround), with nothing uploaded or loaded: every kind of
+	piece a Part, cables as parts (ropes don't show in a 3D view), markings as parts and no custom meshes; spec.adjust
+	makes it the sample that window shows. new(spec) makes a window; its show(changes, title, open, fresh) shows the
+	panel's settings with changes over them (nil: as they are) under title, and changed() (after every save) shows them
+	again as they now are. Built only while the panel is idle (busy, set by the panel), each sample once (the latest few
+	kept, by their settings and the custom models in use). With the preview windows off (Config.Previews) a window shows
+	nothing, and closes once they're turned off.
+]]
+
+local PluginRef = require(script.Parent.PluginRef)
+local Config = require(script.Parent.Config)
+local Templates = require(script.Parent.Templates)
+local Network = require(script.Parent.Network)
+
+local plugin = PluginRef.plugin
+local S = Config.S
+local DEFAULTS = Config.DEFAULTS
+
+-- how many samples built are kept (the latest); how long the mouse rests on a choice before its sample is built, how
+-- long after a setting changes, and how often one waits for the panel to finish
+local KEEP, REST, SETTLE, RETRY = 12, 0.12, 0.3, 0.5
+-- the caption under the view (its height)
+local CAPTION = 58
+
+local SamplePreview: any = {}
+
+-- Whether the panel is in the middle of something (it sets this): a build swaps the settings round while it runs, so a
+-- sample waits for it.
+function SamplePreview.busy(): boolean
+	return false
+end
+
+local KEYS: { string } = {}
+for k in DEFAULTS do
+	table.insert(KEYS, k)
+end
+table.sort(KEYS)
+
+-- (the custom models a sample may be built from, each told apart by a number of its own: no setting says which is in
+-- use, see Templates.getTemplate)
+local modelIds: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+local lastModelId = 0
+local function modelKey(kind: string): string
+	local inst = Templates.getTemplate(kind)
+	if not inst then
+		return "-"
+	end
+	if not modelIds[inst] then
+		lastModelId += 1
+		modelIds[inst] = lastModelId
+	end
+	return tostring(modelIds[inst])
+end
+
+--[[
+	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
+	caption's title showing the panel's settings as they are; points, the sample's road; ground, the size of the ground
+	under it (its top at 0); adjust(set), the settings made the sample's (over the panel's, with changes); models, the
+	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
+	says of a sample built (parts: how many it has); focus(model), optional, the box the view aims at (a CFrame and size,
+	as GetBoundingBox gives; nil: all of it); yaw, pitch and zoom, the view's to begin with.
+]]
+function SamplePreview.new(spec: any): any
+	local self: any = {}
+
+	-- The settings a sample is built with: the panel's, changes over them, of plain parts, as spec makes them.
+	local function settingsFor(changes: any?): any
+		local set: any = {}
+		for _, k in KEYS do
+			local v = S[k]
+			set[k] = if type(v) == "table" then table.clone(v) else v
+		end
+		for k, v in changes or {} do
+			set[k] = if type(v) == "table" then table.clone(v) else v
+		end
+		set.Style, set.AutoBridges = "Generated", false
+		set.CablesAs, set.MarkingStyle, set.RoadMesh, set.MarkingMesh = "Parts", "Parts", false, false
+		for _, k in Config.PIECE_KEYS do
+			set[k] = "Part"
+		end
+		spec.adjust(set)
+		return set
+	end
+
+	-- (a settings set as text, with the custom models in use: the same for the same sample)
+	local function signature(set: any): string
+		local out = table.create(#KEYS)
+		for i, k in KEYS do
+			local v = set[k]
+			out[i] = if type(v) == "table" then table.concat(v, ",") else tostring(v)
+		end
+		for _, kind in spec.models do
+			table.insert(out, modelKey(kind))
+		end
+		return table.concat(out, "|")
+	end
+
+	-- The sample built with set: its model and how many parts it has, or nil and why not.
+	local function make(set: any): (any?, any)
+		local target = {
+			id = "RoadBuilderPreview",
+			points = table.clone(spec.points),
+			settings = set,
+			previewGround = 0,
+		}
+		-- (all at once: nothing else may run while the settings are swapped round, see Config.hold)
+		local ok, all = pcall(Config.hold, function(): any
+			return Network.buildNetwork(target, {})
+		end)
+		if not ok then
+			return nil, tostring(all)
+		end
+		local model = all[1] and all[1].model
+		if not model then
+			return nil, "nothing was built"
+		end
+		local parts = 0
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				parts += 1
+			end
+		end
+		return model, parts
+	end
+
+	local win: any = nil
+	-- the samples built, the latest last: { key, model, parts or why, what the caption says of it }
+	local kept: { any } = {}
+	-- what to show: changes over the panel's settings (nil: none) and its title
+	local want: any = {}
+	-- (the latest showing asked for: one still waiting is dropped for a later one)
+	local pending: any = nil
+	local schedule: (delay: number) -> ()
+
+	-- The camera turned round the sample shown (or what spec.focus picks out of it), as far off as fits it (times
+	-- win.zoom).
+	local function aim()
+		local shown = win.shown
+		if not (shown and shown.model) then
+			return
+		end
+		local frame, size = nil, nil
+		if spec.focus then
+			frame, size = spec.focus(shown.model)
+		end
+		if not frame then
+			frame, size = shown.model:GetBoundingBox()
+		end
+		local radius = math.max(size.Magnitude / 2, 20)
+		local far = radius / math.tan(math.rad(win.camera.FieldOfView) / 2) * 0.85 * win.zoom
+		local yaw, pitch = win.yaw, win.pitch
+		local dir = Vector3.new(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
+		win.camera.CFrame = CFrame.lookAt(frame.Position + dir * far, frame.Position)
+	end
+
+	local function render()
+		if not (win and win.window.Enabled) then
+			return
+		end
+		local title = want.title or spec.default
+		if SamplePreview.busy() then
+			win.title.Text = title
+			win.info.Text = "Waiting for the panel to finish what it's doing..."
+			schedule(RETRY)
+			return
+		end
+		local set = settingsFor(want.changes)
+		local key = signature(set)
+		local entry
+		for i, e in kept do
+			if e.key == key then
+				entry = table.remove(kept, i)
+				break
+			end
+		end
+		if not entry then
+			local model, result = make(set)
+			entry = { key = key, model = model, result = result, caption = if model then spec.caption(set, result, model) else nil }
+		end
+		-- (one that couldn't be built isn't kept: tried again next time, as what was missing may be there by then)
+		if entry.model then
+			table.insert(kept, entry)
+		end
+		while #kept > KEEP do
+			local old = table.remove(kept, 1)
+			if old.model and old ~= win.shown then
+				old.model:Destroy()
+			end
+		end
+		if win.shown and win.shown ~= entry and win.shown.model then
+			win.shown.model.Parent = nil
+			if not table.find(kept, win.shown) then
+				win.shown.model:Destroy()
+			end
+		end
+		win.shown = entry
+		win.title.Text = title
+		if entry.model then
+			entry.model.Parent = win.view
+			win.info.Text = entry.caption
+			aim()
+		else
+			win.info.Text = "Can't build it: " .. tostring(entry.result)
+		end
+	end
+
+	-- Shows what's wanted after delay seconds (at once with 0), unless something else is asked for meanwhile.
+	function schedule(delay: number)
+		pending = {}
+		local token = pending
+		local function go()
+			if pending == token then
+				pending = nil
+				render()
+			end
+		end
+		if delay <= 0 then
+			go()
+		else
+			task.delay(delay, go)
+		end
+	end
+
+	-- Lets go of every sample built (the one shown too): each is built afresh from then on.
+	local function forget()
+		local shown = win and win.shown
+		for _, e in kept do
+			if e.model and e ~= shown then
+				e.model:Destroy()
+			end
+		end
+		table.clear(kept)
+		if shown and shown.model then
+			shown.model:Destroy()
+		end
+		if win then
+			win.shown = nil
+		end
+	end
+
+	local function makeWindow()
+		local th = settings().Studio.Theme
+		local C = Enum.StudioStyleGuideColor
+		local window = plugin:CreateDockWidgetPluginGui(
+			spec.id,
+			DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 460, 340, 260, 220)
+		)
+		window.Title = spec.title
+		local view = Instance.new("ViewportFrame")
+		view.Name = "View"
+		view.Size = UDim2.new(1, 0, 1, -CAPTION)
+		view.BorderSizePixel = 0
+		view.BackgroundColor3 = Color3.fromRGB(176, 204, 228)
+		view.Ambient = Color3.fromRGB(150, 150, 150)
+		view.LightColor = Color3.fromRGB(255, 255, 255)
+		view.LightDirection = Vector3.new(-0.6, -1, -0.4)
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 40
+		camera.Parent = view
+		view.CurrentCamera = camera
+		local ground = Instance.new("Part")
+		ground.Name = "Ground"
+		ground.Anchored = true
+		ground.Size = spec.ground
+		ground.CFrame = CFrame.new(0, -spec.ground.Y / 2, 0)
+		ground.Color = Color3.fromRGB(104, 128, 88)
+		ground.Material = Enum.Material.SmoothPlastic
+		ground.Parent = view
+		view.Parent = window
+		-- (below it: what it shows, and how it came out)
+		local strip = Instance.new("Frame")
+		strip.Name = "Caption"
+		strip.AnchorPoint = Vector2.new(0, 1)
+		strip.Position = UDim2.fromScale(0, 1)
+		strip.Size = UDim2.new(1, 0, 0, CAPTION)
+		strip.BorderSizePixel = 0
+		strip.BackgroundColor3 = th:GetColor(C.MainBackground)
+		strip.Parent = window
+		local labels = {}
+		for k, bold in { true, false } do
+			local l = Instance.new("TextLabel")
+			l.Name = if bold then "Title" else "Info"
+			l.BackgroundTransparency = 1
+			l.Font = if bold then Enum.Font.SourceSansBold else Enum.Font.SourceSans
+			l.TextSize = if bold then 15 else 13
+			l.TextXAlignment = Enum.TextXAlignment.Left
+			l.TextYAlignment = Enum.TextYAlignment.Top
+			l.TextWrapped = not bold
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.TextColor3 = th:GetColor(if bold then C.MainText else C.DimmedText)
+			l.Position = UDim2.fromOffset(8, if k == 1 then 4 else 22)
+			l.Size = UDim2.new(1, -16, 0, if k == 1 then 18 else 32)
+			l.Text = ""
+			l.Parent = strip
+			labels[k] = l
+		end
+		settings().Studio.ThemeChanged:Connect(function()
+			local now = settings().Studio.Theme
+			strip.BackgroundColor3 = now:GetColor(C.MainBackground)
+			labels[1].TextColor3 = now:GetColor(C.MainText)
+			labels[2].TextColor3 = now:GetColor(C.DimmedText)
+		end)
+		win = {
+			window = window, view = view, camera = camera, title = labels[1], info = labels[2], yaw = spec.yaw,
+			pitch = spec.pitch, zoom = spec.zoom or 1,
+		}
+		-- (dragged across, it turns round; scrolled, it zooms)
+		local drag: any = nil
+		view.InputBegan:Connect(function(input: any)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				drag = input.Position
+			end
+		end)
+		view.InputEnded:Connect(function(input: any)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				drag = nil
+			end
+		end)
+		view.InputChanged:Connect(function(input: any)
+			if input.UserInputType == Enum.UserInputType.MouseMovement and drag then
+				local moved = input.Position - drag
+				drag = input.Position
+				win.yaw -= moved.X * 0.01
+				win.pitch = math.clamp(win.pitch + moved.Y * 0.01, 0.02, 1.4)
+				aim()
+			elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+				win.zoom = math.clamp(win.zoom * (1 - 0.12 * input.Position.Z), 0.25, 3)
+				aim()
+			end
+		end)
+		-- (closed, its samples go; opened, it shows what's wanted)
+		window:GetPropertyChangedSignal("Enabled"):Connect(function()
+			if window.Enabled then
+				schedule(0)
+				return
+			end
+			pending = nil
+			forget()
+		end)
+	end
+
+	-- Shows the panel's settings with changes over them (nil: as they are), under title (nil: spec.default), the mouse
+	-- resting on them a moment first; open: at once, opening the window (else only if it's open); fresh: every sample
+	-- built again (a custom model edited since, say).
+	function self.show(changes: any?, title: string?, open: boolean?, fresh: boolean?)
+		-- (none with the preview windows off: see Config.Previews)
+		if not Config.Previews.on then
+			return
+		end
+		if not win then
+			if not open then
+				return
+			end
+			makeWindow()
+		end
+		want = { changes = changes, title = title }
+		if fresh then
+			forget()
+		end
+		if open then
+			win.window.Enabled = true
+		end
+		schedule(if open then 0 else REST)
+	end
+
+	-- The settings changed (saved): the window, while open, shows them as they now are.
+	function self.changed()
+		if win and win.window.Enabled then
+			want = {}
+			schedule(SETTLE)
+		end
+	end
+	table.insert(Config.onSave, self.changed)
+	-- (the preview windows turned off: closed, its samples let go, see makeWindow)
+	table.insert(Config.Previews.changed, function(on: boolean)
+		if not on and win then
+			win.window.Enabled = false
+		end
+	end)
+	return self
+end
+
+return SamplePreview
