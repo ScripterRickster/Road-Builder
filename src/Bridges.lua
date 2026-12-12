@@ -497,7 +497,8 @@ local function lineOf(b: any, s0: number, s1: number): { any }
 end
 
 -- Strips swept along the road from s0 to s1 (see emitBarrier: one block each per straight run of road, mitred round its
--- bends, following its climbs): each { name, look, x0, x1 (across), top, bottom (up from the road's surface) }.
+-- bends, following its climbs; where it climbs round a bend, laid as triangles, as the road's surface is there, so the
+-- girders' sides meet without a step): each { name, look, x0, x1 (across), top, bottom (up from the road's surface) }.
 local function sweep(b: any, s0: number, s1: number, strips: { any })
 	if s1 - s0 < 0.1 or #strips == 0 then
 		return
@@ -524,7 +525,7 @@ local function sweep(b: any, s0: number, s1: number, strips: { any })
 		return
 	end
 	b.made += emitBarrier(b.parent, {
-		strips = list, repeats = {}, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 0, fixed = true,
+		strips = list, repeats = {}, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 0, fixed = true, anyDepth = true,
 	}, line, table.create(#line, 0), false, false)
 end
 

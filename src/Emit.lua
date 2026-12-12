@@ -205,13 +205,43 @@ local function sectionPoint(p: any, d: any, other: any?, x: number, up: number):
 	return p + m * (x / math.max(m:Dot(r), 0.25)) + Vector3.new(0, up, 0)
 end
 
+-- How a strip's run as triangles (its top the quad a0, a1, b1, b0, see emitTwisted) is split: along a0 - b1 (true) or
+-- a1 - b0. The shorter diagonal; ridge: the one the top falls away from either side of (the triangles' blocks, each
+-- square below its own, cross below it however deep: no crack).
+local function twistedSplit(a0: any, a1: any, b1: any, b0: any, ridge: boolean?): boolean
+	if ridge then
+		-- (b0 on or under the plane of a0, a1, b1: a0 - b1 the ridge)
+		local n = (a1 - a0):Cross(b1 - a0)
+		return (b0 - a0):Dot(if n.Y < 0 then -n else n) <= 0
+	end
+	return (b1 - a0).Magnitude <= (b0 - a1).Magnitude
+end
+
 -- A strip's run as triangles: its top the quad a0, a1 (across its start), b1, b0 (across its end; b0 along from a0),
--- split along the shorter diagonal, `thickness` deep below it.
-local function emitTwisted(parent: any, wedge: any, a0: any, a1: any, b1: any, b0: any, thickness: number, name: string): number
-	if (b1 - a0).Magnitude <= (b0 - a1).Magnitude then
+-- split as twistedSplit has it, `thickness` deep below it.
+local function emitTwisted(parent: any, wedge: any, a0: any, a1: any, b1: any, b0: any, thickness: number, name: string, ridge: boolean?): number
+	if twistedSplit(a0, a1, b1, b0, ridge) then
 		return emitTriangle(parent, wedge, a0, a1, b1, thickness, name) + emitTriangle(parent, wedge, a0, b1, b0, thickness, name)
 	end
 	return emitTriangle(parent, wedge, a0, a1, b0, thickness, name) + emitTriangle(parent, wedge, a1, b1, b0, thickness, name)
+end
+
+-- One WedgePart whose cross-section is the right triangle (f, p, q), right angle at f, run on `length` from there along
+-- unit `along` (square to it).
+local function emitPrism(parent: any, base: any, f: any, p: any, q: any, along: any, length: number, name: string): number
+	local yv, zv = p - f, f - q
+	local ylen, zlen = yv.Magnitude, zv.Magnitude
+	if ylen < 1e-3 or zlen < 1e-3 or length < 1e-3 then
+		return 0
+	end
+	local yAxis, zAxis = yv / ylen, zv / zlen
+	local w = base:Clone()
+	w.Name = name
+	w.Size = Vector3.new(length, ylen, zlen)
+	w.CFrame = CFrame.fromMatrix(f + yAxis * (ylen / 2) - zAxis * (zlen / 2) + along * (length / 2), yAxis:Cross(zAxis), yAxis,
+		zAxis)
+	w.Parent = parent
+	return 1
 end
 
 -- How far a run heading d may reach past a joint along its own slope: a run steeper than 45 degrees (only where a line
@@ -702,7 +732,9 @@ return {
 	plainBlock = plainBlock,
 	twistedJoints = twistedJoints,
 	sectionPoint = sectionPoint,
+	twistedSplit = twistedSplit,
 	emitTwisted = emitTwisted,
+	emitPrism = emitPrism,
 	capReach = capReach,
 	eachRun = eachRun,
 	emitPolyline = emitPolyline,

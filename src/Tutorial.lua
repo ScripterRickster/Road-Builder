@@ -782,9 +782,11 @@ function PanelParts.tutorial(ui: any): any
 			text = "On a two-way road, Median Type (outlined) sets what divides the two ways: None (just the center line), "
 				.. "Painted (two solid lines), Raised (a curbed island), Grass, Open (nothing between them: no road there, so "
 				.. "terrain shows through), or a Turn Lane both ways turn left from. "
-				.. "Median Width sets how far apart; Median Material and Color, an island's look.",
+				.. "Median Width sets how far apart; Median Material and Color, an island's look. Median End: where an island "
+				.. "meets an intersection's crosswalk, stopping Before Stop Line, ending in a paved Sidewalk nose at the "
+				.. "crosswalk, or Sidewalk With Ramps, the paved end carried across the crosswalk with a ramp up from each side.",
 			targets = function()
-				return T.rows("Median", { "Median Type (two-way)", "Median Width (between its lines)" })
+				return T.rows("Median", { "Median Type (two-way)", "Median Width (between its lines)", "Median End (raised, grass)" })
 			end,
 		},
 		{
@@ -798,7 +800,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "or Tube On Parapet, Guardrail Height tall, with Blockouts and Guardrail Ends if you like) or Custom, each its "
 				.. "own; the "
 				.. "fields under them set their size and look. At an intersection an edge barrier follows the corner round "
-				.. "where both roads have one.",
+				.. "where both roads have one. Show Guardrail Preview opens a window showing a guardrail as these settings "
+				.. "build one (point at a Guardrail Style or Guardrail Ends choice to see that one).",
 			targets = function()
 				return T.rows("Barriers", { "Median Barrier (two-way)", "Left Edge Barrier", "Right Edge Barrier",
 					"Median Barrier Type", "Median Barrier Position", "Edge Barrier Type" })
@@ -875,10 +878,13 @@ function PanelParts.tutorial(ui: any): any
 			generated = true,
 			text = "Stop Lines (outlined): on every approach, the minor road's only, or none. Crosswalks: Where Sidewalks are, "
 				.. "Always or Never, as Zebra stripes or two Lines (Crosswalk Style), each running from curb to curb, "
-				.. "Straight Across the road or following the intersection's edge (Crosswalk Path), a slanted one's stripes "
-				.. "square to it or along the traffic (Stripe Direction).",
+				.. "Straight Across the road, following the intersection's edge, or from corner to corner at it (Crosswalk "
+				.. "Path), a slanted one's stripes square to it or along the traffic (Stripe Direction), and diagonal ones "
+				.. "across it (Diagonal Crosswalks).",
 			targets = function()
-				return T.rows("Intersections", { "Stop Lines", "Crosswalks", "Crosswalk Style", "Crosswalk Path", "Stripe Direction" })
+				return T.rows("Intersections", {
+					"Stop Lines", "Crosswalks", "Crosswalk Style", "Crosswalk Path", "Stripe Direction", "Diagonal Crosswalks",
+				})
 			end,
 		},
 		{
@@ -1040,7 +1046,7 @@ function PanelParts.tutorial(ui: any): any
 			text = "Fine tuning (under Path): levels, marking heights, barrier joints, intersection angles, placed point bars and "
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
 				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
-				.. "(Short) or in full (Full); Preview Windows (outlined) turns the Material Preview and Bridge "
+				.. "(Short) or in full (Full); Preview Windows (outlined) turns the Material, Bridge and Guardrail "
 				.. "Preview windows off, for a computer whose graphics struggle with them; "
 				-- (a copy from the Creator Store has no Check For Updates: see Updates)
 				.. (if Config.CLOUD_PLUGIN

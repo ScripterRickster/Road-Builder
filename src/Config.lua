@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.10.0"
+local VERSION = "1.11.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -112,6 +112,8 @@ local BIKE_DIRECTIONS = { "One-Way", "Two-Way" }
 local BIKE_BUFFER_SEPARATORS = { "None", "Posts", "Curbs", "Posts And Curbs" }
 -- a two-way road's median (see MedianType), and where a median barrier stands on it (see MedianBarrierPosition)
 local MEDIAN_TYPES = { "None", "Painted", "Raised", "Grass", "Open", "Turn Lane" }
+-- how a raised or grass median's island ends at an intersection's crosswalk (see MedianEnd)
+local MEDIAN_ENDS = { "Before Stop Line", "Sidewalk", "Sidewalk With Ramps" }
 local MEDIAN_BARRIER_POSITIONS = { "Sides", "Center" }
 local BARRIER_FITS = { "Stretch", "Tile" }
 local BARRIER_MATERIALS = {
@@ -176,7 +178,7 @@ end
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
 local CROSSWALK_MODES = { "Where Sidewalks", "Always", "Never" }
 local CROSSWALK_STYLES = { "Zebra", "Lines" }
-local CROSSWALK_PATHS = { "Straight Across", "Follow Intersection" }
+local CROSSWALK_PATHS = { "Straight Across", "Follow Intersection", "Corner To Corner" }
 -- how a zebra crosswalk's stripes lie where it runs at a slant across the road (Follow Intersection): square to it, or
 -- along the road's traffic
 local STRIPE_DIRECTIONS = { "Square To Crosswalk", "Along Traffic" }
@@ -284,6 +286,10 @@ local DEFAULTS = {
 	MedianType = "None",
 	MedianMaterial = "Concrete",
 	MedianColor = { 170, 170, 165 },
+	-- (where a raised or grass median's island meets an intersection's crosswalk: stopping before the stop line, or running
+	-- on to the crosswalk, its end paved in the sidewalk's look - and with ramps, on across the crosswalk at its height, a
+	-- ramp up onto it from each side)
+	MedianEnd = "Before Stop Line",
 	BarrierFit = "Stretch",
 	RampLanes = 1,
 	TaperLength = 60,
@@ -375,11 +381,15 @@ local DEFAULTS = {
 	-- (Straight Across: a road's crosswalks and stop lines square across it; Follow Intersection: those where it meets a
 	-- road along that road's edge, slanting and curving with it (round a roundabout's ring, its yield line too), as that
 	-- road's bike lane runs where it's carried across the mouth, and those it lays across itself beside a side road along
-	-- that road's edge)
+	-- that road's edge; Corner To Corner: as those, but at the intersection itself, from corner to corner, in line with
+	-- the sidewalks along the road crossing it, each corner's own ramp serving them)
 	CrosswalkPath = "Straight Across",
 	-- (a zebra crosswalk's stripes where it lies at a slant across the road, following the intersection: Square To
 	-- Crosswalk, each from its one side to the other; Along Traffic, each along the road it crosses)
 	StripeDirection = "Square To Crosswalk",
+	-- (crosswalks across an intersection where roads join this one on both sides, from each corner to the opposite one,
+	-- as well as its others)
+	DiagonalCrosswalks = false,
 	CrosswalkWidth = 8,
 	StripeWidth = 2,
 	StripeGap = 2,
@@ -938,6 +948,7 @@ return {
 	BIKE_DIRECTIONS = BIKE_DIRECTIONS,
 	BIKE_BUFFER_SEPARATORS = BIKE_BUFFER_SEPARATORS,
 	MEDIAN_TYPES = MEDIAN_TYPES,
+	MEDIAN_ENDS = MEDIAN_ENDS,
 	MEDIAN_BARRIER_POSITIONS = MEDIAN_BARRIER_POSITIONS,
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,

@@ -24,8 +24,9 @@ Windows, type `%LOCALAPPDATA%\Roblox\Plugins` as the file name and press Enter),
 Files (`*.rbxmx`) and save it as `RoadBuilder.rbxmx`, in place of your copy's file, then restart Studio (it loads plugins
 only as it starts). Studio may ask whether Road Builder may reach GitHub (`api.github.com`, and for the download
 `release-assets.githubusercontent.com`) and write scripts (to make the new version's scripts): allow it (Plugins tab >
-Manage Plugins changes it later). The banner's Details also hold the release's link, to update by hand, and its × hides
-it until a newer version. Nothing but those
+Manage Plugins changes it later). The banner's Details say what's new in the release (its section of
+[CHANGELOG.md](CHANGELOG.md)) and hold its link, to update by hand, and its × hides it until a newer version. Nothing
+but those
 requests is sent. Check For Updates (Advanced tab) turns the checks off, and Check For Updates Now looks at once. A copy
 installed from the Creator Store is kept up to date by Studio instead, and has none of this.
 
@@ -46,8 +47,10 @@ Each version of the plugin is published as a release named after it, and the pan
 - **V 1.0.X** (the third number): minor changes and fixes, as V 1.0.7 to V 1.0.8.
 
 The version is `VERSION` in [src/Config.lua](src/Config.lua). A pull request that changes the plugin must raise it
-(its check fails otherwise); once it's merged, [.github/workflows/release.yml](.github/workflows/release.yml) builds the
-plugin and publishes the new version (tagged `v<MAJOR.MINOR.PATCH>`). Pull requests are built too, to check them.
+and add a section for the new version to [CHANGELOG.md](CHANGELOG.md), saying what's new in it (its check fails
+otherwise); once it's merged, [.github/workflows/release.yml](.github/workflows/release.yml) builds the plugin and
+publishes the new version (tagged `v<MAJOR.MINOR.PATCH>`), its notes starting with that section, which the plugin's
+update banner shows. Pull requests are built too, to check them.
 
 ## License
 
@@ -105,7 +108,9 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
-| `BridgePreview` | The Bridge Preview window: a sample bridge built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a 3D view. |
+| `SamplePreview` | The panel's 3D preview windows: a sample built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a view you turn and zoom; kept up to date as the settings change. |
+| `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
+| `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
 | `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |

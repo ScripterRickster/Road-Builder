@@ -8,7 +8,8 @@
 	CHECK_EVERY seconds (Check For Updates, Advanced tab: on by default, this computer's own choice, kept in the plugin's
 	settings like Preview Windows), or at once (checkNow: Check For Updates Now). While the latest release is newer than
 	this copy, a banner slides up at the bottom of the panel, below the status (notice): the version out and the one you
-	have, Download Update, Details (how to get it by hand, and the release's page to copy), and × (hidden until a newer
+	have, Download Update, Details (what's new in it, from its notes: see Updates.summary; how to install it, in short;
+	and the release's page to copy), and × (hidden until a newer
 	one still). What was found is kept in the plugin's settings, so the banner shows at once the next time. The first
 	request may make Studio ask to let the plugin reach api.github.com (Manage Plugins changes that later); one that
 	fails changes nothing (only Check For Updates Now says why; with General Logs on, see Config.Output, each check made
@@ -40,7 +41,8 @@ local PAGE = "https://github.com/" .. REPOSITORY .. "/releases/latest"
 -- the plugin file every release holds (see .github/workflows/release.yml)
 local ASSET = "RoadBuilder.rbxmx"
 -- the plugin's settings kept: Check For Updates (false: off), what the last check found ({ version, url, tag: its
--- release's, checked: the os.time() it was tried }) and the version whose notice was hidden
+-- release's, notes: what's new in it, see Updates.summary, checked: the os.time() it was tried }) and the version whose
+-- notice was hidden
 local ON_KEY, FOUND_KEY, HIDDEN_KEY = "RoadBuilder_CheckUpdates", "RoadBuilder_LatestRelease", "RoadBuilder_UpdateHidden"
 -- seconds between the checks made by themselves (GitHub answers a computer 60 times an hour)
 local CHECK_EVERY = 6 * 60 * 60
@@ -67,6 +69,80 @@ function Updates.compare(a: { number }, b: { number }): number
 		end
 	end
 	return 0
+end
+
+-- (the most of a release's notes the banner shows: lines, and characters in all)
+local NOTE_LINES, NOTE_CHARS = 8, 600
+
+-- (s cut to at most n bytes, on a character's boundary)
+local function cut(s: string, n: number): string
+	if #s <= n then
+		return s
+	end
+	local i = math.max(n, 0)
+	while i > 0 and (string.byte(s, i + 1) or 0) >= 0x80 and (string.byte(s, i + 1) or 0) < 0xC0 do
+		i -= 1
+	end
+	return string.sub(s, 1, i)
+end
+
+-- What a release's notes (body: GitHub's markdown) say is new in it: the lines of their What's New section (see
+-- CHANGELOG.md and .github/workflows/release.yml), or, an older release's, GitHub's own list of its pull requests
+-- (What's Changed: each without who made it and where); each item a bullet (•), with markdown's emphasis, code marks and
+-- links' addresses left out. At most NOTE_LINES lines and NOTE_CHARS characters, the rest cut off (…). nil where there's
+-- none.
+function Updates.summary(body: any): string?
+	if type(body) ~= "string" then
+		return nil
+	end
+	local lines = string.split((string.gsub(body, "\r", "")), "\n")
+	-- (the lines with anything on them under the first heading starting with name (its letters and spaces, lowercase),
+	-- up to the next heading)
+	local function section(name: string): { string }
+		local out, inside = {}, false
+		for _, line in lines do
+			local heading = string.match(line, "^%s*#+%s+(.-)%s*$")
+			if heading then
+				if inside then
+					break
+				end
+				inside = string.find((string.gsub(string.lower(heading), "[^%a ]", "")), "^" .. name) ~= nil
+			elseif inside and string.find(line, "%S") then
+				table.insert(out, line)
+			end
+		end
+		return out
+	end
+	local list, generated = section("whats new"), false
+	if #list == 0 then
+		list, generated = section("whats changed"), true
+	end
+	local kept, size = {}, 0
+	for _, line in list do
+		local item = string.match(line, "^%s*[%-%*%+]%s+(.*)$")
+		-- (GitHub's list: its items alone, not the link to every change under them)
+		if generated and not item then
+			continue
+		end
+		local text = item or line
+		if generated then
+			text = string.gsub(text, "%s+by%s+@%S+%s+in%s+%S+%s*$", "")
+		end
+		text = string.gsub(text, "%[([^%]]*)%]%([^%)]*%)", "%1")
+		text = string.gsub(string.gsub(string.gsub(text, "%*%*", ""), "__", ""), "`", "")
+		text = string.match(text, "^%s*(.-)%s*$") or ""
+		if text ~= "" then
+			text = if item then "• " .. text else text
+			local room = NOTE_CHARS - size
+			if #kept == NOTE_LINES or #text > room then
+				table.insert(kept, if #kept < NOTE_LINES and room > 20 then cut(text, room - 3) .. "…" else "…")
+				break
+			end
+			table.insert(kept, text)
+			size += #text + 1
+		end
+	end
+	return if #kept > 0 then table.concat(kept, "\n") else nil
 end
 
 -- (what the last check found: see FOUND_KEY)
@@ -100,6 +176,7 @@ local function ask(): (string?, string?, string?)
 		return HttpService:GetAsync(API, true)
 	end)
 	local version: string?, url: string?, tag: string?, why: string? = nil, nil, nil, nil
+	local notes: string? = nil
 	if ok then
 		local decoded, data = pcall(function(): any
 			return HttpService:JSONDecode(body)
@@ -112,6 +189,8 @@ local function ask(): (string?, string?, string?)
 				else PAGE
 			-- (to find the release by, for Download Update)
 			tag = if string.find(data.tag_name, "^[%w%.%-_]+$") then data.tag_name else nil
+			-- (what's new in it, for the banner's Details)
+			notes = Updates.summary(data.body)
 		else
 			why = "GitHub's answer had no release in it"
 		end
@@ -122,7 +201,7 @@ local function ask(): (string?, string?, string?)
 	local f = found()
 	f.checked = os.time()
 	if version then
-		f.version, f.url, f.tag = version, url, tag
+		f.version, f.url, f.tag, f.notes = version, url, tag, notes
 	end
 	plugin:SetSetting(FOUND_KEY, f)
 	return version, url, why
@@ -191,9 +270,14 @@ local function refresh()
 			notice.have.Text = "You have " .. Config.VERSION_NAME .. "."
 			notice.download.Text = "Download Update"
 		end
-		notice.body.Text = notice.download.Text .. " gets it and opens a save window: there, " .. saveSteps(file)
-			.. ", then restart Studio. Or get it by hand: open the link below in your browser (click it, then copy it) and "
-			.. "download " .. ASSET .. " from that release."
+		-- (Details: what's new in it, where its notes say; how to install it, in short; and its page)
+		local notes = found().notes
+		notes = if type(notes) == "string" and notes ~= "" then notes else nil
+		notice.whatsNew.Text = "What's new in " .. Config.versionName(version) .. ":"
+		notice.notes.Text = notes or ""
+		notice.whatsNew.Visible, notice.notes.Visible = notes ~= nil, notes ~= nil
+		notice.body.Text = notice.download.Text .. " gets it and opens a save window: save it in your Plugins folder as "
+			.. file .. ", in place of this one, then restart Studio. Or download " .. ASSET .. " yourself from its page:"
 		notice.link.Text = url
 	end
 	if show and not notice.card.Visible then
@@ -551,8 +635,9 @@ local SLIDE_TIME = 0.3
 
 -- The banner, at the bottom of the panel's footer (below the tutorial and the status), and the checks made by
 -- themselves (each time the panel opens, and a moment after Studio starts with it open). Coloured like Studio's main
--- buttons, it says which version is out over the one you have, with Download Update, Details (unfolding how to get it
--- by hand and the release's page, to copy: clicked, all of it selected) and × (Hide: until a newer version still). It
+-- buttons, it says which version is out over the one you have, with Download Update, Details (unfolding what's new in
+-- it, how to install it in short, and the release's page, to copy: clicked, all of it selected) and × (Hide: until a
+-- newer version still). It
 -- slides up into view as it comes, and again each time the panel opens while it shows (see slide). ui: the panel's
 -- footer, theme, newLabel, setStatus, run (an action, as the panel's buttons run them) and widget. A copy from the
 -- Creator Store has neither.
@@ -657,13 +742,16 @@ function Updates.notice(ui: any)
 		end)
 	end)
 	local more = button("Details", 2, UDim2.new(0, 80, 1, 0), false)
-	-- (unfolded by Details: how to get it, and the release's page)
+	-- (unfolded by Details: what's new in it, how to get it, and the release's page)
 	local steps = frame("Steps", 4, banner)
 	list(steps, false)
-	local body = label("Body", 1, false, steps)
+	local whatsNew = label("WhatsNew", 1, true, steps)
+	whatsNew.TextSize = 14
+	local notes = label("Notes", 2, false, steps)
+	local body = label("Body", 3, false, steps)
 	local link = Instance.new("TextBox")
 	link.Name = "Link"
-	link.LayoutOrder = 2
+	link.LayoutOrder = 4
 	link.Size = UDim2.new(1, 0, 0, 22)
 	link.ClipsDescendants = true
 	link.Font = Enum.Font.SourceSans
@@ -729,8 +817,8 @@ function Updates.notice(ui: any)
 	banner:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	card.Parent = ui.footer
 	notice = {
-		card = card, title = title, have = have, body = body, download = download, link = link, widget = ui.widget,
-		fold = fold, slide = slide,
+		card = card, title = title, have = have, whatsNew = whatsNew, notes = notes, body = body, download = download,
+		link = link, widget = ui.widget, fold = fold, slide = slide,
 	}
 	ui.widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 		if ui.widget.Enabled and card.Visible then
