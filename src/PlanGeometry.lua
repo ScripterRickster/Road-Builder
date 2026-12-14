@@ -3,8 +3,10 @@
 	add to Plan2.
 ]]
 
+local Config = require(script.Parent.Config)
 local RoadContext = require(script.Parent.RoadContext)
 
+local DEFAULTS = Config.DEFAULTS
 local eachSegment = RoadContext.eachSegment
 local flatUnit = RoadContext.flatUnit
 
@@ -14,6 +16,26 @@ local flatUnit = RoadContext.flatUnit
 local Plan2: any = {}
 -- (an approach's bike lane designs, see roadJoins' turnOf)
 Plan2.BIKE_DESIGNS = { "Conventional", "Separated", "Pocket", "Mixing Zone", "Protected Corner" }
+
+-- The Crosswalk Path where roads meet at a junction (ap: one of its ways in, see junctionApproaches): the most elaborate
+-- of theirs, the road running through's and every road's stopping at it there (Corner To Corner, then Follow
+-- Intersection, then Straight Across), so its crosswalks and stop lines lie alike all round it, whichever road asked
+-- for that, as each road meeting there lays them out.
+local PATH_RANK = { ["Straight Across"] = 1, ["Follow Intersection"] = 2, ["Corner To Corner"] = 3 }
+function Plan2.junctionPath(ap: any): string
+	local best = DEFAULTS.CrosswalkPath
+	local function consider(set: any)
+		local path = (set and set.CrosswalkPath) or DEFAULTS.CrosswalkPath
+		if (PATH_RANK[path] or 0) > (PATH_RANK[best] or 0) then
+			best = path
+		end
+	end
+	consider(ap.major.rec.settings)
+	for _, a in ap.j.hubAps or { ap } do
+		consider(a.minor.rec.settings)
+	end
+	return best
+end
 function Plan2.cross(a: any, b: any): number
 	return a.X * b.Z - a.Z * b.X
 end

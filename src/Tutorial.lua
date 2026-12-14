@@ -770,7 +770,9 @@ function PanelParts.tutorial(ui: any): any
 			text = "Center Line, Lane Lines and Edge Lines (outlined) set each line's style (dashed, solid, double, a passing "
 				.. "pair dashed on one side, double double, or none); "
 				.. "Line Width, Dash Length, Gap Length and Line Color their look. Markings As: Parts, or Texture (painted onto "
-				.. "the road: no parts for its lines at all, but no intersections or ramps either).",
+				.. "the road: no parts for its lines at all, but no intersections or ramps either). Show Markings Preview "
+				.. "opens a window showing a sample road's lines as these settings paint them (point at a Center Line or Lane "
+				.. "Lines choice to see that one).",
 			targets = function()
 				return T.rows("Markings", { "Center Line", "Lane Lines", "Edge Lines", "Markings As" })
 			end,
@@ -784,7 +786,9 @@ function PanelParts.tutorial(ui: any): any
 				.. "terrain shows through), or a Turn Lane both ways turn left from. "
 				.. "Median Width sets how far apart; Median Material and Color, an island's look. Median End: where an island "
 				.. "meets an intersection's crosswalk, stopping Before Stop Line, ending in a paved Sidewalk nose at the "
-				.. "crosswalk, or Sidewalk With Ramps, the paved end carried across the crosswalk with a ramp up from each side.",
+				.. "crosswalk, or Sidewalk With Ramps, the paved end carried across the crosswalk with a ramp up from each side. "
+				.. "Show Median Preview opens a window showing the median where a street crosses it (point at a Median Type "
+				.. "or Median End choice to see that one).",
 			targets = function()
 				return T.rows("Median", { "Median Type (two-way)", "Median Width (between its lines)", "Median End (raised, grass)" })
 			end,
@@ -800,8 +804,9 @@ function PanelParts.tutorial(ui: any): any
 				.. "or Tube On Parapet, Guardrail Height tall, with Blockouts and Guardrail Ends if you like) or Custom, each its "
 				.. "own; the "
 				.. "fields under them set their size and look. At an intersection an edge barrier follows the corner round "
-				.. "where both roads have one. Show Guardrail Preview opens a window showing a guardrail as these settings "
-				.. "build one (point at a Guardrail Style or Guardrail Ends choice to see that one).",
+				.. "where both roads have one. Show Barrier Preview opens a window showing the edge and median barriers as "
+				.. "these settings build them (point at an Edge or Median Barrier Type choice to see that one), and Show "
+				.. "Guardrail Preview one showing a guardrail (point at a Guardrail Style or Guardrail Ends choice).",
 			targets = function()
 				return T.rows("Barriers", { "Median Barrier (two-way)", "Left Edge Barrier", "Right Edge Barrier",
 					"Median Barrier Type", "Median Barrier Position", "Edge Barrier Type" })
@@ -1046,8 +1051,8 @@ function PanelParts.tutorial(ui: any): any
 			text = "Fine tuning (under Path): levels, marking heights, barrier joints, intersection angles, placed point bars and "
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
 				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
-				.. "(Short) or in full (Full); Preview Windows (outlined) turns the Material, Bridge and Guardrail "
-				.. "Preview windows off, for a computer whose graphics struggle with them; "
+				.. "(Short) or in full (Full); Preview Windows (outlined) turns the preview windows (Material, Bridge, "
+				.. "Guardrail, Barrier, Markings, Median) off, for a computer whose graphics struggle with them; "
 				-- (a copy from the Creator Store has no Check For Updates: see Updates)
 				.. (if Config.CLOUD_PLUGIN
 					then ""

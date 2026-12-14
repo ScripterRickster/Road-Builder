@@ -38,20 +38,23 @@ LEGAL:
 ================================================================================
                      SR STUDIOS CREATIVE ASSET LICENSE
                   Attribution Encouraged | No Resale Permitted
-                      Global Distribution | v2.0 — June 2026
+                    Global Distribution | v2.1 — December 2026
 ================================================================================
 
 Product:
   Road Builder (Roblox Studio plugin)
   - Source and releases: https://github.com/ScripterRickster/Road-Builder
+  This is Road Builder's own version of the general SR Studios Creative Asset
+  License (https://sr-studios.onrender.com/license), with terms specific to
+  it. Where the two differ, this version governs Road Builder.
 
 Licensor(s):
   - Scripter_Rickster (Roblox)
   - questionable_existence (Discord)
   Collectively operating under: SR Studios (est. 2022)
 
-Version: 2.0
-Effective Date: June 12, 2026
+Version: 2.1
+Effective Date: December 14, 2026
 This version supersedes all prior versions of this License for any Assets
 distributed on or after the Effective Date. Assets distributed under an
 earlier version remain governed by that earlier version unless the recipient
@@ -90,9 +93,9 @@ SECTION 1 — DEFINITIONS
      this License: the Road Builder plugin itself, including its scripts and
      source code (with the templates, presets, and examples built into them),
      its documentation, and every copy of its plugin files, such as those
-     released on GitHub. "Assets" does NOT include third-party components
-     described in Section 6, which remain governed by their own creators'
-     terms, nor Output (Section 1.8).
+     released on GitHub or the Roblox Creator Store. "Assets" does NOT
+     include third-party components described in Section 6, which remain
+     governed by their own creators' terms, nor Output (Section 1.8).
 
 1.4  "Use" means to install, load, run, execute, render, display,
      incorporate, or otherwise employ an Asset, including running the plugin
@@ -202,7 +205,7 @@ where the Assets themselves are not sold, marketed, or distributed separately
 as a product. It does not restrict your Output in any way (Section 7.2).
 
 These restrictions can only be waived by express written permission from the
-Licensor (see Section 12).
+Licensor (see Section 13).
 
 --------------------------------------------------------------------------------
 SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
@@ -227,7 +230,11 @@ SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
   - Presenting a modified copy of the plugin as the official release
     (Section 3.2)
 
-This summary is for convenience only; the full text of Sections 1–12 governs
+  VIOLATIONS:
+  - Violations can lead to termination and other remedies, which may
+    include monetary damages (Section 9)
+
+This summary is for convenience only; the full text of Sections 1–13 governs
 in the event of any conflict.
 
 --------------------------------------------------------------------------------
@@ -266,7 +273,7 @@ to grant, any rights in the components described below.
      granted in Section 2, and SR Studios makes no claim of ownership over it.
 
      If you are the original creator of any component included in this
-     plugin and want credit or removal, contact SR Studios via Section 12.
+     plugin and want credit or removal, contact SR Studios via Section 13.
 
 --------------------------------------------------------------------------------
 SECTION 7 — INTELLECTUAL PROPERTY, YOUR OUTPUT, AND THE PLUGIN'S NAME
@@ -330,10 +337,37 @@ SECTION 8 — TERMINATION
      rights to Derivative Works already lawfully distributed by other parties
      prior to that Licensee's termination.
 
-8.6  Sections 3, 4, 6, 7, 9, 10, and 11 survive termination.
+8.6  Sections 3, 4, 6, 7, 9, 10, 11, and 12 survive termination.
 
 --------------------------------------------------------------------------------
-SECTION 9 — DISCLAIMER OF WARRANTIES
+SECTION 9 — REMEDIES FOR VIOLATIONS
+--------------------------------------------------------------------------------
+
+9.1  A "Violation" is any act involving an Asset that breaches this License,
+     or that takes place after the Licensee's rights have terminated under
+     Section 8. A Violation may also infringe the Licensor's copyright.
+
+9.2  In addition to termination (Section 8), the Licensor may pursue any
+     remedy available under applicable law for a Violation. Depending on the
+     Violation, these may include monetary damages, such as:
+
+       (a) the profit made from the Asset as a result of the Violation;
+       (b) compensation for loss or harm the Violation caused the Licensor;
+       (c) statutory damages, where the law provides for them; and
+       (d) the costs of enforcing this License, such as legal fees.
+
+     Section 11 limits only the Licensor's liability and does not limit
+     these remedies.
+
+9.3  The Licensor may also have violating content removed from the platforms
+     it appears on, and may seek injunctive or other equitable relief.
+
+9.4  Whether and how to act on a Violation is at the Licensor's discretion.
+     Not acting on a Violation, or delaying, does not waive the Licensor's
+     right to act on that or any other Violation.
+
+--------------------------------------------------------------------------------
+SECTION 10 — DISCLAIMER OF WARRANTIES
 --------------------------------------------------------------------------------
 
 THE ASSETS ARE PROVIDED "AS IS," WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
@@ -345,16 +379,16 @@ THE PLUGIN CHANGES THE PLACES IT RUNS IN AND CAN UPLOAD ASSETS TO YOUR ROBLOX
 ACCOUNT. KEEP BACKUPS OF YOUR WORK. YOU USE THE ASSETS AT YOUR OWN RISK.
 
 --------------------------------------------------------------------------------
-SECTION 10 — LIMITATION OF LIABILITY
+SECTION 11 — LIMITATION OF LIABILITY
 --------------------------------------------------------------------------------
 
 TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR SHALL NOT BE
 LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES ARISING
 FROM USE OF THE ASSETS, INCLUDING LOSS OF DATA OR WORK, OR ANY ACTION ROBLOX
-TAKES ON CONTENT THE PLUGIN UPLOADS FOR YOU.
+TAKES ON CONTENT THE PLUGIN CREATES OR UPLOADS FOR YOU.
 
 --------------------------------------------------------------------------------
-SECTION 11 — GOVERNING TERMS AND SEVERABILITY
+SECTION 12 — GOVERNING TERMS AND SEVERABILITY
 --------------------------------------------------------------------------------
 
 This License is intended to apply to the Licensee's use of the Assets
@@ -368,7 +402,7 @@ to make it enforceable, or severed if it cannot be so modified, without
 affecting the remaining provisions.
 
 --------------------------------------------------------------------------------
-SECTION 12 — CONTACT & PERMISSIONS
+SECTION 13 — CONTACT & PERMISSIONS
 --------------------------------------------------------------------------------
 
 For permissions beyond this License, collaboration inquiries, or to report a
@@ -377,6 +411,7 @@ concern, contact:
   Roblox:   Scripter_Rickster
   Discord:  questionable_existence
   Studio:   SR Studios (est. 2022) | https://discord.gg/neTcS23xh7 | https://www.roblox.com/communities/35835030/S-R-Studios#!/about
+  Website:  https://sr-studios.onrender.com
   GitHub:   https://github.com/ScripterRickster/Road-Builder/issues
 
 --------------------------------------------------------------------------------

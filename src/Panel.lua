@@ -24,6 +24,9 @@ local BridgeTab = require(script.Parent.BridgeTab)
 local SamplePreview = require(script.Parent.SamplePreview)
 local BridgePreview = require(script.Parent.BridgePreview)
 local GuardrailPreview = require(script.Parent.GuardrailPreview)
+local BarrierPreview = require(script.Parent.BarrierPreview)
+local MarkingsPreview = require(script.Parent.MarkingsPreview)
+local MedianPreview = require(script.Parent.MedianPreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 
@@ -1061,10 +1064,10 @@ local function buildPanel()
 
 	-- A choice. Of two (a fixed list): a button showing "< value >", switching to the other when clicked (right click
 	-- back, as left: a list would only hide the one other). Of more: a dropdown of the options (see pickers.list), a
-	-- bridge setting's (see Config.BRIDGE_KEYS) shown in the Bridge Preview window as the mouse passes over them (opening
-	-- the list opens it). options: the list, or a function giving it (asked each time the list opens, for lists that
-	-- change: always a dropdown; a value missing from such a list is kept and shown as missing). onChange(before) is
-	-- told what it was.
+	-- bridge setting's (see Config.BRIDGE_KEYS) shown in the Bridge Preview window as the mouse passes over them, a
+	-- guardrail's, a barrier type, a line's or a median's in its own preview window (opening the list opens it).
+	-- options: the list, or a function giving it (asked each time the list opens, for lists that change: always a
+	-- dropdown; a value missing from such a list is kept and shown as missing). onChange(before) is told what it was.
 	local function choiceField(text, key, options, onChange)
 		local live = type(options) == "function"
 		local function list()
@@ -1111,12 +1114,14 @@ local function buildPanel()
 			end,
 			set = set,
 		}
-		-- (a bridge setting's or a guardrail's: each choice pointed at shown in its preview window, which opening the list
-		-- opens; see SamplePreview)
-		local preview = if table.find(Config.BRIDGE_KEYS, key)
-			then BridgePreview
-			elseif table.find(GuardrailPreview.KEYS, key) then GuardrailPreview
-			else nil
+		-- (a setting a preview window shows each choice pointed at of: a bridge setting's, a guardrail's, a barrier type,
+		-- a line's or a median's, opening its list opening that window; see SamplePreview)
+		local preview = if table.find(Config.BRIDGE_KEYS, key) then BridgePreview else nil
+		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview } do
+			if not preview and table.find(p.KEYS, key) then
+				preview = p
+			end
+		end
 		if preview then
 			local name = pickers.name(text)
 			function how.hover(value)
@@ -1562,6 +1567,25 @@ local function buildPanel()
 			joined ..= " Some intersections here are too close together to lay out cleanly, so a short piece of road "
 				.. "between them was left out: move the roads so they cross one another inside the widest road there (one "
 				.. "intersection), or further apart."
+		end
+		-- (a road ending inside the intersection it makes: built on past its end, see junctionApproaches' stubEnd)
+		local lengthened = 0
+		for _, b in built do
+			lengthened += tonumber(b.stats.lengthened) or 0
+		end
+		if lengthened > 0 then
+			joined ..= " A road's end lies so close to the road it meets that its corner there would fold back into that "
+				.. "road, so it's built a little longer, to clear it: move its end further out for it to end where you put it."
+		end
+		-- (roads meeting with no intersection laid out there, Auto Intersections on for both: see roadJoins)
+		local unjoined = 0
+		for _, b in built do
+			unjoined += tonumber(b.stats.unjoined) or 0
+		end
+		if unjoined > 0 then
+			joined ..= " Roads here meet at too shallow an angle for an intersection (under Min Intersection Angle, Advanced "
+				.. "tab), or one bends round inside the other, so they overlap there: have them meet more squarely, any bend "
+				.. "outside the other road."
 		end
 		if (overlaps or 0) > 0 then
 			joined ..= string.format(" It crosses (or ends on) %d road(s) with no intersection there, so they overlap and show "
@@ -2089,17 +2113,19 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material, Bridge and Guardrail Previews show again."
-					else "Preview windows off: the Material, Bridge and Guardrail Previews stay closed (every list works as "
-						.. "before).")
+					then "Preview windows on: the Material, Bridge, Guardrail, Barrier, Markings and Median Previews show "
+						.. "again."
+					else "Preview windows off: the Material, Bridge, Guardrail, Barrier, Markings and Median Previews stay "
+						.. "closed (every list works as before).")
 			end)
 		end
 		note(
 			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Bridge Preview "
-				.. "(Bridges tab) and the Guardrail Preview (Barriers tab), each a 3D view. Turn it off if your computer's "
-				.. "graphics struggle with them: they close and stay closed, and nothing is built for them. Kept for this "
-				.. "computer, apart from the settings (no road keeps it, and Reset All Settings leaves it).",
-			"The Material, Bridge and Guardrail Preview windows (3D views): turn them off if your graphics struggle."
+				.. "(Bridges tab), the Guardrail and Barrier Previews (Barriers tab), the Markings Preview (Markings tab) and "
+				.. "the Median Preview (Median tab), each a 3D view. Turn it off if your computer's graphics struggle with "
+				.. "them: they close and stay closed, and nothing is built for them. Kept for this computer, apart from the "
+				.. "settings (no road keeps it, and Reset All Settings leaves it).",
+			"3D preview windows (materials, bridges, barriers, markings, medians): turn them off if graphics struggle."
 		)
 		-- (a copy from the Creator Store is kept up to date by Studio: no Updates section, see Updates)
 		if not CLOUD_PLUGIN then
@@ -2233,10 +2259,10 @@ local function buildPanel()
 		end
 		tabs.subheading("Path")
 		numberField("Height Offset", "HeightOffset", -100, 100)
-		toggleField("Smooth Curves", "Smooth")
-		numberField("Curve Tolerance (studs)", "CurveTolerance", 0.01, 10)
-		toggleField("Simplify Curves & Inclines", "Simplify")
-		numberField("Simplified Curve Step (degrees)", "SimplifyAngle", 1, 45)
+		toggleField("Smooth Curves", "Smooth", updatePoints)
+		numberField("Curve Tolerance (studs)", "CurveTolerance", 0.01, 10, nil, updatePoints)
+		toggleField("Simplify Curves & Inclines", "Simplify", updatePoints)
+		numberField("Simplified Curve Step (degrees)", "SimplifyAngle", 1, 45, nil, updatePoints)
 		toggleField("Smooth Climbing Bends", "SmoothSlopes")
 		numberField("Max Bend Between Pieces (degrees)", "SmoothAngle", 0.25, 30)
 		numberField("Slope Step (studs)", "SlopeTolerance", 0.01, 10)
@@ -2699,8 +2725,9 @@ local function buildPanel()
 				end
 				refresh()
 			end)
-			-- (the Bridge Preview builds with the custom bridge or barrier set: see BridgePreview)
+			-- (the Bridge and Barrier Previews build with the custom bridge or barrier set: see BridgePreview, BarrierPreview)
 			BridgePreview.changed()
+			BarrierPreview.changed()
 			if afterRun then
 				afterRun()
 			end
@@ -2839,6 +2866,17 @@ local function buildPanel()
 		"How gently a narrower road widens to meet a wider one it's joined to (0: a step)."
 	)
 
+	-- A button opening a preview window (see SamplePreview), unless the preview windows are off.
+	local function previewButton(name, preview)
+		button("Show " .. name, function()
+			if not Config.Previews.on then
+				setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the " .. name .. ".")
+				return
+			end
+			preview.show(nil, nil, true)
+		end)
+	end
+
 	tabs.open("Markings")
 	table.insert(generatedSections, section("Markings"))
 	choiceField("Markings As", "MarkingStyle", MARKING_STYLES)
@@ -2863,6 +2901,15 @@ local function buildPanel()
 	numberField("Gap Length", "GapLength", 0.5, 500)
 	colorField("Line Color", "MarkingColor")
 	materialField("Line Material", "MarkingMaterial", MARK_MATERIALS)
+	previewButton("Markings Preview", MarkingsPreview)
+	note(
+		"Markings Preview: a window showing a sample road's lines as these settings paint them (along a straight road 120 "
+			.. "studs long, its lanes and median as set, nothing beside it; as parts, whatever Markings As says), kept up "
+			.. "to date as they change. Pointing at a choice in Center Line or Lane Lines shows that one instead; opening "
+			.. "either list opens the window. Drag in it to turn it, scroll to zoom. Preview Windows (Advanced tab) turns it "
+			.. "off on a computer whose graphics struggle with it.",
+		"A 3D preview of the lines; point at a Center Line or Lane Lines choice to see it."
+	)
 	-- (a copy from the Creator Store can't upload the image it makes: only your own, by its ID; see Config.CLOUD_PLUGIN)
 	textField("Marking Texture ID (optional)", "MarkingTextureId", if CLOUD_PLUGIN then "rbxassetid://..." else "auto")
 	if not CLOUD_PLUGIN then
@@ -2954,6 +3001,15 @@ local function buildPanel()
 			.. "the stop line.",
 		"How a raised or grass median ends at a crosswalk: before the stop line, paved, or with ramps."
 	)
+	previewButton("Median Preview", MedianPreview)
+	note(
+		"Median Preview: a window showing a sample median as these settings build it (along a straight two-way road 160 "
+			.. "studs long, its lanes and lines as set, a street crossing its middle with a crosswalk across each leg, so "
+			.. "the Median End shows; nothing beside them), kept up to date as they change. Pointing at a choice in Median "
+			.. "Type or Median End shows that one instead; opening either list opens the window. Drag in it to turn it, "
+			.. "scroll to zoom. Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it.",
+		"A 3D preview of the median where a street crosses; point at a Median Type or End to see it."
+	)
 
 	tabs.open("Barriers")
 	table.insert(generatedSections, section("Barriers"))
@@ -2967,6 +3023,16 @@ local function buildPanel()
 	numberField("Barrier Width (concrete)", "BarrierWidth", 0.1, 50)
 	materialField("Barrier Material (concrete)", "BarrierMaterial", BARRIER_MATERIALS)
 	colorField("Barrier Color (concrete)", "BarrierColor")
+	previewButton("Barrier Preview", BarrierPreview)
+	note(
+		"Barrier Preview: a window showing a sample road's barriers as these settings build them (a straight two-way road "
+			.. "60 studs long, its lanes and median as set, a barrier along both edges and the median barrier, whichever of "
+			.. "them are on; nothing else beside it), kept up to date as they change. Pointing at a choice in Edge Barrier "
+			.. "Type or Median Barrier Type shows that one instead; opening either list opens the window. Drag in it to "
+			.. "turn it, scroll to zoom. Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle "
+			.. "with it.",
+		"A 3D preview of the edge and median barriers; point at a barrier type to see it."
+	)
 	choiceField("Guardrail Style", "GuardrailStyle", GUARDRAIL_STYLES)
 	numberField("Guardrail Height", "GuardrailHeight", 0.2, 100)
 	numberField("Rail Height (0 = auto)", "RailHeight", 0, 100)
@@ -2977,13 +3043,7 @@ local function buildPanel()
 	numberField("Guardrail Post Spacing (0 = none)", "PostSpacing", 0, 500)
 	toggleField("Blockouts", "GuardrailBlockouts")
 	choiceField("Guardrail Ends", "GuardrailEnds", Config.GUARDRAIL_ENDS)
-	button("Show Guardrail Preview", function()
-		if not Config.Previews.on then
-			setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Guardrail Preview.")
-			return
-		end
-		GuardrailPreview.show(nil, nil, true)
-	end)
+	previewButton("Guardrail Preview", GuardrailPreview)
 	note(
 		"Guardrail Preview: a window showing a sample guardrail as these settings build one (along the right edge of a "
 			.. "straight road 40 studs long, both its ends open), kept up to date as they change. Pointing at a choice in "
@@ -3082,7 +3142,10 @@ local function buildPanel()
 			.. "further apart in height just pass over one another. The wider road (at a T, the one running through) "
 			.. "carries on; the other stops at its edge, flush with it. Lines stop at the junction, edge lines, barriers, "
 			.. "sidewalks and emergency lanes open over its mouth, and the corners round off (Corner Radius, in Corner "
-			.. "Segments pieces) with the sidewalks following them (and an edge barrier, where both roads have one there). "
+			.. "Segments pieces) with the sidewalks following them (and an edge barrier, where both roads have one there): "
+			.. "with a sidewalk round it, a corner is at least 2 studs rounder than the sidewalk is wide, so the sidewalk "
+			.. "can follow it (where one has to be made smaller to fit, the two roads' sidewalks meet at a sharp corner "
+			.. "instead). "
 			.. "A template road's deck (its road surface: the parts "
 			.. "level with its widest near its pivot) is what roads meet: stopping at another road, everything on its deck "
 			.. "runs on to that road's edge and what lies beyond its deck (a verge, a sidewalk) follows the corners round; "
@@ -3124,7 +3187,9 @@ local function buildPanel()
 			.. "corner, or where it widens into added turn lanes there). Corner To Corner: as Follow Intersection, but at "
 			.. "the intersection itself, each crosswalk from one corner to the next in line with the sidewalks along the "
 			.. "road it crosses, each corner's own ramp serving both crosswalks there (round a roundabout, or a slip lane's "
-			.. "island, as Follow Intersection). Stripe Direction: where a Zebra crosswalk lies at "
+			.. "island, as Follow Intersection). Where roads with different Crosswalk Paths meet, their intersection takes "
+			.. "the most elaborate (Corner To Corner, then Follow Intersection, then Straight Across), so its crosswalks "
+			.. "lie alike all round it. Stripe Direction: where a Zebra crosswalk lies at "
 			.. "a slant, its stripes Square To Crosswalk (each straight across it, from one side to the other) or Along "
 			.. "Traffic (each along the road it crosses, slanting across it). Diagonal Crosswalks (the road running "
 			.. "through's): where roads join it on both sides, crosswalks across the intersection too, from each corner's "
@@ -3266,17 +3331,19 @@ local function buildPanel()
 						if S.TurnSlip then "; a slip lane at its " .. (if S.DriveOn == "Left" then "left" else "right") .. " corner"
 							else "")
 				end
-				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
-					-- (how the added lanes came out: see junctionApproaches, and PanelParts.bayNote)
+				-- (the approach as built, and the road running through's there: see roadJoins; and its turn lanes as laid,
+				-- for how its slip lane came out, see junctionApproaches)
+				local found, through, laidTurn = nil, nil, nil
+				if (S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes") or S.TurnSlip then
 					local recs = storedRoads()
 					Connect.resolve(recs)
 					local ctxOf: any = contextsFor(recs, true)
-					local found, through = nil, nil
 					local joins: any = if recs[picked.id] then roadJoins(picked.id, recs, ctxOf, {}) else { cuts = {}, mouths = {} }
 					for _, ap in joins.cuts do
 						local k = ap.j.keys and ap.j.keys[ap.minor.rec.id]
 						if k and k .. (if ap.dirIn > 0 then "+" else "-") == picked.key then
 							found = ap
+							laidTurn = ap.j.turn and ap.j.turn[ap.minor.rec.id] and ap.j.turn[ap.minor.rec.id][ap.dirIn]
 						end
 					end
 					-- (on the road running through the intersection: see majorBays)
@@ -3285,9 +3352,27 @@ local function buildPanel()
 						for _, dir in { 1, -1 } do
 							if k and k .. (if dir > 0 then "+" else "-") == picked.key then
 								through = { bay = ap.j.majorBay and ap.j.majorBay[dir], note = ap.j.majorNote and ap.j.majorNote[dir] or {} }
+								laidTurn = ap.j.turn and ap.j.turn[ap.major.rec.id] and ap.j.turn[ap.major.rec.id][dir]
 							end
 						end
 					end
+				end
+				-- (a slip lane with a road bending round into the corner soon after it, or no room for its island: smaller
+				-- to fit, or none, its turn lanes then laid as if none were asked for)
+				local dropped, shrunk = laidTurn and laidTurn.slipDropped, laidTurn and laidTurn.slipShrunk
+				if S.TurnSlip and dropped then
+					msg ..= if dropped.why == "bend"
+						then " No room for the slip lane's island: a road bends round into its corner soon after the "
+							.. "intersection, where its curb would go, so it's a plain corner (the turn lanes as without one). "
+							.. "Straighten the roads there, or narrow their lanes."
+						else " No room for the slip lane's island at that corner, so it's a plain corner (the turn lanes as "
+							.. "without one)."
+				elseif S.TurnSlip and shrunk then
+					msg ..= " Its slip lane's curb return is smaller, to fit: a road bends round into its corner soon after "
+						.. "the intersection."
+				end
+				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
+					-- (how the added lanes came out: see junctionApproaches, and PanelParts.bayNote)
 					if through then
 						local note = through.note
 						if through.bay then
@@ -3352,8 +3437,10 @@ local function buildPanel()
 				.. "Slip Lane Radius: its curb return's radius (0: "
 				.. "automatic, twice the Corner Radius and at least 4.5 lanes wide); larger makes the island bigger, and "
 				.. "either grows as the island needs round a corner wider than a right angle, and to reach the crosswalks "
-				.. "across the roads (at a crossroads, the other road's too, past the corner across from it; no slip lane "
-				.. "where no island fits). Right turn lanes go on round the island as the slip lane, added ones or the road's own (Existing "
+				.. "across the roads (at a crossroads, the other road's too, past the corner across from it), but smaller "
+				.. "where a road bends round into its corner soon after the intersection (its pavement would run through the "
+				.. "island), and no slip lane where no island fits (the turn lanes then as without one; the status bar says "
+				.. "so). Right turn lanes go on round the island as the slip lane, added ones or the road's own (Existing "
 				.. "Lanes; past a bike lane by the curb the bike lane moves in past them before the turn lanes, on between "
 				.. "them and the lanes going on, the road no wider; on the road running through they're added instead; "
 				.. "where all its lanes turn, the bike lane goes round with them, ending at the curb return), the stop "
@@ -3450,6 +3537,7 @@ local function buildPanel()
 	header("Intersections")
 	numberField("Dashed Before Turns (studs, 0 = none)", "BikeDashLength", 0, 1000)
 	toggleField("Bike Crossings At Side Roads", "BikeCrossings")
+	toggleField("Bike Crossings Through Intersections", "BikeCrossingsThrough")
 	choiceField("Paint Where Traffic Crosses", "BikeConflictPaint", { "Dashed", "Solid" })
 	choiceField("Bike Lane Separator", "BikeSeparator", { "Raised Curb", "Painted Buffer" })
 	note(
@@ -3457,10 +3545,11 @@ local function buildPanel()
 			.. "intersection, so drivers move over into it to turn. With added turn lanes (Turn Lanes, Intersections tab) "
 			.. "the turn lane goes past a bike lane Next To Traffic instead (a bike pocket), dashed where traffic crosses to "
 			.. "reach it (on both sides, once the turn lane opens up beside it); one Next To Sidewalk moves out with the "
-			.. "road's edge, the turn lanes inside it. Bike Crossings "
+			.. "road's edge, the turn lanes inside it. Bike Crossings At Side Roads "
 			.. "carries the lane across the mouth of each road joining it (curving over where added turn lanes move it over "
-			.. "on either side), and across a road it crosses (from its crosswalk "
-			.. "on the one side to the other's, straight on to that road's edge before curving over), in dashed lines and "
+			.. "on either side); Bike Crossings Through Intersections (off by default) also carries it across a road it "
+			.. "crosses (from its crosswalk on the one side to the other's, straight on to that road's edge before curving "
+			.. "over), in dashed lines and "
 			.. "paint, each dash of its lines beside one of its paint. Stop lines reach across the bike lane too. Into a "
 			.. "roundabout the bike lane ends before the crosswalk (its riders join the traffic going round), unless its ring "
 			.. "has a bike lane: then it runs on to the yield line and the ring's crosses each road's mouth. At a highway ramp "
@@ -3468,7 +3557,7 @@ local function buildPanel()
 			.. "traffic may cross it to or from them anywhere there. Paint Where Traffic Crosses: everywhere it's dashed so, "
 			.. "Dashed (the default) paints it in dashes beside its lines' dashes; Solid keeps its paint (in the Bike Lane "
 			.. "Color) solid all through, the lines at its sides dotted (fewer parts).",
-		"Where traffic crosses a bike lane it turns dashed; Bike Crossings carry it across side roads."
+		"Where traffic crosses a bike lane it turns dashed; Bike Crossings carry it across side roads (or junctions)."
 	)
 	note(
 		"Each way into an intersection can have a bike lane design of its own (Intersections tab, Turn Lanes: Pick "

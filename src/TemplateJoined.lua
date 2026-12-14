@@ -30,6 +30,7 @@ local withSettings = RoadData.withSettings
 local pathHelper = RoadContext.pathHelper
 local flatUnit = RoadContext.flatUnit
 local roadStretches = Stretches.roadStretches
+local stubOf = Stretches.stubOf
 local stretchPath = Stretches.stretchPath
 local emitJunctionFill = Stretches.emitJunctionFill
 local emitCorner = Corners.emitCorner
@@ -50,7 +51,7 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 	local zone, sideOf, main = prof.zone, prof.side, prof.main
 	local model = Instance.new("Model")
 	model.Name = "Road"
-	local stats: any = { strip = 0, rep = 0, junction = 0, crowded = 0 }
+	local stats: any = { strip = 0, rep = 0, junction = 0, crowded = 0, lengthened = 0 }
 	local total, closed = ctx.hp.total, ctx.hp.closed
 	-- a wedge in a block's look: for its end cut at a slant, and (the deck's) the corners and mouths
 	local wedges = {}
@@ -135,6 +136,9 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 			if not pts then
 				stats.crowded += 1
 				continue
+			end
+			if stubOf(ctx, st) then
+				stats.lengthened += 1
 			end
 			-- (laid as the template is: its deck's top that much over its path)
 			local drop = Vector3.new(0, prof.top, 0)
@@ -362,6 +366,8 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			end
 			stats.describe = string.format("%d stretched, %d repeated from '%s'", stats.strip, stats.rep, tpl.name)
 				.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
+			-- (where it meets another road with no intersection laid out: see roadJoins)
+			stats.unjoined = if joins then joins.unjoined or 0 else 0
 			return model, stats
 		end
 		local src: any = prepareSources()
@@ -392,6 +398,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if (stats.platform or 0) > 0 then string.format(", %d platform", stats.platform) else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 			.. (if (stats.island or 0) > 0 then string.format(", %d island", stats.island) else "")
+		stats.unjoined = if joins then joins.unjoined or 0 else 0
 		return model, stats
 	end)
 end

@@ -1,15 +1,16 @@
 --[[
-	SamplePreview: The panel's 3D preview windows (the Bridge Preview, see BridgePreview; the Guardrail Preview, see
-	GuardrailPreview): a sample as the panel's settings build one, or with some of them changed (a choice the mouse is
-	over in a setting's list, a template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A
-	sample is a straight road through spec.points, built as Network.buildNetwork builds one but apart from the Workspace,
-	standing on the window's own ground (see Bridges.build: previewGround), with nothing uploaded or loaded: every kind of
-	piece a Part, cables as parts (ropes don't show in a 3D view), markings as parts and no custom meshes; spec.adjust
-	makes it the sample that window shows. new(spec) makes a window; its show(changes, title, open, fresh) shows the
-	panel's settings with changes over them (nil: as they are) under title, and changed() (after every save) shows them
-	again as they now are. Built only while the panel is idle (busy, set by the panel), each sample once (the latest few
-	kept, by their settings and the custom models in use). With the preview windows off (Config.Previews) a window shows
-	nothing, and closes once they're turned off.
+	SamplePreview: The panel's 3D preview windows (the Bridge Preview, see BridgePreview; the Guardrail, Barrier, Markings
+	and Median Previews, see GuardrailPreview, BarrierPreview, MarkingsPreview and MedianPreview): a sample as the
+	panel's settings build one, or with some of them changed (a choice the mouse is over in a setting's list, a
+	template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A sample is a straight road
+	through spec.points (and any roads spec.others crosses it with), built as Network.buildNetwork builds one but apart
+	from the Workspace, standing on the window's own ground (see Bridges.build: previewGround), with nothing uploaded or
+	loaded: every kind of piece a Part, cables as parts (ropes don't show in a 3D view), markings as parts and no custom
+	meshes; spec.adjust makes it the sample that window shows. new(spec) makes a window; its show(changes, title, open,
+	fresh) shows the panel's settings with changes over them (nil: as they are) under title, and changed() (after every
+	save) shows them again as they now are. Built only while the panel is idle (busy, set by the panel), each sample once
+	(the latest few kept, by their settings and the custom models in use). With the preview windows off
+	(Config.Previews) a window shows nothing, and closes once they're turned off.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -33,6 +34,30 @@ local SamplePreview: any = {}
 -- sample waits for it.
 function SamplePreview.busy(): boolean
 	return false
+end
+
+-- The box round model's parts that keep(part) picks out (a CFrame and size, as GetBoundingBox gives), for a window's
+-- view to aim at (see spec.focus); nil where none is picked.
+function SamplePreview.around(model: any, keep: (any) -> boolean): (any?, any?)
+	local lo: any, hi: any = nil, nil
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and keep(d) then
+			local half = d.Size / 2
+			for _, x in { -1, 1 } do
+				for _, y in { -1, 1 } do
+					for _, z in { -1, 1 } do
+						local p = d.CFrame:PointToWorldSpace(Vector3.new(x * half.X, y * half.Y, z * half.Z))
+						lo = if lo then Vector3.new(math.min(lo.X, p.X), math.min(lo.Y, p.Y), math.min(lo.Z, p.Z)) else p
+						hi = if hi then Vector3.new(math.max(hi.X, p.X), math.max(hi.Y, p.Y), math.max(hi.Z, p.Z)) else p
+					end
+				end
+			end
+		end
+	end
+	if not lo then
+		return nil, nil
+	end
+	return CFrame.new((lo + hi) / 2), hi - lo
 end
 
 local KEYS: { string } = {}
@@ -59,7 +84,8 @@ end
 
 --[[
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
-	caption's title showing the panel's settings as they are; points, the sample's road; ground, the size of the ground
+	caption's title showing the panel's settings as they are; points, the sample's road; others(set), optional, the
+	roads built with it (crossing it: its intersections), each { points, settings }; ground, the size of the ground
 	under it (its top at 0); adjust(set), the settings made the sample's (over the panel's, with changes); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
 	says of a sample built (parts: how many it has); focus(model), optional, the box the view aims at (a CFrame and size,
@@ -100,7 +126,8 @@ function SamplePreview.new(spec: any): any
 		return table.concat(out, "|")
 	end
 
-	-- The sample built with set: its model and how many parts it has, or nil and why not.
+	-- The sample built with set: its model and how many parts it has, or nil and why not. (With roads built with it, see
+	-- spec.others: theirs and its in a Model of their own.)
 	local function make(set: any): (any?, any)
 		local target = {
 			id = "RoadBuilderPreview",
@@ -108,9 +135,14 @@ function SamplePreview.new(spec: any): any
 			settings = set,
 			previewGround = 0,
 		}
+		local recs = {}
+		for i, o in (if spec.others then spec.others(set) else {}) do
+			local id = "RoadBuilderPreview" .. i
+			recs[id] = { id = id, points = table.clone(o.points), settings = o.settings, previewGround = 0 }
+		end
 		-- (all at once: nothing else may run while the settings are swapped round, see Config.hold)
 		local ok, all = pcall(Config.hold, function(): any
-			return Network.buildNetwork(target, {})
+			return Network.buildNetwork(target, recs)
 		end)
 		if not ok then
 			return nil, tostring(all)
@@ -118,6 +150,13 @@ function SamplePreview.new(spec: any): any
 		local model = all[1] and all[1].model
 		if not model then
 			return nil, "nothing was built"
+		end
+		if #all > 1 then
+			model = Instance.new("Model")
+			model.Name = "Sample"
+			for _, b in all do
+				b.model.Parent = model
+			end
 		end
 		local parts = 0
 		for _, d in model:GetDescendants() do

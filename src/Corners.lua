@@ -139,8 +139,9 @@ end
 -- along Plan2.guideCurve to where the other's does (e1, along1), then straight on along it to p1 (heading d1: its
 -- marks); points about every two studs, on J's surface. (Where the roads meet at a slant, the marks on the acute side lie
 -- well back from the edge: a curve from them to the other side, moving over from where it lies there, would run out
--- over the corner's curb on the way.)
-function Plan2.crossingPath(J: any, p0: any, d0: any, e0: any, along0: any, p1: any, d1: any, e1: any, along1: any, w: number?): { any }
+-- over the corner's curb on the way.) straight: straight across between J's edges instead, as J's own marks beside it
+-- lie where they follow the crossing road's edges (a curve there bulges out into them where that road bends).
+function Plan2.crossingPath(J: any, p0: any, d0: any, e0: any, along0: any, p1: any, d1: any, e1: any, along1: any, w: number?, straight: boolean?): { any }
 	local function flat(v: any): any
 		return Vector3.new(v.X, 0, v.Z)
 	end
@@ -168,7 +169,13 @@ function Plan2.crossingPath(J: any, p0: any, d0: any, e0: any, along0: any, p1: 
 	for i = 0, n0 - 1 do
 		table.insert(pts, onJ(x0:Lerp(q0, i / n0)))
 	end
-	local mid = Plan2.guideCurve(J, q0, d0, q1, d1)
+	local mid = if straight then {} else Plan2.guideCurve(J, q0, d0, q1, d1)
+	if straight then
+		local n = math.clamp(math.ceil((q1 - q0).Magnitude / 2), 1, 200)
+		for i = 0, n do
+			table.insert(mid, onJ(q0:Lerp(q1, i / n)))
+		end
+	end
 	if #mid == 0 then
 		mid = { onJ(q0), onJ(q1) }
 	end
@@ -179,6 +186,54 @@ function Plan2.crossingPath(J: any, p0: any, d0: any, e0: any, along0: any, p1: 
 		table.insert(pts, onJ(q1:Lerp(x1, i / n1)))
 	end
 	return pts
+end
+
+-- Whether the runs of a line `back` out from corner c's curb, round inside its turn, fold - each shortened at both ends
+-- by that times the tangent of half the turn there comes to nothing (or there's no return to go round: a square
+-- corner).
+local function foldsRound(c: any, back: number): boolean
+	if not c.arc or #c.arc < 2 then
+		return true
+	end
+	local dM, dJ = flatUnit(c.dirM), flatUnit(c.dirJ)
+	local pts = c.arc
+	local heads: { any } = { -dM }
+	for k = 1, #pts - 1 do
+		local v = flatUnit(pts[k + 1] - pts[k])
+		table.insert(heads, if v.Magnitude > 0.5 then v else heads[#heads])
+	end
+	table.insert(heads, dJ)
+	local function halfTan(a: any, b: any): number
+		local cosT = math.clamp(a:Dot(b), -1, 1)
+		return math.tan(math.acos(cosT) / 2)
+	end
+	for k = 1, #pts - 1 do
+		local len = Vector3.new(pts[k + 1].X - pts[k].X, 0, pts[k + 1].Z - pts[k].Z).Magnitude
+		if len - back * (halfTan(heads[k], heads[k + 1]) + halfTan(heads[k + 1], heads[k + 2])) < 0.05 then
+			return true
+		end
+	end
+	return false
+end
+
+-- Where lines hM out from the minor road's edge and hJ out from the other road's, at corner c, each toward the other
+-- road's way out from it, cross (in plan); nil where they run parallel.
+local function crossOut(c: any, hM: number, hJ: number): any?
+	local dM, dJ = flatUnit(c.dirM), flatUnit(c.dirJ)
+	if dM.Magnitude < 0.5 or dJ.Magnitude < 0.5 then
+		return nil
+	end
+	local nM = flatUnit(dJ - dM * dJ:Dot(dM))
+	local nJ = flatUnit(dM - dJ * dM:Dot(dJ))
+	if nM.Magnitude < 0.5 or nJ.Magnitude < 0.5 then
+		return nil
+	end
+	local R = nJ * hJ - nM * hM
+	if math.abs(dM.X * dJ.Z - dM.Z * dJ.X) < 1e-3 then
+		return nil
+	end
+	local u = (R.X * -dJ.Z - R.Z * -dJ.X) / (dM.X * -dJ.Z - dM.Z * -dJ.X)
+	return Vector3.new(c.x.X, 0, c.x.Z) + nM * hM + dM * u
 end
 
 -- Where the edge barrier carried round corner c of approach ap (see Plan2.cornerBarrier) can't follow its curb return:
@@ -195,49 +250,61 @@ function Plan2.barrierFold(ap: any, c: any): any?
 	end
 	local hM, hiM = out(ap.minor, mSide)
 	local hJ = out(other, oSide)
-	local dM, dJ = flatUnit(c.dirM), flatUnit(c.dirJ)
-	if dM.Magnitude < 0.5 or dJ.Magnitude < 0.5 then
+	if not foldsRound(c, hM + hiM) then
 		return nil
 	end
-	local folds = not c.arc or #c.arc < 2
-	if not folds then
-		-- (inside its turn, the runs of a line `back` out from the curb, round from the minor's edge to the major's)
-		local back = hM + hiM
-		local pts = c.arc
-		local heads: { any } = { -dM }
-		for k = 1, #pts - 1 do
-			local v = flatUnit(pts[k + 1] - pts[k])
-			table.insert(heads, if v.Magnitude > 0.5 then v else heads[#heads])
-		end
-		table.insert(heads, dJ)
-		local function halfTan(a: any, b: any): number
-			local cosT = math.clamp(a:Dot(b), -1, 1)
-			return math.tan(math.acos(cosT) / 2)
-		end
-		for k = 1, #pts - 1 do
-			local len = Vector3.new(pts[k + 1].X - pts[k].X, 0, pts[k + 1].Z - pts[k].Z).Magnitude
-			if len - back * (halfTan(heads[k], heads[k + 1]) + halfTan(heads[k + 1], heads[k + 2])) < 0.05 then
-				folds = true
-				break
-			end
-		end
+	return crossOut(c, hM, hJ)
+end
+
+-- (the width of the sidewalk carried round corner c of approach ap: see emitCorner)
+local function carriedWidth(ap: any, c: any): number
+	local mSide = c.mSide * ap.dirIn
+	if ap.minor.sidewalk[mSide] then
+		return TemplateRoad.walkWidth(ap.minor, mSide)
 	end
-	if not folds then
+	local beyond = if c.between then c.between.other else ap.major
+	return TemplateRoad.walkWidth(beyond, if c.between then c.between.walkSide or 1 else ap.side)
+end
+
+-- Where the back edges of the two roads' sidewalks at corner c of approach ap cross (in plan), where a sidewalk goes
+-- round it (not a corner between two roads stopping side by side); else nil.
+function Plan2.walkBack(ap: any, c: any): any?
+	if not cornerWalk(ap, c) then
 		return nil
 	end
-	-- each line: its road's edge (through the corner, c.x) moved out, toward the other road's way out from it
-	local nM = flatUnit(dJ - dM * dJ:Dot(dM))
-	local nJ = flatUnit(dM - dJ * dM:Dot(dJ))
-	if nM.Magnitude < 0.5 or nJ.Magnitude < 0.5 then
+	local w = carriedWidth(ap, c)
+	if w <= 0.05 then
 		return nil
 	end
-	local R = nJ * hJ - nM * hM
-	local cross = dM.X * dJ.Z - dM.Z * dJ.X
-	if math.abs(cross) < 1e-3 then
+	local other = if c.between then c.between.other else ap.major
+	local mSide, oSide = c.mSide * ap.dirIn, if c.between then c.between.walkSide or 1 else ap.side
+	local wM = if ap.minor.sidewalk[mSide] then TemplateRoad.walkWidth(ap.minor, mSide) else w
+	local wJ = if other.sidewalk[oSide] then TemplateRoad.walkWidth(other, oSide) else w
+	return crossOut(c, wM, wJ)
+end
+
+-- Whether the sidewalk carried round corner c of approach ap (see emitCorner) can't follow its curb return, turning
+-- tighter than the sidewalk is wide (a return made smaller to fit, see junctionApproaches' fitCorners and relay): then,
+-- as an edge barrier does (see Plan2.barrierFold), the two roads' sidewalks run on to where their back edges cross
+-- (Plan2.walkBack), mitred into each other there (the return's pavement under them), and none goes round it. Not where
+-- it carries a template road's verge on (that runs on straight along the road's edge a little way first, or after: see
+-- emitCorner). Returns that point (in plan); else nil.
+function Plan2.walkFold(ap: any, c: any): any?
+	if not (c.arc and #c.arc >= 2 and cornerWalk(ap, c)) then
 		return nil
 	end
-	local u = (R.X * -dJ.Z - R.Z * -dJ.X) / (dM.X * -dJ.Z - dM.Z * -dJ.X)
-	return Vector3.new(c.x.X, 0, c.x.Z) + nM * hM + dM * u
+	local leadIn = ap.minor.sidewalk[c.mSide * ap.dirIn] and ap.minor.verge ~= nil
+	local leadOut = if c.between
+		then c.between.walk and c.between.other.verge ~= nil
+		else ap.major.verge ~= nil and ap.major.sidewalk[ap.side]
+	if leadIn or leadOut then
+		return nil
+	end
+	local w = carriedWidth(ap, c)
+	if w <= 0.05 or not foldsRound(c, w) then
+		return nil
+	end
+	return Plan2.walkBack(ap, c)
 end
 
 -- The tactile pad on a Detailed sidewalk's curb ramp (see Plan2.cornerRamp, Plan2.walkRamp: slope, its run L long and Dr
@@ -552,6 +619,33 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		-- Detailed sidewalks (see sidewalkTemplate): the curb return's middle run a ramp down to the road (round a slip lane's
 		-- corner, the run where the crosswalk across the slip lane lands, if it's laid: see Plan2.slipWalkRun)
 		local first, last = if leadIn then 2 else 1, #line - (if leadOut then 1 else 0)
+		-- (round a return too tight for it: the two roads' end square where their back edges meet, see Plan2.walkFold, and
+		-- between them, from their curb corner to there, it's laid flat in the main strip's look, a hair over theirs)
+		local fold = Plan2.walkFold(ap, c)
+		if fold then
+			local main = tpl.strips[1]
+			for _, s in tpl.strips do
+				if (s.hi or 0) - (s.lo or 0) > (main.hi or 0) - (main.lo or 0) then
+					main = s
+				end
+			end
+			if not main then
+				return made
+			end
+			local x = Vector3.new(c.x.X, 0, c.x.Z)
+			local dM, dJ = flatUnit(c.dirM), flatUnit(c.dirJ)
+			-- (a hair over the roads' sidewalks; and over a neighboring corner's like this, which it can overlap, by its side)
+			local top = main.y + main.size.Y / 2 + 0.01 + (if c.sgn > 0 then 0.005 else 0)
+			local function lift(q: any): any
+				return Vector3.new(q.X, surfaceHeight(J, q) + top, q.Z)
+			end
+			local wedge = Emit.wedgeOf(main.base)
+			local P = lift(fold)
+			local frontM, frontJ = lift(x + dM * (fold - x):Dot(dM)), lift(x + dJ * (fold - x):Dot(dJ))
+			made += emitTriangle(parent, wedge, lift(x), frontM, P, main.size.Y, "Sidewalk")
+			made += emitTriangle(parent, wedge, lift(x), P, frontJ, main.size.Y, "Sidewalk")
+			return made
+		end
 		local at = if c.slip
 			then (if slipWalk and c.walkRun then c.walkRun + first - 1 else nil)
 			else first + (last - first - 1) // 2

@@ -24,7 +24,9 @@ local Tuning = Config.Tuning
 
 -- Road id's intersections with the other stored roads (recs; ctxOf(id) = context, or nil if it can't join), and with
 -- itself: { cuts = approaches where it's the minor road, mouths = where it's the major, partners = set of the other
--- roads' ids }. cache keeps each pair's approaches (and the rest worked out here) for the other roads asked about.
+-- roads' ids, unjoined = how many places it meets another with no intersection laid out there (too shallow an angle,
+-- or bending round inside it: they overlap) }. cache keeps each pair's approaches (and the rest worked out here) for
+-- the other roads asked about.
 -- Where it crosses itself (or ends on its own side) the pass carrying on is the major road: a stretch of it standing in
 -- for that (see windowOf), whose approaches are both a cut and a mouth of it. Where three or more roads cross at one
 -- spot, the widest (ties by id) carries on and the others each stop at it alone (their own junctions with one another
@@ -113,10 +115,11 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		local n = math.max(math.floor(tonumber(set.LanesPerDirection) or DEFAULTS.LanesPerDirection), 1)
 		local turning = if turn then math.min(turn.right, math.max(n - turn.left, 0)) else 0
 		if turn and turn.slip and not turn.added and turning > 0 and bike == true then
+			-- (slipLaid: what this changed for the slip lane, undone where none is built, see junctionApproaches)
 			if (if right then set.RightShoulder else set.LeftShoulder) == true or twoWayBike(rec, dir) then
-				turn.added = true
+				turn.added, turn.slipLaid = true, "added"
 			elseif turning < n then
-				turn.swap = true
+				turn.swap, turn.slipLaid = true, "swap"
 			end
 		end
 		return turn
@@ -213,8 +216,14 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		end
 		for _, j in js do
 			if not covered(j) then
+				local n0 = #aps
 				for _, ap in junctionApproaches(j) do
 					table.insert(aps, ap)
+				end
+				-- (a meeting where no approach could be laid out - at too shallow an angle, or bending round inside the
+				-- other road: the two overlap there, for the panel to say so)
+				if #aps == n0 then
+					cache[key .. "\0unjoined"] = (cache[key .. "\0unjoined"] or 0) + 1
 				end
 			end
 		end
@@ -506,9 +515,11 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				end
 			end
 		end
-		-- (the curb return at an approach's corner sgn: as set, or as made to fit, see junctionApproaches' fitCorners)
-		local function radiusOf(ap: any, sgn: number): number
-			return (ap.radius and ap.radius[sgn]) or ap.minor.corner.radius
+		-- (the curb return at an approach's corner c: as set, or as made to fit, see junctionApproaches' fitCorners; else the
+		-- road's own, round enough for the sidewalk swept round it, see TemplateRoad.cornerRadius)
+		local function radiusOf(ap: any, c: any): number
+			return (ap.radius and ap.radius[c.sgn])
+				or TemplateRoad.cornerRadius(ap.minor, ap.major, c.mSide * ap.dirIn, ap.side)
 		end
 		for _, side in { 1, -1 } do
 			local row = {}
@@ -540,7 +551,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 							local pr = J.hp.project(M)
 							local p, sg = roadPoint(J, pr.s)
 							local foot = Vector3.new(p.X, 0, p.Z) + flatUnit(sg.r) * (side * J.W / 2)
-							local radius = math.min(radiusOf(P, 1), radiusOf(Q, -1))
+							local radius = math.min(radiusOf(P, cP), radiusOf(Q, cQ))
 							-- (no bigger than leaves each before its own end behind it, where that's close: see fitCorners)
 							for _, X in { P, Q } do
 								if not X.minor.hp.closed then
@@ -564,8 +575,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 							local need = (sP - xP) + (xQ - sQ)
 							if need > 1e-3 then
 								local f = math.clamp((xQ - xP - 0.1) / need, 0.02, 1)
-								plans[P][1] = plans[P][1] or { radius = radiusOf(P, 1) * f }
-								plans[Q][-1] = plans[Q][-1] or { radius = radiusOf(Q, -1) * f }
+								plans[P][1] = plans[P][1] or { radius = radiusOf(P, cP) * f }
+								plans[Q][-1] = plans[Q][-1] or { radius = radiusOf(Q, cQ) * f }
 							end
 						end
 						P.neighbors, Q.neighbors = P.neighbors or {}, Q.neighbors or {}
@@ -582,11 +593,13 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	end
 
 	local found: { any } = {}
+	joins.unjoined = 0
 	for other in recs do
 		if other ~= id then
 			for _, ap in pairAps(id, other) do
 				table.insert(found, ap)
 			end
+			joins.unjoined += cache[(if id < other then id .. "|" .. other else other .. "|" .. id) .. "\0unjoined"] or 0
 		end
 	end
 	local majors = {}

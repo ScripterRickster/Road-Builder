@@ -145,10 +145,13 @@ local function junctionApproaches(j: any): { any }
 			local radius = (ap.radius and ap.radius[sgn]) or TemplateRoad.cornerRadius(m, J, mSide * ap.dirIn, ap.side)
 			-- (a slip lane round this corner: a curb return wide enough for a lane round an island, see Plan2.slipIsland;
 			-- the junction's marks laid out as round the corner it would have without one, plain; none where no island would
-			-- take the crosswalks, see fitCorners)
-			local slip = if m.layout and ((ap.slipM and mSide == 1) or ap.slipJ == sgn) and not (ap.noSlip and ap.noSlip[sgn])
+			-- take the crosswalks, see fitCorners. asked: the slip lane asked for there, built or not; why: if not built, what
+			-- stopped it - "bend", a road bending round into its round after the junction, or "room", no island fitting there)
+			local asked = if m.layout and ((ap.slipM and mSide == 1) or ap.slipJ == sgn)
 				then (if ap.slipM and mSide == 1 then "minor" else "major")
 				else nil
+			local slip = if asked and not (ap.noSlip and ap.noSlip[sgn]) then asked else nil
+			local why = if asked and not slip then ap.noSlip[sgn] else nil
 			local plain = math.min(radius, TemplateRoad.cornerRadius(m, J, mSide * ap.dirIn, ap.side))
 			-- (right turn lanes added on the turning road's way in, outermost by its widened edge: they go on round the
 			-- island as the slip lane, see Plan2.slipShape; or its own outermost lanes turning, Existing Lanes, from in past
@@ -182,19 +185,94 @@ local function junctionApproaches(j: any): { any }
 					turnW = own * lay.laneW + past
 				end
 			end
+			-- (a slip lane's curb return no bigger than keeps both roads out of its round - the island, the slip lane and the
+			-- corner's land past its curb: a road bending back round into the corner after the junction would run its
+			-- pavement through them. fits(r): whether a return of radius r does, near enough - either road's centreline from
+			-- the junction out staying at least 0.6 of its radius plus half the road's width from its centre (straight on
+			-- along both edges, the whole radius), the corner as without bays; capR: the biggest that does, see fitCorners)
+			local capR: number? = nil
+			local beta0 = math.acos(math.clamp(dirM:Dot(ap.along * sgn), -1, 1))
+			local function fits(r: number): boolean
+				local tan2 = math.tan(beta0 / 2)
+				local rho = math.min(r / tan2, Tuning.CURB_CAP * r) * tan2
+				local bis = dirM + ap.along * sgn
+				if bis.Magnitude < 1e-6 then
+					return true
+				end
+				local o = c + bis.Unit * (rho / math.sin(beta0 / 2))
+				local reach = 3 * rho + 2 * (m.W + J.W)
+				local function clear(R: any, s0: number, dir: number): boolean
+					local d = 0
+					while d <= reach do
+						local s = s0 + dir * d
+						if not R.hp.closed and (s < 0 or s > R.hp.total) then
+							break
+						end
+						if (flat((roadPoint(R, s))) - o).Magnitude - R.W / 2 < 0.6 * rho then
+							return false
+						end
+						d += 4
+					end
+					return true
+				end
+				return clear(m, ap.cut, -ap.dirIn) and clear(J, ap.sJ + sgn * half, sgn)
+			end
+			if asked and beta0 > 0.05 and beta0 < math.pi - 0.05 then
+				local hi = 4 * math.max(radius, 4.5 * m.layout.laneW, (if asked == "minor" then ap.slipRadiusM else ap.slipRadiusJ) or 0)
+				if not fits(hi) then
+					local lo = 0
+					for _ = 1, 12 do
+						local mid = (lo + hi) / 2
+						if fits(mid) then
+							lo = mid
+						else
+							hi = mid
+						end
+					end
+					capR = lo
+				end
+			end
+			-- (a slip lane asked for made smaller to fit, or none built: for the panel's note, and so the turn lanes are laid
+			-- as with none, see the end; approachCorners runs again as the approach is laid out, so the last pass to decide
+			-- has the say - a fresh decision forgets an earlier pass's note, one built after all a note it wasn't)
+			local function noteShort(dropped: boolean)
+				ap.slipShort = ap.slipShort or {}
+				ap.slipShort[sgn] = { dropped = dropped, kind = asked, why = if dropped then why else nil }
+			end
 			if slip and not (ap.radius and ap.radius[sgn]) then
+				if ap.slipShort then
+					ap.slipShort[sgn] = nil
+				end
 				-- (its Slip Lane Radius where set, else twice the corner's and at least 4.5 lanes wide; bigger round a corner
-				-- wider than a right angle, as its island needs, see Plan2.slipRadius - where none would fit, no slip lane)
+				-- wider than a right angle, as its island needs, see Plan2.slipRadius - where none would fit, no slip lane;
+				-- smaller to keep the roads out of its round, capR, down to the least that leaves its island room, else none)
 				local want = if slip == "minor" then ap.slipRadiusM else ap.slipRadiusJ
 				local turner = if slip == "minor" then m else J
-				local beta0 = math.acos(math.clamp(dirM:Dot(ap.along * sgn), -1, 1))
+				local laneW = if turner.layout then turner.layout.laneW else m.layout.laneW
 				local fit = Plan2.slipRadius(if want and want > 0.05 then math.max(want, radius) else math.max(2 * radius, 4.5 * m.layout.laneW),
-					beta0, turnW, if turner.layout then turner.layout.laneW else m.layout.laneW, not (want and want > 0.05))
+					beta0, turnW, laneW, not (want and want > 0.05))
+				why = if fit then nil else "room"
+				if fit and capR and fit > capR + 1e-6 then
+					local least = if capR > 0.5 then Plan2.slipRadius(capR, beta0, turnW, laneW, false) else nil
+					fit = if least and least <= capR + 1e-6 then least else nil
+					if fit then
+						noteShort(false)
+					else
+						why = "bend"
+					end
+				end
 				if fit then
 					radius = fit
 				else
 					slip = nil
 				end
+			elseif slip and capR and radius > capR + 1e-6 then
+				slip, why = nil, "bend"
+			end
+			if asked and not slip then
+				noteShort(true)
+			elseif slip and ap.slipShort and ap.slipShort[sgn] and ap.slipShort[sgn].dropped then
+				ap.slipShort[sgn] = nil
 			end
 			local x, dirJ, t, beta = c, ap.along * sgn, 0, 0
 			local back = 0
@@ -254,7 +332,7 @@ local function junctionApproaches(j: any): { any }
 			local corner: any = {
 				c = c, x = x, mSide = mSide, sgn = sgn, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
 				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, radius = radius,
-				slip = slip,
+				slip = slip, slipCap = if slip then capR else nil,
 			}
 			if slip then
 				-- (where a plain curb return would leave each edge: the marks are laid out from there, see buildJoined; where
@@ -375,7 +453,8 @@ local function junctionApproaches(j: any): { any }
 						a.slipBase = a.slipBase or {}
 						a.slipBase[c.sgn] = a.slipBase[c.sgn] or c.radius
 						local r = c.radius + math.max(short, 0.05 * c.radius)
-						if short > 0.05 and r <= 4 * a.slipBase[c.sgn] then
+						-- (no bigger than keeps it to the roads' straight runs, see approachCorners' capR)
+						if short > 0.05 and r <= 4 * a.slipBase[c.sgn] and r <= (c.slipCap or math.huge) then
 							a.radius = a.radius or {}
 							a.radius[c.sgn] = r
 							grown = true
@@ -402,12 +481,13 @@ local function junctionApproaches(j: any): { any }
 							a.slipBase = a.slipBase or {}
 							a.slipBase[c.sgn] = a.slipBase[c.sgn] or c.radius
 							local r = c.radius * 1.08
-							if r <= 4 * a.slipBase[c.sgn] then
+							if r <= 4 * a.slipBase[c.sgn] and r <= (c.slipCap or math.huge) then
 								a.radius = a.radius or {}
 								a.radius[c.sgn] = r
 							else
+								-- (why: see approachCorners - a road bending round into it stopping it growing, or no more room)
 								a.noSlip = a.noSlip or {}
-								a.noSlip[c.sgn] = true
+								a.noSlip[c.sgn] = if r <= 4 * a.slipBase[c.sgn] then "bend" else "room"
 							end
 							grown = true
 						end
@@ -420,6 +500,31 @@ local function junctionApproaches(j: any): { any }
 			end
 		end
 		local mEnd = if mm.hp.closed then nil else roadPoint(mm, if a.dirIn > 0 then 0 else mm.hp.total)
+		-- (a road ending so soon past the major's edge that its end, square across, would lie inside the major road on
+		-- one side - short of the corner there, its edge folding back - or short of where the sidewalks round a corner
+		-- meet, see Plan2.walkBack: its last piece built on out past its end until it clears both by a stud, a.stubEnd,
+		-- see stretchPath; its curb returns fitted to that)
+		a.stubEnd = nil
+		local joinedM = if mm.hp.closed then {} else mm.pd.joined or {}
+		if mEnd and not (if a.dirIn > 0 then joinedM.start else joinedM.finish) then
+			local out = flat(mEnd) - flat(a.e)
+			local L = out.Magnitude
+			if L > 1e-3 then
+				local d = out / L
+				local r = Vector3.new(-d.Z, 0, d.X)
+				local need = mm.W / 2 * math.abs(a.along:Dot(d)) / math.max(math.abs(a.along:Dot(r)), Tuning.MIN_JOIN_SIN) + 1
+				for _, c in a.corners do
+					local back = if c.between then nil else Plan2.walkBack(a, c)
+					if back then
+						need = math.max(need, (back - flat(a.e)):Dot(d) + 1)
+					end
+				end
+				if L < need then
+					a.stubEnd = Vector3.new(a.e.X, mEnd.Y, a.e.Z) + d * need
+					mEnd = a.stubEnd
+				end
+			end
+		end
 		local segsJ = JJ.pd.segs
 		local first, last = segsJ[1], segsJ[#segsJ]
 		-- (a stretch standing in for a road where it meets itself runs on past its ends: see roadJoins)
@@ -841,9 +946,80 @@ local function junctionApproaches(j: any): { any }
 						ap.e = Vector3.new(e2.X, surfaceHeight(J, e2), e2.Z)
 						ap.along, ap.sinA = u, math.abs(ap.dIn:Cross(u).Y)
 					end
-					-- (laid out again without the bays where they don't fit)
+					-- The points the minor road is laid on through from the junction out past its run straight in, `from` back
+					-- along it (see stretchPath): the junction's end, the run's end, then the road's own points past it (none
+					-- within `clear` of the run's end; skipping, with turn lanes going on round its bends: none so near that what
+					-- reaches `out` from its centerline couldn't widen round the bend there, as its bayClear leaves out - on to its
+					-- own free end, `beyond`, where that's the first point it can go on to), and its own end (free, or joined to
+					-- another road's: what's laid along it stops there either way).
+					local function runPoints(from: number, out: number, skipping: boolean): { any }
+						local total, cum = m.hp.total, m.hp.cum
+						local e0 = flat(ap.e)
+						local runEnd = flat((roadPoint(m, cut - dirIn * from)))
+						local clear = math.clamp(m.W / 4, 1e-3, 6)
+						local list: { any } = {}
+						local found: { any } = {}
+						for v, q in m.pd.path do
+							local d = (cut - cum[v]) * dirIn
+							if m.hp.closed then
+								d %= total
+							end
+							if d > from + clear and (m.hp.closed or d < (if dirIn > 0 then cut else total - cut) - 1e-3) then
+								table.insert(found, { d = d, p = flat(q) })
+							end
+						end
+						table.sort(found, function(a, b)
+							return a.d < b.d
+						end)
+						for _, f in found do
+							table.insert(list, f.p)
+						end
+						local joined = if m.hp.closed then {} else m.pd.joined or {}
+						local last = if m.hp.closed then nil else flat((roadPoint(m, if dirIn > 0 then 0 else total)))
+						local beyond = if last and not (if dirIn > 0 then joined.start else joined.finish) then last else nil
+						local function gentle(a: any, b: any, c: any?): boolean
+							if not c then
+								return true
+							end
+							local u, w = b - a, c - b
+							if u.Magnitude < 1e-3 or w.Magnitude < 1e-3 then
+								return true
+							end
+							local phi = math.acos(math.clamp(u.Unit:Dot(w.Unit), -1, 1))
+							return out * math.tan(phi / 2) <= 0.4 * math.min(u.Magnitude, w.Magnitude)
+						end
+						local skip, k = 0, 1
+						while skipping do
+							local q = list[k] or beyond
+							-- (out of points, none it could go straight on to: none left out)
+							if not q then
+								skip = 0
+								break
+							end
+							if gentle(e0, runEnd, q) and (q == beyond or gentle(runEnd, q, list[k + 1] or beyond)) then
+								break
+							end
+							if q == beyond or (q - runEnd).Magnitude > (ap.bayNeed or 0) + out then
+								skip = 0
+								break
+							end
+							skip += 1
+							k += 1
+						end
+						local pts = { e0, runEnd }
+						for i = 1 + skip, #list do
+							table.insert(pts, list[i])
+						end
+						if last then
+							table.insert(pts, last)
+						end
+						return pts
+					end
+					-- (laid out again without the bays where they don't fit: afresh, its corners' curb returns as they'd be with
+					-- none tried, see fitCorners)
 					local function layOut()
 						ap.e, ap.along, ap.dIn, ap.sinA = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along, dIn, sinA
+						ap.radius, ap.noSlip, ap.slipBase = nil, nil, nil
 						widest = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
 						ap.edge = edgeNear(side, pr.s, widest / Tuning.MIN_JOIN_SIN + Tuning.CURB_CAP * m.corner.radius * 2 + 12)
 						settle()
@@ -852,8 +1028,9 @@ local function junctionApproaches(j: any): { any }
 						-- The minor road runs straight into the junction over its last ap.room (see stretchPath): back past the
 						-- corner furthest along it (at a slant, its edge meets the major's a way back), that corner's curb
 						-- return and the junction's marks past it. The run lies along the chord from where it leaves the road's
-						-- own curve, so the corners are laid out along that (a few times over, as the room they need settles).
-						for _ = 1, 3 do
+						-- own curve, so the corners are laid out along that (over again till the room they need settles: round a
+						-- bend near the junction, the run turned toward it lays its corners further back, which takes more room).
+						for _ = 1, 12 do
 							local t = 0
 							for _, c in ap.corners do
 								t = math.max(t, c.t + c.back)
@@ -880,9 +1057,84 @@ local function junctionApproaches(j: any): { any }
 								for _, c in ap.corners do
 									back = math.max(back, (c.c - flat(ap.e)):Dot(-ap.dIn) + c.back + c.t - 1)
 								end
+								-- (following the major's edge - Follow Intersection, or Corner To Corner round a slip lane's
+								-- island, see buildJoined: a line along that edge past every corner's curb return, so reaching
+								-- further back across the road by as much as that edge runs across it at a slant)
+								local path = Plan2.junctionPath(ap)
+								local slipped = false
+								for _, c in ap.corners do
+									slipped = slipped or c.slip ~= nil
+								end
+								local u = -ap.dIn
+								local r = Vector3.new(-u.Z, 0, u.X)
+								local across = ap.along:Dot(r)
+								if (path == "Follow Intersection" or (path == "Corner To Corner" and slipped)) and math.abs(across) >= 0.25 then
+									local k = ap.along:Dot(u) / across
+									local e0 = flat(ap.e)
+									local d0, lo, hi = -math.huge, math.huge, -math.huge
+									for _, c in ap.corners do
+										local q = flat(c.markM or c.tM) - e0
+										local l = q:Dot(r)
+										d0 = math.max(d0, q:Dot(u) - k * l)
+										lo, hi = math.min(lo, l), math.max(hi, l)
+									end
+									if d0 > -math.huge then
+										back = math.max(back, d0 + math.max(k * lo, k * hi))
+									end
+								end
 							end
 							if not J.roundabout then
 								ap.room = math.max(ap.room, back + marks + 2)
+								-- (and on past a sharp bend just beyond, where the inside of the road, folding back from it by
+								-- half its width times the tangent of half its turn, would reach the marks: the corner cut, the
+								-- run on past it; and on from there while its own end bends as sharply, see stretchPath. Turn lanes
+								-- added on the inside of a bend widen it there - their lines, round it, reaching as much further -
+								-- (however gently it bends: the way in heading h1, then h2; returns how far, and whether turn lanes
+								-- lie on the inside)
+								local need, path, cum = back + marks, m.pd.path, m.hp.cum
+								local function fold(h1: any, h2: any): (number, boolean)
+									local theta = math.acos(math.clamp(h1.Unit:Dot(h2.Unit), -1, 1))
+									local tan = math.tan(math.min(theta, 2.6) / 2)
+									local inside = if h1.X * h2.Z - h1.Z * h2.X > 0 then 1 else -1
+									local bay = if ap.bay then ap.bay[inside] or 0 else 0
+									if bay > 0.05 then
+										return (m.W / 2 + bay) * tan, true
+									end
+									return if theta > math.rad(20) then m.W / 2 * tan else 0, false
+								end
+								for v = 2, (if m.hp.closed then 0 else #path - 1) do
+									local d = (cut - cum[v]) * dirIn
+									if d > ap.room - 1e-6 and d < ap.room + 2 * m.W then
+										local u, w = flat(path[v] - path[v - 1]), flat(path[v + 1] - path[v])
+										if u.Magnitude > 1e-6 and w.Magnitude > 1e-6
+											and d - (if dirIn > 0 then fold(u, w) else fold(-w, -u)) < need
+										then
+											ap.room = math.max(ap.room, d + 1)
+										end
+									end
+								end
+								local endS = cut - dirIn * ap.room
+								if m.hp.closed or (endS > 1 and endS < m.hp.total - 1) then
+									local at = flat((roadPoint(m, endS)))
+									local run = at - base
+									local _, sg = roadPoint(m, endS - dirIn * 0.5)
+									local on = flat(sg.d) * -dirIn
+									if run.Magnitude > 1e-6 and on.Magnitude > 1e-6 then
+										local reach, bays = fold(-on, -run)
+										if bays then
+											-- (with turn lanes on the inside: the bend as the road is laid on past the run, see
+											-- runPoints, and as far along the run itself, from its end - shorter than along the road
+											-- round its curve)
+											local nxt = runPoints(ap.room, widest, ap.bayFollow == true)[3]
+											if nxt and (at - nxt).Magnitude > 1e-6 then
+												reach = math.max(reach, (fold(at - nxt, -run)))
+											end
+											ap.room += math.max(need + reach - (at - flat(ap.e)).Magnitude, 0)
+										else
+											ap.room = math.max(ap.room, need + reach)
+										end
+									end
+								end
 							end
 							-- (into a roundabout with Entry Arrows: one in each lane its traffic comes in by, see buildJoined)
 							local arrowsIn = J.roundabout ~= nil and J.rec.settings.EntryArrows == true and not m.template
@@ -909,7 +1161,12 @@ local function junctionApproaches(j: any): { any }
 									ap.room = math.max(ap.room, widest * cot + em.reach + 2)
 								end
 							end
-							local chord = flatUnit(p - (roadPoint(m, cut - dirIn * ap.room)))
+							-- (no further than the road's own end: a stub to it is laid straight to it, see stretchPath)
+							local sRun = cut - dirIn * ap.room
+							if not m.hp.closed then
+								sRun = math.clamp(sRun, 0, m.hp.total)
+							end
+							local chord = flatUnit(p - (roadPoint(m, sRun)))
 							if chord.Magnitude < 0.5 or chord:Dot(ap.dIn) > 1 - 1e-7 then
 								break
 							end
@@ -919,8 +1176,41 @@ local function junctionApproaches(j: any): { any }
 							fitCorners(ap)
 						end
 					end
+					-- How far from the junction (up to `most`) what widens the road out to `out` from its centerline, turn lanes
+					-- added round its bends (ap.bayFollow), can go on past a straight run `from` long, as they'll be laid (see
+					-- stretchPath and its bayClear, buildGenerated's flarePieces): the run along the chord to the road's own point
+					-- that far out, then the road's own points past it (none within `clear` of the run's end, nor so near it
+					-- that they couldn't widen round the bend there, see runPoints), each bend's mitre across them reaching no
+					-- further along than 0.45 of the piece either side. The bend at the run's end is the sharper the more the
+					-- road curves along the run: too sharp, and they'd be squeezed into the run.
+					local function followFar(from: number, out: number, most: number): number
+						local pts = runPoints(from, out, true)
+						local reach = (pts[2] - pts[1]).Magnitude
+						local own = reach
+						for i = 2, #pts - 1 do
+							if reach >= most then
+								break
+							end
+							local u, w = pts[i] - pts[i - 1], pts[i + 1] - pts[i]
+							local len = w.Magnitude
+							if len > 1e-6 and u.Magnitude > 1e-6 then
+								local phi = math.acos(math.clamp(u.Unit:Dot(w.Unit), -1, 1))
+								if phi > 1e-4 then
+									if phi > math.rad(45) or out * math.tan(phi / 2) > 0.45 * math.min(own, len) then
+										break
+									end
+									own = len
+								else
+									own += len
+								end
+							end
+							reach += len
+						end
+						return math.min(reach, most)
+					end
 					-- (how far back from the junction, up to `most`, the road runs level without bending sharply: past `from`,
-					-- where the run straight in ends, nor too sharply for the bays to widen on round, see sharpBetween)
+					-- where the run straight in ends, nor too sharply for the bays to widen on round, see sharpBetween, and
+					-- followFar past the bend at the run's end)
 					local function followRun(most: number, from: number?): number
 						local sharpest = math.rad(math.min(45, tonumber(m.rec.settings.MiterLimit) or DEFAULTS.MiterLimit))
 						local out = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
@@ -936,7 +1226,21 @@ local function junctionApproaches(j: any): { any }
 							end
 							d = nxt
 						end
+						if from ~= nil and ap.bay and d > from then
+							d = math.min(d, math.max(followFar(from, out, most), from))
+						end
 						return d
+					end
+					-- (a road's own free end before the junction, not one joined to another road's: the bays' taper ending short
+					-- of it, by as far as what lies past its edge line reaches - their sidewalk's or shoulder's corner where the
+					-- taper ends would run on past the end)
+					local joinedM = if m.hp.closed then {} else m.pd.joined or {}
+					local endClear = 0
+					if not (m.hp.closed or (if dirIn > 0 then joinedM.start else joinedM.finish)) then
+						for _, sd in { 1, -1 } do
+							endClear = math.max(endClear, m.W / 2 - edgeLineAt(m.layout, sd)
+								+ (if m.sidewalk[sd] then TemplateRoad.walkWidth(m, sd) else 0) + 1)
+						end
 					end
 					-- Bays need the run in straight (or, round its bends, the road level and not bending sharply where they
 					-- lie) and on the road, and both roads level where they meet (the minor's end piece then stays a box in
@@ -944,7 +1248,9 @@ local function junctionApproaches(j: any): { any }
 					local function bayFits(): boolean
 						local reach = if ap.bayFollow then ap.bayNeed else ap.room
 						local from = cut - dirIn * reach
-						if not m.hp.closed and (from < 0.5 or from > m.hp.total - 0.5) then
+						if not m.hp.closed and (from < 0.5 + (if dirIn > 0 then endClear else 0)
+							or from > m.hp.total - 0.5 - (if dirIn < 0 then endClear else 0))
+						then
 							return false
 						end
 						local h0 = ap.e.Y
@@ -980,7 +1286,8 @@ local function junctionApproaches(j: any): { any }
 						local wanted = ap.bayNeed
 						local fixed = ap.room - ap.bayLength - ap.taper
 						local rightIn = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X)
-						local limit = if m.hp.closed then ap.room elseif dirIn > 0 then cut - 0.5 else m.hp.total - 0.5 - cut
+						local limit = if m.hp.closed then ap.room elseif dirIn > 0 then cut - 0.5 - endClear
+							else m.hp.total - 0.5 - cut - endClear
 						local run = 0
 						while run < math.min(ap.room, limit) do
 							local d = math.min(run + 2, limit)
@@ -1017,7 +1324,11 @@ local function junctionApproaches(j: any): { any }
 								ap.bayLength, ap.bayRatio, ap.taper = length, ratio, ratio * most
 								layOut()
 							end
-							local note = { run = run, wanted = wanted, least = fixed + least + 0.5 * most, toEnd = not m.hp.closed and run >= limit - 1 }
+							-- (where the run reaches the road's own end, the studs kept clear before it counted in: its length, as
+							-- the panel says, and what they'd need of it)
+							local toEnd = not m.hp.closed and run >= limit - 1
+							local clear = if toEnd then endClear else 0
+							local note = { run = run + clear, wanted = wanted + clear, least = fixed + least + 0.5 * most + clear, toEnd = toEnd }
 							ap.bayNote = note
 							if not fits or not bayFits() then
 								ap.bay, ap.taper, ap.bayLength, ap.bayRatio, ap.bayFollow, ap.bayLanes = nil, nil, nil, nil, nil, nil
@@ -1120,11 +1431,53 @@ local function junctionApproaches(j: any): { any }
 	-- approaches together, see roadJoins' adjust: plain = these without them)
 	j.plain, j.majorBays, j.withBays = out, majorBays, withBays
 	-- (none round a roundabout: its entries yield to it)
+	local result = if J.roundabout then out else withBays(majorBays(out))
 	if J.roundabout then
 		j.majorBay, j.majorNote = {}, {}
-		return out
 	end
-	return withBays(majorBays(out))
+	-- A slip lane asked for that's built smaller to fit, or not at all (see approachCorners): noted on its turn lanes
+	-- (slipShrunk, slipDropped: { why }, for the panel); where none is built, they're laid out again as if none were
+	-- asked for (its own lanes turning as they are, not moved or added round an island that isn't there: see roadJoins'
+	-- laid).
+	local again = false
+	for _, ap in result do
+		-- (a slip lane laid out with no room for its island after all, see Plan2.slipShape: none either)
+		for _, c in ap.corners or {} do
+			if c.slip and not c.between and not Plan2.slipShape(ap, c)
+				and not (ap.slipShort and ap.slipShort[c.sgn] and ap.slipShort[c.sgn].dropped)
+			then
+				ap.slipShort = ap.slipShort or {}
+				ap.slipShort[c.sgn] = { dropped = true, kind = c.slip, why = "room" }
+			end
+		end
+		for sgn, note in ap.slipShort or {} do
+			local turns = j.turn and j.turn[if note.kind == "minor" then m.rec.id else J.rec.id]
+			local turn = turns and turns[if note.kind == "minor" then ap.dirIn else -sgn]
+			-- (as the approach is finally laid out: its corner that side with the slip lane and its island, or without)
+			local built = false
+			for _, c in ap.corners or {} do
+				built = built or (c.sgn == sgn and c.slip ~= nil and (c.between ~= nil or Plan2.slipShape(ap, c) ~= nil))
+			end
+			if turn and turn.slip and note.dropped ~= built then
+				if note.dropped then
+					turn.slip, turn.slipDropped = nil, { why = note.why }
+					if turn.slipLaid == "added" then
+						turn.added = false
+					elseif turn.slipLaid == "swap" then
+						turn.swap = nil
+					end
+					turn.slipLaid = nil
+					again = true
+				else
+					turn.slipShrunk = {}
+				end
+			end
+		end
+	end
+	if again then
+		return junctionApproaches(j)
+	end
+	return result
 end
 
 return {

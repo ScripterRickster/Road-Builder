@@ -54,11 +54,12 @@ update banner shows. Pull requests are built too, to check them.
 
 ## License
 
-Road Builder is released under the SR Studios Creative Asset License: see [LICENSE.md](LICENSE.md) (the same text
+Road Builder is released under the SR Studios Creative Asset License (v2.1, Road Builder's own version of SR Studios'
+[general license](https://sr-studios.onrender.com/license)): see [LICENSE.md](LICENSE.md) (the same text
 opens [src/init.server.lua](src/init.server.lua), so it comes with every copy of the plugin). In short: the roads and
 road models you build with it are yours, to use, share or sell however you like; the plugin itself can be used in any
 game, free or paid, modified and shared, but not sold, and nobody besides the original plugin creator may claim it as
-their own.
+their own. Breaking those terms ends your right to use it and can lead to other remedies, including damages (Section 9).
 
 ## Layout
 
@@ -103,7 +104,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BuildJoined` | Builds a Generated road where it meets other roads (`buildJoined`). |
 | `TemplateJoined` | Template roads at intersections (`TemplateRoad.build`) and `buildRoadModel`. |
 | `Connections` | Roads joined end to end (the `Connect` table). |
-| `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension (two towers or one, self-anchored; Portal, Art Deco or X-Braced towers; upright or inclined hangers), cable-stayed (H-Frame, A-Frame, Inverted Y, Diamond, Single Mast or Twin Masts pylons, 1 to 8 of them), cantilever, or a custom bridge model; piers and abutments down to the ground; the road's sidewalks and bike lanes carried over it; cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
+| `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension (two towers or one, self-anchored; Portal, Art Deco or X-Braced towers; upright or inclined hangers), cable-stayed (H-Frame, A-Frame, Inverted Y, Diamond, Single Mast or Twin Masts pylons, 1 to 8 of them), cantilever, or a custom bridge model; piers and abutments down to the ground; the road's sidewalks, bike and emergency lanes carried over it on a deck all across it (box girders and I-beams hung from a slab of their own under a road without a platform); cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
 | `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
@@ -111,6 +112,9 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `SamplePreview` | The panel's 3D preview windows: a sample built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a view you turn and zoom; kept up to date as the settings change. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
+| `BarrierPreview` | The Barrier Preview window (a `SamplePreview`): a sample two-way road 60 studs long with its edge and median barriers. |
+| `MarkingsPreview` | The Markings Preview window (a `SamplePreview`): a sample road 120 studs long with its lines (center line, lane lines). |
+| `MedianPreview` | The Median Preview window (a `SamplePreview`): a sample two-way road 160 studs long with its median, a street crossing its middle (how the median ends at the crosswalks). |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `Tutorial` | The tutorial. |
 | `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |
