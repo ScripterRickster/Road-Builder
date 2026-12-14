@@ -707,7 +707,8 @@ local function emitLine(parent: any, src: any, poly: any, closed: boolean, width
 	return emitPolyline(parent, src, poly, closed, width, lift, top)
 end
 
--- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine); cross: as for emitLine.
+-- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine), none a speck left between
+-- gaps (under 0.3 studs long); cross: as for emitLine.
 local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any, cross: { any }?): number
 	local pieces = ranges and splitLine(poly, lift, along, closed, total, style, ranges)
 	if not pieces then
@@ -715,10 +716,17 @@ local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along
 	end
 	local made = 0
 	for _, pc in pieces do
-		local dip = chordDip and function(a, b, k1, k2)
-			return chordDip(a, b, pc.map[k1], pc.map[k2])
+		local len = 0
+		for k = 2, #pc.poly do
+			local d = pc.poly[k] - pc.poly[k - 1]
+			len += Vector3.new(d.X, 0, d.Z).Magnitude
 		end
-		made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross)
+		if len >= 0.3 then
+			local dip = chordDip and function(a, b, k1, k2)
+				return chordDip(a, b, pc.map[k1], pc.map[k2])
+			end
+			made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross)
+		end
 	end
 	return made
 end

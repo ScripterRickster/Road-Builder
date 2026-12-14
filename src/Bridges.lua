@@ -19,6 +19,8 @@
 	    Spacing (Fan: all near the top; Semi-Fan: spread over its top half; Harp: parallel);
 	  * Cantilever: a truss deepest (Cantilever Height) over two main piers, Truss Height at its ends and middle;
 	  * Custom: a bridge template of your own (see customBridge).
+	Under a road without a platform, a box girder or I-beams hang from a slab all across the deck, out under the
+	sidewalks: no thin sheet of road shows from below (see deckStrips).
 	An abutment closes each end down to the ground. Piers stand on the ground below, moved along the road off any road
 	under them (or left out). Parts are named by role (BridgeDeck, BridgePier, BridgeAbutment, BridgeTower, BridgeTruss,
 	BridgeArch, BridgeBracing, BridgeCable, BridgeHanger: the kind Bridges As sets, see Materials.KINDS), in the looks
@@ -56,6 +58,8 @@ local barrierWidths = PieceTemplates.barrierWidths
 -- over a sidewalk (walkers); how far apart the ground is looked for along the road (Auto Bridges), and how far down;
 -- the plan grid the roads built with a bridge are found in (see newBridge)
 local EDGE_TOP, CLEAR, STAY_CLEAR, WALK_CLEAR, STEP, DROP, CELL = 1.2, 17, 13, 8, 4, 4000, 32
+-- how much of Deck Depth a box girder's or I-beams' own slab takes up (see deckStrips)
+local DECK_SLAB = 0.3
 
 local Bridges = {}
 
@@ -531,26 +535,40 @@ end
 
 -- The deck's girders (Deck Style) as strips for sweep, under the road (and its platform), Deck Depth deep, their tops a
 -- little up into the road's slab: a box girder narrower than the deck; I-beams (flanges and a web) about every 7 studs
--- across; or a slab as wide as the deck.
+-- across; or a slab as wide as the deck. Under a road without a platform, a box girder or I-beams hang from a slab of
+-- their own all across the deck (DECK_SLAB of Deck Depth deep, 0.5 to 1.5 studs), so nothing of the road (its bike and
+-- emergency lanes) or its sidewalks shows from below as a thin sheet past them: the bridge's platform.
 local function deckStrips(b: any, list: { any })
 	local top, bottom = b.deckBottom + 0.1, b.girderBottom
 	local lo, hi = -b.outer[-1], b.outer[1]
-	if S.DeckStyle == "Slab" then
+	local slab = if S.Platform then 0 else math.clamp(b.depth * DECK_SLAB, 0.5, 1.5)
+	if S.DeckStyle == "Slab" or b.depth - slab < 0.25 then
 		table.insert(list, { "BridgeDeck", "BridgeDeck", lo + 0.15, hi - 0.15, top, bottom })
-	elseif S.DeckStyle == "I-Beams" then
+		return
+	end
+	-- (the girders' tops half way up into that slab)
+	local hang = top
+	if slab > 0 then
+		table.insert(list, { "BridgeDeck", "BridgeDeck", lo + 0.15, hi - 0.15, top, b.deckBottom - slab })
+		hang = b.deckBottom - slab / 2
+	end
+	if S.DeckStyle == "I-Beams" then
 		local count = math.max(2, math.floor(b.deckW / 7) + 1)
 		local fw = math.clamp(0.35 * b.depth + 0.5, 0.6, 1.6)
 		local ft = math.clamp(0.1 * b.depth, 0.15, 0.4)
 		local web = math.clamp(0.1 * b.depth, 0.2, 0.5)
 		for i = 0, count - 1 do
 			local x = lo + 1.5 + (b.deckW - 3) * i / (count - 1)
-			table.insert(list, { "BridgeDeck", "BridgeDeck", x - fw / 2, x + fw / 2, top, b.deckBottom - ft })
-			table.insert(list, { "BridgeDeck", "BridgeDeck", x - web / 2, x + web / 2, b.deckBottom - ft, bottom + ft })
+			-- (a top flange of its own only under the road's slab: else within the deck's)
+			if slab == 0 then
+				table.insert(list, { "BridgeDeck", "BridgeDeck", x - fw / 2, x + fw / 2, top, b.deckBottom - ft })
+			end
+			table.insert(list, { "BridgeDeck", "BridgeDeck", x - web / 2, x + web / 2, math.min(hang, b.deckBottom - ft), bottom + ft })
 			table.insert(list, { "BridgeDeck", "BridgeDeck", x - fw / 2, x + fw / 2, bottom + ft, bottom })
 		end
 	else
 		local w = math.max(b.deckW * 0.7, 2)
-		table.insert(list, { "BridgeDeck", "BridgeDeck", b.mid - w / 2, b.mid + w / 2, top, bottom })
+		table.insert(list, { "BridgeDeck", "BridgeDeck", b.mid - w / 2, b.mid + w / 2, hang, bottom })
 	end
 end
 

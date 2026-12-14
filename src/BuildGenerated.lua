@@ -673,9 +673,37 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local m = #poly
 				local tip = if mid then tipAt elseif first then 1 else m
 				local k = tip
+				-- (a point at a bend, moved along its bisector, moves along the pieces either side too: where it now lies
+				-- along each, for cutting the runs beside them square across, see offsetPath's along.runs)
+				local function rerun(j: number)
+					for _, r in { j, if j == 1 and closed then #poly else j - 1 } do
+						local lo = if r >= 1 then runs.lo[r] else nil
+						if lo and lo > -math.huge then
+							for i, sg in segs do
+								if math.abs(cumLen[i] - lo) < 1e-6 then
+									local f = Vector3.new(sg.d.X, 0, sg.d.Z)
+									if f.Magnitude > 1e-6 then
+										local w = Vector3.new(poly[j].X - path[i].X, 0, poly[j].Z - path[i].Z)
+										local a = cumLen[i] + w:Dot(f.Unit) / f.Magnitude
+										if r == j then
+											runs.from[r] = a
+										else
+											runs.to[r] = a
+										end
+									end
+									break
+								end
+							end
+						end
+					end
+				end
 				while k >= 1 and k <= m and math.abs(pos(k) - from) < hold + len - 0.05 do
 					local s = spot(k)
+					local bend = runs ~= nil and bendAt(poly[k], pos(k)) ~= nil
 					nudge(poly, k, s, by * math.clamp(1 - (math.abs(s - from) - hold) / len, 0, 1))
+					if bend then
+						rerun(k)
+					end
 					k += step
 				end
 				if mid then

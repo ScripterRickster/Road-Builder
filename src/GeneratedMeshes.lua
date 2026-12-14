@@ -42,9 +42,10 @@ local ROUND_TOLERANCE, MIN_SIDES, MAX_SIDES = 0.02, 8, 96
 -- and the size of the cells the solid parts are found by
 local COVER_GAP, COVER_SLACK, COVER_CELL = 0.01, 0.001, 16
 -- Faces in one plane are merged (see simplify): corners closer than WELD (studs, each way) are one vertex; a vertex goes
--- where the faces round it lie within FLAT (studs) of one plane, their normals within SAME_PLANE (cosine) of each
--- other; no triangle is made less than THIN (studs) high
-local WELD, FLAT, SAME_PLANE, THIN = 5e-4, 2e-4, 1 - 1e-8, 1e-5
+-- where the faces round it lie within FLAT (studs) of one plane - no further than welding moves a corner - their
+-- normals within SAME_PLANE (cosine, about 0.026 degrees) of each other; no triangle is made less than THIN (studs)
+-- high. (Faces whose normals are that close share their vertices too, shaded as one: see lay.)
+local WELD, FLAT, SAME_PLANE, THIN = 5e-4, 5e-4, 1 - 1e-7, 1e-5
 -- texture coordinates: studs times this, each face seen square on (a material tiles on a MeshPart by its own size as on
 -- a part, whatever they are; they're there for textures)
 local UV_SCALE = 1 / 8
@@ -885,13 +886,12 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 			end
 		end
 		local alive = simplify(welder.pts, ta, tb, tc, tn, locked)
-		local outOf: { [number]: { [number]: number } }, uvOf: { [number]: number } = {}, {}
-		local B = 200001
+		-- (each welded corner's vertices: one per plane its triangles lie in, { normal, vertex number }, the planes told
+		-- apart as simplify does - not by their normals rounded, which can part one plane's at a rounding step)
+		local outOf: { [number]: { any } }, uvOf: { [number]: number } = {}, {}
 		for t = 1, #ta do
 			if alive[t] then
 				local n = tn[t]
-				local plane = ((math.round(n.X * 1e5) + 100000) * B + math.round(n.Y * 1e5) + 100000) * B + math.round(n.Z * 1e5)
-					+ 100000
 				local ax, ay, az = math.abs(n.X), math.abs(n.Y), math.abs(n.Z)
 				local axis = if ay >= ax and ay >= az then 1 elseif ax >= az then 2 else 3
 				for _, id in { ta[t], tb[t], tc[t] } do
@@ -900,12 +900,18 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 						per = {}
 						outOf[id] = per
 					end
-					local k = per[plane]
+					local k = nil
+					for _, e in per do
+						if e[1]:Dot(n) > SAME_PLANE then
+							k = e[2]
+							break
+						end
+					end
 					if not k then
 						local q = welder.pts[id]
 						table.insert(pos, q)
 						k = #pos
-						per[plane] = k
+						table.insert(per, { n, k })
 						table.insert(uvAt, q)
 						table.insert(uvAxis, axis)
 						uvOf[k] = #uvAt

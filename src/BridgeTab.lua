@@ -343,9 +343,11 @@ local function bridgeTab(ui: any): any
 	ui.note(
 		"Every bridge has a deck under the road (and its platform): Box Girder (one girder narrower than the deck), "
 			.. "I-Beams (steel girders about every 7 studs across) or Slab, Deck Depth deep, one part each per straight "
-			.. "run of road. Piers stand every Pier Spacing, Pier Width thick: Hammerhead (one column under a cap as wide "
-			.. "as the deck), Twin Columns, Round Columns or Wall, each on a footing, down to the ground; None for none. A "
-			.. "truss bridge has a truss span between each two piers; a viaduct an arch.",
+			.. "run of road. Under a road without a platform (Platform tab), a box girder or I-beams hang from a slab all "
+			.. "across the deck (out under the sidewalks, a third of Deck Depth deep), so the road and its lanes never "
+			.. "show from below as a thin sheet. Piers stand every Pier Spacing, Pier Width thick: Hammerhead (one "
+			.. "column under a cap as wide as the deck), Twin Columns, Round Columns or Wall, each on a footing, down to "
+			.. "the ground; None for none. A truss bridge has a truss span between each two piers; a viaduct an arch.",
 		"The deck under the road (its style and depth) and the piers holding it up."
 	)
 

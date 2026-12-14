@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.12
+
+- Markings, Median and Barrier Previews (in their tabs): 3D views of what you set.
+- Bridges: decks now run under sidewalks, bike and emergency lanes.
+- An intersection's crosswalks all follow its most detailed Crosswalk Path.
+- Bike Crossings Through Intersections: its own toggle, off by default.
+- Slip lanes shrink or drop (with a note) where a road bends into them.
+- Fixes to bends near junctions, short side roads, tight corners and slants.
+- Generated Mesh: fewer vertices for the same shapes.
+- The last placed point's bar lines up with the road; license v2.1.
+
 ## V 1.11
 
 - Corner To Corner crosswalks (Crosswalk Path): laid at the intersection itself, corner to corner.

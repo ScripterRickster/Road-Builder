@@ -16,25 +16,9 @@ local PIECES = { Guardrail = true, Post = true, Bracket = true, Blockout = true,
 
 -- (the box round the guardrail's parts in model, for the view to aim at; nil where it has none)
 local function around(model: any): (any?, any?)
-	local lo: any, hi: any = nil, nil
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") and PIECES[d.Name] then
-			local half = d.Size / 2
-			for _, x in { -1, 1 } do
-				for _, y in { -1, 1 } do
-					for _, z in { -1, 1 } do
-						local p = d.CFrame:PointToWorldSpace(Vector3.new(x * half.X, y * half.Y, z * half.Z))
-						lo = if lo then Vector3.new(math.min(lo.X, p.X), math.min(lo.Y, p.Y), math.min(lo.Z, p.Z)) else p
-						hi = if hi then Vector3.new(math.max(hi.X, p.X), math.max(hi.Y, p.Y), math.max(hi.Z, p.Z)) else p
-					end
-				end
-			end
-		end
-	end
-	if not lo then
-		return nil, nil
-	end
-	return CFrame.new((lo + hi) / 2), hi - lo
+	return SamplePreview.around(model, function(d: any): boolean
+		return PIECES[d.Name] == true
+	end)
 end
 
 local GuardrailPreview = SamplePreview.new({

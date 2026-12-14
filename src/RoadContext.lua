@@ -58,6 +58,9 @@ local function pathHelper(pd: any): any
 		local sg = segs[i]
 		return sg.a + sg.d * t, sg, i, t
 	end
+	-- (round the outside of a sharp bend, past both pieces' ends at its corner and as far from either, as far out as the
+	-- further of the lines they run along: so offsets from it meet at that corner mitred, as the road's edges do there,
+	-- rather than jumping where the nearer piece changes)
 	local function project(q)
 		local best = { s = 0, lateral = 0, dist = math.huge }
 		for i, sg in segs do
@@ -68,8 +71,12 @@ local function pathHelper(pd: any): any
 				local foot = sg.a + sg.d * t
 				local dx, dz = q.X - foot.X, q.Z - foot.Z
 				local dist = math.sqrt(dx * dx + dz * dz)
-				if dist < best.dist then
-					best = { s = cum[i] + t, lateral = dx * sg.r.X + dz * sg.r.Z, dist = dist, seg = i, foot = foot }
+				local lateral = dx * sg.r.X + dz * sg.r.Z
+				-- (as near as the nearest yet, to within float error: whichever lies further out across it, its foot square
+				-- to it rather than at the corner)
+				local tie = math.abs(dist - best.dist) < 1e-3
+				if (tie and math.abs(lateral) > math.abs(best.lateral)) or (not tie and dist < best.dist) then
+					best = { s = cum[i] + t, lateral = lateral, dist = dist, seg = i, foot = foot }
 				end
 			end
 		end
@@ -245,11 +252,23 @@ function TemplateRoad.walkWidth(ctx: any, side: number): number
 end
 
 -- The curb return's radius at a junction's corner where road m stops at road J (on J's side `side`), m's side
--- walkSide there: m's Corner Radius, or more, round enough not to fold a template road's verge swept round it (m's own,
--- or J's where m has no sidewalk there: see emitCorner).
+-- walkSide there: m's Corner Radius, or more, round enough not to fold the sidewalk swept round it - a template road's
+-- verge, or a Generated road's sidewalk (m's own, or J's where m has no sidewalk there: see emitCorner).
 function TemplateRoad.cornerRadius(m: any, J: any, walkSide: number, side: number): number
-	local bt = if m.sidewalk[walkSide] then m.verge and m.verge[walkSide] elseif J.sidewalk[side] then J.verge and J.verge[side] else nil
-	return if bt then math.max(m.corner.radius, bt.hi + 2) else m.corner.radius
+	local road, s = nil, nil
+	if m.sidewalk[walkSide] then
+		road, s = m, walkSide
+	elseif J.sidewalk[side] then
+		road, s = J, side
+	end
+	if not road then
+		return m.corner.radius
+	end
+	if road.verge then
+		local bt = road.verge[s]
+		return if bt then math.max(m.corner.radius, bt.hi + 2) else m.corner.radius
+	end
+	return math.max(m.corner.radius, TemplateRoad.walkWidth(road, s) + 2)
 end
 
 -- How far a road with stored settings `set` reaches either side of its centerline, roughly, for telling which roads

@@ -33,20 +33,23 @@ LEGAL:
 ================================================================================
                      SR STUDIOS CREATIVE ASSET LICENSE
                   Attribution Encouraged | No Resale Permitted
-                      Global Distribution | v2.0 — June 2026
+                    Global Distribution | v2.1 — December 2026
 ================================================================================
 
 Product:
   Road Builder (Roblox Studio plugin)
   - Source and releases: https://github.com/ScripterRickster/Road-Builder
+  This is Road Builder's own version of the general SR Studios Creative Asset
+  License (https://sr-studios.onrender.com/license), with terms specific to
+  it. Where the two differ, this version governs Road Builder.
 
 Licensor(s):
   - Scripter_Rickster (Roblox)
   - questionable_existence (Discord)
   Collectively operating under: SR Studios (est. 2022)
 
-Version: 2.0
-Effective Date: June 12, 2026
+Version: 2.1
+Effective Date: December 14, 2026
 This version supersedes all prior versions of this License for any Assets
 distributed on or after the Effective Date. Assets distributed under an
 earlier version remain governed by that earlier version unless the recipient
@@ -85,9 +88,9 @@ SECTION 1 — DEFINITIONS
      this License: the Road Builder plugin itself, including its scripts and
      source code (with the templates, presets, and examples built into them),
      its documentation, and every copy of its plugin files, such as those
-     released on GitHub. "Assets" does NOT include third-party components
-     described in Section 6, which remain governed by their own creators'
-     terms, nor Output (Section 1.8).
+     released on GitHub or the Roblox Creator Store. "Assets" does NOT
+     include third-party components described in Section 6, which remain
+     governed by their own creators' terms, nor Output (Section 1.8).
 
 1.4  "Use" means to install, load, run, execute, render, display,
      incorporate, or otherwise employ an Asset, including running the plugin
@@ -197,7 +200,7 @@ where the Assets themselves are not sold, marketed, or distributed separately
 as a product. It does not restrict your Output in any way (Section 7.2).
 
 These restrictions can only be waived by express written permission from the
-Licensor (see Section 12).
+Licensor (see Section 13).
 
 --------------------------------------------------------------------------------
 SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
@@ -222,7 +225,11 @@ SECTION 5 — PERMITTED AND PROHIBITED USES (SUMMARY)
   - Presenting a modified copy of the plugin as the official release
     (Section 3.2)
 
-This summary is for convenience only; the full text of Sections 1–12 governs
+  VIOLATIONS:
+  - Violations can lead to termination and other remedies, which may
+    include monetary damages (Section 9)
+
+This summary is for convenience only; the full text of Sections 1–13 governs
 in the event of any conflict.
 
 --------------------------------------------------------------------------------
@@ -261,7 +268,7 @@ to grant, any rights in the components described below.
      granted in Section 2, and SR Studios makes no claim of ownership over it.
 
      If you are the original creator of any component included in this
-     plugin and want credit or removal, contact SR Studios via Section 12.
+     plugin and want credit or removal, contact SR Studios via Section 13.
 
 --------------------------------------------------------------------------------
 SECTION 7 — INTELLECTUAL PROPERTY, YOUR OUTPUT, AND THE PLUGIN'S NAME
@@ -325,10 +332,37 @@ SECTION 8 — TERMINATION
      rights to Derivative Works already lawfully distributed by other parties
      prior to that Licensee's termination.
 
-8.6  Sections 3, 4, 6, 7, 9, 10, and 11 survive termination.
+8.6  Sections 3, 4, 6, 7, 9, 10, 11, and 12 survive termination.
 
 --------------------------------------------------------------------------------
-SECTION 9 — DISCLAIMER OF WARRANTIES
+SECTION 9 — REMEDIES FOR VIOLATIONS
+--------------------------------------------------------------------------------
+
+9.1  A "Violation" is any act involving an Asset that breaches this License,
+     or that takes place after the Licensee's rights have terminated under
+     Section 8. A Violation may also infringe the Licensor's copyright.
+
+9.2  In addition to termination (Section 8), the Licensor may pursue any
+     remedy available under applicable law for a Violation. Depending on the
+     Violation, these may include monetary damages, such as:
+
+       (a) the profit made from the Asset as a result of the Violation;
+       (b) compensation for loss or harm the Violation caused the Licensor;
+       (c) statutory damages, where the law provides for them; and
+       (d) the costs of enforcing this License, such as legal fees.
+
+     Section 11 limits only the Licensor's liability and does not limit
+     these remedies.
+
+9.3  The Licensor may also have violating content removed from the platforms
+     it appears on, and may seek injunctive or other equitable relief.
+
+9.4  Whether and how to act on a Violation is at the Licensor's discretion.
+     Not acting on a Violation, or delaying, does not waive the Licensor's
+     right to act on that or any other Violation.
+
+--------------------------------------------------------------------------------
+SECTION 10 — DISCLAIMER OF WARRANTIES
 --------------------------------------------------------------------------------
 
 THE ASSETS ARE PROVIDED "AS IS," WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
@@ -340,16 +374,16 @@ THE PLUGIN CHANGES THE PLACES IT RUNS IN AND CAN UPLOAD ASSETS TO YOUR ROBLOX
 ACCOUNT. KEEP BACKUPS OF YOUR WORK. YOU USE THE ASSETS AT YOUR OWN RISK.
 
 --------------------------------------------------------------------------------
-SECTION 10 — LIMITATION OF LIABILITY
+SECTION 11 — LIMITATION OF LIABILITY
 --------------------------------------------------------------------------------
 
 TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR SHALL NOT BE
 LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES ARISING
 FROM USE OF THE ASSETS, INCLUDING LOSS OF DATA OR WORK, OR ANY ACTION ROBLOX
-TAKES ON CONTENT THE PLUGIN UPLOADS FOR YOU.
+TAKES ON CONTENT THE PLUGIN CREATES OR UPLOADS FOR YOU.
 
 --------------------------------------------------------------------------------
-SECTION 11 — GOVERNING TERMS AND SEVERABILITY
+SECTION 12 — GOVERNING TERMS AND SEVERABILITY
 --------------------------------------------------------------------------------
 
 This License is intended to apply to the Licensee's use of the Assets
@@ -363,7 +397,7 @@ to make it enforceable, or severed if it cannot be so modified, without
 affecting the remaining provisions.
 
 --------------------------------------------------------------------------------
-SECTION 12 — CONTACT & PERMISSIONS
+SECTION 13 — CONTACT & PERMISSIONS
 --------------------------------------------------------------------------------
 
 For permissions beyond this License, collaboration inquiries, or to report a
@@ -372,6 +406,7 @@ concern, contact:
   Roblox:   Scripter_Rickster
   Discord:  questionable_existence
   Studio:   SR Studios (est. 2022) | https://discord.gg/neTcS23xh7 | https://www.roblox.com/communities/35835030/S-R-Studios#!/about
+  Website:  https://sr-studios.onrender.com
   GitHub:   https://github.com/ScripterRickster/Road-Builder/issues
 
 --------------------------------------------------------------------------------
@@ -461,7 +496,12 @@ concern, contact:
 	    templates, what to build) is a dropdown: click it for the list, click one to pick it. One picking one of two (as
 	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Grey notes
 	    under the settings describe them: each in a line ("More" under it shows the rest, "Less" folds it again), or
-	    every one in full with "Descriptions: Full" (Advanced tab; kept for this computer).
+	    every one in full with "Descriptions: Full" (Advanced tab; kept for this computer). Preview windows (3D views,
+	    each opened by its "Show ... Preview" button or by opening one of its lists) show what the settings build, kept
+	    up to date as they change, a choice pointed at in one of their lists shown instead: the Material Preview (a
+	    material pointed at), the Bridge Preview (Bridges tab), the Guardrail and Barrier Previews (Barriers tab), the
+	    Markings Preview (Markings tab: Center Line, Lane Lines) and the Median Preview (Median tab: Median Type, and
+	    Median End, a street crossing its sample).
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -506,10 +546,14 @@ concern, contact:
 	Barrier"): it stands on its lowest point
 	and runs along its longer side; parts spanning its length stretch along each straight run (or tile), shorter
 	parts and nested Models repeat (the same attributes as a template's; what has RoadMode = Ignore takes no room).
-	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way. "Show Guardrail Preview" opens
+	"Insert Example Barrier" puts a working one in the Workspace, labelled the same way. "Show Barrier Preview" opens
+	the Barrier Preview: a sample road's barriers as the settings build them (a short straight two-way road with a
+	barrier along both edges and the median barrier, whichever of them are on) in a 3D view, kept up to date as they
+	change; pointing at a choice in Edge Barrier Type's or Median Barrier Type's list shows that one instead (opening
+	either list opens it). "Show Guardrail Preview" opens
 	the Guardrail Preview: a sample guardrail as the settings build one (along the right edge of a short straight road,
 	its ends open) in a 3D view, kept up to date as they change; pointing at a choice in Guardrail Style's or Guardrail
-	Ends' list shows that one instead (opening either list opens it). Drag to turn it, scroll to zoom.
+	Ends' list shows that one instead (opening either list opens it). Drag to turn them, scroll to zoom.
 
 	Emergency lanes (Generated): an empty lane on either side between the edge line and the road edge. "Same As
 	Road" only moves the edge line in (no parts); "Custom" lays one thin surface part per straight run over it, in
@@ -534,9 +578,10 @@ concern, contact:
 	line of its own between the two. Before an intersection where traffic turns across it, its line and paint turn to
 	short dashes (Dashed Before Turns); beside added turn lanes the turn lane lies past it instead (a bike pocket, dashed
 	where traffic weaves across to reach it, on both sides once the turn lane opens up; Next To Sidewalk, it moves out
-	with the edge, the turn lanes inside it); Bike Crossings carries it across the mouth of each road joining it (curving
-	over where added turn lanes move it over at either side), and across a road it crosses (from its crosswalk on the
-	one side to the other's, straight on to that road's edge before curving over), in dashed lines and paint; wherever
+	with the edge, the turn lanes inside it); Bike Crossings At Side Roads carries it across the mouth of each road
+	joining it (curving over where added turn lanes move it over at either side), and Bike Crossings Through
+	Intersections (off by default) across a road it crosses (from its crosswalk on the one side to the other's, straight
+	on to that road's edge before curving over), in dashed lines and paint; wherever
 	it's dashed, each dash of its lines lies beside one of its paint, square across from it (round bends and roundabouts
 	too), or (Paint Where Traffic Crosses: Solid) its paint runs on solid there, the lines at its sides dotted; stop
 	lines reach across it; into a roundabout it
@@ -592,9 +637,11 @@ concern, contact:
 	them; where the major road climbs across its end, it twists into that slope over a few short pieces, each within the
 	Max Bend). Center and lane lines stop at the
 	junction; edge lines, barriers, emergency lanes and sidewalks open over its mouth; the corners round off (Corner
-	Radius, in Corner Segments wedge pairs) with the sidewalks following them, and an edge barrier too where both roads
+	Radius, in Corner Segments wedge pairs; with a sidewalk round it, at least 2 studs rounder than the sidewalk is wide,
+	so the sidewalk can follow it) with the sidewalks following them, and an edge barrier too where both roads
 	have one there (round the sidewalk's back, or along the curb; round a corner too tight for that, the two roads'
-	barriers run on to where their lines cross and meet there, mitred); stop lines and crosswalks (Zebra or two
+	barriers run on to where their lines cross and meet there, mitred, and the sidewalks likewise meet at a sharp corner,
+	flat between them, where a curb return is made smaller than that to fit); stop lines and crosswalks (Zebra or two
 	Lines) mark the approaches, square across each road (one stopping there runs straight in under them), each crosswalk
 	from curb to curb just past both corners' curb returns, so it runs from sidewalk to sidewalk wherever turn lanes
 	or a road meeting at a slant move a corner out, lying on the road even where it slopes across; or (Crosswalk Path
@@ -607,7 +654,9 @@ concern, contact:
 	crosswalk's zebra stripes lie square to it (Stripe Direction Square To Crosswalk) or along the road it crosses (Along
 	Traffic); and with Diagonal Crosswalks (the road running through's), where roads join it on both sides, crosswalks
 	cross the intersection too, from each corner's ramp to the opposite one, clear of the other crosswalks and stop lines
-	(Corner To Corner, from where those meet at each corner). A raised or grass median's island stops before the stop
+	(Corner To Corner, from where those meet at each corner). Where roads with different Crosswalk Paths meet, their
+	intersection takes the most elaborate (Corner To Corner, then Follow Intersection, then Straight Across), its marks
+	alike all round it. A raised or grass median's island stops before the stop
 	line, or (Median End) runs on to the crosswalk, its end paved in the sidewalk's look, or carries that end on across
 	the crosswalk at its height with a ramp up onto it from each side. Roads further apart in height pass over one
 	another. Building or moving a road rebuilds the roads it meets (or met). Each way into an intersection
@@ -623,7 +672,9 @@ concern, contact:
 	triangular island (Slip Lane Island: a raised curb, or painted as an outline; Slip Lane Radius: its curb return's
 	radius, 0 for automatic, larger for a bigger island; either grows as the island needs, round a corner wider than a
 	right angle, and to reach the crosswalks across the roads - the one whose way in it is, and at a crossroads the
-	other's, which lies past the corner across from it too - no slip lane where no island fits), a
+	other's, which lies past the corner across from it too - but smaller where a road bends round into the corner soon
+	after the intersection, its pavement running through the island; no slip lane where no island fits, its turn lanes
+	then laid as with none asked for, the status bar saying why), a
 	yield line where it meets the other road. Right turn lanes (added, or the road's own with Existing Lanes, as many
 	as are left beside those turning left) go on round the island as the slip lane, its side along their inner
 	line (their arrows before its nose, the lines among them ending there, the stop line across the lanes going on alone,
@@ -645,7 +696,11 @@ concern, contact:
 	one another just outside it are separate intersections too close together (a short piece of road between them
 	is left out, and the status says so). Short roads meet the same way: curb returns get smaller where a road ends
 	close by, a stub too short for the straight run in is laid straight all the same, and one too short for a crosswalk
-	or stop line goes without; added turn lanes take as much of a short road as they can. "Guide Lines" (Intersections
+	or stop line goes without; one ending so close that its end would lie inside the road it meets on one side (or short
+	of where the sidewalks round a corner meet) is built a little longer, to clear it, and the status says so; added
+	turn lanes take as much of a short road as they can, their taper ending clear of its own end. Roads meeting at too
+	shallow an angle (Min Intersection Angle, Advanced tab), or one bending round inside the other, make no
+	intersection there: they overlap, and the status says so. "Guide Lines" (Intersections
 	tab, None by default) dashes lines through the intersection from turn lanes (Turn Lanes, one or more, added or
 	existing): from each line between two turning together, and between them and a lane beside them, where the
 	crosswalk (or stop line) ends, curving into the line as many lanes over among the lanes they turn into on the road
@@ -710,7 +765,9 @@ concern, contact:
 	every road built gets a bridge wherever its bottom runs Auto Bridge Clearance or more over the ground (or a road)
 	below, on out to where it comes back down to it. Bridges stop short of intersections (on a pier; a pier stands under
 	one the road carries on through), and what stands beside the deck stops short of where a ramp leaves or joins it.
-	Every bridge has a deck under the road and its platform (Deck Style: Box Girder, I-Beams or Slab, Deck Depth deep),
+	Every bridge has a deck under the road and its platform (Deck Style: Box Girder, I-Beams or Slab, Deck Depth deep;
+	under a road without a platform, a box girder or I-beams hang from a slab all across the deck, out under the
+	sidewalks, so no thin sheet of road shows from below),
 	piers every Pier Spacing (Hammerhead, Twin or Round Columns, Wall, or None, Pier Width thick, each on a footing) down
 	to the ground below by raycast (moved along the road off any road under them, left out where none is clear), and an
 	abutment at each end. Bridge Type: Beam (just that); Truss (Through, braced overhead where it clears traffic; Pony;
@@ -746,9 +803,9 @@ concern, contact:
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
-	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge
-	and Guardrail Preview windows (3D views) stay closed and nothing is built for them, for a computer whose graphics
-	struggle with
+	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge,
+	Guardrail, Barrier, Markings and Median Preview windows (3D views) stay closed and nothing is built for them, for a
+	computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
 	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
@@ -890,6 +947,9 @@ require(script.Examples)
 require(script.SamplePreview)
 require(script.BridgePreview)
 require(script.GuardrailPreview)
+require(script.BarrierPreview)
+require(script.MarkingsPreview)
+require(script.MedianPreview)
 require(script.BridgeTab)
 require(script.Tutorial)
 require(script.Updates)

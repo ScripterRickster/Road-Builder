@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.11.0"
+local VERSION = "1.12.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -307,7 +307,8 @@ local DEFAULTS = {
 	-- Bike Lane Material and Color) or plain road; a bike symbol every Bike Symbol Spacing studs; before an intersection
 	-- where traffic turns across it, its line dashed for Bike Dash Length studs (beside an added turn lane, the turn lane
 	-- outside it instead: a bike pocket, dashed where traffic weaves across); and (Bike Crossings) dashed lines and paint
-	-- across the mouths of roads joining it, and across a junction it crosses. Bike Conflict Paint: where it's dashed so
+	-- across the mouths of roads joining it, and (Bike Crossings Through, off by default) across a junction it crosses.
+	-- Bike Conflict Paint: where it's dashed so
 	-- (and along a ramp's lanes), "Dashed" paint in dashes beside its lines' or "Solid" paint all through, the lines at its
 	-- sides dotted. Bike Lane Position: "Next To Traffic"
 	-- (beside the edge line) or "Next To Sidewalk" (past an emergency lane on that side, at the road's edge, with a line
@@ -328,6 +329,7 @@ local DEFAULTS = {
 	BikeSymbolSpacing = 150,
 	BikeDashLength = 40,
 	BikeCrossings = true,
+	BikeCrossingsThrough = false,
 	BikeConflictPaint = "Dashed",
 	BikeLanePosition = "Next To Traffic",
 	BikeLanesInTexture = false,
@@ -382,7 +384,8 @@ local DEFAULTS = {
 	-- road along that road's edge, slanting and curving with it (round a roundabout's ring, its yield line too), as that
 	-- road's bike lane runs where it's carried across the mouth, and those it lays across itself beside a side road along
 	-- that road's edge; Corner To Corner: as those, but at the intersection itself, from corner to corner, in line with
-	-- the sidewalks along the road crossing it, each corner's own ramp serving them)
+	-- the sidewalks along the road crossing it, each corner's own ramp serving them. Roads meeting with different ones:
+	-- their intersection the most elaborate of theirs, see BuildJoined's junctionPath)
 	CrosswalkPath = "Straight Across",
 	-- (a zebra crosswalk's stripes where it lies at a slant across the road, following the intersection: Square To
 	-- Crosswalk, each from its one side to the other; Along Traffic, each along the road it crosses)
@@ -451,7 +454,8 @@ local DEFAULTS = {
 	-- bridges (Bridges tab, see Bridges): a bridge of Bridge Type under (and over) the road: all along a road built as
 	-- one (Build: Bridge, which sets Bridge Whole; never on the panel), and with Auto Bridges wherever its bottom runs
 	-- Bridge Clearance or more over the ground (or a road) below. Deck Style: what carries the deck (girders Deck Depth
-	-- deep under the road and its platform); piers every Pier Spacing (Pier Style, Pier Width), down to the ground; a
+	-- deep under the road and its platform, a box girder or I-beams hanging from a slab all across it where the road has
+	-- no platform); piers every Pier Spacing (Pier Style, Pier Width), down to the ground; a
 	-- truss beside the deck (Through, braced over it where tall enough; Pony; or under it: Deck) in a Truss Pattern,
 	-- Truss Height tall in panels Panel Length long, of members Member Width thick; a cantilever's truss Cantilever Height
 	-- tall over its main piers, Truss Height at its ends and middle; an arch (Arch Style) Arch Rise high (0: by its span)

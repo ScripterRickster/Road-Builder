@@ -58,14 +58,26 @@ local function roadStretches(ctx: any, cuts: { any }): { any }
 	return out
 end
 
+-- The approach whose stretch st, out to the road's own end, is built on past that end (too short for its corners: see
+-- junctionApproaches' stubEnd), or nil.
+local function stubOf(ctx: any, st: any): any?
+	local ap = if st.start and not st.finish then st.start elseif st.finish and not st.start then st.finish else nil
+	return if ap and ap.stubEnd and not ctx.hp.closed then ap else nil
+end
+
 -- The centerline of stretch st of road ctx: the road's own vertices between its ends, none within the straight run
 -- each junction end needs (as far back as its corners reach, and its marks past them: see junctionApproaches), its
 -- heights eased to meet the major road at each such end. Where the major road falls across a junction end (it climbs
 -- along there), the minor road twists into that over a few short pieces before the straight run (each within the Max
--- Bend) and lies on the major's surface along the run itself, so its edge meets the curb returns flush. Returns the
--- points and the twisting joints ({ at = point, ap = approach, share = how much of the major's fall its cross-section
--- takes }), or nil if it's too short. rigid: a template road's (its pieces can't twist: none are added for it).
+-- Bend) and lies on the major's surface along the run itself, so its edge meets the curb returns flush. A stub built on
+-- past its end (stubOf) is one straight piece out to there, as its curb returns were fitted to. Returns the points and
+-- the twisting joints ({ at = point, ap = approach, share = how much of the major's fall its cross-section takes }), or
+-- nil if it's too short. rigid: a template road's (its pieces can't twist: none are added for it).
 local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any })
+	local stub = stubOf(ctx, st)
+	if stub then
+		return if st.start then { stub.e, stub.stubEnd } else { stub.stubEnd, stub.e }, {}
+	end
 	local function room(ap: any?): number
 		if not ap then
 			return 0
@@ -322,6 +334,7 @@ end
 
 return {
 	roadStretches = roadStretches,
+	stubOf = stubOf,
 	stretchPath = stretchPath,
 	curbLine = curbLine,
 	cornerWalk = cornerWalk,
