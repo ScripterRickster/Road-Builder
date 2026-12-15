@@ -81,15 +81,17 @@ end
 -- .finish = the next waypoint (lifted) of the road carrying on from that end: the heights run on into it as if the
 -- two were one road; lead.rise.start / .finish = studs the path is raised by at that end (to meet the other road's
 -- surface there), easing off to the other end; lead.straight.start / .finish = studs its first (last) piece runs
--- straight at least (where it widens to meet a wider road: see buildGenerated).
+-- straight at least (where it widens to meet a wider road: see buildGenerated). A smooth road's free ends run so along
+-- its own first and last spans.
 local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?, lead: any?): any
 	-- how far the road reaches out from its centerline (its sidewalks too): a bend tighter than that folds it over
 	local outer = halfWidth
 		+ math.max(if S.LeftSidewalk then S.SidewalkWidth else 0, if S.RightSidewalk then S.SidewalkWidth else 0)
-	-- The fitted open path with ends carrying on from other roads: its first (last) piece runs exactly the way such an
-	-- end must, so the two roads meet straight on. Where the fitted path doesn't already, the end is laid again: a
-	-- straight piece that way out to a point on it, then on to one of the next few vertices (those between go), as
-	-- keeps the road from folding, turning least, closest to the curve, its bends level and with the fewest pieces.
+	-- The fitted open path with ends that must run a set way (carrying on from other roads, or free ones along their own
+	-- spans): its first (last) piece runs exactly that way, so two roads meet straight on and a free end stops square
+	-- across its last span. Where the fitted path doesn't already, the end is laid again: a straight piece that way out to
+	-- a point on it, then on to one of the next few vertices (those between go), as keeps the road from folding, turning
+	-- least, closest to the curve, its bends level and with the fewest pieces (and at a free end, nothing past it).
 	local function leadIn(path: { any }, ends: any): { any }
 		local function flat(v: any): any
 			return Vector3.new(v.X, 0, v.Z)
@@ -116,14 +118,25 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 			return if turn * side > 0 then outer * math.tan(math.min(math.abs(turn), 3) / 2) else 0
 		end
 		-- list[1] = the joint, d = the way the road must leave it; the last `keep` vertices before the end stay; least
-		-- (optional) = studs the straight piece runs at least (an end widening to meet a wider road, see resolveLinks)
-		local function fix(list: { any }, d: any, keep: number, least: number?): { any }
+		-- (optional) = studs the straight piece runs at least (an end widening to meet a wider road, see resolveLinks);
+		-- clear: a free end, nothing of the road to lie past it - the straight piece at least as long as the square-ended box
+		-- of the piece after it reaches back past the corner between them (reachOf: its corner across the turn, and how far
+		-- it runs on past the joint to meet the straight one)
+		local function fix(list: { any }, d: any, keep: number, least: number?, clear: boolean?): { any }
 			local m = #list
 			local p0 = list[1]
 			local first = list[2] - p0
 			local plan = flat(d)
+			local function reachOf(turn: number): number
+				if not clear then
+					return 0
+				end
+				local t = math.min(math.abs(turn), 1.4)
+				return halfWidth * (math.sin(t) + math.tan(t / 2)) + 0.5
+			end
+			local firstTurn = if m >= 3 then turnOf(first, list[3] - list[2]) else 0
 			if plan.Magnitude < 1e-6 or (first.Magnitude > 1e-3 and first.Unit:Dot(d.Unit) >= 1 - 1e-9
-				and flat(first).Magnitude >= (least or 0) - 1e-3)
+				and flat(first).Magnitude >= math.max(least or 0, reachOf(firstTurn)) - 1e-3)
 			then
 				return list
 			end
@@ -196,6 +209,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 						local cost = 1000 * math.max(fold - 0.95, 0)
 							+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
 							+ 4 * math.max(dev - tol, 0) + 3 * steps + 2 * (3 - k)
+							+ (if tau < reachOf(gamma) then 1000 + 100 * (reachOf(gamma) - tau) else 0)
 						if cost < bestCost then
 							bestCost, bestK, bestQ = cost, k, q
 						end
@@ -207,7 +221,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 				local tau = 1
 				for _ = 1, 4 do
 					local turn = math.abs(turnOf(way, list[2] - (p0 + d * (tau / plan.Magnitude))))
-					tau = math.max(outer * math.tan(math.min(turn, 2.8) / 2) + 0.5, 1)
+					tau = math.max(outer * math.tan(math.min(turn, 2.8) / 2) + 0.5, 1, reachOf(turn))
 				end
 				tau = math.max(tau, least or 0)
 				bestK, bestQ = 2, p0 + d * (tau / plan.Magnitude)
@@ -218,8 +232,9 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 		end
 		local out = path
 		local least = ends.least or {}
+		local clear = ends.clear or {}
 		if ends.start then
-			out = fix(out, ends.start, 0, least.start)
+			out = fix(out, ends.start, 0, least.start, clear.start)
 		end
 		if ends.finish then
 			local last = out[#out] - out[#out - 1]
@@ -232,7 +247,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 				table.insert(rev, out[i])
 			end
 			-- (the start's straight piece stays)
-			rev = fix(rev, -ends.finish, if ends.start then 1 else 0, least.finish)
+			rev = fix(rev, -ends.finish, if ends.start then 1 else 0, least.finish, clear.finish)
 			out = {}
 			for i = #rev, 1, -1 do
 				table.insert(out, rev[i])
@@ -258,27 +273,50 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 
 	local stepHalfWidth = if smoothSlopes() then nil else halfWidth
 	local bend, simple = fitOptions(halfWidth)
-	local path = if S.Smooth and (#pts >= 3 or lead)
+	local smooth = S.Smooth and (#pts >= 3 or lead ~= nil)
+	local path = if smooth
 		then fitPath(
 			sampleSpline(pts, closed, if lead
 				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond }
-				else nil, outer),
+				else nil, outer, true),
 			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
 		)
 		else fitPath(pts, closed, 0.01, false)
-	if leads then
+	-- A smooth road's free end (none carrying on from another road) leaves its first point (arrives at its last) along
+	-- its own first (last) span, as that point was placed from its neighbour (see sampleSpline's chordEnds), at the grade
+	-- it's laid at there: laid as a lead's, its first (last) piece running exactly that way.
+	local own: any = {}
+	if smooth and not closed and #pts >= 3 and #path >= 2 then
+		local function along(a: any, b: any, p: any, q: any): any?
+			local c = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+			local run = Vector3.new(q.X - p.X, 0, q.Z - p.Z).Magnitude
+			if c.Magnitude < 1e-3 or run < 1e-3 then
+				return nil
+			end
+			c = c.Unit
+			return Vector3.new(c.X, (q.Y - p.Y) / run, c.Z)
+		end
+		own.start = if lead and lead.start then nil else along(pts[1], pts[2], path[1], path[2])
+		own.finish = if lead and lead.finish then nil else along(pts[#pts - 1], pts[#pts], path[#path - 1], path[#path])
+	end
+	if leads or own.start or own.finish then
 		-- (exactly on the waypoints it carries on from)
 		path[1], path[#path] = pts[1], pts[#pts]
 		-- an end widening to meet a wider road runs straight as far as it widens (see resolveLinks), but no more than most
 		-- of the way to the next waypoint
 		local least = {}
-		for e, len in lead.straight or {} do
+		for e, len in (if lead then lead.straight else nil) or {} do
 			local a, b = if e == "start" then pts[1] else pts[#pts], if e == "start" then pts[2] else pts[#pts - 1]
 			if lead[e] and b then
 				least[e] = math.min(len, 0.6 * Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude)
 			end
 		end
-		path = leadIn(path, { start = lead.start, finish = lead.finish, least = least })
+		path = leadIn(path, {
+			start = (if lead then lead.start else nil) or own.start,
+			finish = (if lead then lead.finish else nil) or own.finish,
+			least = least,
+			clear = { start = own.start ~= nil, finish = own.finish ~= nil },
+		})
 	end
 	if lead and lead.rise and #path >= 2 then
 		local along, total = { 0 }, 0

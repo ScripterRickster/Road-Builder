@@ -308,6 +308,10 @@ local function buildPanel()
 			if not (b and b.Visible) then
 				name = tabs.names[1]
 			end
+			-- (a dropdown left open on the tab going out of sight closes: see pickers.list)
+			if tabs.closeList then
+				tabs.closeList()
+			end
 			tabs.current = name
 			for n, page in tabs.pages do
 				page.Visible = n == name
@@ -473,7 +477,7 @@ local function buildPanel()
 	-- show(field, name, open) shows material name (built-in, or custom: on its base material, as Materials.paint gives a
 	-- part) for field = { key, color, name } (its setting's key, its color setting's, and what it's called), opening the
 	-- window with open; changed(key) shows it again when the field's setting or its color changes. (Nothing listens to
-	-- the window itself: it's closed with its own X.)
+	-- the window itself: it's closed with its own X, or with the list that opened it, see materialField.)
 	do
 		local pv = pickers.preview
 		local function make()
@@ -587,9 +591,10 @@ local function buildPanel()
 	-- A dropdown, for every field picking one of three or more (choices, materials, what to build, templates): button b, a
 	-- control in its row (22 tall), shows the value and, clicked, drops a list of how.names() down under the row (the row
 	-- growing round it, so the rows below move down), the value (how.get()) highlighted and in sight; clicked again,
-	-- another list opened (pickers.close) or one picked, it closes. Clicking one picks it: how.set(name) (not for the
-	-- value itself). Each entry is named its name; optional: how.entry(name), the entry's text (else the name);
-	-- how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list; how.opened(), once it's open.
+	-- another list opened (pickers.close), one picked or another tab shown, it closes. Clicking one picks it:
+	-- how.set(name) (not for the value itself). Each entry is named its name; optional: how.entry(name), the entry's text
+	-- (else the name); how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list;
+	-- how.opened(), once it's open; how.closed(), once it's closed again.
 	function pickers.list(b: any, how: any)
 		local f = b.Parent
 		local LINE, MOST = 20, 8
@@ -618,6 +623,7 @@ local function buildPanel()
 		arrow.Parent = b
 		local drop: any = nil
 		local function close()
+			local was = drop ~= nil
 			if drop then
 				drop:Destroy()
 				drop = nil
@@ -626,6 +632,9 @@ local function buildPanel()
 			f.Size = UDim2.new(1, 0, 0, 22)
 			if pickers.close == close then
 				pickers.close = nil
+			end
+			if was and how.closed then
+				how.closed()
 			end
 		end
 		local function open()
@@ -697,6 +706,11 @@ local function buildPanel()
 				open()
 			end
 		end)
+	end
+	function tabs.closeList()
+		if pickers.close then
+			pickers.close()
+		end
 	end
 
 	-- The Color Picker window, opened by a color field's swatch (see colorField) and kept for whichever was clicked last.
@@ -1115,7 +1129,8 @@ local function buildPanel()
 			set = set,
 		}
 		-- (a setting a preview window shows each choice pointed at of: a bridge setting's, a guardrail's, a barrier type,
-		-- a line's or a median's, opening its list opening that window; see SamplePreview)
+		-- a line's or a median's, opening its list opening that window, and closing it closing the window again where
+		-- opening the list opened it and its Show button wasn't pressed since; see SamplePreview)
 		local preview = if table.find(Config.BRIDGE_KEYS, key) then BridgePreview else nil
 		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview } do
 			if not preview and table.find(p.KEYS, key) then
@@ -1124,6 +1139,7 @@ local function buildPanel()
 		end
 		if preview then
 			local name = pickers.name(text)
+			local openedIt = false
 			function how.hover(value)
 				preview.show({ [key] = value }, name .. ": " .. value)
 			end
@@ -1131,7 +1147,14 @@ local function buildPanel()
 				preview.show()
 			end
 			function how.opened()
+				openedIt = not preview.isOpen()
 				preview.show(nil, nil, true)
+			end
+			function how.closed()
+				if openedIt then
+					preview.close()
+				end
+				openedIt = false
 			end
 		end
 		pickers.list(b, how)
@@ -1140,10 +1163,11 @@ local function buildPanel()
 
 	-- A material setting: a dropdown (see pickers.list) of the built-in materials, then every custom material
 	-- (MaterialVariant) in MaterialService, each shown in the Material Preview window as the mouse passes over it, in the
-	-- matching color setting (see pickers.preview).
+	-- matching color setting (see pickers.preview); the window closed with the list where opening the list opened it.
 	local function materialField(text, key, builtin)
 		local b = control(row(text), "TextButton")
 		local field = { key = key, color = (key:gsub("Material$", "Color")), name = pickers.name(text) }
+		local openedIt = false
 		local function names()
 			local list = table.clone(builtin)
 			if Materials.builtin(S[key]) and not table.find(list, S[key]) then
@@ -1180,7 +1204,14 @@ local function buildPanel()
 				pickers.preview.show(field, S[key])
 			end,
 			opened = function()
+				openedIt = not (pickers.preview.window and pickers.preview.window.Enabled)
 				pickers.preview.show(field, S[key], true)
+			end,
+			closed = function()
+				if openedIt and pickers.preview.window then
+					pickers.preview.window.Enabled = false
+				end
+				openedIt = false
 			end,
 		})
 		refreshField[key] = function()
@@ -2866,7 +2897,8 @@ local function buildPanel()
 		"How gently a narrower road widens to meet a wider one it's joined to (0: a step)."
 	)
 
-	-- A button opening a preview window (see SamplePreview), unless the preview windows are off.
+	-- A button opening a preview window (see SamplePreview), unless the preview windows are off: kept open as a dropdown
+	-- that opened it closes (pin).
 	local function previewButton(name, preview)
 		button("Show " .. name, function()
 			if not Config.Previews.on then
@@ -2874,6 +2906,7 @@ local function buildPanel()
 				return
 			end
 			preview.show(nil, nil, true)
+			preview.pin()
 		end)
 	end
 

@@ -53,15 +53,22 @@ local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
 local barrierWidths = PieceTemplates.barrierWidths
 
--- an edge girder's top over the road (a low parapet past its sidewalk or barrier); the height over the road kept clear
--- for traffic (bracing over the deck, an A-frame's legs); how high stays pass over the road's edge at the least, and
--- over a sidewalk (walkers); how far apart the ground is looked for along the road (Auto Bridges), and how far down;
--- the plan grid the roads built with a bridge are found in (see newBridge)
-local EDGE_TOP, CLEAR, STAY_CLEAR, WALK_CLEAR, STEP, DROP, CELL = 1.2, 17, 13, 8, 4, 4000, 32
+-- an edge girder's top over the road (a low parapet past its sidewalk or barrier); how high over a sidewalk is kept clear
+-- at the least (walkers; or as high as over the road, where Clearance Over Road is lower: see headroom); how far apart the
+-- ground is looked for along the road (Auto Bridges), and how far down; the plan grid the roads built with a bridge are
+-- found in (see newBridge)
+local EDGE_TOP, WALK_CLEAR, STEP, DROP, CELL = 1.2, 8, 4, 4000, 32
 -- how much of Deck Depth a box girder's or I-beams' own slab takes up (see deckStrips)
 local DECK_SLAB = 0.3
 
 local Bridges = {}
+
+-- How high over the road nothing of a bridge comes (Clearance Over Road, the road's own: bracing over the deck, cross
+-- beams, an A-frame's legs, stays over its edge), for anything travelling along it; and over its sidewalks (walkers).
+local function headroom(): (number, number)
+	local clear = math.max(tonumber(S.OverheadClearance) or 17, 2)
+	return clear, math.min(WALK_CLEAR, clear)
+end
 
 -- What one bridge is built with: the road's path (hp), the model it goes in, and its deck's cross-section (x across, + =
 -- right of the road; y up from its surface): outer[side] = how far the deck reaches out that side (sidewalk, platform
@@ -823,8 +830,9 @@ local function trussSpan(b: any, a: number, c: number, deck: boolean, heightOf: 
 			strut(p, nodes[1].chord[k], mw * 0.8)
 		end
 	elseif braced then
+		local clear = headroom()
 		for k, p in nodes[-1].chord do
-			if heightOf(p.s) - mw * 1.3 >= CLEAR then
+			if heightOf(p.s) - mw * 1.3 >= clear then
 				strut(p, nodes[1].chord[k], mw)
 			end
 		end
@@ -1075,10 +1083,11 @@ local function arch(b: any, s0: number, s1: number)
 			end
 		end
 	end
+	local clear = headroom()
 	for j = 3, K - 1, 2 do
 		local p, q = ribs[-1][j], ribs[1][j]
 		local top = topAt(b, p.s)
-		local over = math.min(p.y, q.y) - ad * 0.65 >= top + CLEAR
+		local over = math.min(p.y, q.y) - ad * 0.65 >= top + clear
 		local under = math.max(p.y, q.y) + ad * 0.65 < top + b.girderBottom - 1
 		if over or under then
 			block(b, "BridgeBracing", "Steel", p.p, q.p, ad * 0.5, ad * 0.5, Vector3.yAxis)
@@ -1099,7 +1108,7 @@ local function hTower(b: any, s: number, H: number, style: string?): (number, { 
 	local top = p.Y + H
 	local legX = { [1] = b.xo[1] + 0.3 + tw / 2, [-1] = -(b.xo[-1] + 0.3 + tw / 2) }
 	local under = p.Y + b.girderBottom
-	local clearTop = p.Y + CLEAR + 2
+	local clearTop = p.Y + headroom() + 2
 	local free = (top - 3) - clearTop
 	local stepped = style == "Art Deco" and free >= 24
 	local lowest = math.huge
@@ -1173,7 +1182,7 @@ local function suspension(b: any, s0: number, s1: number)
 	local towers = if single
 		then { if share > 0.5 then s0 + L * (1 - share) else (s0 + s1) / 2 }
 		else { s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2 }
-	local H = math.max(S.TowerHeight, CLEAR + 8)
+	local H = math.max(S.TowerHeight, headroom() + 8)
 	local tw = math.max(S.TowerWidth, 1)
 	local cr = math.max(S.CableThickness, 0.2) / 2
 	local strips = {}
@@ -1311,11 +1320,12 @@ local function suspension(b: any, s0: number, s1: number)
 		chain(b, "BridgeCable", "Cable", pts, 0, 0, cr * 2)
 	end
 	if single then
-		-- self-anchored: a block on each edge girder at each end, the cable going into it
+		-- self-anchored: a block on each edge girder at each end, the cable going into it (its inner face the girder's,
+		-- clear of the road)
 		for _, e in { { sA0, yA0 }, { sA1, yA1 } } do
 			local _, _, r = frameAt(b, e[1])
 			for _, side in { 1, -1 } do
-				local x = side * b.xc[side]
+				local x = side * (b.xc[side] + 0.3)
 				block(b, "BridgeAbutment", "Pier", at(b, e[1], x, b.girderBottom), atY(b, e[1], x, e[2] + cr + 1), b.ew + 0.6, 4, r)
 			end
 		end
@@ -1370,6 +1380,7 @@ end
 local function pylon(b: any, s: number, H: number, style: string, apexOf: number, mast: any?): (number, number, { any }, number)
 	local tw = math.max(S.TowerWidth, 1)
 	local p, f, r = frameAt(b, s)
+	local clear, walkClear = headroom()
 	-- (to the edge girders: a plane each side, from top(side) across at the pylon)
 	local function edges(top: (number) -> number): { any }
 		local planes = {}
@@ -1380,7 +1391,7 @@ local function pylon(b: any, s: number, H: number, style: string, apexOf: number
 	end
 	if style == "H-Frame" or style == "Twin Masts" then
 		local top, legX = hTower(b, s, H, if style == "Twin Masts" then style else "Portal")
-		return p.Y + math.max(CLEAR + 1, 0.4 * H), top - 1.5, edges(function(side: number): number
+		return p.Y + math.max(clear + 1, 0.4 * H), top - 1.5, edges(function(side: number): number
 			return legX[side] - side * (tw / 2 - 0.2)
 		end), p.Y + EDGE_TOP + 3
 	end
@@ -1389,20 +1400,23 @@ local function pylon(b: any, s: number, H: number, style: string, apexOf: number
 		local g = ground(b, Vector3.new(q.X, p.Y + b.girderBottom - 0.1, q.Z), s)
 		local bottom = (g or (p.Y + b.girderBottom - 40)) - 1
 		block(b, "BridgeTower", "Tower", Vector3.new(q.X, bottom, q.Z), Vector3.new(q.X, p.Y + H + 1, q.Z), tw, tw * 1.3, r)
-		return p.Y + math.max(CLEAR + 1, 0.4 * H), p.Y + H - 1, { { top = mast.x, x = mast.x, y = mast.y } }, p.Y + mast.y + 3
+		return p.Y + math.max(clear + 1, 0.4 * H), p.Y + H - 1, { { top = mast.x, x = mast.x, y = mast.y } }, p.Y + mast.y + 3
 	end
 	local apex = apexOf
 	local yd = b.girderBottom - 1.5
 	local xD = math.max(b.xo[1], b.xo[-1]) + 0.3 + tw / 2
-	xD = math.max(xD, (b.halfW + 0.6) * (apex - yd) / math.max(apex - CLEAR, 1))
-	-- (and out past a sidewalk's outer edge as high as walkers need over it: the leg's inner face, as it leans)
+	-- (its legs' inner faces, as they lean, outside the road's edge up to Clearance Over Road; and out past a sidewalk's
+	-- outer edge as high as walkers need over it)
+	local walls = { { x = b.halfW, y = clear } }
 	for _, side in { 1, -1 } do
 		if (if side > 0 then S.RightSidewalk else S.LeftSidewalk) and S.SidewalkWidth > 1 then
-			local yw = WALK_CLEAR + math.max(S.CurbHeight, 0)
-			for _ = 1, 2 do
-				local lean = math.sqrt(1 + (xD / math.max(apex - yd, 1)) ^ 2)
-				xD = math.max(xD, (b.halfW + S.SidewalkWidth + 0.1 + tw / 2 * lean) * (apex - yd) / math.max(apex - yw, 1))
-			end
+			table.insert(walls, { x = b.halfW + S.SidewalkWidth, y = walkClear + math.max(S.CurbHeight, 0) })
+		end
+	end
+	for _, w in walls do
+		for _ = 1, 2 do
+			local lean = math.sqrt(1 + (xD / math.max(apex - yd, 1)) ^ 2)
+			xD = math.max(xD, (w.x + 0.1 + tw / 2 * lean) * (apex - yd) / math.max(apex - w.y, 1))
 		end
 	end
 	-- (a Diamond's legs meet again as far under its cross beam as they lean out over it: there, on a column down to the
@@ -1519,7 +1533,8 @@ local function cableStayed(b: any, s0: number, s1: number)
 			table.insert(towers, a + (c - a) * i / (count - 1))
 		end
 	end
-	local H = math.max(S.TowerHeight, CLEAR + 8)
+	local clear, walkClear = headroom()
+	local H = math.max(S.TowerHeight, clear + 8)
 	local style = S.PylonStyle
 	-- (a Single Mast stands in the median: without one wide enough for it, it's an Inverted Y)
 	local mast = if style == "Single Mast" then medianMast(b) else nil
@@ -1527,32 +1542,52 @@ local function cableStayed(b: any, s0: number, s1: number)
 		style = "Inverted Y"
 	end
 	-- (an A-Frame's, Diamond's or Inverted Y's stays lean in to its middle over the road: they pass over the road's edge
-	-- no lower than STAY_CLEAR, and over a sidewalk no lower than WALK_CLEAR out to its outer edge, where the deck's edges
-	-- reach out far enough; else, or where too short for its legs to clear traffic, it's an H-Frame. An Inverted Y too
-	-- short for a mast over its legs' meeting point, high over the road (12 studs at the least), is an A-Frame.)
+	-- no lower than Clearance Over Road, and over a sidewalk no lower than walkers need out to its outer edge (see
+	-- headroom), where the deck's edges reach out far enough; else, or where too short for its legs to clear traffic
+	-- (leaning in from under the deck, yd, to meet at its apex, outside the road's edges up to the clearance: no more than
+	-- 3 times as far out under the deck as there), it's an H-Frame. An Inverted Y's legs meet high enough over the road
+	-- to lean no more than 2.5 times out; one too short for a mast over that (12 studs at the least) is an A-Frame.)
+	local yd = b.girderBottom - 1.5
 	local apex = H
 	if style == "Inverted Y" then
-		apex = math.max(0.55 * H, CLEAR + 12)
+		apex = math.max(0.55 * H, clear + 12, (2.5 * clear - yd) / 1.5)
 		if H - apex < 12 then
 			style, apex = "A-Frame", H
 		end
 	end
 	if style == "A-Frame" or style == "Inverted Y" or style == "Diamond" then
 		local lowest = if style == "Inverted Y" then apex + 0.25 * (H - apex) else H - math.max(0.22 * H, 6) + 0.5
-		local room = lowest - EDGE_TOP
-		-- (how far out the deck's edge must reach for its stays to pass over a point `edge` out no lower than `clear`)
-		local function reach(edge: number, clear: number): number
-			return if room > clear - EDGE_TOP + 1 then edge / (1 - (clear - EDGE_TOP) / room) else math.huge
+		-- (the stays' radius and their feet's height, see stays and pylon)
+		local rad, foot = math.max(S.CableThickness * 0.5, 0.2) / 2, EDGE_TOP - 0.2
+		-- (how far out the deck's edge must reach for its stays, from `lowest` over the middle down to it, to pass over a
+		-- point `edge` out with their undersides no lower than `over`: the steeper a stay, the further its underside lies
+		-- under its middle there; none past 40 times as far out)
+		local function reach(edge: number, over: number): number
+			local function underside(x: number): number
+				return lowest - (lowest - foot) * edge / x - rad * math.sqrt(1 + ((lowest - foot) / x) ^ 2)
+			end
+			local lo, hi = edge, edge * 40
+			if underside(hi) < over then
+				return math.huge
+			end
+			for _ = 1, 40 do
+				local mid = (lo + hi) / 2
+				if underside(mid) >= over then
+					hi = mid
+				else
+					lo = mid
+				end
+			end
+			return hi
 		end
 		local need, walkW = {}, {}
-		local fits = apex - CLEAR >= 8
+		local fits = apex - clear >= 8 and apex - yd <= 3 * (apex - clear)
 		for _, side in { 1, -1 } do
-			-- (over the road's edge no lower than STAY_CLEAR; and over a sidewalk, out to its outer edge, WALK_CLEAR)
+			-- (over the road's edge no lower than the clearance; and over a sidewalk, out to its outer edge, walkers')
 			walkW[side] = if (if side > 0 then S.RightSidewalk else S.LeftSidewalk) then math.max(S.SidewalkWidth, 0) else 0
-			need[side] = reach(b.halfW - 0.5, STAY_CLEAR)
+			need[side] = reach(b.halfW, clear)
 			if walkW[side] > 1 then
-				need[side] = math.max(need[side], reach(b.halfW + walkW[side], WALK_CLEAR + math.max(S.CurbHeight, 0)
-					+ math.max(S.CableThickness, 0.1) / 2))
+				need[side] = math.max(need[side], reach(b.halfW + walkW[side], walkClear + math.max(S.CurbHeight, 0)))
 			end
 			fits = fits and need[side] <= b.halfW + walkW[side] + 14
 		end
