@@ -87,6 +87,7 @@ local function bridgeTab(ui: any): any
 	end)
 	ui.toggleField("Auto Bridges (where raised)", "AutoBridges")
 	ui.numberField("Auto Bridge Clearance (studs)", "BridgeClearance", 0.5, 1000)
+	ui.numberField("Clearance Over Road (studs)", "OverheadClearance", 2, 500)
 	ui.note(
 		"A bridge carries a road (a Generated road) over the ground. Build: Bridge (Build tab) builds one: place its "
 			.. "points like a road's (starting or ending on a road's end carries that road on, end to end), and the whole "
@@ -98,12 +99,20 @@ local function bridgeTab(ui: any): any
 			.. "Templates). Each type's settings show below it.",
 		"Build: Bridge makes a road a bridge all along; Auto Bridges adds one wherever a road runs high."
 	)
+	ui.note(
+		"Clearance Over Road: how high over the road a bridge keeps clear for traffic (17 by default). Nothing of it "
+			.. "over the road comes lower: a through truss's or arch's bracing is left out where it would, towers stand "
+			.. "taller and their beams higher, and leaning pylon legs and a cable-stayed bridge's stays keep out past the "
+			.. "road's edges up to that height. Over a sidewalk, nothing comes lower than 8 studs (or that, where less).",
+		"How high over the road nothing of a bridge comes (bracing, beams, stays)."
+	)
 	ui.button("Show Bridge Preview", function()
 		if not Config.Previews.on then
 			ui.setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Bridge Preview.")
 			return
 		end
 		BridgePreview.show(nil, nil, true, true)
+		BridgePreview.pin()
 	end)
 	ui.note(
 		"Bridge Preview: a window showing a sample bridge (a straight road 400 studs long, 40 over flat ground) as these "
@@ -158,7 +167,7 @@ local function bridgeTab(ui: any): any
 			set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
 		end
 		set.AutoBridges, set.BridgeClearance, set.BridgesAs = S.AutoBridges, S.BridgeClearance, S.BridgesAs
-		set.CablesAs = S.CablesAs
+		set.OverheadClearance, set.CablesAs = S.OverheadClearance, S.CablesAs
 	end
 	ui.button("Make Selected Roads Bridges", function()
 		rebuildSelected(function(set: any)
@@ -202,13 +211,15 @@ local function bridgeTab(ui: any): any
 		local t = list[pick]
 		picker.Text = if t then label(t) else "(none)"
 	end
-	-- (each shown in the Bridge Preview as the mouse passes over it, and the one picked once it's picked)
+	-- (each shown in the Bridge Preview as the mouse passes over it, the window closed with the list where opening the
+	-- list opened it)
 	local function preview(name: string)
 		local t = allTemplates()[table.find(labels(), name) or 0]
 		if t then
 			BridgePreview.show(templateSettings(t.values), "Template: " .. label(t))
 		end
 	end
+	local openedIt = false
 	ui.list(picker, {
 		names = labels,
 		get = function(): string
@@ -225,7 +236,14 @@ local function bridgeTab(ui: any): any
 			BridgePreview.show()
 		end,
 		opened = function()
+			openedIt = not BridgePreview.isOpen()
 			BridgePreview.show(nil, nil, true)
+		end,
+		closed = function()
+			if openedIt then
+				BridgePreview.close()
+			end
+			openedIt = false
 		end,
 	})
 	showPick()

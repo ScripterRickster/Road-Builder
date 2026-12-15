@@ -174,6 +174,8 @@ function SamplePreview.new(spec: any): any
 	local want: any = {}
 	-- (the latest showing asked for: one still waiting is dropped for a later one)
 	local pending: any = nil
+	-- (opened, or shown, by its Show button since it last opened: kept open as a dropdown that opened it closes)
+	local pinned = false
 	local schedule: (delay: number) -> ()
 
 	-- The camera turned round the sample shown (or what spec.focus picks out of it), as far off as fits it (times
@@ -379,6 +381,7 @@ function SamplePreview.new(spec: any): any
 				return
 			end
 			pending = nil
+			pinned = false
 			forget()
 		end)
 	end
@@ -415,6 +418,19 @@ function SamplePreview.new(spec: any): any
 		end
 	end
 	table.insert(Config.onSave, self.changed)
+	-- Whether the window is open; close() closes it (a dropdown closing that opened it, see the panel's pickers.list), but
+	-- not where pinned: pin() keeps it open (its Show button pressed) till it's closed again.
+	function self.isOpen(): boolean
+		return win ~= nil and win.window.Enabled
+	end
+	function self.close()
+		if win and not pinned then
+			win.window.Enabled = false
+		end
+	end
+	function self.pin()
+		pinned = self.isOpen()
+	end
 	-- (the preview windows turned off: closed, its samples let go, see makeWindow)
 	table.insert(Config.Previews.changed, function(on: boolean)
 		if not on and win then

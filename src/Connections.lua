@@ -46,7 +46,8 @@ local Connect: any = (function(): any
 		EntryArrowStyle = true, EntryArrowDot = true,
 	}
 	-- Settings that shape only a road's bridge (see Bridges): they change its look only where it has one.
-	local BRIDGE_ONLY: { [string]: boolean } = { BridgeClearance = true, BridgesAs = true, CablesAs = true }
+	local BRIDGE_ONLY: { [string]: boolean } =
+		{ BridgeClearance = true, OverheadClearance = true, BridgesAs = true, CablesAs = true }
 	for _, k in Config.BRIDGE_KEYS do
 		BRIDGE_ONLY[k] = true
 	end

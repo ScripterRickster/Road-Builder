@@ -497,7 +497,8 @@ concern, contact:
 	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Grey notes
 	    under the settings describe them: each in a line ("More" under it shows the rest, "Less" folds it again), or
 	    every one in full with "Descriptions: Full" (Advanced tab; kept for this computer). Preview windows (3D views,
-	    each opened by its "Show ... Preview" button or by opening one of its lists) show what the settings build, kept
+	    each opened by its "Show ... Preview" button or by opening one of its lists, and closed again with the list that
+	    opened it, unless its Show button was pressed since) show what the settings build, kept
 	    up to date as they change, a choice pointed at in one of their lists shown instead: the Material Preview (a
 	    material pointed at), the Bridge Preview (Bridges tab), the Guardrail and Barrier Previews (Barriers tab), the
 	    Markings Preview (Markings tab: Center Line, Lane Lines) and the Median Preview (Median tab: Median Type, and
@@ -763,7 +764,10 @@ concern, contact:
 	whole road is a bridge of the Bridge Type; started and finished on two roads' ends, it carries both on end to end
 	(its bridge settings keep it a road of its own), spanning the gap between them. With "Auto Bridges" (off by default)
 	every road built gets a bridge wherever its bottom runs Auto Bridge Clearance or more over the ground (or a road)
-	below, on out to where it comes back down to it. Bridges stop short of intersections (on a pier; a pier stands under
+	below, on out to where it comes back down to it. Nothing of a bridge comes lower over the road than Clearance Over
+	Road (17 studs by default): bracing over it is left out where it would, towers stand taller and their beams higher,
+	and leaning pylon legs and stays keep out past its edges up to that height (over a sidewalk, 8 studs, or that where
+	less). Bridges stop short of intersections (on a pier; a pier stands under
 	one the road carries on through), and what stands beside the deck stops short of where a ramp leaves or joins it.
 	Every bridge has a deck under the road and its platform (Deck Style: Box Girder, I-Beams or Slab, Deck Depth deep;
 	under a road without a platform, a box girder or I-beams hang from a slab all across the deck, out under the
@@ -826,11 +830,12 @@ concern, contact:
 
 	Part-count optimizations:
 	  * Curves are sampled as a centripetal Catmull-Rom spline (heights as a shape-preserving cubic, so they never
-	    swing past the waypoints), then fitted with the longest chords that stay within the Curve Tolerance (the
-	    polyline straddles the curve sideways), so straight runs collapse into one part. Round a bend too tight for the
-	    road's width (its inside edge, sidewalks too, running less than half as far as its middle, or folding into a
-	    sharp corner) the heights go by that inside edge instead: the road climbs less round the bend and more on the
-	    straighter ground either side, so the inside never stands up steep (each waypoint keeps its height).
+	    swing past the waypoints), a road's free ends running straight along its first and last segments (a wide road
+	    never curls past its end, nor folds there), then fitted with the longest chords that stay within the Curve
+	    Tolerance (the polyline straddles the curve sideways), so straight runs collapse into one part. Round a bend too
+	    tight for the road's width (its inside edge, sidewalks too, running less than half as far as its middle, or
+	    folding into a sharp corner) the heights go by that inside edge instead: the road climbs less round the bend and
+	    more on the straighter ground either side, so the inside never stands up steep (each waypoint keeps its height).
 	  * A road that turns while it climbs is twisted, so flat pieces would meet with a small step. With Smooth
 	    Climbing Bends (Generated, part markings) the pieces around such bends are laid as triangles (wedges), level
 	    across the road, so the surface is seamless; their diagonals are chosen so neighbouring pieces meet at the

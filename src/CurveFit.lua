@@ -63,8 +63,11 @@ end
 -- lead (optional, see computePath): lead.start / lead.finish = the way an open curve must leave its first point / arrive
 -- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly. reach
 -- (optional) = how far the road reaches out to either side of the curve (its sidewalks too): a climb is kept off bends
--- too tight for that (see the heights below).
-local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?): (any, any)
+-- too tight for that (see the heights below). chordEnds: an open curve's free ends (none carrying on from another road)
+-- leave its first point and arrive at its last along its own first and last spans, as those points were placed from
+-- their neighbours, laid as a lead's are (so the road never arrives turned on past its last span, as an end span curving
+-- on like an arc would, nor turns tighter than reach where it can help it).
+local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, any)
 	local n = #pts
 	local spans = if closed then n else n - 1
 	-- Open ends use p3 mirrored across the end span's bisector, so end spans curve like arcs without an S-wiggle.
@@ -105,8 +108,17 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 	local function turnBetween(a: any, b: any): number
 		return math.atan2(a.Z * b.X - a.X * b.Z, a.X * b.X + a.Z * b.Z)
 	end
+	-- the ways the curve's ends must run (see chordEnds), as a lead's: { start, finish, radius }, or nil
+	local ends: any = if lead and not closed and (lead.start or lead.finish) then lead else nil
+	if chordEnds and not closed and n >= 3 then
+		ends = {
+			start = if lead and lead.start then lead.start else flatWay(pts[2] - pts[1]),
+			finish = if lead and lead.finish then lead.finish else flatWay(pts[n] - pts[n - 1]),
+			radius = (lead and lead.radius) or reach,
+		}
+	end
 	-- how tight a span may turn round where it must turn back (see spanAt)
-	local uTurn = if lead and lead.radius then 1.25 * lead.radius else 0
+	local uTurn = if ends and ends.radius then 1.25 * ends.radius else 0
 	-- The circular arc leaving p along t (in plan, unit) to q: the point a fraction u along it, its length and radius
 	-- (math.huge where straight).
 	local function arcOf(p: any, q: any, t: any): ((number) -> any, number, number)
@@ -304,7 +316,7 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 	-- joint at its far end only is laid from there, so a road's two ends join alike)
 	local function spanOf(i: number, ta: any?, tb: any?): (number) -> any
 		local a, b = P(i), P(i + 1)
-		if lead and lead.finish and not closed and i == spans and tb and not (i == 1 and lead.start) then
+		if ends and ends.finish and not closed and i == spans and tb and not (i == 1 and ends.start) then
 			local from = shapeOf(b, a, -tb, if ta then -ta else nil)
 			return function(u: number): any
 				return from(1 - u)
@@ -312,12 +324,13 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 		end
 		return shapeOf(a, b, ta, tb)
 	end
-	-- spans next to an end with a lead: { way out of their first point, way into their last } (in plan, see spanAt).
-	-- dirs[k] = the way the curve must run through waypoint k: the lead at an end; next to it, the way that keeps the
-	-- spans either side roundest where running along the curve there would turn them tighter than lead.radius (folding
-	-- the road over on itself). Elsewhere it runs along the curve (free ends: like an arc). Heights are laid after.
+	-- spans next to an end with a set way (a lead, or a free end along its own span with chordEnds): { way out of their
+	-- first point, way into their last } (in plan, see spanAt). dirs[k] = the way the curve must run through waypoint k:
+	-- that way at an end; next to it, the way that keeps the spans either side roundest where running along the curve
+	-- there would turn them tighter than ends.radius (folding the road over on itself). Elsewhere it runs along the
+	-- curve (free ends without chordEnds: like an arc). Heights are laid after.
 	local hermite: { [number]: any } = {}
-	if lead and not closed and (lead.start or lead.finish) then
+	if ends then
 		local function chord(a: any, b: any): any
 			return flatWay(b - a)
 		end
@@ -353,21 +366,21 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 			return least, total
 		end
 		local dirs: { [number]: any } = {
-			[1] = if lead.start then flatWay(lead.start) else nil,
-			[n] = if lead.finish then flatWay(lead.finish) else nil,
+			[1] = if ends.start then flatWay(ends.start) else nil,
+			[n] = if ends.finish then flatWay(ends.finish) else nil,
 		}
 		-- An end span whose other waypoint lies so near beside the joint (or behind it) that the arc out of the joint
-		-- through it turns within 15% of as tight as folds the road over (lead.radius), as any curve reaching it would:
+		-- through it turns within 15% of as tight as folds the road over (ends.radius), as any curve reaching it would:
 		-- it runs straight instead, and computePath lays the end's straight piece out of the joint and the corner after
-		-- it, as without Smooth.
+		-- it, as without Smooth. (Never a free end's: its way runs straight to its neighbour.)
 		local straight: { [number]: boolean } = {}
 		for _, e in { { 1, 2, 1 }, { n, n - 1, spans } } do
 			local way = dirs[e[1]]
-			if way and lead.radius then
+			if way and ends.radius then
 				way = if e[1] == 1 then way else -way
 				local to = pts[e[2]] - pts[e[1]]
 				local len = Vector3.new(to.X, 0, to.Z).Magnitude
-				if len < 2 * 1.15 * lead.radius * math.abs(math.sin(turnBetween(way, flatWay(to)))) then
+				if len < 2 * 1.15 * ends.radius * math.abs(math.sin(turnBetween(way, flatWay(to)))) then
 					straight[e[3]] = true
 				end
 			end
@@ -383,9 +396,9 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 			return ta, tb
 		end
 		-- how the spans either side of waypoint k run with the curve going through it along t: as a cost, the degrees
-		-- they turn in all, more where they turn tighter than a little wider than lead.radius (up to 150), far more where
+		-- they turn in all, more where they turn tighter than a little wider than ends.radius (up to 150), far more where
 		-- tighter than that (folding the road over on itself), the more the tighter; and whether they are round enough
-		local outer = lead.radius or 0
+		local outer = ends.radius or 0
 		local wide = 1.25 * outer
 		local function roundness(k: number, t: any?): (number, boolean)
 			local kept = dirs[k]
@@ -431,10 +444,10 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 			end
 			dirs[k] = best
 		end
-		if lead.start then
+		if ends.start then
 			choose(2, 1)
 		end
-		if lead.finish then
+		if ends.finish then
 			choose(n - 1, n)
 		end
 		for i = 1, spans do

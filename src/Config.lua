@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.12.0"
+local VERSION = "1.13.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -453,7 +453,9 @@ local DEFAULTS = {
 	EntryArrowDot = false,
 	-- bridges (Bridges tab, see Bridges): a bridge of Bridge Type under (and over) the road: all along a road built as
 	-- one (Build: Bridge, which sets Bridge Whole; never on the panel), and with Auto Bridges wherever its bottom runs
-	-- Bridge Clearance or more over the ground (or a road) below. Deck Style: what carries the deck (girders Deck Depth
+	-- Bridge Clearance or more over the ground (or a road) below. Nothing of it over the road comes lower than Overhead
+	-- Clearance (Clearance Over Road) over it: a through truss's or arch's bracing, a tower's beams, stays; nor over a
+	-- sidewalk lower than 8 studs (or that clearance, where less). Deck Style: what carries the deck (girders Deck Depth
 	-- deep under the road and its platform, a box girder or I-beams hanging from a slab all across it where the road has
 	-- no platform); piers every Pier Spacing (Pier Style, Pier Width), down to the ground; a
 	-- truss beside the deck (Through, braced over it where tall enough; Pony; or under it: Deck) in a Truss Pattern,
@@ -471,6 +473,7 @@ local DEFAULTS = {
 	AutoBridges = false,
 	BridgeWhole = false,
 	BridgeClearance = 8,
+	OverheadClearance = 17,
 	DeckStyle = "Box Girder",
 	DeckDepth = 3,
 	PierStyle = "Hammerhead",
@@ -555,7 +558,7 @@ for _, preset in { DETAIL_PRESETS.Simple, DETAIL_PRESETS.Detailed } do
 	end
 end
 
--- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearance)
+-- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearances)
 -- nor what it's built from (Bridges As, Cables As).
 local BRIDGE_KEYS = {
 	"BridgeType", "DeckStyle", "DeckDepth", "PierStyle", "PierSpacing", "PierWidth", "TrussPosition", "TrussPattern",

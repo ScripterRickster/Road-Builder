@@ -6,6 +6,13 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.13
+
+- Clearance Over Road (Bridges tab): nothing of a bridge hangs lower over the road.
+- Bridges: stays, leaning pylon legs and anchor blocks clear traffic out to the road's edges.
+- Smooth roads end straight along their last segment: no spikes or folds at the ends.
+- Preview windows close with the dropdown that opened them.
+
 ## V 1.12
 
 - Markings, Median and Barrier Previews (in their tabs): 3D views of what you set.
