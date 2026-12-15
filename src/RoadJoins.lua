@@ -521,6 +521,36 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			return (ap.radius and ap.radius[c.sgn])
 				or TemplateRoad.cornerRadius(ap.minor, ap.major, c.mSide * ap.dirIn, ap.side)
 		end
+		-- (whether a's and b's straight curbs across to the major's edge (where each one's edge passes it by, see
+		-- Approaches' approachCorners) cross, each running on past where the other's does: their pavements reach into one
+		-- another there; where they meet the major's edge at one point, with no land at all between them)
+		local function flatOf(v: any): any
+			return Vector3.new(v.X, 0, v.Z)
+		end
+		local function landOf(c: any): any
+			local p = flatOf(c.c)
+			local u = flatUnit(flatOf(c.meet.p) - p)
+			local n = Vector3.new(-u.Z, 0, u.X)
+			return if n:Dot(flatOf(c.o) - p) < 0 then -n else n
+		end
+		local function toSegment(p: any, a: any, b: any): number
+			local ab = b - a
+			local t = math.clamp((p - a):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
+			return (a + ab * t - p).Magnitude
+		end
+		local function crossed(a: any, b: any): boolean
+			if not (a.passes and b.passes and a.meet and b.meet and a.o and b.o) then
+				return false
+			end
+			local a0, a1, b0, b1 = flatOf(a.c), flatOf(a.meet.p), flatOf(b.c), flatOf(b.meet.p)
+			if (b0 - a0):Dot(landOf(a)) > -0.05 or (a0 - b0):Dot(landOf(b)) > -0.05 then
+				return false
+			end
+			local d1, d2 = Plan2.cross(a1 - a0, b0 - a0), Plan2.cross(a1 - a0, b1 - a0)
+			local d3, d4 = Plan2.cross(b1 - b0, a0 - b0), Plan2.cross(b1 - b0, a1 - b0)
+			return (d1 * d2 < 0 and d3 * d4 < 0)
+				or math.min(toSegment(a0, b0, b1), toSegment(a1, b0, b1), toSegment(b0, a0, a1), toSegment(b1, a0, a1)) < 0.5
+		end
 		for _, side in { 1, -1 } do
 			local row = {}
 			for _, ap in list do
@@ -532,6 +562,15 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				return x.sJ < y.sJ
 			end)
 			local plans = {}
+			-- (where point p lies along the major, round a loop as near approach X as it lies: its corners reach either
+			-- side of the loop's start as it does, see spans above)
+			local function sNear(X: any, p: any): number
+				local s = J.hp.project(p).s
+				if J.hp.closed and J.hp.total > 0 then
+					s = X.sJ + ((s - X.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
+				end
+				return s
+			end
 			-- (round a loop, its last and first too)
 			for i = 1, (if J.hp.closed and #row >= 2 then #row else #row - 1) do
 				local P, Q = row[i], row[i % #row + 1]
@@ -539,12 +578,27 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				-- (P's corner toward Q, further along the major, and Q's toward P)
 				local cP, cQ = P.corners[1], Q.corners[2]
 				if cP and cQ and cP.sgn == 1 and cQ.sgn == -1 and P.minor ~= Q.minor then
-					local sP, sQ = J.hp.project(cP.tJ).s, J.hp.project(cQ.tJ).s + lap
-					if sP > sQ - 0.05 then
+					local sP, sQ = sNear(P, cP.tJ), sNear(Q, cQ.tJ) + lap
+					-- (or, each one's edge passing the major's by, their straight curbs across to it crossing on the way)
+					local cross = crossed(cP, cQ)
+					if sP > sQ - 0.05 or cross then
 						local outP, outQ = -P.dIn, -Q.dIn
 						local M = Plan2.meet(cP.c, outP, cQ.c, outQ)
 						local beta = math.acos(math.clamp(outP:Dot(outQ), -1, 1))
-						local ahead = M ~= nil and (M - cP.c):Dot(outP) > -0.01 and (M - cQ.c):Dot(outQ) > -0.01
+						-- (where M lies out past each one's end; or, where one's edge passes the major's by (coming in at a slant
+						-- round a curving edge, a ring's say: its end moved out clear of that, see junctionApproaches), short of an
+						-- end but still outside the major's edge, before that road's edge gets to it: their pavements reach into one
+						-- another there all the same)
+						local passing = cP.passes == true or cQ.passes == true
+						local function before(c: any, out: any): boolean
+							if (M - c.c):Dot(out) > -0.01 then
+								return true
+							end
+							local pr = J.hp.project(M)
+							return passing and side * pr.lateral > J.W / 2 + 0.01
+								and (c.meet == nil or c.passes or (M - c.meet.p):Dot(out) > 0.01)
+						end
+						local ahead = M ~= nil and before(cP, outP) and before(cQ, outQ)
 							and (M - cP.c).Magnitude < 4 * (P.minor.W + Q.minor.W)
 						plans[P], plans[Q] = plans[P] or {}, plans[Q] or {}
 						if ahead and beta > math.rad(10) and #pairAps(P.minor.rec.id, Q.minor.rec.id) == 0 then
@@ -569,9 +623,9 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 								M = M, out = outP, Q = foot, radius = radius, segments = segments, own = false, other = P.minor,
 								walk = P.minor.sidewalk[cP.mSide * P.dirIn] == true, walkSide = cP.mSide * P.dirIn,
 							}
-						else
+						elseif not cross then
 							-- (their edges part before the major's edge: only the curb returns along it, which meet halfway)
-							local xP, xQ = J.hp.project(cP.x).s, J.hp.project(cQ.x).s + lap
+							local xP, xQ = sNear(P, cP.x), sNear(Q, cQ.x) + lap
 							local need = (sP - xP) + (xQ - sQ)
 							if need > 1e-3 then
 								local f = math.clamp((xQ - xP - 0.1) / need, 0.02, 1)
@@ -587,6 +641,22 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			for ap, plan in plans do
 				if next(plan) then
 					ap.j.relay(ap, plan)
+				end
+			end
+			-- (as they now lie, those still crossing that meet the major's edge at one point: open, with no curb, each one's
+			-- own edge carried on to halfway between their corners, see BuildJoined)
+			for i = 1, (if J.hp.closed and #row >= 2 then #row else #row - 1) do
+				local P, Q = row[i], row[i % #row + 1]
+				local cP, cQ = P.corners[1], Q.corners[2]
+				if cP and cQ and cP.sgn == 1 and cQ.sgn == -1 and crossed(cP, cQ)
+					and (flatOf(cP.meet.p) - flatOf(cQ.meet.p)).Magnitude < 0.5
+				then
+					local m = (flatOf(cP.c) + flatOf(cQ.c)) / 2
+					cP.open, cQ.open = m, m
+					if P.minor ~= Q.minor then
+						P.neighbors, Q.neighbors = P.neighbors or {}, Q.neighbors or {}
+						P.neighbors[Q.minor.rec.id], Q.neighbors[P.minor.rec.id] = true, true
+					end
 				end
 			end
 		end
