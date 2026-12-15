@@ -6,6 +6,11 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.13.1
+
+- Crosswalks across a road now run corner to corner where the road crossing it bends (Corner To Corner, Follow Intersection).
+- Guide lines turning onto a road reach its crosswalk where streets meet it at one spot from both sides.
+
 ## V 1.13
 
 - Clearance Over Road (Bridges tab): nothing of a bridge hangs lower over the road.

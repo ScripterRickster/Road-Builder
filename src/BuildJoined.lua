@@ -208,14 +208,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	end
 	-- Crosswalk Path Follow Intersection, where this road is the major one: its marks either side of a junction lie along
 	-- the edge of the way in at that end (ap's road, coming in along ap.dIn), at a slant across this road where that runs
-	-- across it (sg: this road's frame there): studs further along per stud right (none where it runs nearly along it).
-	local function legSlant(ap: any, sg: any): number
+	-- across it (sg: this road's frame there): studs further along per stud right (none where it runs nearly along it,
+	-- within 15 degrees or so: nil from wayIn, 0 from legSlant).
+	local function wayIn(ap: any, sg: any): number?
 		local d = flatUnit(ap.dIn)
 		local across = d:Dot(flatUnit(sg.r))
 		if math.abs(across) < 0.25 then
-			return 0
+			return nil
 		end
 		return d:Dot(flatUnit(sg.d)) / across
+	end
+	local function legSlant(ap: any, sg: any): number
+		return wayIn(ap, sg) or 0
 	end
 	-- (whether the road running through junction j widens into added turn lanes there for its traffic moving dir)
 	local function widensAt(j: any, dir: number): boolean
@@ -234,8 +238,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- (the marks at one end of a junction along this road (dir 1: where its traffic moving forward arrives, ends = the
 	-- corners there, see the mouths below): their slant, and where they lie on its centreline, each corner's side clear
 	-- of it; straight across round a slip lane's corner, landing on its island, and where this road widens into added
-	-- turn lanes there (square: see the mouths). frame: the road's frame at s, if not this one's (see the Guide Lines).
-	-- And whether a slip lane's corner is among them.
+	-- turn lanes there (square: see the mouths). With ways in either side, from one side's corner nearest the end to the
+	-- other's (each where the marks must clear it: see legCorners), so they reach from corner to corner where those ways
+	-- in run at different angles (a road bending as it crosses, or two meeting it there at different slants): but never
+	-- slanting further than either way in does (as where one widens at its mouth), so lined up across it, along them
+	-- both; else along the way in at the end. frame: the road's frame at s, if not this one's (see the Guide Lines). And
+	-- whether a slip lane's corner is among them.
 	local function legEnd(ends: { any }, dir: number, frame: ((number) -> any)?): (number, number, boolean)
 		local first, slip = ends[1], false
 		for _, e in ends do
@@ -249,16 +257,32 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				return 0, first.s, slip
 			end
 		end
-		local k = legSlant(first.ap, if frame then frame(first.s) else select(2, roadPoint(ctx, first.s)))
-		if k == 0 then
+		local sg = if frame then frame(first.s) else select(2, roadPoint(ctx, first.s))
+		local nearest: { [number]: any } = {}
+		for _, e in ends do
+			local had = nearest[e.ap.side]
+			if e.xs and (not had or dir * (e.xs - had.xs) < 0) then
+				nearest[e.ap.side] = e
+			end
+		end
+		local k: number? = nil
+		local a, b = nearest[1], nearest[-1]
+		if a and b and math.abs(a.xl - b.xl) > 1 then
+			local ka, kb = wayIn(a.ap, sg), wayIn(b.ap, sg)
+			if ka and kb then
+				k = math.clamp((a.xs - b.xs) / (a.xl - b.xl), math.min(ka, kb), math.max(ka, kb))
+			end
+		end
+		local slant = k or legSlant(first.ap, sg)
+		if slant == 0 then
 			return 0, first.s, slip
 		end
 		local at: number? = nil
 		for _, e in ends do
-			local c = e.s - k * e.ap.major.hp.project(e.q).lateral
+			local c = e.s - slant * e.ap.major.hp.project(e.q).lateral
 			at = if at == nil then c elseif dir > 0 then math.min(at, c) else math.max(at, c)
 		end
-		return k, at :: number, slip
+		return slant, at :: number, slip
 	end
 	-- (whether marks across the road way in ap meets, reaching its curb on ap's side from s0 to s1 along it (along(ap, q):
 	-- how far along that road q lies), lie over corner c's curb return there: between where the return leaves that road's
@@ -273,7 +297,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- (the corners of ways in aps nearest either end along the road they meet (lows: by its start), as the mouths below
 	-- have them: where the marks there must clear, see legEnd; along(ap, q): how far along that road q lies; boxed: from
 	-- corner to corner (Crosswalk Path Corner To Corner), where the minor's edge meets the major's (widened into a bay),
-	-- the intersection itself, not past the curb return)
+	-- the intersection itself, not past the curb return. Each with where that is (xs along, xl across: not a slip lane's
+	-- corner nor a curb return's between two roads stopping side by side), for the marks' slant, see legEnd.
 	local function legCorners(aps: { any }, along: (any, any) -> number, boxed: boolean?): ({ any }, { any })
 		local lows, highs = {}, {}
 		for _, ap in aps do
@@ -296,9 +321,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				elseif c.between then
 					s = if i == 1 then s - 0.01 else s + 0.01
 				end
+				local plain = not (c.between or c.slip)
 				table.insert(list, {
 					s = s, ap = ap, q = c.markJ or en.q, slip = c.slip ~= nil,
 					square = c.slip ~= nil or widensAt(ap.j, if i == 1 then 1 else -1),
+					xs = if plain then en.s else nil, xl = if plain then ap.major.hp.project(en.q).lateral else nil,
 				})
 			end
 		end
@@ -2964,9 +2991,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						if inner and outer then
 							local c1, sg1 = J.hp.point(if dirJ > 0 then hi + jzone else lo - jzone)
 							-- (following the ways in's edges there, J's marks at that end at a slant: clear of every corner of
-							-- the roads stopping at it there, see legEnd and roadJoins' hubs; Corner To Corner, where their edges
-							-- meet J's, at the intersection itself, but round a slip lane)
-							local kJ, atJ, boxedJ = 0, 0, false
+							-- the roads stopping at it there, see legEnd and roadJoins' hubs - square across it too where they
+							-- lie so, from the hub's furthest corner, not just this road's; Corner To Corner, where their edges
+							-- meet J's, at the intersection itself; but round a slip lane, from this road's corners)
+							local kJ, atJ, slipJ = 0, 0, true
 							if jFollow then
 								local lows, highs = legCorners(ap.j.hubAps or here, function(_: any, q: any): number
 									local s = J.hp.project(q).s
@@ -2975,16 +3003,14 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									end
 									return s
 								end, jBoxed)
-								local slipJ
 								kJ, atJ, slipJ = legEnd(if dirJ > 0 then highs else lows, -dirJ, function(s: number): any
 									local _, sg = J.hp.point(s)
 									return sg
 								end)
-								boxedJ = jBoxed and not slipJ
 							end
 							for k = 1, math.min(turn[1], nJ - 1, sp.n - 1) do
 								local lat = if turn[2] < 0 then inner + dirJ * k * wJ else outer - dirJ * k * wJ
-								if kJ ~= 0 or boxedJ then
+								if not slipJ then
 									-- (clear of its crosswalk there, the stripes' or bars' square ends and the line's own reaching
 									-- past that slant: see reachPast)
 									local reachJ = if jcw then math.abs(kJ) * S.LineWidth / 2 + marksReach(kJ, true, false, jset) else 0
