@@ -927,6 +927,30 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		return math.max(markLo - lo, 0), math.max(hi - markHi, 0)
 	end
+	-- (round an end's corner whose curb runs straight across to the major's edge - its edge passing that by, see
+	-- junctionApproaches' approachCorners - while its marks are laid: { p, u, len, n (toward the sidewalk along it) }; none
+	-- of them laid within half its width of that curb, or past it)
+	local markClip: { any } = {}
+	-- (whether any of points pts, of a mark width wide, lies past such a curb or within half that of it)
+	local function nearCurb(pts: { any }, width: number): boolean
+		for _, h in markClip do
+			for _, q in pts do
+				local v = Vector3.new(q.X - h.p.X, 0, q.Z - h.p.Z)
+				local along = v:Dot(h.u)
+				if along > -width and along < h.len + width and v:Dot(h.n) > -(width / 2 + 0.25) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	-- A mark from a to b, width wide (see emitStrip), unless it reaches such a curb.
+	local function markStrip(a: any, b: any, width: number, name: string, normal: any): number
+		if nearCurb({ a, b }, width) then
+			return 0
+		end
+		return emitStrip(model, src.white, a, b, width, Tuning.MARK_H, Tuning.MARK_TOP, name, normal)
+	end
 	-- a bar across the road from l0 to l1, depth along it, centred at s (where a junction's edge crosses at a slant,
 	-- skew studs further along per stud right; or, skew a function following that edge round a bend, see slantFor: in
 	-- pieces a few studs across, each straight between its ends on it), following the surface across
@@ -957,8 +981,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			for i = 0, n - 1 do
 				local la, lb = l0 + (l1 - l0) * i / n, l0 + (l1 - l0) * (i + 1) / n
 				local m = (la + lb) / 2
-				made += emitStrip(model, src.white, P(la), P(lb), depth, Tuning.MARK_H, Tuning.MARK_TOP, name,
-					normalAt(geo, s + skew(s, m), m))
+				made += markStrip(P(la), P(lb), depth, name, normalAt(geo, s + skew(s, m), m))
 			end
 			return made
 		end
@@ -972,7 +995,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 		local a, b = onSurface(geo, s + k * l0, l0), onSurface(geo, s + k * l1, l1)
 		local mid = (l0 + l1) / 2
-		return emitStrip(model, src.white, a, b, depth, Tuning.MARK_H, Tuning.MARK_TOP, name, normalAt(geo, s + k * mid, mid))
+		return markStrip(a, b, depth, name, normalAt(geo, s + k * mid, mid))
 	end
 	-- (Stripe Direction Square To Crosswalk, it lying at a slant: each stripe square to it, from its one side to the other,
 	-- spaced along it as Zebra stripes are straight across the road, none reaching past markLo or markHi; along(s, l):
@@ -1066,9 +1089,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		for k = 0, count - 1 do
 			local l, p, _, N, depth = at(first + k * (w + gap))
 			local p0, p1 = p - N * (depth / 2), p + N * (depth / 2)
-			made += emitStrip(model, src.white, Vector3.new(p0.X, surfaceHeight(geo, p0), p0.Z),
-				Vector3.new(p1.X, surfaceHeight(geo, p1), p1.Z), w, Tuning.MARK_H, Tuning.MARK_TOP, "Crosswalk",
-				normalAt(geo, along(sm, l), l))
+			made += markStrip(Vector3.new(p0.X, surfaceHeight(geo, p0), p0.Z), Vector3.new(p1.X, surfaceHeight(geo, p1), p1.Z),
+				w, "Crosswalk", normalAt(geo, along(sm, l), l))
 		end
 		return made
 	end
@@ -1124,8 +1146,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 			if hi - lo > 0.05 then
 				local l = (lo + hi) / 2
-				made += emitStrip(model, src.white, onSurface(geo, along(s0, l), l), onSurface(geo, along(s1, l), l), hi - lo,
-					Tuning.MARK_H, Tuning.MARK_TOP, "Crosswalk", normalAt(geo, along((s0 + s1) / 2, l), l))
+				made += markStrip(onSurface(geo, along(s0, l), l), onSurface(geo, along(s1, l), l), hi - lo, "Crosswalk",
+					normalAt(geo, along((s0 + s1) / 2, l), l))
 			end
 		end
 		return made
@@ -2190,12 +2212,30 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local key = if dir > 0 then "joinLo" else "joinHi"
 							barrierGap[key], barrierGap[key .. "At"] = if dir > 0 then c.dirJ else -c.dirJ, { p = fold, d = c.dirM }
 						end
-						if line and #line >= 2 then
+						if c.open then
+							-- (left open, crossing a neighbour's (see RoadJoins' adjust): on square to halfway between them, where
+							-- that one's meet them)
+							local to = alongEnd(c.open, dir > 0)
+							walkGap[if dir > 0 then 1 else 2], barrierGap[if dir > 0 then 1 else 2] = to, to
+						elseif line and #line >= 2 then
 							local key = if dir > 0 then "joinLo" else "joinHi"
 							local join = if dir > 0 then (line[2] - line[1]).Unit else (line[1] - line[2]).Unit
 							-- (round a return too tight for the sidewalk, on to where it meets the major road's: Plan2.walkFold)
 							local walkFold = Plan2.walkFold(ap, c)
-							if walkFold then
+							-- (or, its end further out along this edge than the return reaches, stopping square where the corner
+							-- carries it on along that from: see Plan2.edgeRuns)
+							local runs = Plan2.edgeRuns(ap, c)
+							if runs.from then
+								local runDir = flatUnit(runs.to - runs.from)
+								local runJoin = if dir > 0 then runDir else -runDir
+								local from = alongEnd(runs.from, dir > 0)
+								walkGap[if dir > 0 then 1 else 2] = from
+								walkGap[key], walkGap[key .. "At"] = runJoin, { p = runs.from, d = c.dirM }
+								if ctx.bt and Plan2.cornerBarrier(ap, c) and not fold then
+									barrierGap[if dir > 0 then 1 else 2] = from
+									barrierGap[key], barrierGap[key .. "At"] = runJoin, { p = runs.from, d = c.dirM }
+								end
+							elseif walkFold then
 								walkGap[key], walkGap[key .. "At"] = if dir > 0 then -c.dirM else c.dirM, { p = walkFold, d = c.dirM }
 								-- (its own ending where the flat corner does, along its edge from the curb's corner)
 								local dM = flatUnit(c.dirM)
@@ -2204,7 +2244,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							elseif cornerWalk(ap, c) then
 								walkGap[key], walkGap[key .. "At"] = join, { p = line[1], d = c.dirM }
 							end
-							if ctx.bt and Plan2.cornerBarrier(ap, c) and not fold then
+							if ctx.bt and Plan2.cornerBarrier(ap, c) and not fold and not runs.from then
 								barrierGap[key], barrierGap[key .. "At"] = join, { p = line[1], d = c.dirM }
 								local h = (if ctx.sidewalk[side] then ctx.sidewalkW else 0) - ctx.bt.hi
 								local back = Plan2.barrierSetback(h, if dir > 0 then -c.dirM else c.dirM, join)
@@ -2847,9 +2887,30 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			-- (each corner's own ramp for the road running through's Diagonal Crosswalks there, even past this one's own; and
 			-- for its crosswalk from corner to corner landing on it, see boxedOnto)
 			local diag = diagonalsAt(en.ap)
+			-- (its corners whose curb runs straight across to the major's edge: no mark laid on or past them, see markStrip)
+			markClip = {}
+			for _, c in en.ap.corners do
+				if c.passes and c.meet and c.o and not c.open then
+					local p, q = Vector3.new(c.c.X, 0, c.c.Z), Vector3.new(c.meet.p.X, 0, c.meet.p.Z)
+					local u = flatUnit(q - p)
+					local n = Vector3.new(-u.Z, 0, u.X)
+					n = if n:Dot(Vector3.new(c.o.X, 0, c.o.Z) - p) < 0 then -n else n
+					if u.Magnitude > 0.5 then
+						table.insert(markClip, { p = p, u = u, len = (q - p).Magnitude, n = n })
+					end
+				end
+			end
+			-- (where its ramps lie along the curb, which a corner's sidewalk carried on along it leaves room for: see
+			-- Plan2.edgeRuns)
+			local bands = {}
+			for _, rp in en.ramps do
+				local lat = rp.side * (ctx.W / 2 + (if en.widen then en.widen[rp.side] else 0))
+				table.insert(bands, { side = rp.side, p0 = onSurface(geo, rp.r0 - rp.F, lat), p1 = onSurface(geo, rp.r1 + rp.F, lat) })
+			end
 			for _, c in en.ap.corners do
 				stats.junction += emitCorner(model, src, en.ap, c, S.Thickness,
-					en.walked[c] and not diag and not boxedOnto(en.ap, c), en.cw and cornerWalk(en.ap, c) and not src.textured)
+					en.walked[c] and not diag and not boxedOnto(en.ap, c), en.cw and cornerWalk(en.ap, c) and not src.textured,
+					bands)
 				if src.platform then
 					stats.platform += emitCornerPlatform(model, src.platform, en.ap, c, S.Thickness)
 				end
@@ -2906,8 +2967,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					for k = 0, count - 1 do
 						local x = start + k * (w + gap)
 						if entry.yield == "Shark Teeth" then
-							stats.junction += emitTriangle(model, whiteWedge(), at(en.base, x), at(en.base, x + w),
-								at(en.base - en.dir * entry.yieldDepth, x + w / 2), Tuning.MARK_H, "YieldLine")
+							local a, b, c = at(en.base, x), at(en.base, x + w), at(en.base - en.dir * entry.yieldDepth, x + w / 2)
+							if not nearCurb({ a, b, c }, 1) then
+								stats.junction += emitTriangle(model, whiteWedge(), a, b, c, Tuning.MARK_H, "YieldLine")
+							end
 						else
 							stats.junction += bar(geo, en.base - en.dir * (entry.yieldDepth / 2), entry.yieldDepth, x, x + w,
 								"YieldLine", if en.follow then en.slant else en.skew)
@@ -3032,6 +3095,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				table.insert(crossing, { en = en, geo = geo })
 			end
 		end
+		markClip = {}
 		for _, lt in legTurns do
 			if lt.nose and lt.spans.right > 0 then
 				-- (right turn lanes going on round a slip lane's island: theirs before its nose, see Plan2.slipShape)

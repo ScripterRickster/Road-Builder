@@ -6,6 +6,12 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.13.2
+
+- Roundabouts: a road coming in at a slant, one edge passing the ring by, now reaches the ring, paved right up to it, meeting the road beside it where their edges cross.
+- With no road beside it, its curb runs straight on to the ring (or straight past, for a road passing by on one side).
+- Sidewalks run on unbroken round those corners to the ring's; yield lines and crosswalks stay off them.
+
 ## V 1.13.1
 
 - Crosswalks across a road now run corner to corner where the road crossing it bends (Corner To Corner, Follow Intersection).

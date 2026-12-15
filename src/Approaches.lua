@@ -334,6 +334,38 @@ local function junctionApproaches(j: any): { any }
 				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, radius = radius,
 				slip = slip, slipCap = if slip then capR else nil,
 			}
+			-- (its edge passing the major's by - coming in at a slant round a curving edge, a ring's say, with no road beside it
+			-- to meet, see roadJoins' adjust: passes - its curb runs straight from where that edge stops, at its end, to the point
+			-- of the major's edge furthest out that side (meet, standing in for where the edge would reach it: every lane
+			-- coming in that does reach that edge reaches it short of there), the mouth paving up to that, see mouthOf; no
+			-- shorter than the sidewalk round it can turn along)
+			local q: any = nil
+			if ap.edge and not corner.meet and not slip and back == 0 and edge then
+				local out = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X) * mSide
+				local most = -math.huge
+				for _, v in edge do
+					local lat = (v.p - c):Dot(out)
+					if lat > most then
+						most, q = lat, v
+					end
+				end
+				q = if q then nearEdge(edge, q.p) else nil
+			end
+			if q then
+				local dJ = if q.d:Dot(ap.along * sgn) < 0 then -q.d else q.d
+				local gap = (q.p - c).Magnitude
+				if gap < 2 then
+					q = nearEdge(edge, q.p + dJ * math.sqrt(4 - gap * gap)) or q
+					dJ = if q.d:Dot(ap.along * sgn) < 0 then -q.d else q.d
+				end
+				local run = flatUnit(q.p - c)
+				local side = Vector3.new(-run.Z, 0, run.X)
+				side = if side:Dot(flat(ap.e) - c) > 0 then -side else side
+				corner.x, corner.t, corner.tM, corner.tJ, corner.dirJ = c, 0, c, q.p, dJ
+				corner.meet, corner.passes = { p = q.p, s = q.s }, true
+				corner.arc, corner.o, corner.fill = { c, q.p }, (c + q.p) / 2 + side * 4, {}
+				t = 0
+			end
 			if slip then
 				-- (where a plain curb return would leave each edge: the marks are laid out from there, see buildJoined; where
 				-- this one was fitted back past where the minor's edge meets the widened one, from there, as a plain one is)
@@ -583,6 +615,16 @@ local function junctionApproaches(j: any): { any }
 						table.insert(out, tri)
 					end
 				end
+				-- (and on to a corner whose edge passes the major's by, from where its curb meets that: see approachCorners)
+				for _, c in { c1, c2 } do
+					local q = c.meet.p
+					local on = onEnd(q)
+					if c.passes and (on - flat(c.c)).Magnitude > 0.05 then
+						for _, tri in triangulate({ q, on, flat(c.c) }) do
+							table.insert(out, tri)
+						end
+					end
+				end
 			end
 			return out
 		end
@@ -634,7 +676,38 @@ local function junctionApproaches(j: any): { any }
 				at[sgn], meets = pl.M, true
 			end
 		end
+		-- (how much further in along it its end now lies)
+		local shift = 0
 		if meets and at[1] and at[-1] then
+			-- (round a curving major, its edge can bulge out past the line from the other corner to M, between the two: the end
+			-- turned about M - the corner it shares with the road beside it - until that edge lies all on its far side, as
+			-- settle moves an end out clear of it)
+			local fixed = if plan[1] and plan[1].M then 1 else -1
+			local other: any = nil
+			for _, c in ap.corners do
+				if c.sgn == -fixed then
+					other = c
+				end
+			end
+			if ap.edge and not (plan[-fixed] and plan[-fixed].M) and other then
+				local M, Q = at[fixed], plan[fixed].Q
+				local v = flatUnit(at[-fixed] - M)
+				local nIn = Vector3.new(-v.Z, 0, v.X)
+				nIn = if nIn:Dot(ap.dIn) < 0 then -nIn else nIn
+				local fromQ, fromO = nearEdge(ap.edge, Q), nearEdge(ap.edge, if other.meet then other.meet.p else other.c)
+				local turn = 0
+				for _, q in (if v.Magnitude > 0.5 and fromQ and fromO then ap.edge else {}) do
+					if (q.s - fromQ.s) * (q.s - fromO.s) < 0 then
+						local w = q.p - M
+						if w:Dot(v) > 1e-3 and w:Dot(nIn) < 0 then
+							turn = math.max(turn, math.atan2(-w:Dot(nIn), w:Dot(v)))
+						end
+					end
+				end
+				if turn > 0 then
+					at[-fixed] = M + (v * math.cos(turn) - nIn * math.sin(turn)) * (at[-fixed] - M).Magnitude
+				end
+			end
 			local u = flatUnit(at[1] - at[-1])
 			local old = flat(ap.e)
 			local e2 = if u.Magnitude > 0.5 then lineMeet(old, ap.dIn, at[-1], u) else nil
@@ -642,7 +715,8 @@ local function junctionApproaches(j: any): { any }
 				ap.e = Vector3.new(e2.X, surfaceHeight(J, e2), e2.Z)
 				ap.along, ap.sinA = u, math.abs(ap.dIn:Cross(u).Y)
 				-- (where its centerline now meets its end, along it)
-				ap.cut += ap.dirIn * (e2 - old):Dot(ap.dIn)
+				shift = (e2 - old):Dot(ap.dIn)
+				ap.cut += ap.dirIn * shift
 			end
 		end
 		ap.corners = approachCorners(ap)
@@ -692,6 +766,10 @@ local function junctionApproaches(j: any): { any }
 				and (m.sidewalk[1] or m.sidewalk[-1] or J.sidewalk[1] or J.sidewalk[-1]) == true)
 			local marks = (if walks then cwW else 0) + (if (set.StopLines or DEFAULTS.StopLines) ~= "None" then stopW else 0) + 1
 			room = math.max(room, math.max(m.W / 2 * cot, if walks then reachM else 0) + marks + 2)
+		elseif ap.room then
+			-- (into a roundabout: the run laid out for its crosswalk and arrows (see layOut), from its end as it now lies, so
+			-- it still runs along dIn - the road's chord from there - and its slanted end lies on it)
+			room = math.max(room, m.W / 2 * cot + 2, ap.room + shift)
 		end
 		ap.room = room
 		ap.mouth = mouthOf(ap)

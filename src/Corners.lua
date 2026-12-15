@@ -242,6 +242,10 @@ end
 -- two roads' barriers run on to where their lines (each its road's own way out from its edge) cross, mitred into each
 -- other there, and none goes round it: returns that point (in plan); else nil.
 function Plan2.barrierFold(ap: any, c: any): any?
+	-- (never round a straight curb, see junctionApproaches' approachCorners: it runs along it)
+	if c.passes then
+		return nil
+	end
 	local other = if c.between then c.between.other else ap.major
 	local mSide, oSide = c.mSide * ap.dirIn, if c.between then c.between.walkSide or 1 else ap.side
 	local function out(road: any, side: number): (number, number)
@@ -266,10 +270,59 @@ local function carriedWidth(ap: any, c: any): number
 	return TemplateRoad.walkWidth(beyond, if c.between then c.between.walkSide or 1 else ap.side)
 end
 
+-- Where approach ap's end lies further out along the minor road's edge than corner c's curb return reaches - moved out
+-- clear of a curving edge (a ring's, a wide road coming in), or slanting far along it (see junctionApproaches' settle
+-- and relay) - the corner carries the road's own sidewalk on along that edge to the return (tM), the road's stopping
+-- square where these runs begin (see buildJoined): just past where its back edge ends across the slanted end. Each run
+-- { a, b } (plan points, a the further out), clear of the ramps where a crosswalk lands on it (bands: { side, p0, p1 }
+-- along the curb, see Plan2.walkRamp); runs.from, runs.to = where they'd begin and end with none. None elsewhere, nor
+-- round a template road's verge or a return too tight for the sidewalk (see Plan2.walkFold).
+function Plan2.edgeRuns(ap: any, c: any, bands: { any }?): any
+	local runs: any = {}
+	local side = c.mSide * ap.dirIn
+	if c.between or not (c.c and c.tM and c.dirM) or not ap.minor.sidewalk[side] or ap.minor.verge ~= nil then
+		return runs
+	end
+	local dM = flatUnit(c.dirM)
+	local tM = Vector3.new(c.tM.X, 0, c.tM.Z)
+	local c0 = Vector3.new(c.c.X, 0, c.c.Z)
+	if dM.Magnitude < 0.5 or (c0 - tM):Dot(dM) <= 0.05 or Plan2.walkFold(ap, c) then
+		return runs
+	end
+	local out = Vector3.new(-ap.dIn.Z, 0, ap.dIn.X) * c.mSide
+	local u = flatUnit(ap.along)
+	local across = u:Dot(out)
+	local lead = if math.abs(across) > 1e-3 then TemplateRoad.walkWidth(ap.minor, side) * u:Dot(dM) / across else 0
+	local a0 = c0 + dM * (math.max(lead, 0) + 0.05)
+	local spans = { { 0, (a0 - tM):Dot(dM) } }
+	for _, b in bands or {} do
+		if b.side == side then
+			local t0 = (a0 - Vector3.new(b.p0.X, 0, b.p0.Z)):Dot(dM)
+			local t1 = (a0 - Vector3.new(b.p1.X, 0, b.p1.Z)):Dot(dM)
+			local lo, hi = math.min(t0, t1), math.max(t0, t1)
+			local kept = {}
+			for _, sp in spans do
+				for _, part in { { sp[1], math.min(sp[2], lo) }, { math.max(sp[1], hi), sp[2] } } do
+					if part[2] - part[1] > 0.1 then
+						table.insert(kept, part)
+					end
+				end
+			end
+			spans = kept
+		end
+	end
+	for _, sp in spans do
+		table.insert(runs, { a = a0 - dM * sp[1], b = a0 - dM * sp[2] })
+	end
+	runs.from, runs.to = a0, tM
+	return runs
+end
+
 -- Where the back edges of the two roads' sidewalks at corner c of approach ap cross (in plan), where a sidewalk goes
--- round it (not a corner between two roads stopping side by side); else nil.
+-- round it (not a corner between two roads stopping side by side, nor a straight curb across to the major's edge, see
+-- Approaches' approachCorners: that runs on its own way, not the major's); else nil.
 function Plan2.walkBack(ap: any, c: any): any?
-	if not cornerWalk(ap, c) then
+	if not cornerWalk(ap, c) or c.passes then
 		return nil
 	end
 	local w = carriedWidth(ap, c)
@@ -290,7 +343,7 @@ end
 -- it carries a template road's verge on (that runs on straight along the road's edge a little way first, or after: see
 -- emitCorner). Returns that point (in plan); else nil.
 function Plan2.walkFold(ap: any, c: any): any?
-	if not (c.arc and #c.arc >= 2 and cornerWalk(ap, c)) then
+	if not (c.arc and #c.arc >= 2 and cornerWalk(ap, c)) or c.passes then
 		return nil
 	end
 	local leadIn = ap.minor.sidewalk[c.mSide * ap.dirIn] and ap.minor.verge ~= nil
@@ -549,9 +602,10 @@ end
 -- Plan2.cornerBarrier). A Detailed sidewalk's ramp at its middle, unless walked (one where the minor road's crosswalk
 -- meets it past the corner instead, see Plan2.walkRamp); round a slip lane's corner, on the run where the crosswalk
 -- across the slip lane lands (slipWalk: where it's laid, see Plan2.slipWalkRun), else none. Returns the part count.
-local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?, slipWalk: boolean?): number
+local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?, slipWalk: boolean?, bands: { any }?): number
 	local line = curbLine(ap, c)
-	if not line or (c.between and not c.between.own) then
+	-- (nor one left open, crossing a neighbour's: see RoadJoins' adjust)
+	if not line or (c.between and not c.between.own) or c.open then
 		return 0
 	end
 	local J = ap.major
@@ -560,6 +614,13 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		return Vector3.new(q.X, surfaceHeight(J, q), q.Z)
 	end
 	local walk = cornerWalk(ap, c)
+	-- (the minor road's sidewalk carried on along its edge to the return, where its end lies further out, see
+	-- Plan2.edgeRuns; laid the way the return is, the curb return's centre on the far side)
+	local runs: any = if walk then Plan2.edgeRuns(ap, c, bands) else {}
+	local function runMirror(a: any, b: any): boolean
+		local d = b - a
+		return (c.o - a):Dot(Vector3.new(-d.Z, 0, d.X)) < 0
+	end
 	-- the barrier: on the sidewalk's back edge (or along the curb on the pavement, with no sidewalk round it) as the roads'
 	-- stand on theirs, its runs those of the sidewalk under it, a hair over theirs (as the sidewalk is), mitred into them
 	local bt, keep = src.barrier, 0
@@ -587,6 +648,10 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		made += emitBarrier(parent, moved, pts, table.create(#pts, 0), false, (c.o - line[1]):Dot(Vector3.new(-d.Z, 0, d.X)) < 0, {
 			start = (line[1] - onJ(c.tM + c.dirM)).Unit, finish = (onJ(c.tJ + c.dirJ) - line[#line]).Unit,
 		}, 0.01)
+		if runs.from then
+			made += emitBarrier(parent, moved, { onJ(runs.from) + raise, onJ(runs.to) + raise }, { 0, 0 }, false,
+				runMirror(runs.from, runs.to), {}, 0.01)
+		end
 		keep = if walk then bt.width else 0
 	end
 	if walk then
@@ -596,6 +661,9 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		local tpl = if own
 			then TemplateRoad.walk(ap.minor, c.mSide * ap.dirIn)
 			else TemplateRoad.walk(beyond, if c.between then c.between.walkSide or 1 else ap.side)
+		for _, r in ipairs(runs) do
+			made += emitBarrier(parent, tpl, { onJ(r.a), onJ(r.b) }, { 0, 0 }, false, runMirror(r.a, r.b), {}, 0.01)
+		end
 		-- (carrying a template road's verge on, it runs on straight along that road's edge a little way first, or after:
 		-- the verge stops square there, see TemplateRoad.LEAD, so its turn's mitres all lie within this)
 		local leadIn = own and ap.minor.verge ~= nil
@@ -649,7 +717,7 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		local at = if c.slip
 			then (if slipWalk and c.walkRun then c.walkRun + first - 1 else nil)
 			else first + (last - first - 1) // 2
-		if tpl.ramp and last > first and not walked and at then
+		if tpl.ramp and last > first and not walked and at and not c.passes then
 			local done = Plan2.cornerRamp(parent, tpl, line, at, c.o, joins, mirror, keep)
 			if done then
 				return made + done
@@ -668,7 +736,7 @@ end
 -- 0.05 up): the pavement's 0.1 up, the strip's 0.15. Returns the part count.
 local function emitCornerPlatform(parent: any, pf: any, ap: any, c: any, thickness: number): number
 	local line = curbLine(ap, c)
-	if not line or (c.between and not c.between.own) then
+	if not line or (c.between and not c.between.own) or c.open then
 		return 0
 	end
 	local J = ap.major
