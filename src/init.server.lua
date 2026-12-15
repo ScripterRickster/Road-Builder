@@ -650,8 +650,10 @@ concern, contact:
 	bike lane runs where it's carried across the mouth: slanting where the roads meet at a slant, curving round a bend in
 	it and round a roundabout's ring (its yield line too), still clear of the curb returns; and those it lays across
 	itself either side of a side road lie along that road's edge, at its slant (straight across at a slip lane's island
-	or where it widens into added turn lanes); or (Corner To Corner) as those, but at the intersection itself, each from
-	corner to corner in line with the sidewalks along the road it crosses, each corner's own ramp serving them; a slanted
+	or where it widens into added turn lanes; where the roads meeting it either side run at different angles, a road
+	bending as it crosses, straight from the corner one side to the corner the other); or (Corner To Corner) as those,
+	but at the intersection itself, each from corner to corner in line with the sidewalks along the road it crosses,
+	each corner's own ramp serving them; a slanted
 	crosswalk's zebra stripes lie square to it (Stripe Direction Square To Crosswalk) or along the road it crosses (Along
 	Traffic); and with Diagonal Crosswalks (the road running through's), where roads join it on both sides, crosswalks
 	cross the intersection too, from each corner's ramp to the opposite one, clear of the other crosswalks and stop lines
