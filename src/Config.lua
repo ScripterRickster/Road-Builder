@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.13.2"
+local VERSION = "1.13.3"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -329,7 +329,7 @@ local DEFAULTS = {
 	BikeSymbolSpacing = 150,
 	BikeDashLength = 40,
 	BikeCrossings = true,
-	BikeCrossingsThrough = false,
+	BikeCrossingsThrough = true,
 	BikeConflictPaint = "Dashed",
 	BikeLanePosition = "Next To Traffic",
 	BikeLanesInTexture = false,
@@ -531,8 +531,9 @@ local DEFAULTS = {
 	CurbCap = 2.5,
 	PointBarHeight = 0.4,
 	PointBarLength = 2,
-	-- (which defaults the tuning above was stored under: see readRoad)
-	TuningVersion = 3,
+	-- (which defaults the tuning above, and the settings whose defaults changed since, were saved under: see readRoad and
+	-- the panel's saved settings below)
+	TuningVersion = 4,
 }
 
 -- Detail presets (Advanced tab): the settings each puts on the panel at once, for how much detail roads are built with
@@ -557,6 +558,14 @@ for _, preset in { DETAIL_PRESETS.Simple, DETAIL_PRESETS.Detailed } do
 		DETAIL_PRESETS.Standard[k] = DEFAULTS[k]
 	end
 end
+
+-- The bike lane settings (the Bike Lanes tab's): what Apply Bike Lane Settings To Selected Roads gives a built road.
+local BIKE_KEYS = {
+	"LeftBikeLane", "RightBikeLane", "LeftBikeDirection", "RightBikeDirection", "BikeLaneWidth", "BikeLanePosition",
+	"BikeBufferWidth", "BikeBufferSeparator", "BikeLanePaint", "BikeLaneMaterial", "BikeLaneColor", "BikeSymbols",
+	"BikeSymbolSpacing", "BikeLanesInTexture", "BikeDashLength", "BikeCrossings", "BikeCrossingsThrough",
+	"BikeConflictPaint", "BikeSeparator",
+}
 
 -- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearances)
 -- nor what it's built from (Bridges As, Cables As).
@@ -763,6 +772,10 @@ do
 		end
 		if (tonumber(saved.TuningVersion) or 1) < 3 and saved.JointHole == 0.008 then
 			S.JointHole = DEFAULTS.JointHole
+		end
+		-- (saved before Bike Crossings Through Intersections was on by default: its old default, off, gives way to it)
+		if (tonumber(saved.TuningVersion) or 1) < 4 and saved.BikeCrossingsThrough == false then
+			S.BikeCrossingsThrough = true
 		end
 		S.TuningVersion = DEFAULTS.TuningVersion
 		-- (saved before the median barrier had a type of its own: the one the edges have; and before a guardrail had a look
@@ -987,6 +1000,7 @@ return {
 	POINT_MARKERS = POINT_MARKERS,
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
+	BIKE_KEYS = BIKE_KEYS,
 	BRIDGE_KEYS = BRIDGE_KEYS,
 	BRIDGE_PRESETS = BRIDGE_PRESETS,
 	S = S,

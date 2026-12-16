@@ -6,6 +6,13 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.13.3
+
+- Bike Crossings Through Intersections now on by default (roads already built keep theirs).
+- Apply Bike Lane Settings To Selected Roads (Bike Lanes tab): rebuilds them with the panel's bike lane settings.
+- Where a slip lane leaves no room for Added Lanes turn lanes, a window asks which gives way (instead of quietly using Existing Lanes).
+- Added turn lanes are no longer cut short by a slip lane on the other side of the road.
+
 ## V 1.13.2
 
 - Roundabouts: a road coming in at a slant, one edge passing the ring by, now reaches the ring, paved right up to it, meeting the road beside it where their edges cross.

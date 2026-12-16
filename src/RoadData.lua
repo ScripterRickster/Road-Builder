@@ -1,6 +1,6 @@
 --[[
 	RoadData: Stored roads: every road keeps its waypoints and settings in attributes (readRoad, writeRoad, storedRoads);
-	withSettings builds with a road's own settings.
+	withSettings builds with a road's own settings; rebuildSelected rebuilds the selected roads with their settings changed.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -108,6 +108,10 @@ local function readRoad(model)
 	if kept.GuardrailHeight == nil then
 		kept.GuardrailHeight = kept.BarrierHeight or DEFAULTS.BarrierHeight
 	end
+	-- (built before Bike Crossings Through Intersections, now on by default: none ran through, as built)
+	if kept.BikeCrossingsThrough == nil then
+		kept.BikeCrossingsThrough = false
+	end
 	-- (built with Union Parts on, before it went: every plain part merged, as every kind of piece set to Union merges them
 	-- on a Generated road, and Union Parts a Model Template road's; see Materials.unionFilter)
 	if kept.UnionParts == true then
@@ -186,6 +190,48 @@ local function storedRoads()
 	return recs
 end
 
+-- The built roads among objects (a selection: any part of each, each once), not ramps or roundabouts.
+local function selectedRoads(objects: { any }): { any }
+	local found, seen = {}, {}
+	for _, o in objects do
+		local m = o
+		while m and m ~= workspace and not (m:IsA("Model") and m:GetAttribute(ID_ATTR)) do
+			m = m.Parent
+		end
+		if m and m ~= workspace and not seen[m] then
+			seen[m] = true
+			local rec = readRoad(m)
+			if rec and not rec.ramp and not rec.roundabout and #rec.points >= 2 then
+				table.insert(found, rec)
+			end
+		end
+	end
+	return found
+end
+
+-- Each selected road (see selectedRoads) rebuilt with its own settings, changed by change(its settings), through ui's
+-- run and build (the panel's); then says done (with how many) before what the builds said. generatedOnly: why a Model
+-- Template road can't take them (none is rebuilt then); without it, any road.
+local function rebuildSelected(ui: any, change: (any) -> (), done: string, generatedOnly: string?)
+	ui.run(function()
+		local list = selectedRoads(Config.Selection:Get())
+		if #list == 0 then
+			error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
+		end
+		for _, rec in (if generatedOnly then list else {}) do
+			if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
+				error(string.format("'%s' is a Model Template road: %s", rec.model.Name, generatedOnly :: string), 0)
+			end
+		end
+		for _, rec in list do
+			local set = table.clone(rec.settings)
+			change(set)
+			ui.build(rec.points, { id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot() })
+		end
+		ui.setStatus(string.format(done, #list) .. " " .. ui.status())
+	end)
+end
+
 return {
 	HttpService = HttpService,
 	ID_ATTR = ID_ATTR,
@@ -195,4 +241,6 @@ return {
 	readRoad = readRoad,
 	writeRoad = writeRoad,
 	storedRoads = storedRoads,
+	selectedRoads = selectedRoads,
+	rebuildSelected = rebuildSelected,
 }

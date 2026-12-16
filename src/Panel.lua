@@ -29,6 +29,7 @@ local MarkingsPreview = require(script.Parent.MarkingsPreview)
 local MedianPreview = require(script.Parent.MedianPreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
+local TurnPrompt = require(script.Parent.TurnPrompt)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -1408,6 +1409,51 @@ local function buildPanel()
 		end
 	end
 
+	-- Where ways into intersections on the roads just built (built: see buildNetwork, each with its intersections, joins)
+	-- have turn lanes asked for added and a slip lane that don't both fit, which gives way not chosen yet (see
+	-- junctionApproaches' majorBays: note.slip; a turn lanes entry's fit, see roadJoins' turnOf): each { road, key (its
+	-- turn lanes' key on that road), run (studs there are for them with the slip lane), least, wanted (what they'd take at
+	-- the least, at full length), toEnd (that's as far as the road goes), length (how long they'd be with a plain corner
+	-- instead), asked (as long as asked for) }.
+	local function turnConflicts(built: { any }): { any }
+		local found, seen = {}, {}
+		local function add(turn: any, note: any)
+			if not (turn and note and note.slip and turn.fit == nil and turn.road and turn.key) then
+				return
+			end
+			local k = turn.road .. "\0" .. turn.key
+			if not seen[k] then
+				seen[k] = true
+				table.insert(found, {
+					road = turn.road, key = turn.key, run = tonumber(note.run) or 0, least = tonumber(note.least) or 0,
+					wanted = tonumber(note.wanted) or 0, toEnd = note.toEnd == true, length = note.slip.length,
+					asked = turn.length,
+				})
+			end
+		end
+		for _, b in built do
+			local joins = b.joins
+			-- (its own ways in where it stops at a road, and where it runs through)
+			for _, ap in (if joins then joins.cuts else {}) do
+				local turns = ap.j.turn and ap.j.turn[ap.minor.rec.id]
+				add(turns and turns[ap.dirIn], ap.bayNote)
+			end
+			for _, ap in (if joins then joins.mouths else {}) do
+				local turns = ap.j.turn and ap.j.turn[ap.major.rec.id]
+				for dir, note in ap.j.majorNote or {} do
+					add(turns and turns[dir], note)
+				end
+			end
+		end
+		return found
+	end
+	-- (asked about once a build is done, see TurnPrompt; answered, see decideTurns)
+	local turnPrompt = TurnPrompt.turnPrompt({ theme = theme, newLabel = newLabel })
+	local askTurns: (built: { any }) -> ()
+	-- (ways in answered while an action was still running, to be built as chosen once it's done: road .. "\0" .. key ->
+	-- the choice, so the builds still to come in it don't ask about them again)
+	local decided: { [string]: string } = {}
+
 	-- Builds a road from waypoints, or a ramp with rampParams = { lanes, taper, laneLength, start?, finish? } (start /
 	-- finish = ids of the roads its first / last point joins; found from the points when missing). rebuild = lastBuild
 	-- to replace. Everything is built first, so the undo step only swaps the new models in (and runs onBuilt, if given).
@@ -1641,6 +1687,72 @@ local function buildPanel()
 				elseif bridge then "bridge, "
 				else "",
 			st.total, what, others, joined))
+		askTurns(built)
+	end
+
+	-- Way in c (see turnConflicts) as chosen: its road built again with its turn lanes there kept so (fit: "lanes", the slip
+	-- lane giving way; "slip", the turn lanes), once whatever is running is done.
+	local function decideTurns(c: any, choice: string)
+		local k = c.road .. "\0" .. c.key
+		if busy and coroutine.status(busy) ~= "dead" then
+			decided[k] = choice
+			task.delay(0.25, decideTurns, c, choice)
+			return
+		end
+		decided[k] = nil
+		run(function()
+			local rec = storedRoads()[c.road]
+			local raw = rec and rec.turns and rec.turns[c.key]
+			if type(raw) ~= "table" then
+				error("That road (or its turn lanes there) has changed since: Pick Approach and Apply its turn lanes again.", 0)
+			end
+			local turns = table.clone(rec.turns)
+			local entry = table.clone(raw)
+			entry.fit = choice
+			turns[c.key] = entry
+			build(rec.points, { id = rec.id, model = rec.model, settings = rec.settings, panel = settingsSnapshot(), turns = turns })
+			setStatus((if choice == "lanes"
+					then "A plain corner there (the slip lane gave way) and the turn lanes added, as chosen. "
+					else "The slip lane kept there, its own lanes turning (none added), as chosen. ")
+				.. statusLabel.Text)
+		end)
+	end
+	function askTurns(built: { any })
+		local found = turnConflicts(built)
+		-- (one shown or waiting about a way in on a road just built that's no longer so: asked about no more)
+		local rebuilt, still = {}, {}
+		for _, b in built do
+			if b.joins then
+				rebuilt[b.rec.id] = true
+			end
+		end
+		for _, c in found do
+			still[c.road .. "\0" .. c.key] = true
+		end
+		turnPrompt.drop(function(c: any): boolean
+			return rebuilt[c.road] == true and not still[c.road .. "\0" .. c.key]
+		end)
+		if #found == 0 then
+			return
+		end
+		local recs = storedRoads()
+		for _, c in found do
+			if decided[c.road .. "\0" .. c.key] then
+				continue
+			end
+			local rec = recs[c.road]
+			local raw = rec and rec.turns and rec.turns[c.key]
+			local at, way = type(raw) == "table" and raw.at, type(raw) == "table" and raw.way
+			c.model = rec and rec.model
+			c.left = rec ~= nil and rec.settings.DriveOn == "Left"
+			c.at = if type(at) == "table" and type(at[1]) == "number" then Vector3.new(at[1], at[2] or 0, at[3] or 0) else nil
+			c.way = if type(way) == "table" and type(way[1]) == "number" then Vector3.new(way[1], 0, way[2] or 0) else nil
+			turnPrompt.ask(c, function(choice: string?)
+				if choice then
+					decideTurns(c, choice)
+				end
+			end)
+		end
 	end
 
 	local function currentRampParams(): any
@@ -2644,6 +2756,9 @@ local function buildPanel()
 					end
 					S[k] = if type(v) == "table" then table.clone(v) else v
 				end
+				-- (read as this version reads them, see readRoad: an older road's Tuning Version kept, the panel's saved
+				-- settings would be brought up to date again the next time it opens, its Bike Crossings Through turned on)
+				S.TuningVersion = DEFAULTS.TuningVersion
 				-- (a road built as a bridge: Build: Bridge builds more like it, see Bridges)
 				local wasBridge = S.BridgeWhole == true
 				S.BridgeWhole = false
@@ -3407,7 +3522,15 @@ local function buildPanel()
 						.. "the intersection."
 				end
 				if S.TurnLeft + S.TurnRight > 0 and S.TurnStyle == "Added Lanes" then
-					-- (how the added lanes came out: see junctionApproaches, and PanelParts.bayNote)
+					-- (how the added lanes came out: see junctionApproaches, and PanelParts.bayNote; or the slip lane taking the
+					-- road they'd need, where a plain corner there would leave room for them: the window asks which gives way,
+					-- see turnConflicts)
+					local function slipTakes(note: any): string
+						return string.format(" Not enough road for both these added lanes and the slip lane: it leaves only "
+							.. "%.0f studs for them (even shortened as far as they go they need %.0f), but with a plain corner "
+							.. "there instead they'd fit, %.0f studs long. For now its own lanes turn there: the window that "
+							.. "opened asks which gives way.", note.run, note.least, note.slip.length)
+					end
 					if through then
 						local note = through.note
 						if through.bay then
@@ -3417,6 +3540,8 @@ local function buildPanel()
 							if note.noRoad then
 								msg ..= " Only on the side a road leaves from: there's no road on the other side to turn into."
 							end
+						elseif note.slip then
+							msg ..= slipTakes(note)
 						elseif note.run then
 							msg ..= string.format(" No room to add lanes: %s, and even shortened as far as they go they need %.0f "
 								.. "(%.0f at full length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.",
@@ -3431,7 +3556,9 @@ local function buildPanel()
 						msg ..= " That approach isn't at an intersection any more: pick it again."
 					elseif not found.bay then
 						local note = found.bayNote
-						msg ..= if note and note.run < note.least
+						msg ..= if note and note.slip
+							then slipTakes(note)
+							elseif note and note.run < note.least
 							then string.format(" No room to add lanes: %s, and even shortened as far as they go they need %.0f "
 								.. "(%.0f at full length), so its own lanes turn there. Lengthen the road there, or add fewer lanes.",
 								PanelParts.bayNote(note), note.least, note.wanted)
@@ -3475,7 +3602,11 @@ local function buildPanel()
 				.. "across the roads (at a crossroads, the other road's too, past the corner across from it), but smaller "
 				.. "where a road bends round into its corner soon after the intersection (its pavement would run through the "
 				.. "island), and no slip lane where no island fits (the turn lanes then as without one; the status bar says "
-				.. "so). Right turn lanes go on round the island as the slip lane, added ones or the road's own (Existing "
+				.. "so). Where a slip lane leaves no room for the turn lanes asked for added there but a plain corner would "
+				.. "(wide lanes need a big curb return), a window asks which gives way: Plain Corner (the turn lanes added) "
+				.. "or Keep The Slip Lane (the road's own lanes turning), kept with that way in; Decide Later asks again the "
+				.. "next time it's built, and applying its turn lanes again asks again. Right turn lanes go on round the "
+				.. "island as the slip lane, added ones or the road's own (Existing "
 				.. "Lanes; past a bike lane by the curb the bike lane moves in past them before the turn lanes, on between "
 				.. "them and the lanes going on, the road no wider; on the road running through they're added instead; "
 				.. "where all its lanes turn, the bike lane goes round with them, ending at the curb return), the stop "
@@ -3582,7 +3713,7 @@ local function buildPanel()
 			.. "reach it (on both sides, once the turn lane opens up beside it); one Next To Sidewalk moves out with the "
 			.. "road's edge, the turn lanes inside it. Bike Crossings At Side Roads "
 			.. "carries the lane across the mouth of each road joining it (curving over where added turn lanes move it over "
-			.. "on either side); Bike Crossings Through Intersections (off by default) also carries it across a road it "
+			.. "on either side); Bike Crossings Through Intersections (on by default) also carries it across a road it "
 			.. "crosses (from its crosswalk on the one side to the other's, straight on to that road's edge before curving "
 			.. "over), in dashed lines and "
 			.. "paint, each dash of its lines beside one of its paint. Stop lines reach across the bike lane too. Into a "
@@ -3608,6 +3739,26 @@ local function buildPanel()
 			.. "Separator: a raised curb strip, or a painted buffer (two lines, hatched between). A two-way bike lane takes "
 			.. "no Pocket or Mixing Zone (Conventional instead), nor goes between turn lanes and the lanes going on.",
 		"Each approach can have its own bike lane design (Intersections tab), and a separator style."
+	)
+	-- (the panel's bike lane settings onto each selected road's, see RoadData.rebuildSelected)
+	button("Apply Bike Lane Settings To Selected Roads", function()
+		RoadData.rebuildSelected({
+			run = run, build = build, setStatus = setStatus,
+			status = function(): string
+				return statusLabel.Text
+			end,
+		}, function(set: any)
+			for _, k in Config.BIKE_KEYS do
+				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
+			end
+		end, "Rebuilt %d road(s) with the panel's bike lane settings.", "bike lanes are built on Generated roads.")
+	end)
+	note(
+		"Apply Bike Lane Settings To Selected Roads: the selected roads (any part of each; not ramps or roundabouts) take "
+			.. "every setting on this tab, everything else staying as each was built, and are rebuilt (and the roads joining "
+			.. "them with them). Roads built before Bike Crossings Through Intersections was on by default keep it off until "
+			.. "given it so.",
+		"Give the selected roads this tab's settings, rebuilding them."
 	)
 
 	tabs.open("Platform")

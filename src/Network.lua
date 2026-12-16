@@ -712,8 +712,10 @@ local function buildCore(target: any, recs: any)
 	for _, b in all do
 		-- remember who a road meets, so rebuilding it later rebuilds them too even after it has moved away
 		if not b.rec.ramp then
+			-- (and how its intersections were laid out, for the panel: see its turnConflicts)
+			b.joins = joinsFor(b.rec.id)
 			local ids = {}
-			for other in joinsFor(b.rec.id).partners do
+			for other in b.joins.partners do
 				if not legIds[other] then
 					table.insert(ids, other)
 				end

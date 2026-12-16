@@ -581,8 +581,8 @@ concern, contact:
 	where traffic weaves across to reach it, on both sides once the turn lane opens up; Next To Sidewalk, it moves out
 	with the edge, the turn lanes inside it); Bike Crossings At Side Roads carries it across the mouth of each road
 	joining it (curving over where added turn lanes move it over at either side), and Bike Crossings Through
-	Intersections (off by default) across a road it crosses (from its crosswalk on the one side to the other's, straight
-	on to that road's edge before curving over), in dashed lines and paint; wherever
+	Intersections (on by default; off on a road built before it was) across a road it crosses (from its crosswalk on the
+	one side to the other's, straight on to that road's edge before curving over), in dashed lines and paint; wherever
 	it's dashed, each dash of its lines lies beside one of its paint, square across from it (round bends and roundabouts
 	too), or (Paint Where Traffic Crosses: Solid) its paint runs on solid there, the lines at its sides dotted; stop
 	lines reach across it; into a roundabout it
@@ -616,7 +616,9 @@ concern, contact:
 	Curbs (a post on each curb), 2 studs clear of each stretch's ends and a stud clear of an approach's own separator,
 	which stands down the buffer instead of on the edge line (a Painted Buffer one: the buffer itself). Where the bike
 	lane is dashed, its buffer's far line dots on its own; across junctions and mouths it's left open, the bike lane's
-	own line carrying on beside its crossing.
+	own line carrying on beside its crossing. Apply Bike Lane Settings To Selected Roads (Bike Lanes tab): the selected
+	roads (not ramps or roundabouts) take every bike lane setting on the panel, everything else as each was built, and
+	are rebuilt.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
@@ -677,7 +679,10 @@ concern, contact:
 	right angle, and to reach the crosswalks across the roads - the one whose way in it is, and at a crossroads the
 	other's, which lies past the corner across from it too - but smaller where a road bends round into the corner soon
 	after the intersection, its pavement running through the island; no slip lane where no island fits, its turn lanes
-	then laid as with none asked for, the status bar saying why), a
+	then laid as with none asked for, the status bar saying why; and where it leaves no room for the turn lanes asked for
+	added there but a plain corner would, a window asks which gives way - a plain corner with the turn lanes added, or
+	the slip lane with the road's own lanes turning - the choice kept with that way in, asked again each time it's built
+	till chosen, and again once its turn lanes are applied again), a
 	yield line where it meets the other road. Right turn lanes (added, or the road's own with Existing Lanes, as many
 	as are left beside those turning left) go on round the island as the slip lane, its side along their inner
 	line (their arrows before its nose, the lines among them ending there, the stop line across the lanes going on alone,

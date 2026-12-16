@@ -67,7 +67,9 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	end
 	-- A road's turn lanes entry (raw, as kept: see Plan2.junctionSlots) as they're laid: { left, right, added (style "Added
 	-- Lanes", else "Existing Lanes"), arrows, length, bike (its bike lane design there), slip (a slip lane at its right
-	-- corner), slipRadius (its curb return's, 0: automatic) }; nil for none. A Pocket or Mixing Zone design has a right
+	-- corner), slipRadius (its curb return's, 0: automatic), fit (where the added lanes and the slip lane don't both fit,
+	-- which gives way, as chosen: "lanes", the slip lane; "slip", the added lanes; nil, not chosen, as "slip": see
+	-- junctionApproaches' majorBays) }; nil for none. A Pocket or Mixing Zone design has a right
 	-- turn lane added at least (the bike lane between it and the lanes going on, or merging into it); where the bike lane
 	-- there is two-way (twoWayBike), neither: Conventional (its riders coming the other way would have to cross the turn
 	-- lane, or ride in it against its traffic).
@@ -91,6 +93,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			arrows = type(raw) == "table" and raw.arrows == true,
 			length = math.clamp((if type(raw) == "table" then tonumber(raw.length) else nil) or 60, 5, 2000), bike = bike,
 			slip = slip, slipRadius = if slip and type(raw) == "table" then math.max(tonumber(raw.slipRadius) or 0, 0) else 0,
+			fit = if slip and type(raw) == "table" and (raw.fit == "lanes" or raw.fit == "slip") then raw.fit else nil,
 		}
 	end
 	-- (whether road rec's bike lane beside its traffic moving dir, the side laid sees, is two-way)
@@ -125,11 +128,16 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		return turn
 	end
 	-- Road rec's turn lanes at the junction it knows as jKey (rec.turns[jKey .. "+" / "-"]: those of the approach going
-	-- forward / back along it), by way in.
+	-- forward / back along it), by way in; each knowing whose it is and its key (road, key: for the panel to ask about it,
+	-- see Panel's turnConflicts).
 	local function turnsAt(rec: any, jKey: string): any
 		local turns: any = {}
 		for _, dir in { 1, -1 } do
-			turns[dir] = laid(rec, turnOf(rec.turns and rec.turns[jKey .. (if dir > 0 then "+" else "-")], twoWayBike(rec, dir)), dir)
+			local key = jKey .. (if dir > 0 then "+" else "-")
+			turns[dir] = laid(rec, turnOf(rec.turns and rec.turns[key], twoWayBike(rec, dir)), dir)
+			if turns[dir] then
+				turns[dir].road, turns[dir].key = rec.id, key
+			end
 		end
 		return turns
 	end
@@ -212,6 +220,10 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 					[1] = laid(c.rec, turnOf(found[sl] and found[sl][1], twoWayBike(c.rec, 1)), 1),
 					[-1] = laid(c.rec, turnOf(found[sl] and found[sl][-1], twoWayBike(c.rec, -1)), -1),
 				}
+				-- (each knowing whose it is and its key, as the road keeps them once built: see turnsAt)
+				for dir, t in j.turn[c.rec.id] do
+					t.road, t.key = c.rec.id, j.keys[c.rec.id] .. (if dir > 0 then "+" else "-")
+				end
 			end
 		end
 		for _, j in js do
