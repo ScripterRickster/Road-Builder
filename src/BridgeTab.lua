@@ -12,13 +12,9 @@ local Examples = require(script.Parent.Examples)
 local BridgePreview = require(script.Parent.BridgePreview)
 
 local plugin = PluginRef.plugin
-local Selection = Config.Selection
 local S = Config.S
 local DEFAULTS = Config.DEFAULTS
 local save = Config.save
-local ID_ATTR = RoadData.ID_ATTR
-local readRoad = RoadData.readRoad
-local settingsSnapshot = RoadData.settingsSnapshot
 local PanelParts = Examples.PanelParts
 
 -- where your own bridge templates are kept (the plugin's settings): a list of { name, values }, in the order saved
@@ -123,43 +119,9 @@ local function bridgeTab(ui: any): any
 			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it.",
 		"A 3D preview of these settings; point at a choice or template to see that one."
 	)
-	-- the built roads selected (any part of one), not ramps or roundabouts
-	local function selectedRoads(): { any }
-		local found, seen = {}, {}
-		for _, o in Selection:Get() do
-			local m = o
-			while m and m ~= workspace and not (m:IsA("Model") and m:GetAttribute(ID_ATTR)) do
-				m = m.Parent
-			end
-			if m and m ~= workspace and not seen[m] then
-				seen[m] = true
-				local rec = readRoad(m)
-				if rec and not rec.ramp and not rec.roundabout and #rec.points >= 2 then
-					table.insert(found, rec)
-				end
-			end
-		end
-		return found
-	end
 	-- each selected road rebuilt with its own settings, changed by change(its settings); says `done` (with how many)
 	local function rebuildSelected(change: (any) -> (), done: string)
-		ui.run(function()
-			local list = selectedRoads()
-			if #list == 0 then
-				error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
-			end
-			for _, rec in list do
-				if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
-					error(string.format("'%s' is a Model Template road: bridges are built under Generated roads.", rec.model.Name), 0)
-				end
-			end
-			for _, rec in list do
-				local set = table.clone(rec.settings)
-				change(set)
-				ui.build(rec.points, { id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot() })
-			end
-			ui.setStatus(string.format(done, #list) .. " " .. ui.status())
-		end)
+		RoadData.rebuildSelected(ui, change, done, "bridges are built under Generated roads.")
 	end
 	-- (the panel's bridge settings onto a road's)
 	local function panelBridge(set: any)

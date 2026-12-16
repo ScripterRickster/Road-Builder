@@ -785,22 +785,35 @@ local function junctionApproaches(j: any): { any }
 	-- traffic arrives moving, side the major's own; keep: the median stays put, else the lanes coming the other way move
 	-- out for the left turns, where no road leaves on the side traffic arrives on for the widened edge to end at) and notes
 	-- on each way ({ noRoad (turns toward a side left out), run, wanted, least (studs it runs level past the junction, would
-	-- take, takes at the least), short (shortened) }).
+	-- take, takes at the least), short (shortened), slip (see below) }). The junction's middle and its marks lie by its
+	-- plain corners (where a slip lane's curb return leaves an edge, the plain one it stands for: see approachCorners); the
+	-- widened edge meets each corner on a side it widens, a slip lane's where that leaves it. Where its own slip lane (round
+	-- the corner it reaches first, by the widened edge) leaves no room for turn lanes asked for added, but they'd fit with a
+	-- plain corner there: as its turn lanes' fit has it (see roadJoins' turnOf), "lanes" the slip lane giving way (none
+	-- built there: slipDropped, why "lanes"), else ("slip", or not chosen: the panel asks, see Panel's turnConflicts) none,
+	-- note.slip = { length (how long they'd be with the plain corner) }.
 	local function majorBays(aps: { any }): (any, any)
 		local bays, notes = {}, {}
 		local turns = j.turn and j.turn[J.rec.id]
 		if not turns or #aps == 0 then
 			return bays, notes
 		end
+		local function sOf(ap: any, p: any): number
+			local s = J.hp.project(p).s
+			if J.hp.closed then
+				s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
+			end
+			return s
+		end
 		local sides, lo, hi = {}, math.huge, -math.huge
+		local reaches: { any } = {}
 		for _, ap in aps do
 			sides[ap.side] = true
 			for _, c in ap.corners do
-				local s = J.hp.project(c.tJ).s
-				if J.hp.closed then
-					s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
-				end
-				lo, hi = math.min(lo, s), math.max(hi, s)
+				local s = sOf(ap, c.tJ)
+				local plain = if c.slip and c.markJ then sOf(ap, c.markJ) else s
+				table.insert(reaches, { side = ap.side, s = s, plain = plain, c = c })
+				lo, hi = math.min(lo, plain), math.max(hi, plain)
 			end
 		end
 		if lo > hi then
@@ -834,25 +847,45 @@ local function junctionApproaches(j: any): { any }
 				local laneW = J.layout.laneW
 				-- the bays laid out `keep` (see above): them, where there's room, and the note
 				local function try(keep: boolean): (any?, any)
-					local note: any = { noRoad = noRoad }
 					local w = if keep
 						then { [dir] = (left + right) * laneW, [-dir] = 0 }
 						else { [dir] = right * laneW, [-dir] = left * laneW }
 					local lanes = { left = left, right = right, keep = keep, bike = turn.bike, slip = turn.slip }
 					local most = math.max(w[1], w[-1])
 					if most <= 0.05 then
-						return nil, note
+						return nil, { noRoad = noRoad }
 					end
 					local ratio = math.max(num("MergeTaper"), 2)
 					local length = turn.length
-					-- (from the middle of the junction past its corners on the way in (further back on a widened side, by
-					-- about as much as it widens), then the marks, the bays and their taper)
-					local into = if dir > 0 then mid - lo else hi - mid
+					-- (from the middle of the junction past its corners on the way in - on a side it widens, where each
+					-- one's curb return leaves its edge (further back by about as much as it widens), elsewhere the plain
+					-- one's, the marks laid out from there - then the marks, the bays and their taper; and as far with a
+					-- plain corner in place of its own slip lane's, own, where they were asked for added)
+					local own: any = nil
+					for _, e in reaches do
+						if e.side == dir and e.c.sgn == -dir and e.c.slip == "major" and math.abs(e.s - e.plain) > 0.5 then
+							own = e
+						end
+					end
+					if not (turn.added and turn.slipLaid == nil) then
+						own = nil
+					end
+					local function intoOf(plainOwn: boolean): number
+						local into = 0
+						for _, e in reaches do
+							local s = if (w[e.side] or 0) > 0.05 and not (plainOwn and e == own) then e.s else e.plain
+							into = math.max(into, if dir > 0 then mid - s else s - mid)
+						end
+						return into
+					end
+					local into = intoOf(false)
+					local intoPlain = if own then intoOf(true) else into
 					local wanted = zone + length + ratio * most + most + 2
-					local limit = if J.hp.closed then into + wanted elseif dir > 0 then mid - 0.5 else J.hp.total - 0.5 - mid
+					local reach = math.max(into, intoPlain) + wanted
+					local limit = if J.hp.closed then reach elseif dir > 0 then mid - 0.5 else J.hp.total - 0.5 - mid
 					local d = 0
-					while d < math.min(into + wanted, limit) - 1e-6 do
-						local nxt = math.min(d + 2, into + wanted, limit)
+					while d < math.min(reach, limit) - 1e-6 do
+						local nxt = math.min(d + 2, reach, limit)
 						local q = roadPoint(J, mid - dir * nxt)
 						if math.abs(surfaceHeight(J, q) - h0) > 1e-4
 							or sharpBetween(J, mid - dir * d, mid - dir * nxt, sharpest, J.W / 2 + most)
@@ -861,37 +894,59 @@ local function junctionApproaches(j: any): { any }
 						end
 						d = nxt
 					end
-					local run = d - into
-					if run >= wanted - 1e-3 then
-						return { w = w, length = length, ratio = ratio, lanes = lanes }, note
+					-- (them from `from` past the junction's middle: as asked, or shorter, to fit - the taper down to 1 stud
+					-- along per stud wider, then the length down to 8 studs (or what was asked for, if less), then the taper
+					-- steeper, down to half a stud along per stud wider - else none)
+					local function fitFrom(from: number): (any?, any)
+						local note: any = { noRoad = noRoad }
+						local run = d - from
+						if run >= wanted - 1e-3 then
+							return { w = w, length = length, ratio = ratio, lanes = lanes }, note
+						end
+						local spare = run - (zone + most + 2)
+						local floor = math.min(8, length)
+						local r2 = math.clamp((spare - length) / most, 1, ratio)
+						local l2 = math.min(length, spare - r2 * most)
+						if l2 < floor - 1e-6 then
+							r2 = math.clamp((spare - floor) / most, 0.5, r2)
+							l2 = math.min(length, spare - r2 * most)
+						end
+						note.run, note.wanted, note.least = math.max(run, 0), wanted, zone + 1.5 * most + floor + 2
+						-- (as far as the road goes, rather than up to a sharp bend or a climb)
+						note.toEnd = not J.hp.closed and d >= limit - 1
+						if l2 >= floor - 1e-6 then
+							note.short = true
+							return { w = w, length = l2, ratio = r2, lanes = lanes }, note
+						end
+						return nil, note
 					end
-					-- shorter, to fit: the taper down to 1 stud along per stud wider, then the length down to 8 studs (or what
-					-- was asked for, if less), then the taper steeper, down to half a stud along per stud wider
-					local spare = run - (zone + most + 2)
-					local floor = math.min(8, length)
-					local r2 = math.clamp((spare - length) / most, 1, ratio)
-					local l2 = math.min(length, spare - r2 * most)
-					if l2 < floor - 1e-6 then
-						r2 = math.clamp((spare - floor) / most, 0.5, r2)
-						l2 = math.min(length, spare - r2 * most)
+					local bay, note = fitFrom(into)
+					if not bay and own and intoPlain < into - 0.5 then
+						local plainBay, plainNote = fitFrom(intoPlain)
+						if plainBay then
+							if turn.fit == "lanes" then
+								-- (the slip lane giving way, as chosen: a plain corner there, laid out again without it, see
+								-- withBays; the right turn lanes then turning at the corner, a bike lane by the curb beside them)
+								turn.slip, turn.slipDropped = nil, { why = "lanes" }
+								plainBay.lanes.slip = nil
+								return plainBay, plainNote
+							end
+							note.slip = { length = plainBay.length }
+						end
 					end
-					note.run, note.wanted, note.least = math.max(run, 0), wanted, zone + 1.5 * most + floor + 2
-					-- (as far as the road goes, rather than up to a sharp bend or a climb)
-					note.toEnd = not J.hp.closed and d >= limit - 1
-					if l2 >= floor - 1e-6 then
-						note.short = true
-						return { w = w, length = l2, ratio = r2, lanes = lanes }, note
-					end
-					return nil, note
+					return bay, note
 				end
 				-- (two-way, the left turns beside its middle and the lanes going on moving out past them, as the minor's do:
 				-- it widens on the side traffic arrives on alone, the median staying put; but with no road leaving there for
 				-- its widened edge to end at, or no room for that much on the one side, the lanes coming the other way move
-				-- out for them instead)
+				-- out for them instead - unless only its slip lane stops them, which is asked about as they'd lie at first)
 				local keep = set.TwoWay ~= false and sides[dir] == true
 				local bay, note = try(keep)
 				if not bay and keep and left > 0 then
-					bay, note = try(false)
+					local bay2, note2 = try(false)
+					if bay2 or not note.slip then
+						bay, note = bay2, note2
+					end
 				end
 				bays[dir], notes[dir] = bay, note
 			end
@@ -1416,21 +1471,53 @@ local function junctionApproaches(j: any): { any }
 						end
 						return true
 					end
-					if ap.bay and not bayFits() then
-						local asked = { lanes = ap.bayLanes, length = ap.bayLength, ratio = ap.bayRatio }
-						if not fit() and asked.lanes and asked.lanes.keep and asked.lanes.left > 0 then
-							-- (no room for them all on the one side: the lanes coming the other way move out for the left turns
-							-- instead, which takes less)
-							local w = m.layout.laneW
-							ap.bay = { [1] = asked.lanes.right * w, [-1] = asked.lanes.left * w }
-							ap.bayLanes = { left = asked.lanes.left, right = asked.lanes.right, keep = false, bike = asked.lanes.bike,
-								slip = asked.lanes.slip }
-							ap.bayLength, ap.bayRatio = asked.length, asked.ratio
-							ap.taper = ap.bayRatio * math.max(ap.bay[1], ap.bay[-1])
-							ap.bayNote = nil
+					-- (the turn lanes as asked for, before they're fitted: to try again, see below)
+					local asked0 = if ap.bay
+						then { bay = ap.bay, lanes = ap.bayLanes, length = ap.bayLength, ratio = ap.bayRatio, taper = ap.taper }
+						else nil
+					-- them fitted (see fit), else none
+					local function placeBays()
+						if ap.bay and not bayFits() then
+							local asked = { lanes = ap.bayLanes, length = ap.bayLength, ratio = ap.bayRatio }
+							if not fit() and asked.lanes and asked.lanes.keep and asked.lanes.left > 0 then
+								-- (no room for them all on the one side: the lanes coming the other way move out for the left
+								-- turns instead, which takes less)
+								local w = m.layout.laneW
+								ap.bay = { [1] = asked.lanes.right * w, [-1] = asked.lanes.left * w }
+								ap.bayLanes = { left = asked.lanes.left, right = asked.lanes.right, keep = false, bike = asked.lanes.bike,
+									slip = asked.lanes.slip }
+								ap.bayLength, ap.bayRatio = asked.length, asked.ratio
+								ap.taper = ap.bayRatio * math.max(ap.bay[1], ap.bay[-1])
+								ap.bayNote = nil
+								layOut()
+								if not bayFits() then
+									fit()
+								end
+							end
+						end
+					end
+					placeBays()
+					-- (its own slip lane, round its right corner, leaving no room for the turn lanes asked for added there, where
+					-- they'd fit with a plain corner instead: as their fit has it, see majorBays - "lanes" the slip lane giving
+					-- way, else none, ap.bayNote.slip = { length (how long they'd be with the plain corner) })
+					if asked0 and not ap.bay and ap.slipM and turn and turn.added and turn.slipLaid == nil then
+						local function again(slipM: boolean?)
+							ap.slipM = slipM
+							ap.bay, ap.bayLength, ap.bayRatio = asked0.bay, asked0.length, asked0.ratio
+							ap.bayLanes = table.clone(asked0.lanes)
+							ap.bayLanes.slip = if slipM then asked0.lanes.slip else nil
+							ap.taper, ap.bayNote, ap.bayFollow = asked0.taper, nil, nil
 							layOut()
-							if not bayFits() then
-								fit()
+							placeBays()
+						end
+						again(nil)
+						local plain = if ap.bay then ap.bayLength else nil
+						if plain and turn.fit == "lanes" then
+							turn.slip, turn.slipDropped = nil, { why = "lanes" }
+						else
+							again(true)
+							if plain and ap.bayNote and not ap.bay then
+								ap.bayNote.slip = { length = plain }
 							end
 						end
 					end

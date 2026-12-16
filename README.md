@@ -94,7 +94,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
-| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`) and `withSettings`. |
+| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings`, and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges and Bike Lanes tabs' buttons). |
 | `Roundabouts` | A roundabout's size, shape, fitting, entry markings and island. |
 | `RoadContext` | A built road's context (`roadContext`) for ramps and intersections. |
 | `PlanGeometry` | Plan geometry (the `Plan2` table). |
@@ -116,6 +116,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `MarkingsPreview` | The Markings Preview window (a `SamplePreview`): a sample road 120 studs long with its lines (center line, lane lines). |
 | `MedianPreview` | The Median Preview window (a `SamplePreview`): a sample two-way road 160 studs long with its median, a street crossing its middle (how the median ends at the crosswalks). |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
+| `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |
 | `Tutorial` | The tutorial. |
 | `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |
 | `Panel` | The panel (`buildPanel`). |
