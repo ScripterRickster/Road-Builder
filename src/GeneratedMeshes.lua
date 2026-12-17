@@ -5,7 +5,8 @@
 	from those. Faces hidden inside the road's other parts (a line's underside in the road, the ends where pieces butt
 	together, a curb's rounded edge inside the curb, ...), in one of them or several together, are left out (see
 	coverOf), but not from a mesh that collides; faces two of its pieces share back to back go from every mesh (they're
-	inside the two). Faces lying in one plane are merged (see simplify: a road's pieces and the wedges filling its bends
+	inside the two), and of two with the same corners facing the same way (pieces overlapping), one does. Faces lying in
+	one plane are merged (see simplify: a road's pieces and the wedges filling its bends
 	make one surface of a few big triangles, not each piece's own), so meshes have far fewer triangles than the parts,
 	the same shape. A mesh that only shows takes as many pieces as fit once merged (fewer meshes, fewer uploads).
 	A mesh with the very same triangles as one uploaded before is not uploaded again (see the cache). A road made into
@@ -862,6 +863,20 @@ local function lay(pieces: { any }, covers: ((any, any, any, any, any) -> boolea
 					if not shared[o] and faces[o][3] ~= faces[i][3] and normals[i]:Dot(normals[o]) < -SAME_PLANE then
 						shared[i], shared[o] = true, true
 						break
+					end
+				end
+			end
+		end
+	end
+	-- (and two with the same corners facing the same way - pieces overlapping, one's end in the other's, as a climbing
+	-- bend's strip and the wedge past it - only one: the other's triangles would be the very same)
+	for _, list in byCorners do
+		for k, i in list do
+			if not shared[i] then
+				for j = k + 1, #list do
+					local o = list[j]
+					if not shared[o] and normals[i]:Dot(normals[o]) > SAME_PLANE then
+						shared[o] = true
 					end
 				end
 			end

@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.13.3"
+local VERSION = "1.13.4"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -307,7 +307,7 @@ local DEFAULTS = {
 	-- Bike Lane Material and Color) or plain road; a bike symbol every Bike Symbol Spacing studs; before an intersection
 	-- where traffic turns across it, its line dashed for Bike Dash Length studs (beside an added turn lane, the turn lane
 	-- outside it instead: a bike pocket, dashed where traffic weaves across); and (Bike Crossings) dashed lines and paint
-	-- across the mouths of roads joining it, and (Bike Crossings Through, off by default) across a junction it crosses.
+	-- across the mouths of roads joining it, and (Bike Crossings Through, on by default) across a junction it crosses.
 	-- Bike Conflict Paint: where it's dashed so
 	-- (and along a ramp's lanes), "Dashed" paint in dashes beside its lines' or "Solid" paint all through, the lines at its
 	-- sides dotted. Bike Lane Position: "Next To Traffic"

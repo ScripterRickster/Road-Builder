@@ -6,6 +6,12 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.13.4
+
+- Bike symbols on climbing roads no longer sink into the bike lane paint (with Smooth off, half a bicycle could vanish).
+- Two-way bike lanes: the middle line and the symbols show round climbing bends (they sank under the paint there).
+- Generated Mesh roads: no duplicate triangles where pieces overlap at a climbing bend.
+
 ## V 1.13.3
 
 - Bike Crossings Through Intersections now on by default (roads already built keep theirs).
