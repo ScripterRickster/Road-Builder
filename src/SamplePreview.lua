@@ -1,6 +1,7 @@
 --[[
-	SamplePreview: The panel's 3D preview windows (the Bridge Preview, see BridgePreview; the Guardrail, Barrier, Markings
-	and Median Previews, see GuardrailPreview, BarrierPreview, MarkingsPreview and MedianPreview): a sample as the
+	SamplePreview: The panel's 3D preview windows (the Bridge and Tunnel Previews, see BridgePreview and TunnelPreview; the
+	Guardrail, Barrier, Markings and Median Previews, see GuardrailPreview, BarrierPreview, MarkingsPreview and
+	MedianPreview): a sample as the
 	panel's settings build one, or with some of them changed (a choice the mouse is over in a setting's list, a
 	template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A sample is a straight road
 	through spec.points (and any roads spec.others crosses it with), built as Network.buildNetwork builds one but apart
@@ -104,7 +105,7 @@ function SamplePreview.new(spec: any): any
 		for k, v in changes or {} do
 			set[k] = if type(v) == "table" then table.clone(v) else v
 		end
-		set.Style, set.AutoBridges = "Generated", false
+		set.Style, set.AutoBridges, set.AutoTunnels = "Generated", false, false
 		set.CablesAs, set.MarkingStyle, set.RoadMesh, set.MarkingMesh = "Parts", "Parts", false, false
 		for _, k in Config.PIECE_KEYS do
 			set[k] = "Part"

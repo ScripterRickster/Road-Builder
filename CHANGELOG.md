@@ -6,6 +6,14 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.14
+
+- Tunnels (new Tunnels tab): Build: Tunnel, or Auto Tunnels wherever terrain or parts lie over a road.
+- Box, Arch, Horseshoe, Circular, Gallery, Rock (carved out of the terrain) or your own Custom tunnel model.
+- What's in the way is cleared: terrain carved, parts cut out (or removed, or kept); Undo puts it all back.
+- Raised walkways with railings, a middle wall or pillars, portals, lights (real SurfaceLights optional), jet fans.
+- Tunnel templates, a Tunnel Preview, and tunnel part names of your choosing (for your game's scripts).
+
 ## V 1.13.4
 
 - Bike symbols on climbing roads no longer sink into the bike lane paint (with Smooth off, half a bicycle could vanish).

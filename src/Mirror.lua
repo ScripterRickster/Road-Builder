@@ -25,6 +25,9 @@ Mirror.SIDES = {
 	{ "LeftBikeLane", "RightBikeLane" },
 	{ "LeftBikeDirection", "RightBikeDirection" },
 }
+-- The settings whose value is a side ("Left" or "Right"), the other in its mirror image: a tunnel's raised walkways'
+-- sides, a gallery's open side (see Tunnels).
+Mirror.SIDE_VALUES = { "WalkwaySides", "GalleryOpenSide" }
 
 -- Whether settings `set` build for traffic keeping left.
 function Mirror.left(set: any): boolean
@@ -49,11 +52,18 @@ function Mirror.cframe(cf: CFrame): CFrame
 		Vector3.new(-z.X, z.Y, z.Z))
 end
 
--- A copy of settings `set` with the sides things are on swapped (see SIDES).
+-- A copy of settings `set` with the sides things are on swapped (see SIDES, SIDE_VALUES).
 function Mirror.swapped(set: any): any
 	local s = table.clone(set)
 	for _, pair in Mirror.SIDES do
 		s[pair[1]], s[pair[2]] = set[pair[2]], set[pair[1]]
+	end
+	for _, k in Mirror.SIDE_VALUES do
+		if set[k] == "Left" then
+			s[k] = "Right"
+		elseif set[k] == "Right" then
+			s[k] = "Left"
+		end
 	end
 	return s
 end

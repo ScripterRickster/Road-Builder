@@ -21,8 +21,11 @@ local RampChecks = require(script.Parent.RampChecks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
+local TunnelTab = require(script.Parent.TunnelTab)
+local Tunnels = require(script.Parent.Tunnels)
 local SamplePreview = require(script.Parent.SamplePreview)
 local BridgePreview = require(script.Parent.BridgePreview)
+local TunnelPreview = require(script.Parent.TunnelPreview)
 local GuardrailPreview = require(script.Parent.GuardrailPreview)
 local BarrierPreview = require(script.Parent.BarrierPreview)
 local MarkingsPreview = require(script.Parent.MarkingsPreview)
@@ -166,7 +169,7 @@ local function buildPanel()
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
 	local tabs: any = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Intersections", "Emergency",
-			"Platform", "Bridges", "Ramps", "Roundabouts", "Unions / MeshParts", "Advanced" },
+			"Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -324,9 +327,13 @@ local function buildPanel()
 			if name == "Roundabouts" and tabs.ringSummary then
 				tabs.ringSummary()
 			end
-			-- (the settings of the Bridge Type set, which a template or a road's settings may have changed)
+			-- (the settings of the Bridge Type set, which a template or a road's settings may have changed; the Tunnel
+			-- Type's likewise)
 			if name == "Bridges" and tabs.bridges then
 				tabs.bridges.show()
+			end
+			if name == "Tunnels" and tabs.tunnels then
+				tabs.tunnels.show()
 			end
 		end
 		-- what's laid out next goes on this tab's page
@@ -1052,8 +1059,16 @@ local function buildPanel()
 
 	local function textField(text, key, placeholder)
 		local box = control(row(text), "TextBox")
-		box.Text = S[key]
 		box.PlaceholderText = placeholder
+		-- (a setting can have a field in two places: each shows what is set in the other)
+		local others = refreshField[key]
+		refreshField[key] = function()
+			box.Text = S[key]
+			if others then
+				others()
+			end
+		end
+		refreshField[key]()
 		box.FocusLost:Connect(function()
 			S[key] = box.Text:match("^%s*(.-)%s*$")
 			box.Text = S[key]
@@ -1132,7 +1147,10 @@ local function buildPanel()
 		-- (a setting a preview window shows each choice pointed at of: a bridge setting's, a guardrail's, a barrier type,
 		-- a line's or a median's, opening its list opening that window, and closing it closing the window again where
 		-- opening the list opened it and its Show button wasn't pressed since; see SamplePreview)
-		local preview = if table.find(Config.BRIDGE_KEYS, key) then BridgePreview else nil
+		local preview = if table.find(Config.BRIDGE_KEYS, key)
+			then BridgePreview
+			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
+			else nil
 		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview } do
 			if not preview and table.find(p.KEYS, key) then
 				preview = p
@@ -1461,8 +1479,9 @@ local function buildPanel()
 	-- each time they're read). ends (optional, a road) = the built roads' ends its first / last point was snapped onto
 	-- ({ start, finish } = { id, at }, see Connect.plan).
 	-- ring: a roundabout's (see Ring): points round it, built with the panel's settings as its ring needs them (or with
-	-- ring's, a table of them). bridge: a bridge all along (Build: Bridge, see Bridges).
-	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?, bridge: boolean?)
+	-- ring's, a table of them). bridge: a bridge all along (Build: Bridge, see Bridges); tunnel: a tunnel all along
+	-- (Build: Tunnel, see Tunnels).
+	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?, bridge: boolean?, tunnel: boolean?)
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
 		breathe()
@@ -1495,6 +1514,13 @@ local function buildPanel()
 			end
 			using = table.clone(using)
 			using.BridgeWhole = true
+		end
+		if tunnel then
+			if using.Style ~= "Generated" then
+				error("Tunnels are built round Generated roads: set Road Style (Road tab) to Generated first.", 0)
+			end
+			using = table.clone(using)
+			using.TunnelWhole = true
 		end
 		local model = rebuild and rebuild.model
 		if rebuild and not (model and model.Parent) and recs[id] then
@@ -1547,9 +1573,23 @@ local function buildPanel()
 		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
 		-- see GeneratedMeshes)
 		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
+		-- (what's in the tunnels' way, cleared in the same undo step: the parts to cut cut now, see Tunnels.prepare)
+		local jobs = {}
+		for _, b in built do
+			for _, job in b.stats.tunnelJobs or {} do
+				table.insert(jobs, job)
+			end
+		end
+		local clearing = if #jobs > 0 then Tunnels.prepare(jobs) else nil
+		local cleared: any = nil
 		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made)
 		local unitedParts, unions = 0, 0
-		record(if rampParams then "Build Ramp" elseif ring then "Build Roundabout" elseif bridge then "Build Bridge" else "Build Road", function()
+		record(if rampParams
+				then "Build Ramp"
+				elseif ring then "Build Roundabout"
+				elseif bridge then "Build Bridge"
+				elseif tunnel then "Build Tunnel"
+				else "Build Road", function()
 			local folder = workspace:FindFirstChild(ROADS_FOLDER)
 			if not folder then
 				folder = Instance.new("Folder")
@@ -1576,6 +1616,9 @@ local function buildPanel()
 				if rec.model then
 					rec.model.Parent = nil
 				end
+			end
+			if clearing then
+				cleared = Tunnels.apply(clearing)
 			end
 			-- (Keep Road Points: its points kept as numbered parts, those of roads it took in let go, see SavedPoints)
 			if panel.KeepRoadPoints and not ring and built[1] then
@@ -1678,6 +1721,29 @@ local function buildPanel()
 		if unions > 0 then
 			joined ..= string.format(" Unions: %d parts merged into %d union(s).", unitedParts, unions)
 		end
+		if cleared then
+			local bits = {}
+			if cleared.cells > 0 then
+				table.insert(bits, "carved the terrain out of the way")
+			end
+			if cleared.cut > 0 then
+				table.insert(bits, string.format("cut the tunnel's shape out of %d part(s)", cleared.cut))
+			end
+			if cleared.removed > 0 then
+				table.insert(bits, string.format("removed %d part(s)", cleared.removed))
+			end
+			if #bits > 0 then
+				joined ..= " Tunnels: " .. table.concat(bits, ", ") .. " (Undo puts it all back)."
+			end
+			if (cleared.uncut or 0) > 0 then
+				joined ..= string.format(" %d of the parts removed couldn't be cut (solid modeling failed on them, as on "
+					.. "some MeshParts), and stood in a tunnel's way.", cleared.uncut)
+			end
+			if cleared.failed > 0 then
+				joined ..= string.format(" %d part(s) reaching into a tunnel's lining couldn't be cut (solid modeling failed "
+					.. "on them): they're left as they were.", cleared.failed)
+			end
+		end
 		if meshed then
 			joined ..= GeneratedMeshes.describe(meshed)
 		end
@@ -1685,6 +1751,7 @@ local function buildPanel()
 				then "ramp, "
 				elseif ring then "roundabout, "
 				elseif bridge then "bridge, "
+				elseif tunnel then "tunnel, "
 				else "",
 			st.total, what, others, joined))
 		askTurns(built)
@@ -1911,6 +1978,7 @@ local function buildPanel()
 			elseif buildKind == "Ramp" then "Place Ramp Points (click the highway, then the ramp)"
 			elseif buildKind == "Roundabout" then "Place Roundabouts (click in viewport)"
 			elseif buildKind == "Bridge" then "Place Bridge Points (click in viewport)"
+			elseif buildKind == "Tunnel" then "Place Tunnel Points (click in viewport)"
 			else "Place Road Points (click in viewport)"
 		if mode then
 			if not plugin:IsActivated() then
@@ -2209,6 +2277,11 @@ local function buildPanel()
 			.. "span a gap between two roads, start on one road's end and finish on the other's: the bridge carries both on, "
 			.. "end to end. With Auto Bridges on (Bridges tab), roads you build get bridges wherever they run high over the "
 			.. "ground too. Ctrl+Z undoes."
+		local TUNNEL_HELP = "Place a tunnel's points like a road's (or select waypoint parts): its whole length is a tunnel "
+			.. "of the Tunnel Type on the Tunnels tab, with a portal at each end. With Clear Terrain on, the terrain inside "
+			.. "it is carved out; parts in its way are cut, removed or kept (Parts In The Way). With Auto Tunnels on "
+			.. "(Tunnels tab), roads you build get tunnels wherever terrain or parts lie over them too. Ctrl+Z undoes, "
+			.. "putting the terrain and parts back."
 		local RAMP_HELP = table.concat({
 			"A ramp joins a highway built with this plugin (Road Style: Generated, Markings As: Parts).",
 			"1. Set Ramp Lanes below: 1 for a single-lane ramp, 2 or more for a multi-lane exit or entrance.",
@@ -2256,19 +2329,19 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material, Bridge, Guardrail, Barrier, Markings and Median Previews show "
-						.. "again."
-					else "Preview windows off: the Material, Bridge, Guardrail, Barrier, Markings and Median Previews stay "
-						.. "closed (every list works as before).")
+					then "Preview windows on: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings and Median Previews "
+						.. "show again."
+					else "Preview windows off: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings and Median Previews "
+						.. "stay closed (every list works as before).")
 			end)
 		end
 		note(
 			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Bridge Preview "
-				.. "(Bridges tab), the Guardrail and Barrier Previews (Barriers tab), the Markings Preview (Markings tab) and "
-				.. "the Median Preview (Median tab), each a 3D view. Turn it off if your computer's graphics struggle with "
-				.. "them: they close and stay closed, and nothing is built for them. Kept for this computer, apart from the "
-				.. "settings (no road keeps it, and Reset All Settings leaves it).",
-			"3D preview windows (materials, bridges, barriers, markings, medians): turn them off if graphics struggle."
+				.. "(Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and Barrier Previews (Barriers tab), the "
+				.. "Markings Preview (Markings tab) and the Median Preview (Median tab), each a 3D view. Turn it off if your "
+				.. "computer's graphics struggle with them: they close and stay closed, and nothing is built for them. Kept "
+				.. "for this computer, apart from the settings (no road keeps it, and Reset All Settings leaves it).",
+			"3D preview windows (materials, bridges, tunnels, barriers, markings, medians): turn them off if graphics struggle."
 		)
 		-- (a copy from the Creator Store is kept up to date by Studio: no Updates section, see Updates)
 		if not CLOUD_PLUGIN then
@@ -2605,7 +2678,7 @@ local function buildPanel()
 					buildRing(center)
 					return
 				end
-				build(selectedPoints(), nil, kindParams(), nil, nil, nil, nil, buildKind == "Bridge")
+				build(selectedPoints(), nil, kindParams(), nil, nil, nil, nil, buildKind == "Bridge", buildKind == "Tunnel")
 			end)
 		end)
 
@@ -2653,7 +2726,7 @@ local function buildPanel()
 				-- these points have made their road: placing again starts afresh
 				build(pts, nil, params, function()
 					folder:SetAttribute("RoadPointsBuilt", true)
-				end, recs, ends, nil, buildKind == "Bridge")
+				end, recs, ends, nil, buildKind == "Bridge", buildKind == "Tunnel")
 			end)
 		end)
 
@@ -2759,9 +2832,11 @@ local function buildPanel()
 				-- (read as this version reads them, see readRoad: an older road's Tuning Version kept, the panel's saved
 				-- settings would be brought up to date again the next time it opens, its Bike Crossings Through turned on)
 				S.TuningVersion = DEFAULTS.TuningVersion
-				-- (a road built as a bridge: Build: Bridge builds more like it, see Bridges)
+				-- (a road built as a bridge: Build: Bridge builds more like it, see Bridges; as a tunnel, Build: Tunnel)
 				local wasBridge = S.BridgeWhole == true
+				local wasTunnel = S.TunnelWhole == true
 				S.BridgeWhole = false
+				S.TunnelWhole = false
 				Config.noUploads(S)
 				if rec.ramp then
 					S.RampLanes = tonumber(rec.ramp.lanes) or S.RampLanes
@@ -2781,7 +2856,8 @@ local function buildPanel()
 				end
 				setStatus("The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now: the "
 					.. "next road you build (or Rebuild Last Road) uses them."
-					.. (if wasBridge then " It's a bridge all along: set Build to Bridge to build more like it." else ""))
+					.. (if wasBridge then " It's a bridge all along: set Build to Bridge to build more like it." else "")
+					.. (if wasTunnel then " It's a tunnel all along: set Build to Tunnel to build more like it." else ""))
 			end)
 		end)
 
@@ -2798,20 +2874,28 @@ local function buildPanel()
 		end)
 
 		-- (what Build makes, picked from a list: a ramp's shown as Highway Ramp)
-		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge" }
+		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge", "Tunnel" }
 		local function kindName(kind: string): string
 			return if kind == "Ramp" then "Highway Ramp" else kind
 		end
 		local function refreshKind()
-			local ramp, ring, bridge = buildKind == "Ramp", buildKind == "Roundabout", buildKind == "Bridge"
+			local ramp, ring = buildKind == "Ramp", buildKind == "Roundabout"
+			local bridge, tunnel = buildKind == "Bridge", buildKind == "Tunnel"
 			kindButton.Text = kindName(buildKind)
-			help.Text = if ramp then RAMP_HELP elseif ring then ROUNDABOUT_HELP elseif bridge then BRIDGE_HELP else ROAD_HELP
+			help.Text = if ramp
+				then RAMP_HELP
+				elseif ring then ROUNDABOUT_HELP
+				elseif bridge then BRIDGE_HELP
+				elseif tunnel then TUNNEL_HELP
+				else ROAD_HELP
 			selectionButton.Text = if ramp then "Build Ramp From Selection"
 				elseif ring then "Build Roundabout At Selection"
 				elseif bridge then "Build Bridge From Selection"
+				elseif tunnel then "Build Tunnel From Selection"
 				else "Build Road From Selection"
 			placedButton.Text = if ramp then "Build Ramp From Placed Points"
 				elseif bridge then "Build Bridge From Placed Points"
+				elseif tunnel then "Build Tunnel From Placed Points"
 				else "Build Road From Placed Points"
 			placedButton.Visible = not ring
 			rampFields.Visible = ramp
@@ -2832,6 +2916,7 @@ local function buildPanel()
 					then "Building a highway ramp: follow the steps above."
 					elseif buildKind == "Roundabout" then "Building a roundabout: follow the steps above (its settings: Roundabouts tab)."
 					elseif buildKind == "Bridge" then "Building a bridge: place its points like a road's (its settings: Bridges tab)."
+					elseif buildKind == "Tunnel" then "Building a tunnel: place its points like a road's (its settings: Tunnels tab)."
 					else "Building a road.")
 			end,
 		})
@@ -2862,6 +2947,7 @@ local function buildPanel()
 							then "Model"
 							elseif kind == "Barrier" then "part, MeshPart, union or Model"
 							elseif kind == "Bridge" then "bridge model (or part)"
+							elseif kind == "Tunnel" then "tunnel model (or part)"
 							else "MeshPart (or any part)"
 						error("Select a " .. want .. " first.", 0)
 					end
@@ -2871,8 +2957,10 @@ local function buildPanel()
 				end
 				refresh()
 			end)
-			-- (the Bridge and Barrier Previews build with the custom bridge or barrier set: see BridgePreview, BarrierPreview)
+			-- (the Bridge, Tunnel and Barrier Previews build with the custom bridge, tunnel or barrier set: see BridgePreview,
+			-- TunnelPreview, BarrierPreview)
 			BridgePreview.changed()
+			TunnelPreview.changed()
 			BarrierPreview.changed()
 			if afterRun then
 				afterRun()
@@ -3792,6 +3880,17 @@ local function buildPanel()
 		end,
 	})
 
+	tabs.open("Tunnels")
+	tabs.tunnels = TunnelTab.tunnelTab({
+		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
+		numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
+		colorField = colorField, templateButton = templateButton, refreshField = refreshField, run = run,
+		setStatus = setStatus, build = build, list = pickers.list,
+		status = function(): string
+			return statusLabel.Text
+		end,
+	})
+
 	tabs.open("Ramps")
 	section("Highway Ramps")
 	numberField("Ramp Lanes", "RampLanes", 1, 6, true, updatePoints)
@@ -4079,7 +4178,7 @@ local function buildPanel()
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
 			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" }, { "Platform", "PlatformAs" },
-			{ "Bridges", "BridgesAs" },
+			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" },
 		}
 		for _, piece in PIECES do
 			local key = piece[2]
@@ -4181,8 +4280,8 @@ local function buildPanel()
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
 		-- Union Parts, too; see their sections)
-		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Emergency", "Platform", "Bridges", "Ramps",
-			"Roundabouts" } do
+		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Emergency", "Platform", "Bridges", "Tunnels",
+			"Ramps", "Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end
 		if tabs.current and not tabs.buttons[tabs.current].Visible then

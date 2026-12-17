@@ -20,6 +20,7 @@ local TemplateJoined = require(script.Parent.TemplateJoined)
 local Connections = require(script.Parent.Connections)
 local Tidy = require(script.Parent.Tidy)
 local Bridges = require(script.Parent.Bridges)
+local Tunnels = require(script.Parent.Tunnels)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -647,6 +648,15 @@ local function buildCore(target: any, recs: any)
 				addOpenings(opts.platformGaps, o.platformGaps or {})
 			end
 		end
+		-- (its tunnels, if it has any, found before it's built: its sidewalks open for their walkways, see Tunnels; a ramp's
+		-- entry into a roundabout never has)
+		local tunnelPlan: any = nil
+		if (rec.settings.Style or DEFAULTS.Style) == "Generated" and not legIds[id] then
+			tunnelPlan = Tunnels.plan(rec, ctxOf(id), opts, joinsFor(id), (bridgeGround(id)))
+			if tunnelPlan then
+				Tunnels.openSidewalks(rec, tunnelPlan, opts)
+			end
+		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
 		if (rec.settings.Style or DEFAULTS.Style) == "Generated" then
 			tidy(model, stats)
@@ -661,6 +671,21 @@ local function buildCore(target: any, recs: any)
 						stats.total += made
 					end
 					stats.describe = (stats.describe or "") .. string.format(", %d bridge", made)
+				end
+			end
+			if tunnelPlan then
+				-- (what's in their way cleared once the build is done: see Tunnels.prepare)
+				local tunnel, made, jobs = Tunnels.build(rec, ctxOf(id), tunnelPlan)
+				if tunnel then
+					tunnel.Parent = model
+					stats.tunnel = made
+					if type(stats.total) == "number" then
+						stats.total += made
+					end
+					stats.describe = (stats.describe or "") .. string.format(", %d tunnel", made)
+				end
+				if #jobs > 0 then
+					stats.tunnelJobs = jobs
 				end
 			end
 		end

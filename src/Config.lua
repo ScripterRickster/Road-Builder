@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.13.4"
+local VERSION = "1.14.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -92,6 +92,7 @@ local TEMPLATE_TAGS = {
 	Model = "RoadBuilder_Template",
 	Barrier = "RoadBuilder_Barrier",
 	Bridge = "RoadBuilder_Bridge",
+	Tunnel = "RoadBuilder_Tunnel",
 }
 local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
 -- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
@@ -135,6 +136,7 @@ end
 -- the settings of what each kind of piece is built from (one of PIECE_CLASSES; see Materials.KINDS)
 local PIECE_KEYS = {
 	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "PlatformAs", "BridgesAs",
+	"TunnelsAs",
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -161,6 +163,45 @@ local CABLES_AS = { "Rope Constraints", "Parts" }
 local BRIDGE_MATERIALS = {
 	"Concrete", "Metal", "DiamondPlate", "CorrodedMetal", "Granite", "Slate", "Limestone", "Sandstone", "Cobblestone", "Brick",
 	"Basalt", "Wood", "WoodPlanks", "SmoothPlastic", "Plastic",
+}
+-- tunnels (see Tunnels): the kinds (their cross-sections: Box, a flat roof on upright walls, as cut and covered; Arch,
+-- upright walls under a rounded roof; Horseshoe, walls curving in to the floor under a round crown, as a mountain
+-- tunnel's; Circular, a bored tube, the road across it; Gallery, a roof on a wall at the hill side and columns at the
+-- other, open; Rock, no lining: the terrain carved out, its faces in a rock material; Custom, a tunnel template of your
+-- own), what's looked for over the road, what happens to parts in a tunnel's way (cut out of them with solid modeling,
+-- left, or taken away), what walks beside the road inside one (the road's own sidewalks, raised walkways of its own, or
+-- nothing), which sides those walkways are on, what stands down the middle, a gallery's open side, the portal at each
+-- end (a flat headwall round the opening; the lining run on out of the hill as a hood, or cut back on a slant; or
+-- nothing) and the lights
+local TUNNEL_TYPES = { "Box", "Arch", "Horseshoe", "Circular", "Gallery", "Rock", "Custom" }
+local TUNNEL_DETECTS = { "Terrain And Parts", "Terrain", "Parts" }
+local TUNNEL_PART_MODES = { "Cut Out", "Keep", "Remove" }
+local TUNNEL_WALKWAYS = { "Road's Sidewalks", "Raised Walkways", "None" }
+local WALKWAY_SIDES = { "Both", "Left", "Right" }
+local MIDDLE_SUPPORTS = { "None", "Pillars", "Wall" }
+local GALLERY_SIDES = { "Auto", "Left", "Right" }
+local PORTAL_STYLES = { "Headwall", "Hood", "Bevelled", "None" }
+local TUNNEL_LIGHTS = { "Ceiling", "Walls", "None" }
+local TUNNEL_MATERIALS = {
+	"Concrete", "SmoothPlastic", "Plastic", "Brick", "Cobblestone", "Granite", "Slate", "Limestone", "Sandstone", "Basalt",
+	"Rock", "Marble", "Pavement", "Metal", "DiamondPlate", "CorrodedMetal",
+}
+-- the terrain materials a Rock tunnel's faces can be (As Is: left as they are)
+local ROCK_MATERIALS = { "Rock", "Basalt", "Slate", "Limestone", "Sandstone", "Ground", "Mud", "Concrete", "Cobblestone", "As Is" }
+-- A tunnel's parts by role, each named by its setting (Tunnel Part Names, Tunnels tab: a game's scripts may look for
+-- them by name), its name by default: the walls, the roof, the floor beside the road, the tiles on the walls, the
+-- portals, raised walkways, railings, pillars (and a middle wall, a gallery's columns), lights and jet fans.
+local TUNNEL_ROLES = {
+	{ role = "Wall", key = "TunnelWallName", default = "TunnelWall" },
+	{ role = "Roof", key = "TunnelRoofName", default = "TunnelRoof" },
+	{ role = "Floor", key = "TunnelFloorName", default = "TunnelFloor" },
+	{ role = "Tile", key = "TunnelTileName", default = "TunnelTile" },
+	{ role = "Portal", key = "TunnelPortalName", default = "TunnelPortal" },
+	{ role = "Walkway", key = "TunnelWalkwayName", default = "TunnelWalkway" },
+	{ role = "Railing", key = "TunnelRailingName", default = "TunnelRailing" },
+	{ role = "Pillar", key = "TunnelPillarName", default = "TunnelPillar" },
+	{ role = "Light", key = "TunnelLightName", default = "TunnelLight" },
+	{ role = "Fan", key = "TunnelFanName", default = "TunnelFan" },
 }
 
 -- (a store copy: whatever in the settings needs an upload, as a local copy saves them, is off: kinds set to Generated
@@ -514,6 +555,81 @@ local DEFAULTS = {
 	CableMaterial = "Metal",
 	CableColor = { 215, 215, 220 },
 	BridgesAs = "Part",
+	-- tunnels (Tunnels tab, see Tunnels): a tunnel of Tunnel Type round the road: all along a road built as one (Build:
+	-- Tunnel, which sets Tunnel Whole; never on the panel), and with Auto Tunnels wherever something lies over the road
+	-- (Detect: the terrain, parts, or both) at least Min Cover deep over the tunnel's roof, for Min Tunnel Length or more;
+	-- where something stands only in the way (the cut into a hillside before a portal) it's cleared, with no tunnel.
+	-- Clear Terrain carves the terrain out of a tunnel (and its cuts); Parts In The Way: Cut Out (the tunnel's shape cut
+	-- out of them with solid modeling), Keep or Remove. Inside, Tunnel Clearance over the lanes (8 over walkways) is kept
+	-- clear; the walls stand Wall Gap past what's beside the road (on a low kerb); the lining is Lining Thickness thick;
+	-- an arch rises Arch Rise over its walls (0: a half circle). Walkways: the road's own sidewalks run through, Raised
+	-- Walkways of the tunnel's own (Walkway Sides, Width, Height; Railings Railing Height tall) take their place, or None;
+	-- Middle Support (Pillars every Pillar Spacing, Pillar Width wide, or a Wall) down the middle; a gallery's columns
+	-- every Column Spacing along its open side (Gallery Open Side); Portal Style at each end (Hood and Bevelled run Portal
+	-- Length out of the hill); lights (Ceiling or Walls, every Light Spacing; with Light Objects real SurfaceLights of
+	-- Light Brightness and Range, in Light Color); Jet Fans every Fan Spacing; Wall Tiles up to Tile Height; a Rock
+	-- tunnel's faces in Rock Material; and how each part looks and is named (see Config.TUNNEL_ROLES)
+	TunnelType = "Arch",
+	AutoTunnels = false,
+	TunnelWhole = false,
+	TunnelDetect = "Terrain And Parts",
+	TunnelMinCover = 4,
+	TunnelMinLength = 24,
+	ClearTerrain = true,
+	TunnelParts = "Cut Out",
+	TunnelClearance = 17,
+	TunnelWallGap = 1,
+	LiningThickness = 2,
+	TunnelArchRise = 0,
+	TunnelWalkways = "Road's Sidewalks",
+	WalkwaySides = "Both",
+	WalkwayWidth = 3,
+	WalkwayHeight = 1.5,
+	WalkwayRailings = true,
+	RailingHeight = 3.5,
+	MiddleSupport = "None",
+	PillarSpacing = 16,
+	PillarWidth = 2,
+	GalleryOpenSide = "Auto",
+	ColumnSpacing = 12,
+	PortalStyle = "Headwall",
+	PortalLength = 8,
+	TunnelLights = "Ceiling",
+	LightSpacing = 16,
+	LightObjects = false,
+	LightBrightness = 2,
+	LightRange = 24,
+	LightColor = { 255, 236, 200 },
+	JetFans = false,
+	FanSpacing = 100,
+	WallTiles = true,
+	TileHeight = 8,
+	TunnelRockMaterial = "Rock",
+	TunnelLiningMaterial = "Concrete",
+	TunnelLiningColor = { 165, 165, 160 },
+	TunnelTileMaterial = "SmoothPlastic",
+	TunnelTileColor = { 228, 224, 212 },
+	PortalMaterial = "Concrete",
+	PortalColor = { 180, 178, 172 },
+	WalkwayMaterial = "Concrete",
+	WalkwayColor = { 195, 195, 190 },
+	RailingMaterial = "Metal",
+	RailingColor = { 125, 130, 135 },
+	TunnelPillarMaterial = "Concrete",
+	TunnelPillarColor = { 175, 175, 170 },
+	FixtureMaterial = "Metal",
+	FixtureColor = { 140, 145, 150 },
+	TunnelWallName = "TunnelWall",
+	TunnelRoofName = "TunnelRoof",
+	TunnelFloorName = "TunnelFloor",
+	TunnelTileName = "TunnelTile",
+	TunnelPortalName = "TunnelPortal",
+	TunnelWalkwayName = "TunnelWalkway",
+	TunnelRailingName = "TunnelRailing",
+	TunnelPillarName = "TunnelPillar",
+	TunnelLightName = "TunnelLight",
+	TunnelFanName = "TunnelFan",
+	TunnelsAs = "Part",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -755,6 +871,91 @@ local BRIDGE_PRESETS: { { name: string, values: { [string]: any } } } = {
 	},
 }
 
+-- What a tunnel template (Tunnels tab) holds: the tunnel's own settings, not where it goes (Auto Tunnels, what it looks
+-- for, Min Cover and Length, Tunnel Clearance), what it clears (Clear Terrain, Parts In The Way), what it's built from
+-- (Tunnels As) nor what its parts are named.
+local TUNNEL_KEYS = {
+	"TunnelType", "TunnelWallGap", "LiningThickness", "TunnelArchRise", "TunnelWalkways", "WalkwaySides", "WalkwayWidth",
+	"WalkwayHeight", "WalkwayRailings", "RailingHeight", "MiddleSupport", "PillarSpacing", "PillarWidth", "GalleryOpenSide",
+	"ColumnSpacing", "PortalStyle", "PortalLength", "TunnelLights", "LightSpacing", "LightObjects", "LightBrightness",
+	"LightRange", "LightColor", "JetFans", "FanSpacing", "WallTiles", "TileHeight", "TunnelRockMaterial",
+	"TunnelLiningMaterial", "TunnelLiningColor", "TunnelTileMaterial", "TunnelTileColor", "PortalMaterial", "PortalColor",
+	"WalkwayMaterial", "WalkwayColor", "RailingMaterial", "RailingColor", "TunnelPillarMaterial", "TunnelPillarColor",
+	"FixtureMaterial", "FixtureColor",
+}
+-- The built-in tunnel templates (Tunnels tab), in order: each sets the tunnel settings it names, the rest of
+-- TUNNEL_KEYS going back to their defaults.
+local TUNNEL_PRESETS: { { name: string, values: { [string]: any } } } = {
+	{
+		name = "Mountain Arch Tunnel",
+		values = { TunnelType = "Arch", TunnelWalkways = "Raised Walkways", TunnelLights = "Walls", PortalStyle = "Headwall" },
+	},
+	{
+		name = "Highway Box Tunnel",
+		values = {
+			TunnelType = "Box", TunnelWalkways = "Raised Walkways", WalkwayWidth = 2.5, JetFans = true, TunnelLights = "Ceiling",
+			TunnelTileColor = { 232, 228, 214 }, TileHeight = 10,
+		},
+	},
+	{
+		name = "Twin-Cell Box Tunnel",
+		values = {
+			TunnelType = "Box", MiddleSupport = "Wall", PillarWidth = 2, TunnelWalkways = "Raised Walkways", WalkwayWidth = 2.5,
+			JetFans = true, TileHeight = 10,
+		},
+	},
+	{
+		name = "Pillared Underpass",
+		values = {
+			TunnelType = "Box", MiddleSupport = "Pillars", PillarSpacing = 12, PillarWidth = 2, TunnelWalkways = "Road's Sidewalks",
+			WallTiles = false, TunnelLights = "Ceiling", TunnelLiningColor = { 150, 150, 148 },
+		},
+	},
+	{
+		name = "NATM Horseshoe Tunnel",
+		values = {
+			TunnelType = "Horseshoe", TunnelWalkways = "Raised Walkways", WalkwayWidth = 2.5, JetFans = true,
+			TunnelLights = "Ceiling", PortalStyle = "Hood", PortalLength = 10,
+		},
+	},
+	{
+		name = "Double-Arch Tunnel",
+		values = {
+			TunnelType = "Arch", MiddleSupport = "Wall", PillarWidth = 3, TunnelWalkways = "Raised Walkways", WalkwayWidth = 2.5,
+			TunnelLights = "Ceiling", PortalStyle = "Headwall",
+		},
+	},
+	{
+		name = "Bored Tunnel (TBM)",
+		values = {
+			TunnelType = "Circular", TunnelWalkways = "Raised Walkways", WalkwayWidth = 2.5, WalkwayHeight = 2,
+			TunnelLights = "Walls", WallTiles = false, TunnelLiningColor = { 150, 152, 155 }, PortalStyle = "Headwall",
+		},
+	},
+	{
+		name = "Brick Arch Tunnel",
+		values = {
+			TunnelType = "Arch", TunnelWalkways = "Road's Sidewalks", WallTiles = false, TunnelLights = "Walls",
+			TunnelLiningMaterial = "Brick", TunnelLiningColor = { 150, 85, 65 }, PortalMaterial = "Brick",
+			PortalColor = { 140, 80, 62 },
+		},
+	},
+	{
+		name = "Rockfall Gallery",
+		values = {
+			TunnelType = "Gallery", ColumnSpacing = 10, TunnelWalkways = "None", WallTiles = false, TunnelLights = "None",
+			PortalStyle = "None",
+		},
+	},
+	{
+		name = "Rock Tunnel",
+		values = {
+			TunnelType = "Rock", TunnelWalkways = "None", WallTiles = false, TunnelLights = "Walls", PortalStyle = "None",
+			LightObjects = true,
+		},
+	},
+}
+
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
 local S: any = table.clone(DEFAULTS)
 do
@@ -804,8 +1005,10 @@ do
 		end
 		noUploads(S)
 	end
-	-- (only a road built as a bridge has Bridge Whole: the panel never does, see Build: Bridge)
+	-- (only a road built as a bridge has Bridge Whole: the panel never does, see Build: Bridge; nor Tunnel Whole, see
+	-- Build: Tunnel)
 	S.BridgeWhole = false
+	S.TunnelWhole = false
 end
 
 -- Puts the Advanced Settings in force: the constants above take them (a road builds with its own, see withSettings).
@@ -991,6 +1194,18 @@ return {
 	DRIVE_SIDES = DRIVE_SIDES,
 	CABLES_AS = CABLES_AS,
 	BRIDGE_MATERIALS = BRIDGE_MATERIALS,
+	TUNNEL_TYPES = TUNNEL_TYPES,
+	TUNNEL_DETECTS = TUNNEL_DETECTS,
+	TUNNEL_PART_MODES = TUNNEL_PART_MODES,
+	TUNNEL_WALKWAYS = TUNNEL_WALKWAYS,
+	WALKWAY_SIDES = WALKWAY_SIDES,
+	MIDDLE_SUPPORTS = MIDDLE_SUPPORTS,
+	GALLERY_SIDES = GALLERY_SIDES,
+	PORTAL_STYLES = PORTAL_STYLES,
+	TUNNEL_LIGHTS = TUNNEL_LIGHTS,
+	TUNNEL_MATERIALS = TUNNEL_MATERIALS,
+	ROCK_MATERIALS = ROCK_MATERIALS,
+	TUNNEL_ROLES = TUNNEL_ROLES,
 	noUploads = noUploads,
 	STOP_LINE_MODES = STOP_LINE_MODES,
 	CROSSWALK_MODES = CROSSWALK_MODES,
@@ -1003,6 +1218,8 @@ return {
 	BIKE_KEYS = BIKE_KEYS,
 	BRIDGE_KEYS = BRIDGE_KEYS,
 	BRIDGE_PRESETS = BRIDGE_PRESETS,
+	TUNNEL_KEYS = TUNNEL_KEYS,
+	TUNNEL_PRESETS = TUNNEL_PRESETS,
 	S = S,
 	applyTuning = applyTuning,
 	save = save,

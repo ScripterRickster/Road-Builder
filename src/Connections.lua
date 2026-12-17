@@ -51,6 +51,17 @@ local Connect: any = (function(): any
 	for _, k in Config.BRIDGE_KEYS do
 		BRIDGE_ONLY[k] = true
 	end
+	-- Settings that shape only a road's tunnels (see Tunnels): they change its look only where it has one.
+	local TUNNEL_ONLY: { [string]: boolean } = {
+		TunnelDetect = true, TunnelMinCover = true, TunnelMinLength = true, ClearTerrain = true, TunnelParts = true,
+		TunnelClearance = true, TunnelsAs = true,
+	}
+	for _, k in Config.TUNNEL_KEYS do
+		TUNNEL_ONLY[k] = true
+	end
+	for _, r in Config.TUNNEL_ROLES do
+		TUNNEL_ONLY[r.key] = true
+	end
 
 	-- Whether two stored setting values are the same (colours as lists).
 	local function same(x: any, y: any): boolean
@@ -93,10 +104,13 @@ local Connect: any = (function(): any
 		end
 		-- (two-way roads have no left edge line of a one-way road's)
 		local twoWay = a.TwoWay ~= false and b.TwoWay ~= false
-		-- (a bridge's settings change nothing on a road with none: see Bridges)
+		-- (a bridge's settings change nothing on a road with none: see Bridges; nor a tunnel's, see Tunnels)
 		local bridged = a.AutoBridges == true or a.BridgeWhole == true or b.AutoBridges == true or b.BridgeWhole == true
+		local tunneled = a.AutoTunnels == true or a.TunnelWhole == true or b.AutoTunnels == true or b.TunnelWhole == true
 		for k, default in DEFAULTS do
-			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k]) then
+			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k])
+				and (tunneled or not TUNNEL_ONLY[k])
+			then
 				local x, y = a[k], b[k]
 				if x == nil then
 					x = default
@@ -128,9 +142,13 @@ local Connect: any = (function(): any
 			local ok, tpl = pcall(withSettings, s, TemplateRoad.analyze)
 			return ok and tpl.profile ~= nil and tpl.profile.symmetric
 		end
+		-- (a tunnel with walkways on one side only, or a gallery open on one side, isn't the same run the other way)
+		local tunneled = get("AutoTunnels") == true or get("TunnelWhole") == true
+		local lopsided = tunneled and ((get("TunnelWalkways") == "Raised Walkways" and get("WalkwaySides") ~= "Both")
+			or (get("TunnelType") == "Gallery" and get("GalleryOpenSide") ~= "Auto"))
 		return get("TwoWay") == true and get("LeftSidewalk") == get("RightSidewalk") and get("LeftBarrier") == get("RightBarrier")
 			and get("LeftShoulder") == get("RightShoulder") and get("LeftBikeLane") == get("RightBikeLane")
-			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection"))
+			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection")) and not lopsided
 	end
 
 	-- Whether a road with settings `look` can carry on from (or into) the end of road rec: a Generated road always (taken

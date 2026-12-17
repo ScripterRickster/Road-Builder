@@ -377,8 +377,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "What To Build",
 			tab = "Build",
 			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
-				.. "Highway Ramp, a Roundabout or a Bridge. Click it for the list and pick another, then set it back to "
-				.. "Road.",
+				.. "Highway Ramp, a Roundabout, a Bridge or a Tunnel. Click it for the list and pick another, then set it "
+				.. "back to Road.",
 			targets = function()
 				return { T.row("Build", "Build") }
 			end,
@@ -565,16 +565,18 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
-			title = "Ramps, Roundabouts And Bridges",
+			title = "Ramps, Roundabouts, Bridges And Tunnels",
 			generated = true,
 			text = "For a highway exit or entrance, set Build (Build tab) to Highway Ramp and follow the steps it "
 				.. "shows; the Ramps tab has its lanes. For a roundabout, set Build to Roundabout, press Place "
 				.. "Roundabouts and click where each goes (on an intersection, its roads join it); the Roundabouts tab "
 				.. "has its size and look. For a bridge, set Build to Bridge and place its points like a road's; the "
 				.. "Bridges tab has its type (beam, truss, arch, suspension, cable-stayed, ...), templates, look and a "
-				.. "preview. (The three tabs outlined.)",
+				.. "preview. A tunnel's the same with Build set to Tunnel; the Tunnels tab has its type (box, arch, "
+				.. "horseshoe, circular, gallery, rock), Auto Tunnels (one wherever terrain or parts lie over a road, "
+				.. "what's in its way cleared), templates, look and a preview. (The four tabs outlined.)",
 			targets = function()
-				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts, tabs.buttons.Bridges }
+				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts, tabs.buttons.Bridges, tabs.buttons.Tunnels }
 			end,
 		},
 		{
@@ -960,6 +962,23 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Tunnels",
+			tab = "Tunnels",
+			generated = true,
+			text = "Build: Tunnel (Build tab) builds a road that's a tunnel all along, of the Tunnel Type (outlined): Box, "
+				.. "Arch, Horseshoe, Circular, Gallery, Rock (carved out of the terrain), or Custom (your own model). Auto "
+				.. "Tunnels gives every road a tunnel wherever terrain or parts lie over it. What's in its way is cleared as "
+				.. "it's built (Parts In The Way: Cut Out cuts the tunnel's shape out of parts; Undo puts it all back). "
+				.. "Further down: walkways, a middle support, portals, lights and fans, looks, and what each kind of tunnel "
+				.. "part is named. Tunnel Templates fill in every tunnel setting at once, and you can save your own. Show "
+				.. "Tunnel Preview opens a window with a sample tunnel as the settings build one.",
+			targets = function()
+				return T.each(T.row("Tunnels", "Tunnel Type"), T.row("Tunnels", "Auto Tunnels (where covered)"),
+					T.row("Tunnels", "Parts In The Way"), T.button("Tunnels", "^Show Tunnel Preview"),
+					T.row("Tunnels", "Template"), T.button("Tunnels", "^Apply Tunnel Template"))
+			end,
+		},
+		{
 			title = "Highway Ramps",
 			tab = "Ramps",
 			generated = true,
@@ -1052,7 +1071,7 @@ function PanelParts.tutorial(ui: any): any
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
 				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
 				.. "(Short) or in full (Full); Preview Windows (outlined) turns the preview windows (Material, Bridge, "
-				.. "Guardrail, Barrier, Markings, Median) off, for a computer whose graphics struggle with them; "
+				.. "Tunnel, Guardrail, Barrier, Markings, Median) off, for a computer whose graphics struggle with them; "
 				-- (a copy from the Creator Store has no Check For Updates: see Updates)
 				.. (if Config.CLOUD_PLUGIN
 					then ""

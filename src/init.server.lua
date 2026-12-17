@@ -486,9 +486,9 @@ concern, contact:
 	    "Check For Updates" (Advanced tab) turns the checks off; "Check For Updates Now" looks at once and says what it
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
-	    Emergency, Platform, Bridges, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top show one
-	    at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab (its
-	    Build row: Road, Highway Ramp, Roundabout or Bridge) and Road
+	    Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top
+	    show one at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab
+	    (its Build row: Road, Highway Ramp, Roundabout, Bridge or Tunnel) and Road
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
 	    use are hidden); detail presets and Reset All Settings, then Advanced Settings (how the points become a path:
 	    Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed Loop; then the fine tuning), are on
@@ -500,9 +500,9 @@ concern, contact:
 	    each opened by its "Show ... Preview" button or by opening one of its lists, and closed again with the list that
 	    opened it, unless its Show button was pressed since) show what the settings build, kept
 	    up to date as they change, a choice pointed at in one of their lists shown instead: the Material Preview (a
-	    material pointed at), the Bridge Preview (Bridges tab), the Guardrail and Barrier Previews (Barriers tab), the
-	    Markings Preview (Markings tab: Center Line, Lane Lines) and the Median Preview (Median tab: Median Type, and
-	    Median End, a street crossing its sample).
+	    material pointed at), the Bridge Preview (Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and
+	    Barrier Previews (Barriers tab), the Markings Preview (Markings tab: Center Line, Lane Lines) and the Median
+	    Preview (Median tab: Median Type, and Median End, a street crossing its sample).
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -813,10 +813,49 @@ concern, contact:
 	cylinder each, in the Cable look). A road's sidewalks and bike lanes carry on over its bridge: the deck spans them,
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
+	Tunnels (Generated; Tunnels tab, see Tunnels): set "Build" to Tunnel and place a road's points (or select them): the
+	whole road is a tunnel of the Tunnel Type. With "Auto Tunnels" (off by default) every road built gets a tunnel
+	wherever something lies over it (Detect: Terrain, Parts, or Terrain And Parts) at least Min Cover deep over the
+	tunnel's roof, for Min Tunnel Length or more, with a portal at each end; where something only stands in the road's
+	way (the slope before a portal, a ridge too short for a tunnel) it runs through a cut instead, its sides sloping
+	back. Tunnels stop short of intersections and of where ramps leave or join, and close round a Closed Loop road.
+	What's in the way is cleared as it's built (Undo puts it all back): "Clear Terrain" (on by default) carves the
+	terrain (and water) out of the tunnel and its cuts; "Parts In The Way": Cut Out (the default) cuts the tunnel's
+	shape out of each part in its way with solid modeling (what's left of it takes its place, keeping its name, look,
+	attributes, tags and children; a part that can't be cut, or with nothing left of it, is taken away where it
+	reaches into the tunnel), Remove takes away the parts reaching into it, Keep leaves them (see-through
+	parts, characters' and the plugin's own are never touched). Every tunnel is fitted round its road, Tunnel Clearance
+	(17 studs by default) clear over its lanes and 8 over walkways, its lining Lining Thickness thick, its walls Wall
+	Gap past the road's edge: Box (upright walls under a flat roof: cut and cover), Arch (a round roof Arch Rise over
+	its walls; 0: a half circle), Horseshoe (a mountain tunnel's: walls curving in to the floor under a round crown),
+	Circular (a bored tube, the road across it), Gallery (a rockfall shelter: a roof on a wall at the hill side and
+	columns every Column Spacing at the Gallery Open Side; Auto: the side less stands in the way of), Rock (no lining:
+	carved out of the terrain, arched, its faces in Rock Material) or Custom: a tunnel model of your own ("Use Selected
+	As Custom Tunnel"): its pivot on the road's surface at its middle facing along the road, its Section swept along
+	the tunnel, its Portal at each end ("Insert Example Tunnel Template" puts a labelled one in the Workspace).
+	Walkways: Road's Sidewalks (the road's own run through it), Raised Walkways (the tunnel's own, Walkway Sides Both,
+	Left or Right, Walkway Width wide and Walkway Height over the road, with railings Railing Height tall), or None (the
+	road's sidewalks, and barriers on them, stop at the portals). Middle Support: Pillars (every Pillar Spacing, Pillar
+	Width wide, under a beam) or a Wall down the middle of the road's median, up to the roof (an arch tunnel's then a
+	double arch, a rock tunnel's the rock left standing between two vaults). Portal Style: Headwall, Hood or Bevelled
+	(the lining run Portal Length on out of the hill, a frame round a hood's mouth, a bevel cut back on a slant) or
+	None. Lights (Ceiling, over each direction's lanes, or Walls, every Light Spacing in Light Color; Light Objects puts a
+	SurfaceLight in each, Light Brightness and Light Range), Jet Fans (pairs every Fan Spacing over the clearance) and
+	Wall Tiles (up to Tile Height). Tunnel Templates fill in every tunnel setting at once: built-in ones (Mountain Arch
+	Tunnel, Highway Box Tunnel with jet fans, Twin-Cell Box Tunnel, Pillared Underpass, NATM Horseshoe Tunnel,
+	Double-Arch Tunnel, Bored Tunnel (TBM), Brick Arch Tunnel, Rockfall Gallery, Rock Tunnel) and your own ("Save Tunnel As
+	Template", kept with the plugin). "Show Tunnel Preview" opens the Tunnel Preview window: a sample tunnel (a straight
+	road 120 studs long) as the settings build one, a choice or template pointed at shown instead. "Make Selected Roads
+	Tunnels", "Apply Tunnel Settings To Selected Roads" and "Remove Tunnels From Selected Roads" change roads built
+	already. Tunnel parts are named by role (TunnelWall, TunnelRoof, TunnelFloor, TunnelTile, TunnelPortal,
+	TunnelWalkway, TunnelRailing, TunnelPillar, TunnelLight, TunnelFan; each name can be changed under Tunnel Part
+	Names, for a game's scripts that look for them) and built from what Tunnels As sets (Part, Union, MeshPart or
+	Generated Mesh), in their own looks (Tunnel Looks: lining, tiles, portals, walkways, railings, pillars, fixtures).
+
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge,
-	Guardrail, Barrier, Markings and Median Preview windows (3D views) stay closed and nothing is built for them, for a
-	computer whose graphics struggle with
+	Tunnel, Guardrail, Barrier, Markings and Median Preview windows (3D views) stay closed and nothing is built for them,
+	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
 	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
@@ -952,6 +991,7 @@ require(script.BuildJoined)
 require(script.TemplateJoined)
 require(script.Connections)
 require(script.Bridges)
+require(script.Tunnels)
 require(script.Network)
 require(script.RampChecks)
 require(script.PlacedPoints)
@@ -962,7 +1002,9 @@ require(script.GuardrailPreview)
 require(script.BarrierPreview)
 require(script.MarkingsPreview)
 require(script.MedianPreview)
+require(script.TunnelPreview)
 require(script.BridgeTab)
+require(script.TunnelTab)
 require(script.Tutorial)
 require(script.Updates)
 
