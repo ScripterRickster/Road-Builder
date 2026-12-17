@@ -318,10 +318,25 @@ local function straightRuns(poly: any, lift: any): (any, any)
 	return pts, lifts
 end
 
+-- The top of a strip from a to b, width wide, its top `top` over the a-b line (see emitStrip), as one of emitPolyline's
+-- tops: its corners across its start (left, right) and across its end; nil where it has no length.
+local function stripTop(a: any, b: any, width: number, top: number): any?
+	local v = b - a
+	if v.Magnitude < 1e-3 then
+		return nil
+	end
+	local r, u = frameFor(v.Unit)
+	local half, up = r * (width / 2), u * top
+	return { a - half + up, a + half + up, b + half + up, b - half + up, split = true }
+end
+
 -- lift (from offsetPath) = how far each point sits above the lower road piece there; strips reach down by it.
 -- top (default MARK_TOP) = how far their tops sit above the line, name the parts' name (default "Line"). A strip wide
--- enough to step where the road climbs round a bend is laid as triangles there (see twistedJoints).
-local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, width: number, lift: any, top: number?, name: string?): number
+-- enough to step where the road climbs round a bend is laid as triangles there (see twistedJoints). tops (optional):
+-- each run's top put in it, { a0, a1, b1, b0, split } (across its start, left then right, across its end, right then
+-- left; split as twistedSplit has it), so what lies on the strip can clear it where it's laid as triangles, or stands
+-- higher than the road under a narrower line (see topOver).
+local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, width: number, lift: any, top: number?, name: string?, tops: { any }?): number
 	poly, lift = straightRuns(poly, lift)
 	local m, made = #poly, 0
 	local runs = if closed then m else m - 1
@@ -357,8 +372,15 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 			end
 			local a0, a1 = section(poly[i], prev)
 			local b0, b1 = section(poly[i % m + 1], nxt)
+			if tops then
+				table.insert(tops, { a0, a1, b1, b0, split = twistedSplit(a0, a1, b1, b0) })
+			end
 			made += emitTwisted(parent, wedgeOf(src.base), a0, a1, b1, b0, Tuning.MARK_H + reach, name or "Line")
 		else
+			local q = tops and stripTop(a, b, width, runTop)
+			if q then
+				table.insert(tops :: { any }, q)
+			end
 			made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
 		end
 	end)
@@ -453,8 +475,8 @@ end
 -- their reach, so lines dashed side by side (a bike lane's paint and its lines) have their dashes side by side, round
 -- bends too. Returns how many parts it made and the cross-section through the middle of each dash: { at, across, reach }
 -- = a point on it, the plan direction square to the dash, how far beside it another line may cross; parent nil: none
--- made, those alone.
-local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?): (number, { any })
+-- made, those alone. tops (optional): each dash's top put in it (see emitPolyline).
+local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?, tops: { any }?): (number, { any })
 	local total, piece = walker(poly, closed, lift, chordDip)
 	local period = dash + gap
 	-- (where each dash starts along the line)
@@ -508,6 +530,10 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		if off > Tuning.FOLD_GAP and bendAt and depth < 4 then
 			return dashPart(s0, bendAt, depth + 1) + dashPart(bendAt, s1, depth + 1)
 		end
+		local q = tops and stripTop(a, b, width, top or Tuning.MARK_TOP)
+		if q then
+			table.insert(tops :: { any }, q)
+		end
 		return emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, top or Tuning.MARK_TOP, name or "Dash")
 	end
 	local made, sections = 0, {}
@@ -534,6 +560,89 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		end
 	end
 	return made, sections
+end
+
+-- The height of the triangle a, b, c's plane at plan point (x, z), or nil where that lies outside it in plan.
+local function triangleAt(a: any, b: any, c: any, x: number, z: number): number?
+	local v0x, v0z, v1x, v1z = b.X - a.X, b.Z - a.Z, c.X - a.X, c.Z - a.Z
+	local den = v0x * v1z - v1x * v0z
+	if math.abs(den) < 1e-9 then
+		return nil
+	end
+	local px, pz = x - a.X, z - a.Z
+	local u = (px * v1z - v1x * pz) / den
+	local v = (v0x * pz - px * v0z) / den
+	if u < -1e-4 or v < -1e-4 or u + v > 1 + 1e-4 then
+		return nil
+	end
+	return a.Y + u * (b.Y - a.Y) + v * (c.Y - a.Y)
+end
+
+-- How high the tops emitPolyline or emitDashed put in `tops` stand at plan point (x, z), at the level of `near` (a
+-- height there: those more than LEVEL_GAP over it are another level, a road passing over itself, as offsetPath has
+-- them): the highest over it, or nil where none is. (Through a grid of them, TOP_CELL studs square, made again once
+-- more are put in.)
+local TOP_CELL = 8
+local function topOver(tops: any, x: number, z: number, near: number): number?
+	local count = #tops
+	if tops.indexed ~= count then
+		local grid = {}
+		for n = 1, count do
+			local q = tops[n]
+			local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+			for k = 1, 4 do
+				x0, x1 = math.min(x0, q[k].X), math.max(x1, q[k].X)
+				z0, z1 = math.min(z0, q[k].Z), math.max(z1, q[k].Z)
+			end
+			for cx = math.floor(x0 / TOP_CELL), math.floor(x1 / TOP_CELL) do
+				for cz = math.floor(z0 / TOP_CELL), math.floor(z1 / TOP_CELL) do
+					local key = cx .. ":" .. cz
+					grid[key] = grid[key] or {}
+					table.insert(grid[key], n)
+				end
+			end
+		end
+		tops.grid, tops.indexed = grid, count
+	end
+	local best: number? = nil
+	for _, n in tops.grid[math.floor(x / TOP_CELL) .. ":" .. math.floor(z / TOP_CELL)] or {} do
+		local q = tops[n]
+		local a0, a1, b1, b0 = q[1], q[2], q[3], q[4]
+		for half = 1, 2 do
+			local y = if q.split
+				then (if half == 1 then triangleAt(a0, a1, b1, x, z) else triangleAt(a0, b1, b0, x, z))
+				else (if half == 1 then triangleAt(a0, a1, b0, x, z) else triangleAt(a1, b1, b0, x, z))
+			if y and y <= near + Tuning.LEVEL_GAP and (best == nil or y > best) then
+				best = y
+			end
+		end
+	end
+	return best
+end
+
+-- How far the tops in `tops` (see emitPolyline) stand over a straight piece of a line from a to b, `half` studs to
+-- either side of it, lying on them, as a chordDip reckons the road's (see walker: a piece is raised by it less
+-- MARK_SINK): so its top (MARK_TOP over it) clears theirs by TOP_CLEAR everywhere; -inf where it lies over none.
+-- (TOP_CLEAR: under the gap between a marking's top and paint's on flat road, MARK_TOP - SHOULDER_TOP, less the most a
+-- run of paint is stepped up, 0.01: so there it's raised by nothing, whatever the rounding.)
+local TOP_CLEAR = 0.0075
+local function topDip(tops: any, a: any, b: any, half: number): number
+	local d = b - a
+	local flat = Vector3.new(d.X, 0, d.Z)
+	local across = if flat.Magnitude > 1e-6 then Vector3.new(-flat.Z, 0, flat.X).Unit * half else Vector3.zero
+	local n = math.clamp(math.ceil(flat.Magnitude / 0.25), 1, 400)
+	local worst = -math.huge
+	for i = 0, n do
+		local p = a + d * (i / n)
+		for s = -1, 1 do
+			local q = p + across * s
+			local y = topOver(tops, q.X, q.Z, p.Y)
+			if y then
+				worst = math.max(worst, y + TOP_CLEAR - (p.Y + Tuning.MARK_TOP) + Tuning.MARK_SINK)
+			end
+		end
+	end
+	return worst
 end
 
 -- Splits a line from offsetPath (points poly, lifts lift, centerline distances along, with along.runs when it has
@@ -748,6 +857,9 @@ return {
 	emitPolyline = emitPolyline,
 	walker = walker,
 	emitDashed = emitDashed,
+	topOver = topOver,
+	topDip = topDip,
+	TOP_CLEAR = TOP_CLEAR,
 	splitLine = splitLine,
 	gapJoins = gapJoins,
 	emitLine = emitLine,

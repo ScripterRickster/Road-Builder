@@ -22,6 +22,9 @@ local emitRightWedge = Emit.emitRightWedge
 local emitTriangle = Emit.emitTriangle
 local emitPolyline = Emit.emitPolyline
 local emitDashed = Emit.emitDashed
+local topOver = Emit.topOver
+local topDip = Emit.topDip
+local TOP_CLEAR = Emit.TOP_CLEAR
 local splitLine = Emit.splitLine
 local gapJoins = Emit.gapJoins
 local emitLineRanges = Emit.emitLineRanges
@@ -1648,8 +1651,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- lane, its wheels a white disc each with the lane's look over the middle (rings), its frame eight strokes. Their
 	-- tops lie at four heights a little apart, so no two that overlap lie in one plane. travelBy: one half of a two-way
 	-- bike lane (poly its middle, width its own), the way its riders go along the road (1, or -1 back), an arrow ahead of
-	-- each bicycle pointing that way (see Lanes.BIKE_ARROW). Returns the part count.
-	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?, travelBy: number?): number
+	-- each bicycle pointing that way (see Lanes.BIKE_ARROW). tops (optional): its paint's (see Emit.topOver), which each
+	-- symbol clears where that stands higher than the road under it. Returns the part count.
+	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?, travelBy: number?, tops: { any }?): number
 		local pts, ats = table.clone(poly), table.create(#at)
 		local reached = at[1]
 		for k = 1, #at do
@@ -1689,6 +1693,23 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local function place(c: any, fw: any, shared: boolean?)
 			local r = Vector3.new(-fw.Z, 0, fw.X).Unit
 			local up = r:Cross(fw).Unit
+			-- (over paint standing higher than the road under it - laid as triangles round a climbing bend, or lifted for its
+			-- width - raised so its lowest tops, the wheels', clear the paint's by TOP_CLEAR all over it, bicycle, arrow and
+			-- chevrons, its pieces reaching down as far again, so none stands off the paint)
+			local raised = 0
+			if tops and #tops > 0 then
+				for i = 0, 8 do
+					for j = 0, 8 do
+						local q = c + r * ((-1.75 + 3.5 * i / 8) * sc) + fw * ((-0.95 + 4.05 * j / 8) * sc)
+						local y = topOver(tops, q.X, q.Z, q.Y)
+						if y then
+							raised = math.max(raised, y + TOP_CLEAR - (q.Y + up.Y * Tuning.MARK_TOP))
+						end
+					end
+				end
+				c += Vector3.new(0, raised, 0)
+			end
+			local deep = Tuning.MARK_H + raised
 			local function P(x: number, y: number): any
 				return c + r * (x * sc) + fw * ((y - 0.2) * sc)
 			end
@@ -1701,7 +1722,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				for k, disc in { { src.bike.wheel, 0.72, 0 }, { if shared then roadHub else src.bike.hub, 0.52, 0.0035 } } do
 					local p = disc[1]:Clone()
 					p.Name = "BikeSymbol"
-					local h = Tuning.MARK_H - 0.006 * k
+					local h = deep - 0.006 * k
 					p.Size = Vector3.new(h, 2 * disc[2] * sc, 2 * disc[2] * sc)
 					p.CFrame = CFrame.fromMatrix(P(x, 0) + up * (Tuning.MARK_TOP + disc[3] - h / 2), up, r)
 					p.Parent = model
@@ -1713,21 +1734,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local d = b - a
 				if d.Magnitude > 1e-3 then
 					local ext = d.Unit * (stroke / 2)
-					made += emitStrip(model, src.bike.mark, a - ext, b + ext, stroke, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
+					made += emitStrip(model, src.bike.mark, a - ext, b + ext, stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
 						"BikeSymbol", up)
 				end
 			end
 			for _, st in (if shared then chevrons else {}) do
 				local a, b = P(st[1], st[2]), P(st[3], st[4])
 				local ext = (b - a).Unit * (stroke / 2)
-				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
+				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
 					"BikeSymbol", up)
 			end
 			-- (a two-way bike lane's arrow: its shaft and its head's two strokes each at a height of its own, as they touch)
 			for level, st in (if arrow and not shared then ARROW_STROKES else {}) do
 				local a, b = P(st[1], st[2]), P(st[3], st[4])
 				local ext = (b - a).Unit * (stroke * 0.75)
-				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
+				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
 					"BikeSymbol", up)
 			end
 		end
@@ -1945,6 +1966,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local width = plan.width
 			local poly, lift, chordDip, at, pieces = plan.poly, plan.lift, plan.chordDip, plan.at, plan.pieces
 			local paint = bike.surface
+			-- (its paint's top, run by run and dash by dash, for what lies on it to clear it where it stands higher than
+			-- the road under that: laid as triangles round a climbing bend, or lifted for its width, see Emit.topOver)
+			local tops: { any } = {}
 			local function lay(pts: any, lifts: any, isClosed: boolean, style: string, dip: any): number
 				if not paint then
 					return 0
@@ -1953,11 +1977,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					-- first: in dashes a little longer than the lines', so their ends never lie in one plane (the lines beside
 					-- it dash beside these, see bikePlan); or, Bike Conflict Paint Solid, all along, its lines dotted alone)
 					if S.BikeConflictPaint == "Solid" then
-						return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP + 0.0025, "BikeLane")
+						return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP + 0.0025, "BikeLane", tops)
 					end
-					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, Tuning.SHOULDER_TOP + 0.0025, "BikeLane"))
+					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, Tuning.SHOULDER_TOP + 0.0025, "BikeLane",
+						nil, tops))
 				end
-				return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP, "BikeLane")
+				return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP, "BikeLane", tops)
 			end
 			-- (by centerline distance, the stretches painted whole)
 			local whole: { any } = {}
@@ -1992,10 +2017,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						local hpoly, hlift, _, _, hat = offsetPath(path, segs, closed, roundAt, side * (h[1] + h[2]) / 2, halfW, hw)
 						taper(hpoly, hlift, hat, nil, bikeShift(side), hw / 2)
 						shortOfEnds(hpoly, 2 * Tuning.LEVEL_STEP)
-						stats.bike += bikeSymbols(hpoly, hat, if S.BikeSymbols then whole else {}, side, hw, nil, h[3])
+						stats.bike += bikeSymbols(hpoly, hat, if S.BikeSymbols then whole else {}, side, hw, nil, h[3], tops)
 					end
 				else
-					stats.bike += bikeSymbols(poly, at, if S.BikeSymbols then whole else {}, side, width, marks)
+					stats.bike += bikeSymbols(poly, at, if S.BikeSymbols then whole else {}, side, width, marks, nil, tops)
 				end
 			end
 			-- its own lines (opening and dashed with its paint, and where the marks across a junction's end cross them:
@@ -2027,14 +2052,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					table.insert(own, { sp.bufferLine, "Solid", src.white, nil, bufferRanges })
 				end
 				if sp.twoWay then
-					table.insert(own, { (plan.inner + plan.outer) / 2, "Dashed", src.center, plan.sections, middleRanges })
+					table.insert(own, { (plan.inner + plan.outer) / 2, "Dashed", src.center, plan.sections, middleRanges, true })
 				end
 				for _, ln in own do
 					local lpoly, llift, _, ldip, lat = offsetPath(path, segs, closed, roundAt, side * ln[1], halfW, lw)
 					ldip = taper(lpoly, llift, lat, ldip, bikeShift(side), lw / 2)
 					shortOfEnds(lpoly, Tuning.LEVEL_STEP)
+					-- (a two-way one's middle lies on its paint: its dashes clear the paint's top too, see Emit.topDip)
+					local dip = ldip
+					if ln[6] and #tops > 0 then
+						dip = function(a: any, b: any, k1: number, k2: number): number
+							return math.max(if ldip then ldip(a, b, k1, k2) else -math.huge, topDip(tops, a, b, lw / 2))
+						end
+					end
 					stats.marking += emitLineRanges(model, ln[3], lpoly, llift, lat, closed, total, lw, ln[2],
-						if #ln[5] > 0 then ln[5] else nil, ldip, ln[4])
+						if #ln[5] > 0 then ln[5] else nil, dip, ln[4])
 				end
 			end
 		end
