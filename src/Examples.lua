@@ -313,13 +313,64 @@ function PanelParts.exampleBridge(): any
 	return model
 end
 
+-- The example custom tunnel (Insert Example Tunnel Template): a working tunnel template for a 24-stud road showing what
+-- each part does, labelled; its guide (labels, arrow, the road) in a folder tunnels leave out (RoadMode = Ignore). As a
+-- road template's, its pivot is on the road's surface at its middle, the road running along its front (-Z): its
+-- Section is swept along the tunnel, its Portal stands at each end (behind the pivot: out of the tunnel).
+function PanelParts.exampleTunnel(): any
+	local model = Instance.new("Model")
+	model.Name = "Example Tunnel Template"
+	local CONCRETE, TILE, LAMP, BRICK = { 165, 165, 160 }, { 228, 224, 212 }, { 255, 236, 190 }, { 150, 85, 65 }
+	local section = Instance.new("Model")
+	section.Name = "Section"
+	for _, side in { -1, 1 } do
+		presetPart(section, "TunnelWall", Vector3.new(2, 20, 16), CFrame.new(side * 15, 8, 0), "Concrete", CONCRETE)
+		presetPart(section, "TunnelTile", Vector3.new(0.2, 7, 16), CFrame.new(side * 13.9, 4, 0), "SmoothPlastic", TILE)
+		presetPart(section, "TunnelFloor", Vector3.new(2, 2, 16), CFrame.new(side * 13, -0.5, 0), "Concrete", CONCRETE)
+	end
+	presetPart(section, "TunnelRoof", Vector3.new(32, 2, 16), CFrame.new(0, 19, 0), "Concrete", CONCRETE)
+	local light = presetPart(section, "TunnelLight", Vector3.new(1.2, 0.3, 3), CFrame.new(0, 17.85, 0), "Neon", LAMP)
+	light.CanCollide = false
+	light:SetAttribute("RoadSpacing", 16)
+	section.Parent = model
+	local portal = Instance.new("Model")
+	portal.Name = "Portal"
+	for _, side in { -1, 1 } do
+		presetPart(portal, "TunnelPortal", Vector3.new(6, 26, 2), CFrame.new(side * 17, 11, 1), "Brick", BRICK)
+	end
+	presetPart(portal, "TunnelPortal", Vector3.new(28, 6, 2), CFrame.new(0, 21, 1), "Brick", BRICK)
+	portal.Parent = model
+
+	local guide = Instance.new("Folder")
+	guide.Name = "Guide"
+	guide:SetAttribute("RoadMode", "Ignore")
+	local label = PanelParts.label
+	local road = PanelParts.guidePart(guide, "Road", Vector3.new(24, 0.2, 16), CFrame.new(0, -0.1, 0))
+	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
+	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
+	PanelParts.arrow(guide, Vector3.new(-5, 0.3, 7), Vector3.new(-5, 0.3, -14))
+	label(guide, "EXAMPLE TUNNEL TEMPLATE\nTo build with it: select it, press Use Selected As Custom Tunnel (Tunnels tab), "
+		.. "then build a tunnel (Build: Tunnel). Made for a 24-stud road: to make your own, edit a copy. This Guide folder "
+		.. "has RoadMode = Ignore: tunnels leave it out.", Vector3.new(0, 20, 0), 12, true)
+	label(guide, "PIVOT: on the road's surface at its middle; the road runs along the arrow (the pivot's front, -Z)",
+		Vector3.zero, 17.5)
+	label(guide, "SECTION: swept along the tunnel. Walls, tiles, kerbs, the roof: its whole length (16 studs), so "
+		.. "stretched along each straight run; the light repeats every 16 studs (RoadSpacing)", Vector3.new(15, 18, 0), 8)
+	label(guide, "PORTAL: at each end of the tunnel, behind the pivot (out of the tunnel), turned round at the far end",
+		Vector3.new(-17, 24, 1), 6)
+	guide.Parent = model
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
 -- Puts an example (kind "Road": a road template, which: its kind, see exampleTemplate; "Barrier": the barrier;
--- "Bridge": the bridge template) in Workspace > RoadTemplates at the camera's focus, selected, as one undo step; returns
--- what to say about it.
+-- "Bridge": the bridge template; "Tunnel": the tunnel template) in Workspace > RoadTemplates at the camera's focus,
+-- selected, as one undo step; returns what to say about it.
 function PanelParts.insert(kind: string, which: string?): string
 	local model = if kind == "Barrier"
 		then PanelParts.exampleBarrier()
 		elseif kind == "Bridge" then PanelParts.exampleBridge()
+		elseif kind == "Tunnel" then PanelParts.exampleTunnel()
 		else PanelParts.exampleTemplate(which)
 	local camera = workspace.CurrentCamera
 	local at = if camera then camera.Focus.Position else Vector3.zero
@@ -340,6 +391,8 @@ function PanelParts.insert(kind: string, which: string?): string
 			.. "own, edit a copy."
 		elseif kind == "Bridge" then "To build with it, press Use Selected As Custom Bridge and build a bridge (Build: "
 			.. "Bridge); to make your own, edit a copy."
+		elseif kind == "Tunnel" then "To build with it, press Use Selected As Custom Tunnel and build a tunnel (Build: "
+			.. "Tunnel); to make your own, edit a copy."
 		else "To build roads with it, set Road Style to Model Template and press Use Selected As Custom Template; to make "
 			.. "your own, edit a copy."
 end

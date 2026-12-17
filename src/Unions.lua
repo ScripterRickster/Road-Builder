@@ -108,7 +108,13 @@ Materials.KINDS = {
 		"BridgeDeck", "BridgePier", "BridgeAbutment", "BridgeTower", "BridgeTruss", "BridgeArch", "BridgeBracing", "BridgeCable",
 		"BridgeHanger",
 	},
+	TunnelsAs = {},
 }
+-- (a tunnel's parts, by role: each role's name is a setting, see Config.TUNNEL_ROLES: these are their defaults, a
+-- road's own names besides, see kindFilter)
+for _, r in Config.TUNNEL_ROLES do
+	table.insert(Materials.KINDS.TunnelsAs, r.default)
+end
 
 -- Which of a Generated road's parts are of the kinds of piece set to `as` ("Union", "Generated Mesh") in the settings
 -- set it was built with: a function of the part (see Materials.KINDS), or nil where none is.
@@ -120,6 +126,15 @@ function Materials.kindFilter(set: any, as: string): any
 	for key, names in Materials.KINDS do
 		if set[key] == as then
 			for _, name in names do
+				chosen[name] = true
+			end
+		end
+	end
+	-- (a tunnel's parts by the names that road gave them, see Config.TUNNEL_ROLES)
+	if set.TunnelsAs == as then
+		for _, r in Config.TUNNEL_ROLES do
+			local name = set[r.key]
+			if type(name) == "string" and name:match("%S") then
 				chosen[name] = true
 			end
 		end
