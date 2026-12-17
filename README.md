@@ -5,7 +5,7 @@ A Roblox plugin for auto-road generation.
 
 This repo contains the plugin source code and releases.
 
-Project is currently **WIP**.
+Project is currently in BETA.
 
 Made with Claude's OPUS 5.5 Max
 
