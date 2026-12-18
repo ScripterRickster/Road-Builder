@@ -48,6 +48,8 @@ local emitBarrier = Barrier.emitBarrier
 local getTemplate = Templates.getTemplate
 local analyzeTemplate = TemplateAnalysis.analyzeTemplate
 local withSettings = RoadData.withSettings
+-- (a frame for Studio now and then all through a long tunnel: see RoadData.breathe)
+local breathe = RoadData.breathe
 local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
 
@@ -1426,6 +1428,7 @@ local function detect(t: any): ({ any }, { any }, number)
 	local samples: { any } = table.create(count)
 	local covered: { boolean } = table.create(count, false)
 	for k = 1, count do
+		breathe()
 		local s = total * (k - 1) / n
 		local c, b, l = lookAt(t, s)
 		samples[k] = { s = s, covered = c, blocked = b, lean = l }
@@ -1861,6 +1864,7 @@ end
 -- it reaches the inside itself) }), each part as it's first found onto order.
 local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]: any }, order: { any })
 	for _, run in runs do
+		breathe()
 		-- (in build terms: mirrored back, building mirrored)
 		local a = if Mirror.active then Mirror.point(run.a) else run.a
 		local b = if Mirror.active then Mirror.point(run.b) else run.b
@@ -1883,6 +1887,7 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 			-- (whether part p reaches into the region, grown in by `inset`)
 			local function reaches(p: any, inset: number): boolean
 				for i = 0, ns do
+					breathe()
 					local along = flen * i / ns
 					for j = 0, nx do
 						local x = region.lo + (region.hi - region.lo) * j / nx
@@ -1920,7 +1925,7 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 end
 
 -- What clearing plan's tunnels and cuts out of the way takes (none for a preview's): { kind = "carve", runs, sdf, lo,
--- hi, top, shell, material } for the terrain in each (with Clear Terrain: see carve), and { kind = "part", part, mode,
+-- hi, top, shell, material } for the terrain in each (with Clear Terrain: see carvePlan), and { kind = "part", part, mode,
 -- slices, inside } for each part in the way (Parts In The Way: Cut Out or Remove; inside: it reaches into the tunnel's
 -- inside or a cut, not only its lining's place; see Tunnels.prepare).
 local function clearJobs(t: any, plan: any): { any }
@@ -1982,6 +1987,7 @@ local function clearJobs(t: any, plan: any): { any }
 			for _, region in regions do
 				for _, run in region.runs or {} do
 					if table.find(info.runs, run) then
+						breathe()
 						local list = if region.slices
 							then region.slices(run)
 							else slicesOf(region.sdf, region.lo, region.hi, region.top, run)
@@ -1997,17 +2003,22 @@ local function clearJobs(t: any, plan: any): { any }
 	return jobs
 end
 
--- Carves job's terrain (see clearJobs): every cell in each run's slice (between its planes), as much of it as lies
--- inside the shape (sdf: its occupancy down to half a cell's worth past where that's 0, none 2 studs in), water inside
--- it taken away; a rock tunnel's faces (within `shell` of it) in its material. Returns how many cells changed.
-local function carve(job: any): number
+-- Works out the carving of job's terrain (see clearJobs) without changing it yet: every cell in each run's slice
+-- (between its planes), as much of it as lies inside the shape (sdf: its occupancy down to half a cell's worth past
+-- where that's 0, none 2 studs in), water inside it taken away; a rock tunnel's faces (within `shell` of it) in its
+-- material. Each run carves what the runs (and jobs) before it left: overlay, the cells changed so far by where they
+-- lie (as overlay[x][y][z] = { material, occupancy }), kept up as it goes. Returns the writes to make, in order
+-- ({ region, mats, occs }: see Tunnels.apply), and how many cells they change.
+local function carvePlan(job: any, overlay: any): ({ any }, number)
 	local terrain = workspace:FindFirstChildOfClass("Terrain")
 	if not terrain then
-		return 0
+		return {}, 0
 	end
+	local writes = {}
 	local changedCells = 0
 	local reach = math.max(math.abs(job.lo), math.abs(job.hi))
 	for _, run in job.runs do
+		breathe()
 		local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
 		for _, p in { run.a - run.f * reach, run.b + run.f * reach } do
 			for _, x in { job.lo, job.hi } do
@@ -2024,12 +2035,21 @@ local function carve(job: any): number
 		end
 		local size = mats.Size
 		local corner = region.CFrame.Position - region.Size / 2
+		-- (cell ix, iy, iz of the region lies at gx + ix, gy + iy, gz + iz in the terrain's grid)
+		local gx, gy, gz = math.round(corner.X / 4) - 1, math.round(corner.Y / 4) - 1, math.round(corner.Z / 4) - 1
 		local changed = false
 		for ix = 1, size.X do
 			local mx, ox = mats[ix], occs[ix]
+			local vx = overlay[gx + ix]
 			for iy = 1, size.Y do
 				local my, oy = mx[iy], ox[iy]
+				local vy = vx and vx[gy + iy]
 				for iz = 1, size.Z do
+					-- (as the runs before this one left it)
+					local was = vy and vy[gz + iz]
+					if was then
+						my[iz], oy[iz] = was[1], was[2]
+					end
 					local occ = oy[iz]
 					if occ > 0 then
 						local v = corner + Vector3.new(ix * 4 - 2, iy * 4 - 2, iz * 4 - 2)
@@ -2044,19 +2064,29 @@ local function carve(job: any): number
 							if mat == Enum.Material.Water and keep < occ then
 								keep = if keep < 0.5 then 0 else occ
 							end
+							local cellChanged = false
 							if keep < occ then
 								oy[iz] = keep
 								if keep <= 0 then
 									my[iz] = Enum.Material.Air
 								end
-								changed = true
+								cellChanged = true
 								changedCells += 1
 							end
 							if job.shell and oy[iz] > 0 and d >= -2 and d <= job.shell and mat ~= Enum.Material.Water
 								and my[iz] ~= job.material
 							then
 								my[iz] = job.material
+								cellChanged = true
+							end
+							if cellChanged then
 								changed = true
+								local ox2 = overlay[gx + ix] or {}
+								overlay[gx + ix] = ox2
+								local oy2 = ox2[gy + iy] or {}
+								ox2[gy + iy] = oy2
+								oy2[gz + iz] = { my[iz], oy[iz] }
+								vx, vy = ox2, oy2
 							end
 						end
 					end
@@ -2064,10 +2094,10 @@ local function carve(job: any): number
 			end
 		end
 		if changed then
-			terrain:WriteVoxels(region, 4, mats, occs)
+			table.insert(writes, { region = region, mats = mats, occs = occs })
 		end
 	end
-	return changedCells
+	return writes, changedCells
 end
 
 --------------------------------------------------------------------------------
@@ -2226,6 +2256,7 @@ function Tunnels.build(rec: any, _ctx: any, plan: any): (any, number, { any })
 		t.parent = model
 		t.made = 0
 		for _, pc in plan.pieces do
+			breathe()
 			buildPiece(t, t.prof, pc[1], pc[2], pc[3], pc[4])
 		end
 		local jobs = clearJobs(t, plan)
@@ -2259,17 +2290,23 @@ local function subtract(old: any, negatives: { any }): (boolean, any)
 	return ok and out ~= nil, if ok then out else nil
 end
 
--- Readies the clearing jobs (see clearJobs) before the build's undo step: each part to cut has what's left of it made
--- now (solid modeling: it takes a while), not yet in the place. A part in more than one road's way (roads built
--- together) is cut once, every tunnel out of it, or removed if any of them removes it. One that can't be cut (solid
--- modeling fails on it) is removed where it reaches into a tunnel's inside (or a cut), else left as it is; one with
--- nothing left of it is removed. Returns what Tunnels.apply does.
+-- Readies the clearing jobs (see clearJobs) before the build's undo step, giving Studio a frame now and then: the
+-- terrain's carving worked out (see carvePlan), and each part to cut has what's left of it made now (solid modeling:
+-- it takes a while), not yet in the place. A part in more than one road's way (roads built together) is cut once,
+-- every tunnel out of it, or removed if any of them removes it. One that can't be cut (solid modeling fails on it) is
+-- removed where it reaches into a tunnel's inside (or a cut), else left as it is; one with nothing left of it is
+-- removed. Returns what Tunnels.apply does.
 function Tunnels.prepare(jobs: { any }): any
-	local ready = { carves = {}, swaps = {}, removes = {}, failed = 0, uncut = 0 }
+	local ready = { writes = {}, cells = 0, swaps = {}, removes = {}, failed = 0, uncut = 0 }
 	local byPart, order = {}, {}
+	local overlay = {}
 	for _, job in jobs do
 		if job.kind == "carve" then
-			table.insert(ready.carves, job)
+			local writes, cells = carvePlan(job, overlay)
+			for _, w in writes do
+				table.insert(ready.writes, w)
+			end
+			ready.cells += cells
 		elseif job.kind == "part" and job.part.Parent then
 			local m = byPart[job.part]
 			if not m then
@@ -2287,6 +2324,7 @@ function Tunnels.prepare(jobs: { any }): any
 		end
 	end
 	for _, m in order do
+		breathe()
 		local old = m.part
 		if m.mode == "Remove" then
 			table.insert(ready.removes, old)
@@ -2347,15 +2385,17 @@ function Tunnels.prepare(jobs: { any }): any
 	return ready
 end
 
--- Clears the way (in the build's undo step, see Tunnels.prepare): carves the terrain, puts what's left of each part cut
--- where it was (what's in it moved over to it where it was in the world, the joints holding it holding that), takes
--- away the parts removed. Returns { cells (terrain cells changed), cut, removed, uncut (of those removed, how many
--- couldn't be cut), failed (parts that couldn't be cut, left) }.
+-- Clears the way (in the build's undo step, see Tunnels.prepare; nothing here takes long, so it needn't give Studio a
+-- frame): carves the terrain (its writes, worked out already), puts what's left of each part cut where it was (what's
+-- in it moved over to it where it was in the world, the joints holding it holding that), takes away the parts
+-- removed. Returns { cells (terrain cells changed), cut, removed, uncut (of those removed, how many couldn't be cut),
+-- failed (parts that couldn't be cut, left) }.
 function Tunnels.apply(ready: any): any
-	local cells = 0
-	for _, job in ready.carves do
-		cells += carve(job)
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	for _, w in (if terrain then ready.writes else {}) do
+		terrain:WriteVoxels(w.region, 4, w.mats, w.occs)
 	end
+	local cells = if terrain then ready.cells else 0
 	local cut = 0
 	for _, sw in ready.swaps do
 		local old, new = sw.old, sw.new
