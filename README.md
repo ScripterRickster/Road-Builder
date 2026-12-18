@@ -94,7 +94,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
-| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings`, and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels and Bike Lanes tabs' buttons). |
+| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels and Bike Lanes tabs' buttons). |
 | `Roundabouts` | A roundabout's size, shape, fitting, entry markings and island. |
 | `RoadContext` | A built road's context (`roadContext`) for ramps and intersections. |
 | `PlanGeometry` | Plan geometry (the `Plan2` table). |

@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.14.0"
+local VERSION = "1.14.1"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -1100,14 +1100,20 @@ local function toColor(t: any): any
 end
 
 -- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
--- it as a script running too long: between roads, every setting as the panel has it, and between generated meshes.
--- hold(fn) runs fn with none (a build that must not let anything else run meanwhile: see BridgePreview).
+-- it as a script running too long: between roads, every setting as the panel has it, and between generated meshes
+-- (and in the middle of building a road, its settings swapped out for the panel's meanwhile: see RoadData.breathe).
+-- breathDue() says whether breathe would give one now (a second gone by since the last). hold(fn) runs fn with none (a
+-- build that must not let anything else run meanwhile: see BridgePreview).
 local breathe: () -> ()
+local breathDue: () -> boolean
 local hold: (fn: () -> any) -> any
 do
 	local last, held = os.clock(), 0
+	function breathDue(): boolean
+		return held == 0 and task ~= nil and os.clock() - last > 1
+	end
 	function breathe()
-		if held == 0 and task and os.clock() - last > 1 then
+		if breathDue() then
 			task.wait()
 			last = os.clock()
 		end
@@ -1228,6 +1234,7 @@ return {
 	Output = Output,
 	toColor = toColor,
 	breathe = breathe,
+	breathDue = breathDue,
 	hold = hold,
 	UPLOAD_WAITS = UPLOAD_WAITS,
 	UPLOAD_RETRY = UPLOAD_RETRY,

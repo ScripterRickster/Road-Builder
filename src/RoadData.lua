@@ -1,6 +1,7 @@
 --[[
 	RoadData: Stored roads: every road keeps its waypoints and settings in attributes (readRoad, writeRoad, storedRoads);
-	withSettings builds with a road's own settings; rebuildSelected rebuilds the selected roads with their settings changed.
+	withSettings builds with a road's own settings (breathe gives Studio a frame in the middle of that); rebuildSelected
+	rebuilds the selected roads with their settings changed.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -17,11 +18,15 @@ local applyTuning = Config.applyTuning
 local HttpService = game:GetService("HttpService")
 local ID_ATTR, DATA_ATTR = "RoadBuilderId", "RoadBuilderData"
 
+-- (the settings each withSettings in progress swapped out, outermost first: the first, the panel's own, see breathe)
+local swappedOut: { any } = {}
+
 -- Runs fn with the settings replaced by values (defaults for anything missing or mistyped), then restores the
 -- panel's settings. Returns fn's results. (A copy from the Creator Store builds with what needs an upload off: see
 -- Config.noUploads; the road keeps its own settings as they were.)
 local function withSettings(values: any, fn: any): ...any
-	local saved = table.clone(S)
+	local frame = { saved = table.clone(S) }
+	table.insert(swappedOut, frame)
 	table.clear(S)
 	for k, v in DEFAULTS do
 		local given = values[k]
@@ -30,8 +35,9 @@ local function withSettings(values: any, fn: any): ...any
 	Config.noUploads(S)
 	applyTuning()
 	local results = table.pack(pcall(fn))
+	table.remove(swappedOut, table.find(swappedOut, frame))
 	table.clear(S)
-	for k, v in saved do
+	for k, v in frame.saved do
 		S[k] = v
 	end
 	applyTuning()
@@ -39,6 +45,34 @@ local function withSettings(values: any, fn: any): ...any
 		error(results[2], 0)
 	end
 	return table.unpack(results, 2, results.n)
+end
+
+-- Gives Studio a frame where one's due (see Config.breathe), in the middle of building with a road's settings too
+-- (withSettings): for it, the panel's own settings (and tuning) are put back, so whatever runs meanwhile sees, changes
+-- and saves the panel's as it would between roads; then the road's again, and the panel's (changed or not) are what
+-- withSettings puts back once it's done.
+local function breathe()
+	if not Config.breathDue() then
+		return
+	end
+	local panel = swappedOut[1]
+	if not panel then
+		Config.breathe()
+		return
+	end
+	local mine = table.clone(S)
+	table.clear(S)
+	for k, v in panel.saved do
+		S[k] = v
+	end
+	applyTuning()
+	Config.breathe()
+	panel.saved = table.clone(S)
+	table.clear(S)
+	for k, v in mine do
+		S[k] = v
+	end
+	applyTuning()
 end
 
 local function settingsSnapshot()
@@ -237,6 +271,7 @@ return {
 	ID_ATTR = ID_ATTR,
 	DATA_ATTR = DATA_ATTR,
 	withSettings = withSettings,
+	breathe = breathe,
 	settingsSnapshot = settingsSnapshot,
 	readRoad = readRoad,
 	writeRoad = writeRoad,

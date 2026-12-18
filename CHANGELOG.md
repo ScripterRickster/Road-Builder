@@ -6,6 +6,10 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.14.1
+
+- Long tunnel builds give Studio a frame now and then, so it no longer asks to stop Road Builder while one is built.
+
 ## V 1.14
 
 - Tunnels (new Tunnels tab): Build: Tunnel, or Auto Tunnels wherever terrain or parts lie over a road.
