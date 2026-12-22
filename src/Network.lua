@@ -34,6 +34,7 @@ local roadContext = RoadContext.roadContext
 local surfaceHeight = RoadContext.surfaceHeight
 local Plan2 = PlanGeometry.Plan2
 local joinWindow = RampGeometry.joinWindow
+local rampSide = RampGeometry.rampSide
 local meetRoad = RampGeometry.meetRoad
 local rampPlan = Ramps.rampPlan
 local emitRamp = Ramps.emitRamp
@@ -95,8 +96,8 @@ function Plan2.steepEnd(rec: any, which: string, recs: any, rampCtx: any): (any,
 				local lq = q + Vector3.new(0, ctx.heightOffset, 0)
 				local pr = ctx.hp.project(lq)
 				if pr.seg then
-					local edge = math.abs(pr.lateral) - ctx.W / 2
-					local lo, hi = joinWindow(ctx, if pr.lateral >= 0 then 1 else -1, lanes)
+					local side, edge = rampSide(ctx, pr.lateral)
+					local lo, hi = joinWindow(ctx, side, lanes)
 					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= Tuning.LEVEL_GAP then
 						if meetRoad(ctx, lq, dir, lanes) then
 							return nil, nil, nil
@@ -565,7 +566,7 @@ local function buildCore(target: any, recs: any)
 						centers = { -meets(-1), meets(1) }, perDir = ownCtx.perDir, twoWay = true, fixed = true,
 						sidewalk = ownCtx.sidewalk, barrier = ownCtx.barrier, shoulder = ownCtx.shoulderParts, bike = ownCtx.bike,
 						bikeOut = ownCtx.bikeOut, bikeBuffer = ownCtx.bikeBuffer, bikeTwoWay = ownCtx.bikeTwoWay,
-						platform = ownCtx.platform,
+						parking = ownCtx.parking, platform = ownCtx.platform,
 					}
 				end
 			elseif other and half and other.twoWay and ctxOf(id) then
@@ -598,7 +599,8 @@ local function buildCore(target: any, recs: any)
 					laneW = L.laneW, centers = {}, perDir = other.perDir, twoWay = false, fixed = true,
 					sidewalk = outer(other.sidewalk), barrier = outer(other.barrier), shoulder = outer(other.shoulderParts),
 					bike = outer(other.bike), bikeOut = outer(other.bikeOut or {}), bikeTwoWay = outer(other.bikeTwoWay or {}),
-					bikeBuffer = { [k] = buffers[half] or 0, [-k] = 0 }, platform = other.platform,
+					bikeBuffer = { [k] = buffers[half] or 0, [-k] = 0 }, parking = outer(other.parking or {}),
+					platform = other.platform,
 				}
 			elseif other then
 				local own, path = rec.points[if e == "start" then 1 else #rec.points], other.pd.path
@@ -632,6 +634,7 @@ local function buildCore(target: any, recs: any)
 					bikeOut = { [1] = (other.bikeOut or {})[s] == true, [-1] = (other.bikeOut or {})[-s] == true },
 					bikeBuffer = { [1] = (other.bikeBuffer or {})[s] or 0, [-1] = (other.bikeBuffer or {})[-s] or 0 },
 					bikeTwoWay = { [1] = (other.bikeTwoWay or {})[s] == true, [-1] = (other.bikeTwoWay or {})[-s] == true },
+					parking = { [1] = (other.parking or {})[s] == true, [-1] = (other.parking or {})[-s] == true },
 					platform = other.platform,
 				}
 			end

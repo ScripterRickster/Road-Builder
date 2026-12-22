@@ -39,6 +39,8 @@ local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
 local Stretches = require(script.Parent.Stretches)
+local Lanes = require(script.Parent.Lanes)
+local PieceTemplates = require(script.Parent.PieceTemplates)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -344,18 +346,26 @@ local function profileOf(ctx: any, open: number): any
 		end
 		prof.xw[side] = prof.edge[side] + gap
 	end
-	-- what stands down the middle, where (the middle of the lanes: in the median), and where its lanes begin
-	local layout = ctx and ctx.layout
+	-- what stands down the middle, where (the middle of the lanes: in the median), and where its lanes begin (laid out
+	-- from the road's own settings where it has no context, its markings a texture, say)
+	local layout = (ctx and ctx.layout)
+		or (if S.Style == "Generated" then Lanes.laneLayout(PieceTemplates.barrierWidths()) else nil)
 	local xc = if layout then tonumber(layout.center) or 0 else 0
 	local laneIn = if layout then math.max(tonumber(layout.median) or 0, 0) else 0
 	local wm = math.max(S.PillarWidth, 0.5)
 	local support = if kind == "Custom" then "None" else S.MiddleSupport
 	local twin = support ~= "None" and (kind == "Arch" or kind == "Rock")
 	-- (lights and fans over each direction's lanes, either side of what's down the middle; over the middle of a road
-	-- one way, or narrow)
+	-- one way, or narrow; their lanes reaching out to the edge, or where a parking lane lies to its edge line)
 	local inner = math.max(laneIn, if support ~= "None" then wm / 2 + 0.25 else 0)
+	local function reach(side: number): number
+		local parked = if side > 0 then S.RightParking else S.LeftParking
+		return if layout and parked then Lanes.edgeLineAt(layout, side) else halfW
+	end
 	if support ~= "None" or (S.TwoWay and halfW >= 10) then
-		prof.rows = { (-halfW + xc - inner) / 2, (halfW + xc + inner) / 2 }
+		prof.rows = { (-reach(-1) + xc - inner) / 2, (reach(1) + xc + inner) / 2 }
+	elseif layout and (S.LeftParking or S.RightParking) then
+		prof.rows = { (reach(1) - reach(-1)) / 2 }
 	else
 		prof.rows = { 0 }
 	end
@@ -619,6 +629,11 @@ local function profileOf(ctx: any, open: number): any
 		for j = 0, ny do
 			table.insert(prof.envelope, { x0 + (x1 - x0) * i / nx, 2 + (C - 2) * j / ny })
 		end
+	end
+	-- (and parts in its way lower down, from half a stud up, where a cut or a portal's approach ends: see cutsOf)
+	prof.low = {}
+	for i = 0, nx do
+		table.insert(prof.low, { x0 + (x1 - x0) * i / nx, 0.5 })
 	end
 	return prof
 end
@@ -1541,6 +1556,72 @@ local function cutsOf(t: any, samples: { any }, pieces: { any }): { any }
 			table.insert(out, { a, c })
 		end
 	end
+	-- (where a part's foot still lies across the road past a cut's end or in front of a portal - the samples look from 2
+	-- studs up, and a hill's slope made of wedges runs on lower - the cut goes on half a stud at a time till the road is
+	-- clear, up to three samples' worth: see profileOf's low probes)
+	local function lowAt(s: number): boolean
+		if not t.lookParts or (not closed and (s < 0 or s > total)) then
+			return false
+		end
+		local parts = partsAt(t, s)
+		for _, pr in (if #parts > 0 then t.prof.low else {}) do
+			local q = pitchedAt(t, s, pr[1], pr[2]).Position
+			if Mirror.active then
+				q = Mirror.point(q)
+			end
+			for _, p in parts do
+				if insidePart(t, p, q) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function onward(s: number, dir: number): number
+		local x = s
+		while math.abs(x - s) < 3 * STEP and lowAt(x + dir * 0.5) do
+			x += dir * 0.5
+		end
+		return if x ~= s then x + dir * 0.5 else s
+	end
+	local function atPortal(s: number): boolean
+		for _, pc in pieces do
+			if math.abs(s - pc[1]) < 1e-3 or math.abs(s - pc[2]) < 1e-3 then
+				return true
+			end
+		end
+		return false
+	end
+	for _, r in out do
+		if not atPortal(r[1]) then
+			r[1] = onward(r[1], -1)
+		end
+		if not atPortal(r[2]) then
+			r[2] = onward(r[2], 1)
+		end
+	end
+	for _, pc in pieces do
+		for _, e in { { pc[1], -1, pc[3] }, { pc[2], 1, pc[4] } } do
+			local s, dir = e[1], e[2]
+			local taken = false
+			for _, r in out do
+				if math.abs(r[1] - s) < 1e-3 or math.abs(r[2] - s) < 1e-3 then
+					taken = true
+				end
+			end
+			if e[3] == "end" and not taken then
+				local reach = onward(s, dir)
+				if math.abs(reach - s) > 1e-6 then
+					table.insert(out, if dir < 0 then { reach, s } else { s, reach })
+				end
+			end
+		end
+	end
+	if not closed then
+		for _, r in out do
+			r[1], r[2] = math.max(r[1], 0), math.min(r[2], total)
+		end
+	end
 	return out
 end
 
@@ -2429,6 +2510,14 @@ function Tunnels.apply(ready: any): any
 				end
 			end
 			new.Parent = old.Parent
+			-- (a model built round the old part (its PrimaryPart) round what's left of it)
+			local holder = old.Parent
+			while holder and holder ~= workspace do
+				if holder:IsA("Model") and holder.PrimaryPart == old then
+					holder.PrimaryPart = new
+				end
+				holder = holder.Parent
+			end
 			old.Parent = nil
 			cut += 1
 		end

@@ -6,6 +6,19 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.15
+
+- Parking tab: parallel, angled (front- or back-in) or perpendicular stalls.
+- Stall lines, T-marks, hairpins or boxes; wheel stops; own surface; none near junctions.
+- Parking-protected bike lanes (between the parking and the curb).
+- Transit / HOV tab: bus lanes (BUS ONLY) and HOV lanes with diamonds.
+- Their own lines: wide, dashed, double, buffers with posts, curbs or a barrier.
+- Parking and Transit / HOV Previews; Apply buttons for selected roads.
+- One-sided roads: lanes shift over instead of squeezing what lies beside them.
+- Wide strips no longer spill across very sharp inside bends.
+- Fixes: Apply To Selected Roads is one undo, all or nothing; long roads keep all their lines; ramps allow for parking.
+- Fixes: tunnel cuts clear slope ends and keep PrimaryParts; roundabouts always get their island; vertical legs refused.
+
 ## V 1.14.1
 
 - Long tunnel builds give Studio a frame now and then, so it no longer asks to stop Road Builder while one is built.

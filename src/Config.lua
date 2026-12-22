@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.14.1"
+local VERSION = "1.15.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -111,6 +111,24 @@ local BIKE_DIRECTIONS = { "One-Way", "Two-Way" }
 -- what stands in a bike lane's buffer (see BikeBufferWidth): nothing, flexible delineator posts, low precast concrete
 -- curbs with gaps between them, or both (a post on each curb)
 local BIKE_BUFFER_SEPARATORS = { "None", "Posts", "Curbs", "Posts And Curbs" }
+-- parking lanes (see Lanes.stallLayout): how their stalls lie (Parallel: end to end along the curb; Angled: at Parking
+-- Angle to it, driven into nose first (Front-In) or reversed into (Back-In); Perpendicular: square to it), and how
+-- they're marked (Lines: a line between each two; T-Marks: a short line in from the parking lane's own line, the top of
+-- each T; Hairpin: two lines joined at the curb between each two; Boxes: each outlined; None)
+local PARKING_STYLES = { "Parallel", "Angled", "Perpendicular" }
+local PARKING_DIRECTIONS = { "Front-In", "Back-In" }
+local PARKING_MARKINGS = { "Lines", "T-Marks", "Hairpin", "Boxes", "None" }
+-- transit (bus) and HOV lanes (see Lanes.reservedLanes): which of a way's lanes (Curbside or Center, by the road's
+-- middle; Inside, by the middle, or Outside, by the curb), the words along it, and the line setting it off from the lanes
+-- beside it (wide or plain, solid or dashed, two solid lines; for an HOV lane also a painted buffer, the buffer with
+-- posts down it, or a concrete barrier), and what stands along a transit lane's (posts or low curbs)
+local TRANSIT_POSITIONS = { "Curbside", "Center" }
+local TRANSIT_TEXTS = { "BUS ONLY", "BUS LANE", "BUS", "TRANSIT ONLY", "None" }
+local TRANSIT_LINES = { "Wide Solid", "Solid", "Wide Dashed", "Dashed", "Double Solid" }
+local LANE_SEPARATORS = { "None", "Posts", "Curbs" }
+local HOV_POSITIONS = { "Inside", "Outside" }
+local HOV_TEXTS = { "None", "HOV", "HOV 2+", "HOV 3+", "HOV 2+ ONLY", "HOV 3+ ONLY" }
+local HOV_SEPARATIONS = { "Wide Dashed", "Double Solid", "Buffer", "Posts", "Barrier" }
 -- a two-way road's median (see MedianType), and where a median barrier stands on it (see MedianBarrierPosition)
 local MEDIAN_TYPES = { "None", "Painted", "Raised", "Grass", "Open", "Turn Lane" }
 -- how a raised or grass median's island ends at an intersection's crosswalk (see MedianEnd)
@@ -135,8 +153,8 @@ if not CLOUD_PLUGIN then
 end
 -- the settings of what each kind of piece is built from (one of PIECE_CLASSES; see Materials.KINDS)
 local PIECE_KEYS = {
-	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "PlatformAs", "BridgesAs",
-	"TunnelsAs",
+	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "ParkingAs", "TransitLanesAs",
+	"PlatformAs", "BridgesAs", "TunnelsAs",
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -288,6 +306,8 @@ local DEFAULTS = {
 	MedianAs = "Part",
 	ShouldersAs = "Part",
 	BikeLanesAs = "Part",
+	ParkingAs = "Part",
+	TransitLanesAs = "Part",
 	PlatformAs = "Part",
 	-- what a Generated Mesh of pieces that collide (road, sidewalks, barriers, ...) collides with: "Invisible Parts" (its
 	-- parts stay underneath, invisible: just as before, exactly) or "Mesh" (the mesh itself, its parts gone: Roblox's
@@ -378,6 +398,59 @@ local DEFAULTS = {
 	RightBikeDirection = "One-Way",
 	BikeBufferWidth = 0,
 	BikeBufferSeparator = "None",
+	-- parking lanes (Parking tab): each side, out of the road's Width between the edge line (always drawn beside one) and
+	-- the road edge (or an edge barrier standing in the road; or the bike lane past it, Bike Lane Position Next To
+	-- Sidewalk; an emergency lane lies inside it), as deep as its stalls reach across the road (see Lanes.stallLayout):
+	-- each Stall Width wide and Stall Length long, laid as Parking Style says (Angled: Parking Angle degrees to the curb,
+	-- driven into as Parking Direction says), marked as Parking Markings says in the Parking Line Color, none within
+	-- Parking Setback studs of where the lane opens (a crosswalk or stop line, a road's mouth, a ramp); Wheel Stops: a
+	-- concrete stop at the head of each angled or perpendicular stall; its surface plain road (Parking Look Same As Road)
+	-- or its own (Custom), in Parking Material and Color
+	LeftParking = false,
+	RightParking = false,
+	ParkingStyle = "Parallel",
+	ParkingAngle = 45,
+	ParkingDirection = "Front-In",
+	StallWidth = 9,
+	StallLength = 20,
+	ParkingMarkings = "Lines",
+	ParkingLineColor = { 240, 240, 240 },
+	ParkingSetback = 20,
+	WheelStops = false,
+	ParkingLook = "Same As Road",
+	ParkingMaterial = "Brick",
+	ParkingColor = { 150, 100, 85 },
+	-- transit (bus) lanes (Transit / HOV tab): one lane of each way you pick reserved (Transit Position: Curbside, the one
+	-- by the curb; Center, the one by the road's middle), painted in Transit Material and Color (Transit Paint), its words
+	-- (Transit Text, Line Color) about every Transit Text Spacing studs, its line to the lane beside it drawn as Transit Line
+	-- says (see TRANSIT_LINES), dashed for Transit Dash Length studs before each intersection by the curb (traffic turning
+	-- crosses it there, its paint stopping), with what Transit Separator stands along that line
+	LeftTransitLane = false,
+	RightTransitLane = false,
+	TransitPosition = "Curbside",
+	TransitLine = "Wide Solid",
+	TransitDashLength = 40,
+	TransitSeparator = "None",
+	TransitPaint = true,
+	TransitMaterial = "SmoothPlastic",
+	TransitColor = { 170, 45, 40 },
+	TransitText = "BUS ONLY",
+	TransitTextSpacing = 200,
+	-- HOV lanes (carpool lanes): one lane of each way you pick (HOV Position: Inside, by the road's middle; Outside, by the
+	-- curb; a lane a transit lane takes stays its), set off as HOV Separation says (see HOV_SEPARATIONS: a buffer HOV
+	-- Buffer Width wide), a diamond (HOV Symbols) and its words (HOV Text) about every HOV Symbol Spacing studs, painted in
+	-- HOV Material and Color if HOV Paint is on
+	LeftHOVLane = false,
+	RightHOVLane = false,
+	HOVPosition = "Inside",
+	HOVSeparation = "Double Solid",
+	HOVBufferWidth = 2,
+	HOVSymbols = true,
+	HOVText = "None",
+	HOVSymbolSpacing = 150,
+	HOVPaint = false,
+	HOVMaterial = "SmoothPlastic",
+	HOVColor = { 60, 95, 170 },
 	PointMarker = "Road Width",
 	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
 	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
@@ -681,6 +754,19 @@ local BIKE_KEYS = {
 	"BikeBufferWidth", "BikeBufferSeparator", "BikeLanePaint", "BikeLaneMaterial", "BikeLaneColor", "BikeSymbols",
 	"BikeSymbolSpacing", "BikeLanesInTexture", "BikeDashLength", "BikeCrossings", "BikeCrossingsThrough",
 	"BikeConflictPaint", "BikeSeparator",
+}
+-- The parking settings (the Parking tab's): what Apply Parking Settings To Selected Roads gives a built road.
+local PARKING_KEYS = {
+	"LeftParking", "RightParking", "ParkingStyle", "ParkingAngle", "ParkingDirection", "StallWidth", "StallLength",
+	"ParkingMarkings", "ParkingLineColor", "ParkingSetback", "WheelStops", "ParkingLook", "ParkingMaterial", "ParkingColor",
+}
+-- The transit and HOV lane settings (the Transit / HOV tab's): what Apply Transit / HOV Settings To Selected Roads gives
+-- a built road.
+local TRANSIT_KEYS = {
+	"LeftTransitLane", "RightTransitLane", "TransitPosition", "TransitLine", "TransitDashLength", "TransitSeparator",
+	"TransitPaint", "TransitMaterial", "TransitColor", "TransitText", "TransitTextSpacing", "LeftHOVLane", "RightHOVLane",
+	"HOVPosition", "HOVSeparation", "HOVBufferWidth", "HOVSymbols", "HOVText", "HOVSymbolSpacing", "HOVPaint",
+	"HOVMaterial", "HOVColor",
 }
 
 -- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearances)
@@ -1003,6 +1089,21 @@ do
 				end
 			end
 		end
+		-- (saved with every kind of piece set to Union, before parking and transit / HOV lanes had kinds of their own:
+		-- theirs Union too, so every plain part still merges, as it did, see Materials.unionFilter)
+		local older = true
+		for _, k in PIECE_KEYS do
+			if k ~= "ParkingAs" and k ~= "TransitLanesAs" and saved[k] ~= "Union" then
+				older = false
+			end
+		end
+		if older then
+			for _, k in { "ParkingAs", "TransitLanesAs" } do
+				if saved[k] == nil then
+					S[k] = "Union"
+				end
+			end
+		end
 		noUploads(S)
 	end
 	-- (only a road built as a bridge has Bridge Whole: the panel never does, see Build: Bridge; nor Tunnel Whole, see
@@ -1176,6 +1277,16 @@ return {
 	GUARDRAIL_ENDS = GUARDRAIL_ENDS,
 	BIKE_DIRECTIONS = BIKE_DIRECTIONS,
 	BIKE_BUFFER_SEPARATORS = BIKE_BUFFER_SEPARATORS,
+	PARKING_STYLES = PARKING_STYLES,
+	PARKING_DIRECTIONS = PARKING_DIRECTIONS,
+	PARKING_MARKINGS = PARKING_MARKINGS,
+	TRANSIT_POSITIONS = TRANSIT_POSITIONS,
+	TRANSIT_TEXTS = TRANSIT_TEXTS,
+	TRANSIT_LINES = TRANSIT_LINES,
+	LANE_SEPARATORS = LANE_SEPARATORS,
+	HOV_POSITIONS = HOV_POSITIONS,
+	HOV_TEXTS = HOV_TEXTS,
+	HOV_SEPARATIONS = HOV_SEPARATIONS,
 	MEDIAN_TYPES = MEDIAN_TYPES,
 	MEDIAN_ENDS = MEDIAN_ENDS,
 	MEDIAN_BARRIER_POSITIONS = MEDIAN_BARRIER_POSITIONS,
@@ -1222,6 +1333,8 @@ return {
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
 	BIKE_KEYS = BIKE_KEYS,
+	PARKING_KEYS = PARKING_KEYS,
+	TRANSIT_KEYS = TRANSIT_KEYS,
 	BRIDGE_KEYS = BRIDGE_KEYS,
 	BRIDGE_PRESETS = BRIDGE_PRESETS,
 	TUNNEL_KEYS = TUNNEL_KEYS,

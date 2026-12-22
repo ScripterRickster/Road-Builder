@@ -92,11 +92,16 @@ end
 function Ring.settings(set: any): any
 	local s = table.clone(set)
 	s.Style, s.Closed, s.TwoWay, s.Smooth, s.Simplify = "Generated", true, false, false, false
+	-- (its markings as parts: a ring textured would have no island, nor entries the roads coming in could find)
+	s.MarkingStyle = "Parts"
 	s.Width = Ring.width(set)
 	s.RingWidth = s.Width
 	s.LanesPerDirection = math.clamp(math.floor(tonumber(set.RingLanes) or DEFAULTS.RingLanes), 1, 6)
 	s.LeftSidewalk, s.LeftBarrier, s.LeftShoulder, s.MedianType, s.MedianBarrier = false, false, false, "None", false
 	s.LeftBikeLane = false
+	-- (no parking, transit or HOV lanes round it)
+	s.LeftParking, s.RightParking = false, false
+	s.LeftTransitLane, s.RightTransitLane, s.LeftHOVLane, s.RightHOVLane = false, false, false, false
 	return s
 end
 

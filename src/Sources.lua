@@ -351,6 +351,65 @@ local function prepareSources(): any
 		sources.white = makeSource(S.MarkingMesh, markTemplate, S.MarkingMeshId, true, toColor(S.MarkingColor), markMat,
 			markVariant, plain)
 	end
+	if S.LeftParking or S.RightParking then
+		-- parking lanes: their stalls' lines (in the Parking Line Color, as parts whatever Markings As says), their own
+		-- surface (Parking Look Custom: laid on the road like the emergency lane's) and wheel stops (concrete blocks,
+		-- colliding)
+		local surface: any = nil
+		if S.ParkingLook == "Custom" then
+			local mat, variant = Materials.forKey("ParkingMaterial")
+			surface = { base = partBase(toColor(S.ParkingColor), mat, true, nil, variant, S.ParkingAs == "MeshPart"), tile = 0 }
+		end
+		sources.parking = {
+			mark = { base = partBase(toColor(S.ParkingLineColor), markMat, true, nil, markVariant, S.LinesAs == "MeshPart"), tile = 0 },
+			surface = surface,
+			stop = if S.WheelStops
+				then {
+					base = partBase(Color3.fromRGB(178, 178, 172), Enum.Material.Concrete, false, nil, nil, S.ParkingAs == "MeshPart"),
+					tile = 0,
+				}
+				else nil,
+		}
+	end
+	if S.LeftTransitLane or S.RightTransitLane or S.LeftHOVLane or S.RightHOVLane then
+		-- transit and HOV lanes: their words' and diamonds' strokes (in the Line Color, as parts whatever Markings As says),
+		-- their paint (Transit Paint, HOV Paint: laid on the road like a bike lane's), and an HOV lane's barrier (HOV
+		-- Separation Barrier: a concrete barrier as the edge barriers' Concrete type is, in its look)
+		local lanes: any = {
+			mark = { base = partBase(toColor(S.MarkingColor), markMat, true, nil, markVariant, S.LinesAs == "MeshPart"), tile = 0 },
+		}
+		for _, kind in { "Transit", "HOV" } do
+			if S[kind .. "Paint"] then
+				local mat, variant = Materials.forKey(kind .. "Material")
+				lanes[kind] = {
+					base = partBase(toColor(S[kind .. "Color"]), mat, true, nil, variant, S.TransitLanesAs == "MeshPart"), tile = 0,
+				}
+			end
+		end
+		if (S.LeftHOVLane or S.RightHOVLane) and S.HOVSeparation == "Barrier" then
+			local h, w = S.BarrierHeight, math.max(S.BarrierWidth, 0.2)
+			local sink = math.max(math.min(Tuning.BARRIER_SINK, S.Thickness - Tuning.LEVEL_STEP), 0.01)
+			local p: any = Instance.new(if S.BarriersAs == "MeshPart" then "MeshPart" else "Part")
+			p.Name = "LaneBarrier"
+			p.Anchored = true
+			p.CanTouch = false
+			p.TopSurface = Enum.SurfaceType.Smooth
+			p.BottomSurface = Enum.SurfaceType.Smooth
+			Materials.paint(p, "BarrierMaterial")
+			p.Color = toColor(S.BarrierColor)
+			local size = Vector3.new(w, h + sink, 1)
+			p.Size = size
+			lanes.barrier = {
+				strips = { {
+					base = p, x = 0, y = h - (h + sink) / 2, rot = CFrame.identity, size = size, axis = 3, yAxis = 2, thicken = true,
+					tile = false, lo = -w / 2, hi = w / 2,
+				} },
+				repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1, pullBack = 3 * Tuning.LEVEL_STEP,
+				inset = Tuning.LEVEL_STEP,
+			}
+		end
+		sources.lanes = lanes
+	end
 	return sources
 end
 

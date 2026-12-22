@@ -41,8 +41,10 @@ function Materials.markingContent(bw: number?, mbw: number?): { any }
 		end
 	end
 	for _, line in lines do
+		-- (a transit or HOV lane's own line may be wide: see Lanes.reservedLines)
+		local half = lw * (line.wide or 1) / 2
 		table.insert(out, {
-			lo = line[1] - lw / 2, hi = line[1] + lw / 2,
+			lo = line[1] - half, hi = line[1] + half,
 			color = toColor(if line[3] or line.centerColor then S.CenterColor else S.MarkingColor), dashed = line[2] == "Dashed",
 		})
 	end
@@ -78,9 +80,22 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 	if not S.TwoWay and S.OneWayLeftEdge == "Center Color" then
 		key ..= "|left edge in center color"
 	end
-	if bw or mbw or S.LeftShoulder or S.RightShoulder or S.LeftBikeLane or S.RightBikeLane then
+	if bw or mbw or S.LeftShoulder or S.RightShoulder or S.LeftBikeLane or S.RightBikeLane or S.LeftParking or S.RightParking then
 		local layout: any = laneLayout(bw, mbw)
 		key ..= string.format("|%.4f|%.4f", layout.innerR :: number, layout.median :: number)
+	end
+	-- (a parking lane always has its edge line beside it; with one, each side laid out as its own, see laneLayout)
+	if S.LeftParking or S.RightParking then
+		key ..= string.format("|parking %s %s %.4f", tostring(S.LeftParking), tostring(S.RightParking),
+			laneLayout(bw, mbw).innerL :: number)
+	end
+	-- (a transit or HOV lane's own line, in place of a lane line: where its lines lie, how wide, solid or dashed)
+	if S.LeftTransitLane or S.RightTransitLane or S.LeftHOVLane or S.RightHOVLane then
+		local bands = {}
+		for _, c in Materials.markingContent(bw, mbw) do
+			table.insert(bands, string.format("%.3f %.3f %s %s", c.lo, c.hi, c.color:ToHex(), tostring(c.dashed)))
+		end
+		key ..= "|reserved bands " .. table.concat(bands, ";")
 	end
 	if S.LeftBikeLane or S.RightBikeLane then
 		key ..= string.format("|bike %s %s", tostring(S.LeftBikeLane), tostring(S.RightBikeLane))

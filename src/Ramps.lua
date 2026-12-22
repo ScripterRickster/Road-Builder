@@ -227,6 +227,26 @@ local function sidewalkClear(plan: any, e: any): number?
 	return nil
 end
 
+-- Where ramp end e's pavement has left the road's (centerline distance on that road; nil if it never does): going out
+-- along the ramp from the junction a stud at a time, the first spot whose side facing the road lies past the road's edge
+-- (the gore).
+local function paveClear(plan: any, e: any): number?
+	local hp = pathHelper(plan.pd)
+	local side = e.att.side
+	local towardRoad = -side * e.att.tau
+	local s, step = if e.isExit then 0 else hp.total, if e.isExit then 1 else -1
+	while s >= 0 and s <= hp.total do
+		local p, sg = hp.point(s)
+		local r = Vector3.new(sg.r.X, 0, sg.r.Z)
+		local pr = e.ctx.hp.project(p + (if r.Magnitude > 1e-6 then r.Unit else r) * (towardRoad * plan.rampW / 2))
+		if side * pr.lateral >= e.ctx.W / 2 then
+			return pr.s
+		end
+		s += step
+	end
+	return nil
+end
+
 -- Openings in the roads a ramp joins (by road id): no edge line where its first lane tapers, a dashed one beside the
 -- lanes running alongside, and no edge barrier, emergency lane or sidewalk from where the region starts to where the
 -- ramp has left the road, or its sidewalk (or to the ramp's far end). Past a bike lane (a bike pocket, see
@@ -290,6 +310,14 @@ local function rampOpenings(plan: any, pts)
 			table.insert(o.barrierGaps[side], gap)
 		end
 		local gapEnd = e.shoulderNose or e.nose or farEnd
+		-- (a parking lane, or a transit lane by the curb, the ramp's lanes taking its room over: open over the whole region
+		-- and on to where the ramp's pavement has left the road's (the gore) - with no emergency lane on that side, not as
+		-- far as the ramp's far end)
+		local laneSide = (e.ctx.parking ~= nil and e.ctx.parking[side] == true)
+			or (e.ctx.transitCurb ~= nil and e.ctx.transitCurb[side] == true)
+		if laneSide and not e.shoulderNose then
+			gapEnd = paveClear(plan, e) or gapEnd
+		end
 		-- Its platform (see emitPlatform) reaches no further out than its edge (out: a hair in) over the region and on
 		-- until its sidewalk carries on (or the ramp has left its edge), then no further than that sidewalk until the
 		-- ramp's side toward it (and the ramp's sidewalk there) has cleared the platform's reach by half a stud: the
@@ -329,14 +357,18 @@ local function rampOpenings(plan: any, pts)
 				table.insert(o.platformGaps[side], walkOnly)
 			end
 		end
-		if e.ctx.shoulderParts[side] and not (pocket and sp.out) then
+		local open = range(rg.sAt(0), gapEnd, "Gap")
+		if laneSide then
+			open[1], open[2] = math.min(open[1], rg.sAt(rg.Lr)), math.max(open[2], rg.sAt(rg.Lr))
+		end
+		if (e.ctx.shoulderParts[side] and not (pocket and sp.out)) or laneSide then
 			o.shoulderGaps[side] = o.shoulderGaps[side] or {}
-			table.insert(o.shoulderGaps[side], range(rg.sAt(0), gapEnd, "Gap"))
+			table.insert(o.shoulderGaps[side], open)
 		end
 		if pocket then
 			-- (whole over the emergency lane's opening, in short dashes over the weave: all along the ramp's lanes)
 			o.bikeRanges[side] = o.bikeRanges[side] or {}
-			table.insert(o.bikeRanges[side], range(rg.sAt(0), gapEnd, "Solid"))
+			table.insert(o.bikeRanges[side], { open[1], open[2], "Solid" })
 			table.insert(o.bikeRanges[side], weave)
 			-- its outer line, on the road or on the region's pavement past its edge once that reaches far enough, on to where
 			-- the ramp's line facing the road parts from it (see emitRamp), walking out along the ramp from the junction
@@ -524,13 +556,18 @@ end
 
 -- The room a road's bike lane on `side` takes beside its edge line (set = its settings, bw = its barriers' width as
 -- for laneLayout, layout = its layout): a ramp has none, its lanes taking that room over beside the road (see
--- rampRegion), its own edges as wide as the road's would be without it.
-function Plan2.bikeRoom(set: any, bw: number?, side: number, layout: any): number
-	if not (if side > 0 then set.RightBikeLane else set.LeftBikeLane) then
+-- rampRegion), its own edges as wide as the road's would be without it. parking: the room its bike lane and parking
+-- lane take together (a ramp has no parking lane either).
+function Plan2.bikeRoom(set: any, bw: number?, side: number, layout: any, parking: boolean?): number
+	local parked = parking == true and (if side > 0 then set.RightParking else set.LeftParking) == true
+	if not ((if side > 0 then set.RightBikeLane else set.LeftBikeLane) or parked) then
 		return 0
 	end
 	local plain = table.clone(set)
 	plain.LeftBikeLane, plain.RightBikeLane = false, false
+	if parking then
+		plain.LeftParking, plain.RightParking = false, false
+	end
 	local edge: number = withSettings(plain, function(): number
 		return edgeLineAt(laneLayout(bw), side)
 	end)
@@ -742,7 +779,7 @@ local function rampPlan(rec: any, getCtx): any
 	end
 	local laneW = look.layout.laneW
 	local inset = look.W / 2 - edgeLineAt(look.layout, lookSide)
-		- Plan2.bikeRoom(look.rec.settings, look.bt and look.bt.width, lookSide, look.layout)
+		- Plan2.bikeRoom(look.rec.settings, look.bt and look.bt.width, lookSide, look.layout, true)
 	local SR = table.clone(look.rec.settings)
 	SR.Width = lanes * laneW + 2 * inset
 	SR.EdgeInset = inset
@@ -753,6 +790,9 @@ local function rampPlan(rec: any, getCtx): any
 	SR.LeftBarrier, SR.RightBarrier, SR.MedianBarrier, SR.MedianType = false, false, false, "None"
 	SR.LeftShoulder, SR.RightShoulder = look.shoulder[lookSide], look.shoulder[lookSide]
 	SR.LeftBikeLane, SR.RightBikeLane = false, false
+	-- (no parking, transit or HOV lanes of its own)
+	SR.LeftParking, SR.RightParking = false, false
+	SR.LeftTransitLane, SR.RightTransitLane, SR.LeftHOVLane, SR.RightHOVLane = false, false, false, false
 	-- (and the sidewalks of that side, drawn by rampSidewalkLines, its barriers standing on them)
 	SR.LeftSidewalk, SR.RightSidewalk = look.sidewalk[lookSide] == true, look.sidewalk[lookSide] == true
 	SR.MarkingStyle = "Parts"
@@ -770,10 +810,13 @@ local function rampPlan(rec: any, getCtx): any
 			local att = meetRoad(e.ctx, q, if e.isExit then other - q else q - other, lanes)
 			if att then
 				e.att = att
-				-- (its lanes past the road's bike lane there, if it has one: see Plan2.rampLanes)
+				-- (its lanes past the road's bike lane there, if it has one: see Plan2.rampLanes; its pavement past the road's
+				-- only once they're past the room the road's parking lane there takes, the ramp having none)
 				local from, shift = Plan2.rampLanes(e.ctx, att.side)
+				local set, bw = e.ctx.rec.settings, e.ctx.bt and e.ctx.bt.width
+				local trim = Plan2.bikeRoom(set, bw, att.side, e.ctx.layout, true) - Plan2.bikeRoom(set, bw, att.side, e.ctx.layout)
 				e.rg = rampRegion(e.ctx, att, lanes, laneW, tonumber(params.taper) or 60, tonumber(params.laneLength) or 80, e.isExit,
-					from, shift)
+					from, shift, trim)
 				local base, sg = e.ctx.hp.point(att.s)
 				e.c = from + lanes * laneW / 2
 				-- level with the road's own edge there, where the pavement beside it meets the ramp

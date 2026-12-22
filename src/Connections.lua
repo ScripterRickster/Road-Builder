@@ -148,7 +148,9 @@ local Connect: any = (function(): any
 			or (get("TunnelType") == "Gallery" and get("GalleryOpenSide") ~= "Auto"))
 		return get("TwoWay") == true and get("LeftSidewalk") == get("RightSidewalk") and get("LeftBarrier") == get("RightBarrier")
 			and get("LeftShoulder") == get("RightShoulder") and get("LeftBikeLane") == get("RightBikeLane")
-			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection")) and not lopsided
+			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection"))
+			and get("LeftParking") == get("RightParking") and get("LeftTransitLane") == get("RightTransitLane")
+			and get("LeftHOVLane") == get("RightHOVLane") and not lopsided
 	end
 
 	-- Whether a road with settings `look` can carry on from (or into) the end of road rec: a Generated road always (taken

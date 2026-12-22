@@ -30,6 +30,8 @@ local GuardrailPreview = require(script.Parent.GuardrailPreview)
 local BarrierPreview = require(script.Parent.BarrierPreview)
 local MarkingsPreview = require(script.Parent.MarkingsPreview)
 local MedianPreview = require(script.Parent.MedianPreview)
+local ParkingPreview = require(script.Parent.ParkingPreview)
+local LanePreview = require(script.Parent.LanePreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 local TurnPrompt = require(script.Parent.TurnPrompt)
@@ -168,8 +170,9 @@ local function buildPanel()
 	-- The settings come in tabs: the buttons along the top (in as many rows as the panel's width needs) each show one
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
 	local tabs: any = {
-		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Intersections", "Emergency",
-			"Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Unions / MeshParts", "Advanced" },
+		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
+			"Intersections", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Unions / MeshParts",
+			"Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -1045,7 +1048,8 @@ local function buildPanel()
 		end
 		box.FocusLost:Connect(function()
 			local v = tonumber(box.Text)
-			if v then
+			-- (a number only: not "nan" or "inf", which tonumber takes and nothing can use or save)
+			if v and v == v and v ~= math.huge and v ~= -math.huge then
 				local before = S[key]
 				S[key] = math.clamp(if integer then math.round(v) else v, min, max)
 				save()
@@ -1151,7 +1155,7 @@ local function buildPanel()
 			then BridgePreview
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
-		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview } do
+		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview } do
 			if not preview and table.find(p.KEYS, key) then
 				preview = p
 			end
@@ -1887,7 +1891,7 @@ local function buildPanel()
 		local function rampWidthGuess(): number
 			local layout: any = laneLayout()
 			return S.RampLanes * layout.laneW
-				+ 2 * (S.Width / 2 - edgeLineAt(layout, 1) - Plan2.bikeRoom(settingsSnapshot(), nil, 1, layout))
+				+ 2 * (S.Width / 2 - edgeLineAt(layout, 1) - Plan2.bikeRoom(settingsSnapshot(), nil, 1, layout, true))
 		end
 
 		function storedRoadsAndContexts(): (any, any)
@@ -2329,19 +2333,21 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings and Median Previews "
-						.. "show again."
-					else "Preview windows off: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings and Median Previews "
-						.. "stay closed (every list works as before).")
+					then "Preview windows on: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
+						.. "Transit / HOV Previews show again."
+					else "Preview windows off: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
+						.. "Transit / HOV Previews stay closed (every list works as before).")
 			end)
 		end
 		note(
 			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Bridge Preview "
 				.. "(Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and Barrier Previews (Barriers tab), the "
-				.. "Markings Preview (Markings tab) and the Median Preview (Median tab), each a 3D view. Turn it off if your "
-				.. "computer's graphics struggle with them: they close and stay closed, and nothing is built for them. Kept "
-				.. "for this computer, apart from the settings (no road keeps it, and Reset All Settings leaves it).",
-			"3D preview windows (materials, bridges, tunnels, barriers, markings, medians): turn them off if graphics struggle."
+				.. "Markings Preview (Markings tab), the Median Preview (Median tab), the Parking Preview (Parking tab) and the "
+				.. "Transit / HOV Preview (Transit / HOV tab), each a 3D view. Turn it off if your computer's graphics struggle "
+				.. "with them: they close and stay closed, and nothing is built for them. Kept for this computer, apart from the "
+				.. "settings (no road keeps it, and Reset All Settings leaves it).",
+			"3D preview windows (materials, bridges, tunnels, barriers, markings, medians, parking, transit / HOV lanes): turn "
+				.. "them off if graphics struggle."
 		)
 		-- (a copy from the Creator Store is kept up to date by Studio: no Updates section, see Updates)
 		if not CLOUD_PLUGIN then
@@ -3169,19 +3175,22 @@ local function buildPanel()
 		"One-way: every lane runs the way the points were placed. Split two-way roads from an end."
 	)
 	note(if CLOUD_PLUGIN
-		then "Texture markings add no parts: each road piece gets one Texture, the image whose ID is in Marking Texture ID: "
-			.. "one tile = full road width x one Dash + Gap length, centered and symmetric."
-		else "Texture markings add no parts: each road piece gets one Texture. The image is generated from these settings "
+		then "Texture markings add no parts for the lines along the road: each road piece gets one Texture, the image whose "
+			.. "ID is in Marking Texture ID: one tile = full road width x one Dash + Gap length, centered and symmetric. "
+			.. "Parking stalls' lines, and transit and HOV lanes' words and diamonds, stay parts."
+		else "Texture markings add no parts for the lines along the road: each road piece gets one Texture. The image is "
+			.. "generated from these settings "
 			.. "and uploaded to your Roblox account once per combination (reused after that; at Roblox's upload limit it "
 			.. "waits and tries again, as Generated Mesh does). Your own image also works: "
 			.. "one tile = full road width x one Dash + Gap length, centered and symmetric. With Bike Lanes In Texture (Bike "
-			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it. Only if you give "
+			.. "Lanes tab), bike lanes are painted in too, their symbols in a second image made with it. Parking stalls' "
+			.. "lines, and transit and HOV lanes' words and diamonds, stay parts. Only if you give "
 			.. "these roads to other people: with Asset Privacy on (Creator Dashboard settings) images upload Restricted "
 			.. "and show only in your own games until you set them to Open Use or grant permission (the image's "
 			.. "Permissions page in the Creator Dashboard).",
 		if CLOUD_PLUGIN
-			then "Texture: no marking parts, using the image in Marking Texture ID."
-			else "Texture: no marking parts; Create Marking Texture makes the image (or use your own ID).")
+			then "Texture: no parts for the lines, using the image in Marking Texture ID."
+			else "Texture: no parts for the lines; Create Marking Texture makes the image (or use your own ID).")
 	toggleField("Markings Can Collide", "MarkingsCollide")
 	note(
 		"Off (the default): marking parts (lines, crosswalks, stop and yield lines, arrows, bike lane paint and symbols, an "
@@ -3831,7 +3840,7 @@ local function buildPanel()
 	-- (the panel's bike lane settings onto each selected road's, see RoadData.rebuildSelected)
 	button("Apply Bike Lane Settings To Selected Roads", function()
 		RoadData.rebuildSelected({
-			run = run, build = build, setStatus = setStatus,
+			run = run, build = build, setStatus = setStatus, record = record,
 			status = function(): string
 				return statusLabel.Text
 			end,
@@ -3846,6 +3855,159 @@ local function buildPanel()
 			.. "every setting on this tab, everything else staying as each was built, and are rebuilt (and the roads joining "
 			.. "them with them). Roads built before Bike Crossings Through Intersections was on by default keep it off until "
 			.. "given it so.",
+		"Give the selected roads this tab's settings, rebuilding them."
+	)
+
+	-- (a tab's settings onto each selected road's, see RoadData.rebuildSelected: keys, then what the status says)
+	local function applyKeys(keys: { string }, done: string, why: string)
+		RoadData.rebuildSelected({
+			run = run, build = build, setStatus = setStatus, record = record,
+			status = function(): string
+				return statusLabel.Text
+			end,
+		}, function(set: any)
+			for _, k in keys do
+				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
+			end
+		end, done, why)
+	end
+
+	tabs.open("Parking")
+	table.insert(generatedSections, section("Parking"))
+	-- (turned on: how much of the road's Width the lane takes, see Lanes.stallLayout)
+	local function parkingOn(key: string)
+		return function()
+			if S[key] then
+				setStatus(string.format("A parking lane takes %g studs of the road's Width (%g): widen the road (Road tab) by "
+					.. "as much to keep its traffic lanes as wide.", math.floor(Lanes.stallLayout().depth * 100 + 0.5) / 100,
+					S.Width))
+			end
+		end
+	end
+	toggleField("Left Parking", "LeftParking", parkingOn("LeftParking"))
+	toggleField("Right Parking", "RightParking", parkingOn("RightParking"))
+	choiceField("Parking Style", "ParkingStyle", Config.PARKING_STYLES)
+	numberField("Parking Angle (degrees, Angled)", "ParkingAngle", 20, 89)
+	choiceField("Parking Direction (Angled)", "ParkingDirection", Config.PARKING_DIRECTIONS)
+	numberField("Stall Width", "StallWidth", 1, 100)
+	numberField("Stall Length", "StallLength", 1, 200)
+	note(
+		"A parking lane runs along each side you pick, between the edge line (always drawn beside it: the lane's own line) "
+			.. "and the road's edge (or an edge barrier standing in the road; an emergency lane on that side lies inside it). "
+			.. "Like a bike lane, it comes out of the road's Width, so widen the road (Road tab) by as much to keep the "
+			.. "traffic lanes as wide: the Parking Preview shows how deep it is. Parking Style: Parallel (stalls end to end "
+			.. "along the curb, Stall Width deep and Stall Length long: the lane is a Stall Width wide), Angled (stalls at "
+			.. "Parking Angle degrees to the curb, each Stall Width across, its lines Stall Length long: the lane is as deep "
+			.. "as those reach across it; Front-In: driven into nose first, the lines leaning the way traffic goes; Back-In: "
+			.. "reversed into, leaning back) or Perpendicular (square to the curb, a Stall Length deep). With a bike lane on "
+			.. "that side, Bike Lane Position Next To Traffic puts the bike lane between the traffic and the parking; Next To "
+			.. "Sidewalk puts it by the curb, the parking between it and the traffic (a parking-protected bike lane), its "
+			.. "buffer (Bike Lanes tab) between the two. Off by default.",
+		"Parking lanes on the sides you pick: parallel, angled (front-in or back-in) or perpendicular stalls."
+	)
+	header("Markings")
+	choiceField("Stall Markings", "ParkingMarkings", Config.PARKING_MARKINGS)
+	colorField("Stall Line Color", "ParkingLineColor")
+	numberField("No Parking Near Intersections (studs)", "ParkingSetback", 0, 1000)
+	toggleField("Wheel Stops (Angled, Perpendicular)", "WheelStops")
+	note(
+		"Stall Markings: Lines (a line between each two stalls, the default), T-Marks (a short line in from the lane's own "
+			.. "line at each, the top of the T), Hairpin (two lines joined at the curb between each two stalls, single lines "
+			.. "at a row's ends), Boxes (each stall outlined, along its back too) or None (the lane's own line alone), in the "
+			.. "Stall Line Color (as parts, whatever Markings As says). Stalls are laid evenly along each stretch of the lane, "
+			.. "as many as fit, none within No Parking Near Intersections studs of a crosswalk or stop line, a road's mouth "
+			.. "joining it, or a highway ramp beside it (2 studs of the road's own end). Wheel Stops: a concrete stop across "
+			.. "the head of each angled or perpendicular stall, a little way out from the curb (it collides).",
+		"How the stalls are marked, how far they stop short of intersections, and wheel stops."
+	)
+	header("Look")
+	choiceField("Parking Surface", "ParkingLook", SHOULDER_LOOKS)
+	materialField("Parking Material", "ParkingMaterial", MATERIALS)
+	colorField("Parking Color", "ParkingColor")
+	previewButton("Parking Preview", ParkingPreview)
+	note(
+		"Parking Surface: Same As Road (the default: no extra parts) or Custom, a surface of its own laid on the road over "
+			.. "the lane (one thin part per straight run), in the Parking Material and Color (brick pavers, say). Parking "
+			.. "Preview: a window showing a sample of these settings, a street crossing it (pointing at a choice in Parking "
+			.. "Style or Stall Markings shows that one instead; opening the list opens the window; Parking Direction and "
+			.. "Parking Surface switch when clicked, the open window showing the new one). Drag in it to turn it, scroll to "
+			.. "zoom.",
+		"The parking lane's own surface, and a preview of it all."
+	)
+	button("Apply Parking Settings To Selected Roads", function()
+		applyKeys(Config.PARKING_KEYS, "Rebuilt %d road(s) with the panel's parking settings.",
+			"parking lanes are built on Generated roads.")
+	end)
+	note(
+		"Apply Parking Settings To Selected Roads: the selected roads (any part of each; not ramps or roundabouts) take "
+			.. "every setting on this tab, everything else staying as each was built, and are rebuilt (and the roads joining "
+			.. "them with them).",
+		"Give the selected roads this tab's settings, rebuilding them."
+	)
+
+	tabs.open("Transit / HOV")
+	table.insert(generatedSections, section("Transit Lanes"))
+	toggleField("Left Transit Lane", "LeftTransitLane")
+	toggleField("Right Transit Lane", "RightTransitLane")
+	choiceField("Transit Lane Position", "TransitPosition", Config.TRANSIT_POSITIONS)
+	choiceField("Transit Lane Line", "TransitLine", Config.TRANSIT_LINES)
+	numberField("Dashed Before Intersections (studs, 0 = none)", "TransitDashLength", 0, 1000)
+	choiceField("Transit Separator", "TransitSeparator", Config.LANE_SEPARATORS)
+	toggleField("Paint Transit Lanes", "TransitPaint")
+	materialField("Transit Lane Material", "TransitMaterial", MATERIALS)
+	colorField("Transit Lane Color", "TransitColor")
+	choiceField("Transit Lane Text", "TransitText", Config.TRANSIT_TEXTS)
+	numberField("Text Every (studs)", "TransitTextSpacing", 10, 5000)
+	note(
+		"A transit (bus) lane is one of the road's own lanes kept for buses: on each side you pick, one lane of the traffic "
+			.. "on that side (Transit Lane Position: Curbside, the lane by the curb; Center, the lane by the road's middle; on "
+			.. "a one-way road, the lane at that side's edge). It takes no room of its own: add a lane (Lanes Per Direction, "
+			.. "Markings tab) to keep as many for the rest of the traffic. Its line to the lane beside it is its own (Transit "
+			.. "Lane Line: Wide Solid, the default, twice the Line Width; Solid; Wide Dashed; Dashed; or Double Solid), and by "
+			.. "the curb it turns dashed for Dashed Before Intersections studs before each intersection, where traffic "
+			.. "turning crosses it (its paint stopping there). Transit Separator stands along that line wherever it isn't "
+			.. "dashed: Posts (white delineator posts every 10 studs) or Curbs (low concrete curbs, 6 studs long and 3 apart). "
+			.. "Paint Transit Lanes (on by default): its own surface in the material and color here (red, the default), and "
+			.. "Transit Lane Text in the Line Color about every Text Every studs along each stretch of it, upright to its "
+			.. "traffic, the first word nearest the traffic coming to it. All stop before each intersection's crosswalks and "
+			.. "stop lines, as the lines do.",
+		"Bus lanes: one lane of each side's traffic kept for buses, painted, with words and a line of their own."
+	)
+	table.insert(generatedSections, section("HOV Lanes"))
+	toggleField("Left HOV Lane", "LeftHOVLane")
+	toggleField("Right HOV Lane", "RightHOVLane")
+	choiceField("HOV Lane Position", "HOVPosition", Config.HOV_POSITIONS)
+	choiceField("HOV Separation", "HOVSeparation", Config.HOV_SEPARATIONS)
+	numberField("HOV Buffer Width", "HOVBufferWidth", 0.25, 12)
+	toggleField("HOV Diamonds", "HOVSymbols")
+	choiceField("HOV Lane Text", "HOVText", Config.HOV_TEXTS)
+	numberField("Diamond Every (studs)", "HOVSymbolSpacing", 10, 5000)
+	toggleField("Paint HOV Lanes", "HOVPaint")
+	materialField("HOV Lane Material", "HOVMaterial", MATERIALS)
+	colorField("HOV Lane Color", "HOVColor")
+	previewButton("Transit / HOV Preview", LanePreview)
+	note(
+		"An HOV (carpool) lane is one of the road's own lanes kept for vehicles carrying more people: on each side you "
+			.. "pick, HOV Lane Position Inside (the default: the lane by the road's middle) or Outside (by the curb; on a "
+			.. "one-way road, the lane at that side's edge). A lane a transit lane takes stays the transit lane's. HOV "
+			.. "Separation, between it and the lane beside it: Wide Dashed (traffic may move in and out anywhere), Double "
+			.. "Solid (the default), Buffer (two solid lines HOV Buffer Width apart), Posts (the buffer with delineator posts "
+			.. "down its middle) or Barrier (a concrete barrier in the Barriers tab's concrete look, between two solid lines). "
+			.. "HOV Diamonds: the diamond in the Line Color about every Diamond Every studs, HOV Lane Text just past it; Paint "
+			.. "HOV Lanes (off by default) gives it a surface of its own. Transit / HOV Preview: a window showing a sample of "
+			.. "these settings (pointing at a choice in the lines', separators' and words' lists shows that one instead; "
+			.. "opening such a list opens it; the two Positions switch when clicked, the open window showing the new one). "
+			.. "Drive On: Left (Road tab) mirrors it all, the words still reading the right way round.",
+		"Carpool lanes: diamonds, words, and a line, buffer, posts or barrier of their own."
+	)
+	button("Apply Transit / HOV Settings To Selected Roads", function()
+		applyKeys(Config.TRANSIT_KEYS, "Rebuilt %d road(s) with the panel's transit and HOV lane settings.",
+			"transit and HOV lanes are built on Generated roads.")
+	end)
+	note(
+		"Apply Transit / HOV Settings To Selected Roads: the selected roads (any part of each; not ramps or roundabouts) "
+			.. "take every setting on this tab, everything else staying as each was built, and are rebuilt (and the roads "
+			.. "joining them with them).",
 		"Give the selected roads this tab's settings, rebuilding them."
 	)
 
@@ -4177,7 +4339,9 @@ local function buildPanel()
 		local PIECES = {
 			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
-			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" }, { "Platform", "PlatformAs" },
+			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" },
+			{ "Parking (custom surface, wheel stops)", "ParkingAs" }, { "Transit / HOV Lanes (painted)", "TransitLanesAs" },
+			{ "Platform", "PlatformAs" },
 			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" },
 		}
 		for _, piece in PIECES do
@@ -4280,8 +4444,8 @@ local function buildPanel()
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
 		-- Union Parts, too; see their sections)
-		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Emergency", "Platform", "Bridges", "Tunnels",
-			"Ramps", "Roundabouts" } do
+		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV", "Emergency",
+			"Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end
 		if tabs.current and not tabs.buttons[tabs.current].Visible then

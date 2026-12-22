@@ -134,6 +134,13 @@ local function roadContext(rec: any): any
 			end
 		end
 		table.sort(centers)
+		-- (a transit lane by the curb on either side: see Lanes.reservedLanes)
+		local transitCurb = { [1] = false, [-1] = false }
+		for _, rl in Lanes.reservedLanes(layout) do
+			if rl.kind == "Transit" and rl.curbside then
+				transitCurb[rl.side] = true
+			end
+		end
 		return {
 			rec = rec,
 			pd = pd,
@@ -150,6 +157,10 @@ local function roadContext(rec: any): any
 			bt = bt,
 			barrier = { [1] = S.RightBarrier and bt ~= nil, [-1] = S.LeftBarrier and bt ~= nil },
 			shoulder = { [1] = S.RightShoulder, [-1] = S.LeftShoulder },
+			-- parking lanes (see Lanes.parkingSpan): which sides
+			parking = { [1] = S.RightParking, [-1] = S.LeftParking },
+			-- transit lanes by the curb (a ramp's opening crosses them: see Ramps' rampOpenings): which sides
+			transitCurb = transitCurb,
 			-- bike lanes (see shoulderSpan): which sides, and how wide
 			bike = { [1] = S.RightBikeLane, [-1] = S.LeftBikeLane },
 			bikeW = math.max(S.BikeLaneWidth, 0.5),
@@ -220,7 +231,8 @@ function TemplateRoad.context(rec: any): any
 			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
 			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
 			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
-			barrier = no, shoulder = no, shoulderParts = no, bike = no, bikeW = 0, bikeOut = no, bikeBuffer = { [1] = 0, [-1] = 0 },
+			barrier = no, shoulder = no, shoulderParts = no, parking = no, transitCurb = no, bike = no, bikeW = 0, bikeOut = no,
+			bikeBuffer = { [1] = 0, [-1] = 0 },
 			bikeTwoWay = no, platform = false,
 			sidewalk = { [1] = prof.verge[1] ~= nil, [-1] = prof.verge[-1] ~= nil },
 			sidewalkW = math.max(prof.vergeW[1], prof.vergeW[-1]), verge = prof.verge,
