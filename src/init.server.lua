@@ -485,8 +485,9 @@ concern, contact:
 	    Injection, to make the new version's scripts): allow it (Plugins tab > Manage Plugins changes it later).
 	    "Check For Updates" (Advanced tab) turns the checks off; "Check For Updates Now" looks at once and says what it
 	    found.
-	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Intersections,
-	    Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Unions / MeshParts, Advanced): the buttons along its top
+	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
+	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Unions / MeshParts,
+	    Advanced): the buttons along its top
 	    show one at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab
 	    (its Build row: Road, Highway Ramp, Roundabout, Bridge or Tunnel) and Road
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
@@ -501,14 +502,17 @@ concern, contact:
 	    opened it, unless its Show button was pressed since) show what the settings build, kept
 	    up to date as they change, a choice pointed at in one of their lists shown instead: the Material Preview (a
 	    material pointed at), the Bridge Preview (Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and
-	    Barrier Previews (Barriers tab), the Markings Preview (Markings tab: Center Line, Lane Lines) and the Median
-	    Preview (Median tab: Median Type, and Median End, a street crossing its sample).
+	    Barrier Previews (Barriers tab), the Markings Preview (Markings tab: Center Line, Lane Lines), the Median
+	    Preview (Median tab: Median Type, and Median End, a street crossing its sample), the Parking Preview (Parking tab:
+	    Parking Style, Stall Markings) and the Transit / HOV Preview (Transit / HOV tab: their lines, separators and
+	    words), each with a street crossing its sample. (A setting with two choices switches between them when clicked,
+	    a list of neither: open its preview first, with its Show button, to see what the other builds.)
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
-	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, platform) Parts merged into
-	    unions after it's built (Union; every kind set to Union merges every plain part), or plain MeshParts, a MeshPart
-	    brick in place of
+	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, parking, transit and HOV lanes,
+	    platform) Parts merged into unions after it's built (Union; every kind set to Union merges every plain part), or
+	    plain MeshParts, a MeshPart brick in place of
 	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
 	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
 	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
@@ -619,6 +623,44 @@ concern, contact:
 	own line carrying on beside its crossing. Apply Bike Lane Settings To Selected Roads (Bike Lanes tab): the selected
 	roads (not ramps or roundabouts) take every bike lane setting on the panel, everything else as each was built, and
 	are rebuilt.
+
+	Parking (Generated, off by default; Parking tab): a parking lane along either side between the edge line (its own
+	line, always drawn) and the road edge (or an edge barrier standing in the road; an emergency lane on that side lies
+	inside it), its depth taken out of the road's Width like a bike lane's (where what lies along one side takes more
+	than half the Width, the lanes move over past the road's middle to make room, as long as each keeps 10 studs): stalls Stall Width by Stall Length, Parallel
+	(end to end along the curb, a Stall Width deep), Angled (Parking Angle degrees to the curb, Front-In leaning the way
+	the traffic beside them goes, Back-In the other way; as deep as a Stall Length line reaches at that angle) or
+	Perpendicular (a Stall Length deep). Stall Markings in the Stall Line Color (always parts): Lines (a line between each
+	two), T-Marks (a short line in from the lane's own line at each), Hairpin (two lines joined at the curb, single ones
+	at a row's ends), Boxes (each stall outlined) or None; laid evenly along each stretch of the lane, as many as fit,
+	none within No Parking Near Intersections studs of where it opens: an intersection's crosswalk or stop line, a side
+	road's mouth (and the stretch across from it), a highway ramp (whose lanes take its room over, up to where the ramp
+	has left the road); 2 studs of the road's own end. It stops round the
+	inside of a bend tighter than it lies out from the road's middle (it would fold over itself there). Wheel Stops: a concrete
+	stop (it collides) across the head of each angled or perpendicular stall. Parking Surface: Same As Road, or Custom (a
+	surface of its own, Parking Material and Color, one part per straight run). A bike lane on that side lies between
+	the traffic and the parking (Next To Traffic) or between the parking and the curb (Next To Sidewalk: a
+	parking-protected bike lane, its buffer between the two). Ramps and roundabout rings have none. Apply Parking
+	Settings To Selected Roads rebuilds the selected roads with the panel's.
+
+	Transit and HOV lanes (Generated, off by default; Transit / HOV tab): one of the road's own lanes kept for buses
+	(Left / Right Transit Lane) or carpools (Left / Right HOV Lane): on a two-way road one of the lanes going each way on
+	that side (Transit Lane Position Curbside, by the curb, or Center, by the middle; HOV Lane Position Inside, by the
+	middle, or Outside, by the curb), on a one-way road the lane at that side's edge; a lane a transit lane takes stays
+	its. Its line to the lane beside it going its way is its own, in place of the lane line: Transit Lane Line Wide Solid
+	(twice the Line Width), Solid, Wide Dashed, Dashed or Double Solid, by the curb dashed for Dashed Before Intersections
+	studs before each junction where traffic turning crosses it; HOV Separation Wide Dashed, Double Solid, Buffer (two
+	solid lines HOV Buffer Width apart), Posts (the buffer with delineator posts down it) or Barrier (a concrete barrier
+	in the edge barriers' Concrete look, two solid lines either side of it). Transit Separator stands along a transit
+	lane's line where it isn't dashed: Posts or Curbs. Paint Transit Lanes (on by default) / Paint HOV Lanes gives it a
+	surface of its own (one part per straight run) between its lines, wherever they run; its words (Transit Lane Text,
+	HOV Lane Text, in the Line Color: each word a row, the first nearest the traffic coming to it) and an HOV lane's
+	diamond, about every Text Every / Diamond Every studs (one in each stretch with room for one, a block say), on a
+	straight run, upright to its traffic (and read the right way round with Drive On: Left, built mirrored). They stop
+	before each intersection's crosswalks and stop lines as the lines do. With Markings As: Texture its lines are painted
+	into the marking texture (not dashed before junctions), its paint, words and diamonds still parts. Ramps and
+	roundabout rings have none. Apply Transit / HOV Settings To Selected Roads rebuilds the selected roads with the
+	panel's.
 
 	Platform (Generated, off by default): a slab under the road (bridges, ramps, raised or climbing roads), Platform
 	Depth below its bottom and Overhang past its outer edges (sidewalks included): one part per straight run, or on
@@ -854,7 +896,8 @@ concern, contact:
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge,
-	Tunnel, Guardrail, Barrier, Markings and Median Preview windows (3D views) stay closed and nothing is built for them,
+	Tunnel, Guardrail, Barrier, Markings, Median, Parking and Transit / HOV Preview windows (3D views) stay closed and
+	nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
@@ -906,8 +949,9 @@ concern, contact:
 	    seamless and within the Curve Tolerance in height.
 	  * Solid lines use one part per bend, dashes one part each. Markings have touch and shadows off, and collision and
 	    query off too unless "Markings Can Collide" (Markings tab) is on.
-	  * Or "Markings As: Texture": zero marking parts, one Texture per road piece (generated image, uploaded once, or
-	    your own by its ID; at Roblox's upload limit the upload waits and tries again, 5, 15 and 30 seconds).
+	  * Or "Markings As: Texture": no parts for the lines along the road, one Texture per road piece (generated image,
+	    uploaded once, or your own by its ID; at Roblox's upload limit the upload waits and tries again, 5, 15 and 30
+	    seconds); parking stalls' lines, transit and HOV lanes' words and diamonds stay parts.
 	  * Or Generated Mesh (Unions / MeshParts tab, kind by kind): after each build that kind's plain parts are laid out
 	    as triangles, those of one look (material, color) together, up to 20,000 triangles to an EditableMesh, each
 	    uploaded as a Mesh asset (AssetService:CreateAssetAsync) and put in as a MeshPart: a whole road in a handful of
@@ -1003,6 +1047,8 @@ require(script.BarrierPreview)
 require(script.MarkingsPreview)
 require(script.MedianPreview)
 require(script.TunnelPreview)
+require(script.ParkingPreview)
+require(script.LanePreview)
 require(script.BridgeTab)
 require(script.TunnelTab)
 require(script.Tutorial)

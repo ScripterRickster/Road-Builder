@@ -39,6 +39,7 @@ local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
 local Stretches = require(script.Parent.Stretches)
 local PieceTemplates = require(script.Parent.PieceTemplates)
+local Lanes = require(script.Parent.Lanes)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -52,6 +53,7 @@ local withSettings = RoadData.withSettings
 local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
 local barrierWidths = PieceTemplates.barrierWidths
+local laneLayout = Lanes.laneLayout
 
 -- an edge girder's top over the road (a low parapet past its sidewalk or barrier); how high over a sidewalk is kept clear
 -- at the least (walkers; or as high as over the road, where Clearance Over Road is lower: see headroom); how far apart the
@@ -2040,8 +2042,9 @@ function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		local b = newBridge(pd, model, list, others or {})
 		-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
 		b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
-		-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast)
-		b.layout = ctx and ctx.layout
+		-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
+		-- where it has no context, its markings a texture, say)
+		b.layout = (ctx and ctx.layout) or (if S.Style == "Generated" then laneLayout(barrierWidths()) else nil)
 		local kind = S.BridgeType
 		local beside = kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
 			or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")

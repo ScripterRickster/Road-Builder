@@ -100,21 +100,12 @@ local function arcChords(theta: number, rho: number, tol: number): (number, numb
 	return steps, 1 + (1 - math.cos(theta / steps / 2)) / 2
 end
 
--- Polyline running parallel to the centerline at a sideways offset (positive = right side), for a line `width`
--- wide resting on the road (pieces halfW to each side). roundAt[v] = signed turn at corners filled with a
--- cylinder: outer-side lines arc around it, inner ones bevel. Where a climbing road turns, the flat pieces at a
--- joint meet with a small step, so each point sits on the higher one; lift[k] is how far that is above the lower
--- one (markings reach down by it, so none float). The third result says whether any of that happened (false on
--- roads that don't climb and turn); the fourth checks a straight chord along the line against the road (walker);
--- the fifth gives each point's distance along the centerline.
-local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any, any, boolean, any, any)
-	local n, segCount = #path, #segs
-	local out, lift, joints, from = {}, {}, {}, {}
-	-- The faces of each piece (see makeFace): a box's top as a rectangle (its extent lo..hi along its heading from
-	-- its start, halfW to each side) plus any filler wedges in its plane; a piece laid as triangles, those. A box
-	-- raised above the road's own height (overlapping another at a bend, see roadSurface) counts that much higher, so
-	-- what lies along it clears it as it clears the road.
-	local faceLists = table.create(segCount)
+-- The faces of each road piece (see makeFace), and whether any is laid as triangles: a box's top as a rectangle (its
+-- extent lo..hi along its heading from its start, halfW to each side) plus any filler wedges in its plane; a piece laid
+-- as triangles, those. A box raised above the road's own height (overlapping another at a bend, see roadSurface)
+-- counts that much higher, so what lies along it clears it as it clears the road.
+local function pieceFaces(segs: any, halfW: number): ({ any }, boolean)
+	local faceLists = table.create(#segs)
 	local anyTriangles = false
 	for i, sg in segs do
 		local list = {}
@@ -144,6 +135,81 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		end
 		faceLists[i] = list
 	end
+	return faceLists, anyTriangles
+end
+
+-- The road's own top, for what lies across its lanes (lettering, parking stalls): a function (x, z, near) giving the
+-- highest of its pieces' faces (see pieceFaces; with Fill Sharp Corners the cylinders filling its sharp corners too,
+-- their tops square to the pieces' average up, as offsetPath has them) over plan point (x, z), within LEVEL_GAP of
+-- height `near` (another level is a road passing over itself), or nil where none lies. (Through a grid of them, CELL
+-- studs square.)
+local CELL = 8
+local function surfaceTop(path: any, segs: any, closed: boolean, roundAt: any, halfW: number): (number, number, number) -> number?
+	local faces: { any } = {}
+	for _, list in (pieceFaces(segs, halfW)) do
+		for _, f in list do
+			table.insert(faces, f)
+		end
+	end
+	if S.CornerFill then
+		local segCount = #segs
+		for v in roundAt do
+			local prev: any = if v > 1 then segs[v - 1] elseif closed then segs[segCount] else nil
+			local nxt: any = segs[v]
+			local p = path[v]
+			if prev and nxt and p then
+				local u = (prev.u + nxt.u).Unit
+				if u.Y > 1e-3 then
+					table.insert(faces, {
+						disc = halfW * halfW, px = p.X, py = p.Y, pz = p.Z, gx = u.X / u.Y, gz = u.Z / u.Y,
+						x0 = p.X - halfW, x1 = p.X + halfW, z0 = p.Z - halfW, z1 = p.Z + halfW,
+					})
+				end
+			end
+		end
+	end
+	local grid: { [string]: { any } } = {}
+	for _, f in faces do
+		for cx = math.floor(f.x0 / CELL), math.floor(f.x1 / CELL) do
+			for cz = math.floor(f.z0 / CELL), math.floor(f.z1 / CELL) do
+				local key = cx .. ":" .. cz
+				grid[key] = grid[key] or {}
+				table.insert(grid[key], f)
+			end
+		end
+	end
+	return function(x: number, z: number, near: number): number?
+		local best: number? = nil
+		for _, f in grid[math.floor(x / CELL) .. ":" .. math.floor(z / CELL)] or {} do
+			local inside
+			if f.disc then
+				local dx, dz = x - f.px, z - f.pz
+				inside = dx * dx + dz * dz <= f.disc
+			else
+				inside = x >= f.x0 and x <= f.x1 and z >= f.z0 and z <= f.z1 and faceOutside(f, x, z) <= 1e-6
+			end
+			if inside then
+				local y = faceY(f, x, z)
+				if math.abs(y - near) <= Tuning.LEVEL_GAP and (best == nil or y > best) then
+					best = y
+				end
+			end
+		end
+		return best
+	end
+end
+
+-- Polyline running parallel to the centerline at a sideways offset (positive = right side), for a line `width`
+-- wide resting on the road (pieces halfW to each side). roundAt[v] = signed turn at corners filled with a
+-- cylinder: outer-side lines arc around it, inner ones bevel. Where a climbing road turns, the flat pieces at a
+-- joint meet with a small step, so each point sits on the higher one; lift[k] is how far that is above the lower
+-- one (markings reach down by it, so none float). The third result says whether any of that happened (false on
+-- roads that don't climb and turn); the fourth checks a straight chord along the line against the road (walker);
+-- the fifth gives each point's distance along the centerline.
+local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any, any, boolean, any, any)
+	local n, segCount = #path, #segs
+	local out, lift, joints, from = {}, {}, {}, {}
+	local faceLists, anyTriangles = pieceFaces(segs, halfW)
 	local function facesAt(i: number): any
 		return faceLists[if closed then (i - 1) % segCount + 1 else i]
 	end
@@ -668,5 +734,6 @@ return {
 	faceOutside = faceOutside,
 	faceY = faceY,
 	pieceHeight = pieceHeight,
+	surfaceTop = surfaceTop,
 	offsetPath = offsetPath,
 }

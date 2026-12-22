@@ -157,6 +157,19 @@ local function readRoad(model)
 		end
 	end
 	kept.UnionParts = nil
+	-- (built with every kind of piece set to Union, before parking and transit / HOV lanes had kinds of their own: theirs
+	-- Union too, so every plain part still merges, as it did, see Materials.unionFilter)
+	local older = true
+	for _, k in Config.PIECE_KEYS do
+		if k ~= "ParkingAs" and k ~= "TransitLanesAs" and kept[k] ~= "Union" then
+			older = false
+		end
+	end
+	if older then
+		for _, k in { "ParkingAs", "TransitLanesAs" } do
+			kept[k] = kept[k] or "Union"
+		end
+	end
 	-- (where each way into a junction with turn lanes lay, see Plan2.junctionSlots: moved with it)
 	local turns: any = if type(data.turns) == "table" then data.turns else nil
 	if turns and moved ~= CFrame.identity then
@@ -204,29 +217,49 @@ local function writeRoad(model, rec)
 	}))
 end
 
--- Every road built into the Roads folder that kept its data, by id (a duplicated road gets an id of its own).
+-- Every road built into the Roads folder that kept its data, by id (a duplicated road gets an id of its own: the same
+-- one each time it's asked for, till it's rebuilt and keeps it, so a build and what picked the road agree on which is
+-- which).
+local duplicateIds: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
 local function storedRoads()
 	local recs = {}
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
 	if folder then
+		local list = {}
 		for _, m in folder:GetDescendants() do
 			if m:IsA("Model") then
 				local rec = readRoad(m)
 				if rec then
-					if recs[rec.id] then
-						rec.id = HttpService:GenerateGUID(false)
-					end
-					recs[rec.id] = rec
+					table.insert(list, rec)
 				end
+			end
+		end
+		-- (a copy already given its own id keeps it, whichever comes first)
+		for _, rec in list do
+			local own = duplicateIds[rec.model]
+			if own and not recs[own] then
+				rec.id = own
+				recs[own] = rec
+			end
+		end
+		for _, rec in list do
+			if recs[rec.id] ~= rec then
+				if recs[rec.id] then
+					rec.id = duplicateIds[rec.model] or HttpService:GenerateGUID(false)
+					duplicateIds[rec.model] = rec.id
+				end
+				recs[rec.id] = rec
 			end
 		end
 	end
 	return recs
 end
 
--- The built roads among objects (a selection: any part of each, each once), not ramps or roundabouts.
+-- The built roads among objects (a selection: any part of each, each once), not ramps or roundabouts: each as stored
+-- (a duplicated one under its own id, see storedRoads).
 local function selectedRoads(objects: { any }): { any }
 	local found, seen = {}, {}
+	local byModel: { [Instance]: any }? = nil
 	for _, o in objects do
 		local m = o
 		while m and m ~= workspace and not (m:IsA("Model") and m:GetAttribute(ID_ATTR)) do
@@ -234,7 +267,13 @@ local function selectedRoads(objects: { any }): { any }
 		end
 		if m and m ~= workspace and not seen[m] then
 			seen[m] = true
-			local rec = readRoad(m)
+			if not byModel then
+				byModel = {}
+				for _, stored in storedRoads() do
+					(byModel :: any)[stored.model] = stored
+				end
+			end
+			local rec = (byModel :: any)[m] or readRoad(m)
 			if rec and not rec.ramp and not rec.roundabout and #rec.points >= 2 then
 				table.insert(found, rec)
 			end
@@ -244,8 +283,9 @@ local function selectedRoads(objects: { any }): { any }
 end
 
 -- Each selected road (see selectedRoads) rebuilt with its own settings, changed by change(its settings), through ui's
--- run and build (the panel's); then says done (with how many) before what the builds said. generatedOnly: why a Model
--- Template road can't take them (none is rebuilt then); without it, any road.
+-- run and build (the panel's), all in one undo step (ui.record: a failure in any puts every one back as it was); then
+-- says done (with how many) before what the builds said. generatedOnly: why a Model Template road can't take them (none
+-- is rebuilt then); without it, any road.
 local function rebuildSelected(ui: any, change: (any) -> (), done: string, generatedOnly: string?)
 	ui.run(function()
 		local list = selectedRoads(Config.Selection:Get())
@@ -257,10 +297,17 @@ local function rebuildSelected(ui: any, change: (any) -> (), done: string, gener
 				error(string.format("'%s' is a Model Template road: %s", rec.model.Name, generatedOnly :: string), 0)
 			end
 		end
-		for _, rec in list do
-			local set = table.clone(rec.settings)
-			change(set)
-			ui.build(rec.points, { id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot() })
+		local function all()
+			for _, rec in list do
+				local set = table.clone(rec.settings)
+				change(set)
+				ui.build(rec.points, { id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot() })
+			end
+		end
+		if ui.record then
+			ui.record("Apply Settings To Selected Roads", all)
+		else
+			all()
 		end
 		ui.setStatus(string.format(done, #list) .. " " .. ui.status())
 	end)

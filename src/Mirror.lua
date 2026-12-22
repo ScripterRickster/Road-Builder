@@ -24,6 +24,9 @@ Mirror.SIDES = {
 	{ "LeftShoulder", "RightShoulder" },
 	{ "LeftBikeLane", "RightBikeLane" },
 	{ "LeftBikeDirection", "RightBikeDirection" },
+	{ "LeftParking", "RightParking" },
+	{ "LeftTransitLane", "RightTransitLane" },
+	{ "LeftHOVLane", "RightHOVLane" },
 }
 -- The settings whose value is a side ("Left" or "Right"), the other in its mirror image: a tunnel's raised walkways'
 -- sides, a gallery's open side (see Tunnels).

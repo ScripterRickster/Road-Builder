@@ -32,6 +32,8 @@ local BarrierPreview = SamplePreview.new({
 		set.LeftBarrier, set.RightBarrier, set.MedianBarrier = true, true, true
 		set.LeftSidewalk, set.RightSidewalk, set.LeftBikeLane, set.RightBikeLane = false, false, false, false
 		set.LeftShoulder, set.RightShoulder, set.Platform = false, false, false
+		set.LeftParking, set.RightParking = false, false
+		set.LeftTransitLane, set.RightTransitLane, set.LeftHOVLane, set.RightHOVLane = false, false, false, false
 	end,
 	caption = function(set: any, _: number, model: any): string
 		local parts = 0

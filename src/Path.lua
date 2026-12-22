@@ -266,6 +266,16 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 		error("Need at least 2 distinct points.", 0)
 	end
 	closed = closed and #pts >= 3
+	-- (each leg runs some way along the ground: one climbing (almost) straight up, a waypoint (nearly) over another, has
+	-- no way across it for the road's lanes and markings to lie, see frameFor)
+	for k = 1, if closed then #pts else #pts - 1 do
+		local a, b = pts[k], pts[k % #pts + 1]
+		local run = Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude
+		if run < 0.1 * (b - a).Magnitude then
+			error(string.format("Waypoints %d and %d lie (almost) one above the other: a road can't climb straight up. "
+				.. "Move one of them along the way the road goes.", k, k % #pts + 1), 0)
+		end
+	end
 	if closed then
 		lead = nil
 	end

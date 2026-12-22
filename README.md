@@ -79,11 +79,11 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Emit` | Strips, wedges, triangles and lines (solid, dashed) laid along a polyline. |
 | `Barrier` | Barriers along a line (`emitBarrier`), and a guardrail's end treatments where it stops. |
 | `Path` | The path a road follows through its waypoints (`computePath`). |
-| `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes, bike lanes (one-way or two-way) and their buffers. |
+| `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes, bike lanes (one-way or two-way) and their buffers, parking lanes (their stalls laid out: `stallLayout`), transit and HOV lanes (one of a way's lanes kept, with a line of its own: `reservedLanes`) and the letters of their words. |
 | `RoadSurface` | A Generated road's surface pieces (`roadSurface`). |
 | `Platform` | The platform under a road. |
 | `RingPaving` | Roundabouts: the `Ring` table and paving a ring. |
-| `BuildGenerated` | Builds a Generated road (`buildGenerated`). |
+| `BuildGenerated` | Builds a Generated road (`buildGenerated`): its surface, lines, emergency, bike and parking lanes (their stalls), transit and HOV lanes (paint, words, diamonds, separators), sidewalks, median, barriers and platform. |
 | `Templates` | The built-in template presets and the templates in use. |
 | `TemplateAnalysis` | Analyzing a template Model into what is swept along a road. |
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
@@ -94,7 +94,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
-| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels and Bike Lanes tabs' buttons). |
+| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels, Bike Lanes, Parking and Transit / HOV tabs' buttons). |
 | `Roundabouts` | A roundabout's size, shape, fitting, entry markings and island. |
 | `RoadContext` | A built road's context (`roadContext`) for ramps and intersections. |
 | `PlanGeometry` | Plan geometry (the `Plan2` table). |
@@ -117,6 +117,8 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BarrierPreview` | The Barrier Preview window (a `SamplePreview`): a sample two-way road 60 studs long with its edge and median barriers. |
 | `MarkingsPreview` | The Markings Preview window (a `SamplePreview`): a sample road 120 studs long with its lines (center line, lane lines). |
 | `MedianPreview` | The Median Preview window (a `SamplePreview`): a sample two-way road 160 studs long with its median, a street crossing its middle (how the median ends at the crosswalks). |
+| `ParkingPreview` | The Parking Preview window (a `SamplePreview`): a sample road 200 studs long with its parking lanes (one on its right where none is set), a street crossing its middle (how the stalls stop short of the crosswalks). |
+| `LanePreview` | The Transit / HOV Preview window (a `SamplePreview`): a sample road 280 studs long with its transit and HOV lanes (where none is set, one on its right of the kind a choice pointed at is of, else a transit lane), a street crossing its middle (how they end at the crosswalks, a transit lane's line dashed before them). |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |

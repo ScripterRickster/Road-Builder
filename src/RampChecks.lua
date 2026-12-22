@@ -15,6 +15,7 @@ local roadContext = RoadContext.roadContext
 local edgeHeight = RoadContext.edgeHeight
 local Plan2 = PlanGeometry.Plan2
 local joinWindow = RampGeometry.joinWindow
+local rampSide = RampGeometry.rampSide
 local meetRoad = RampGeometry.meetRoad
 local rampPlan = Ramps.rampPlan
 local Tuning = Config.Tuning
@@ -84,8 +85,7 @@ local function rampSnap(q: any, lanes: number, recs: any, ctxOf: any, waypoint: 
 		local ctx = if rec.ramp or rec.roundabout then nil else ctxOf(id)
 		if ctx then
 			local pr = ctx.hp.project(q)
-			local side = if pr.lateral >= 0 then 1 else -1
-			local edge = math.abs(pr.lateral) - ctx.W / 2
+			local side, edge = rampSide(ctx, pr.lateral)
 			local lo, hi = joinWindow(ctx, side, lanes)
 			-- a click lands on the road's surface, or on the ground where its waypoints lie
 			local level = pr.seg ~= nil
@@ -106,8 +106,10 @@ local function rampSnap(q: any, lanes: number, recs: any, ctxOf: any, waypoint: 
 					loop = if ctx.hp.closed then ctx.hp.total else nil,
 					point = Vector3.new(onLine.X, edgeHeight(ctx, pr.s, side) - ctx.heightOffset, onLine.Z),
 					heading = if flat.Magnitude > 1e-6 then flat.Unit else Vector3.xAxis,
+					-- (its edges as wide as the road's would be without a bike lane or parking there, as the ramp is built, see
+					-- Plan2.bikeRoom)
 					width = lanes * laneW + 2 * (ctx.W / 2 - line
-						- Plan2.bikeRoom(ctx.rec.settings, ctx.bt and ctx.bt.width, side, ctx.layout)),
+						- Plan2.bikeRoom(ctx.rec.settings, ctx.bt and ctx.bt.width, side, ctx.layout, true)),
 				}, math.abs(edge)
 			end
 		end
@@ -147,8 +149,8 @@ local function explainRampMiss(points: any, lanes: number, recs: any, ctxOf: any
 			local lq = q + Vector3.new(0, ctx.heightOffset, 0)
 			local pr = ctx.hp.project(lq)
 			if pr.seg then
-				local edge = math.abs(pr.lateral) - ctx.W / 2
-				local lo, hi = joinWindow(ctx, if pr.lateral >= 0 then 1 else -1, lanes)
+				local side, edge = rampSide(ctx, pr.lateral)
+				local lo, hi = joinWindow(ctx, side, lanes)
 				local dy = lq.Y - pr.foot.Y
 				-- roughly how far it is from joining that road
 				local off = math.max(edge - hi, lo - edge, 0) + math.max(math.abs(dy) - Tuning.LEVEL_GAP, 0)

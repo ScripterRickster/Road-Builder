@@ -119,7 +119,9 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		local turning = if turn then math.min(turn.right, math.max(n - turn.left, 0)) else 0
 		if turn and turn.slip and not turn.added and turning > 0 and bike == true then
 			-- (slipLaid: what this changed for the slip lane, undone where none is built, see junctionApproaches)
-			if (if right then set.RightShoulder else set.LeftShoulder) == true or twoWayBike(rec, dir) then
+			local curbLane = if right then set.RightShoulder == true or set.RightParking == true
+				else set.LeftShoulder == true or set.LeftParking == true
+			if curbLane or twoWayBike(rec, dir) then
 				turn.added, turn.slipLaid = true, "added"
 			elseif turning < n then
 				turn.swap, turn.slipLaid = true, "swap"

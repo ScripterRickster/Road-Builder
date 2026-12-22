@@ -394,6 +394,8 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if stats.barrier > 0 then string.format(", %d barrier", stats.barrier) else "")
 			.. (if stats.shoulder > 0 then string.format(", %d emergency lane", stats.shoulder) else "")
 			.. (if (stats.bike or 0) > 0 then string.format(", %d bike lane", stats.bike) else "")
+			.. (if (stats.parking or 0) > 0 then string.format(", %d parking", stats.parking) else "")
+			.. (if (stats.lanes or 0) > 0 then string.format(", %d transit / HOV lane", stats.lanes) else "")
 			.. (if stats.sidewalk > 0 then string.format(", %d sidewalk", stats.sidewalk) else "")
 			.. (if (stats.platform or 0) > 0 then string.format(", %d platform", stats.platform) else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")

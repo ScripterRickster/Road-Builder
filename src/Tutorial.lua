@@ -606,15 +606,16 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "The Other Tabs",
 			text = "Markings, Median and Barriers: lines and lanes, what divides the two ways, and barriers (your own too: "
-				.. "Insert Example Barrier shows how). Bike Lanes: a lane for bikes along either side. Emergency: emergency "
-				.. "lanes. Platform: a base under the road. Unions / MeshParts: "
+				.. "Insert Example Barrier shows how). Bike Lanes: a lane for bikes along either side. Parking: parking lanes "
+				.. "and their stalls. Transit / HOV: bus and carpool lanes. Emergency: emergency lanes. Platform: a base under "
+				.. "the road. Unions / MeshParts: "
 				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
 				.. " instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
 				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
-				for _, name in { "Markings", "Median", "Barriers", "Bike Lanes", "Emergency", "Platform",
-					"Unions / MeshParts", "Advanced" } do
+				for _, name in { "Markings", "Median", "Barriers", "Bike Lanes", "Parking", "Transit / HOV", "Emergency",
+					"Platform", "Unions / MeshParts", "Advanced" } do
 					if tabs.buttons[name].Visible then
 						table.insert(list, tabs.buttons[name])
 					end
@@ -865,6 +866,31 @@ function PanelParts.tutorial(ui: any): any
 				return string.format("Bike lane on: %s. Rebuilt since: %s.",
 					if S.LeftBikeLane or S.RightBikeLane then "yes" else "no",
 					if ui.built() ~= st.last then "yes (without one)" else "not yet")
+			end,
+		},
+		{
+			title = "Parking",
+			tab = "Parking",
+			generated = true,
+			text = "Left Parking and Right Parking (outlined) add a parking lane along that side, inside the road's Width "
+				.. "(widen the road by as much). Parking Style lays its stalls Parallel, Angled (Front-In or Back-In) or "
+				.. "Perpendicular; Stall Markings draws them as lines, T-marks, hairpins or boxes, none within No Parking Near "
+				.. "Intersections studs of a crosswalk or a side road. A bike lane Next To Sidewalk goes between the parking "
+				.. "and the curb. Show Parking Preview shows it all.",
+			targets = function()
+				return T.rows("Parking", { "Left Parking", "Right Parking", "Parking Style", "Stall Markings" })
+			end,
+		},
+		{
+			title = "Transit And HOV Lanes",
+			tab = "Transit / HOV",
+			generated = true,
+			text = "A transit (bus) lane or an HOV (carpool) lane keeps one of the road's own lanes (outlined): a transit lane "
+				.. "painted red with BUS ONLY on it, an HOV lane marked with diamonds, each set off from the lane beside it by "
+				.. "a line of its own (wide, double, a buffer with posts, or a barrier). Add a lane (Lanes Per Direction, "
+				.. "Markings tab) to keep as many for the other traffic. Show Transit / HOV Preview shows them.",
+			targets = function()
+				return T.rows("Transit / HOV", { "Left Transit Lane", "Right Transit Lane", "Left HOV Lane", "Right HOV Lane" })
 			end,
 		},
 		quick["Cross It With Another Road"],

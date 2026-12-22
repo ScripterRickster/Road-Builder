@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local OffsetPath = require(script.Parent.OffsetPath)
 local Emit = require(script.Parent.Emit)
@@ -17,6 +18,7 @@ local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local pieceHeight = OffsetPath.pieceHeight
 local offsetPath = OffsetPath.offsetPath
+local surfaceTop = OffsetPath.surfaceTop
 local emitStrip = Emit.emitStrip
 local emitRightWedge = Emit.emitRightWedge
 local emitTriangle = Emit.emitTriangle
@@ -33,11 +35,119 @@ local sidewalkOn = Lanes.sidewalkOn
 local edgeLineAt = Lanes.edgeLineAt
 local markingLines = Lanes.markingLines
 local shoulderSpan = Lanes.shoulderSpan
+local parkingSpan = Lanes.parkingSpan
+local stallLayout = Lanes.stallLayout
+local reservedLanes = Lanes.reservedLanes
+local reservedReach = Lanes.reservedReach
 local ARROW_STROKES = Lanes.BIKE_ARROW
+local LANE_GLYPHS = Lanes.LANE_GLYPHS
 local roadSurface = RoadSurface.roadSurface
 local emitPlatform = Platform.emitPlatform
 local Ring = RingPaving.Ring
 local Tuning = Config.Tuning
+
+-- A line of points pts (in plan: a lane's middle) moved `reach` studs out toward `side` (its right: 1, left: -1),
+-- mitred at each bend, a sharp one no further out than four times the reach; isClosed: pts[#pts] is pts[1] again, the
+-- bend there mitred too. Also each point's bend there: the angle in radians between the runs either side. Nil where the
+-- line has no length.
+local function besideLine(pts: { any }, side: number, reach: number, isClosed: boolean): ({ any }?, { number })
+	local m = #pts
+	local outs: { [number]: any } = {}
+	for j = 2, m do
+		local v = pts[j] - pts[j - 1]
+		local flat = Vector3.new(v.X, 0, v.Z)
+		if flat.Magnitude > 1e-6 then
+			outs[j] = Vector3.new(-flat.Z, 0, flat.X).Unit * side
+		end
+	end
+	-- (the run before point k, or after it, with a direction: the nearest, on round a loop)
+	local function near(k: number, after: boolean): any
+		local j = if after then k + 1 else k
+		for _ = 1, m do
+			if j > m or j < 2 then
+				if not isClosed then
+					return nil
+				end
+				j = if j > m then 2 else m
+			end
+			if outs[j] then
+				return outs[j]
+			end
+			j += if after then 1 else -1
+		end
+		return nil
+	end
+	local line, bends = table.create(m), table.create(m, 0)
+	for k = 1, m do
+		local o1, o2 = near(k, false), near(k, true)
+		o1, o2 = o1 or o2, o2 or o1
+		if not o1 then
+			return nil, bends
+		end
+		bends[k] = math.acos(math.clamp(o1:Dot(o2), -1, 1))
+		local mo = o1 + o2
+		if mo.Magnitude < 1e-3 then
+			line[k] = pts[k] + o2 * reach
+		else
+			mo = mo.Unit
+			line[k] = pts[k] + mo * (reach / math.max(mo:Dot(o2), 0.25))
+		end
+	end
+	return line, bends
+end
+
+-- Where a line from a toward b first crosses polyline `line` (in plan, at about the same height: another level of the
+-- road passing over or under doesn't count), if it does a hundredth of a stud or more before b: how far along it, as a
+-- fraction, the sine and cosine of the angle they cross at, and the index of the point that crossed run starts from;
+-- else nil. keep (optional): which of line's runs count (by that index). (Through a grid of line's runs, made the first
+-- time it's asked, CROSS_CELL studs square.)
+local CROSS_CELL = 16
+local function crossingOf(line: { any }, a: any, b: any, keep: ((number) -> boolean)?): (number?, number, number, number)
+	local rx, rz = b.X - a.X, b.Z - a.Z
+	local rl = math.sqrt(rx * rx + rz * rz)
+	local best: number?, sn, cs, at = nil, 1, 0, 0
+	if rl < 1e-6 then
+		return nil, sn, cs, at
+	end
+	local grid: any = (line :: any).grid
+	if not grid then
+		grid = {}
+		for j = 1, #line - 1 do
+			local p, q = line[j], line[j + 1]
+			for cx = math.floor(math.min(p.X, q.X) / CROSS_CELL), math.floor(math.max(p.X, q.X) / CROSS_CELL) do
+				for cz = math.floor(math.min(p.Z, q.Z) / CROSS_CELL), math.floor(math.max(p.Z, q.Z) / CROSS_CELL) do
+					local key = cx .. ":" .. cz
+					grid[key] = grid[key] or {}
+					table.insert(grid[key], j)
+				end
+			end
+		end;
+		(line :: any).grid = grid
+	end
+	local seen: { [number]: boolean } = {}
+	for cx = math.floor(math.min(a.X, b.X) / CROSS_CELL), math.floor(math.max(a.X, b.X) / CROSS_CELL) do
+		for cz = math.floor(math.min(a.Z, b.Z) / CROSS_CELL), math.floor(math.max(a.Z, b.Z) / CROSS_CELL) do
+			for _, j in grid[cx .. ":" .. cz] or {} do
+				if not seen[j] then
+					seen[j] = true
+					local p, q = line[j], line[j + 1]
+					local sx, sz = q.X - p.X, q.Z - p.Z
+					local sl = math.sqrt(sx * sx + sz * sz)
+					local den = rx * sz - rz * sx
+					if sl > 1e-6 and math.abs(den) > 1e-9 * rl * sl and (keep == nil or keep(j)) then
+						local t = ((p.X - a.X) * sz - (p.Z - a.Z) * sx) / den
+						local u = ((p.X - a.X) * rz - (p.Z - a.Z) * rx) / den
+						local level = math.abs((a.Y + (b.Y - a.Y) * t) - (p.Y + (q.Y - p.Y) * u)) <= Tuning.LEVEL_GAP
+						if t > 1e-6 and t < 1 - 0.01 / rl and u >= -1e-6 and u <= 1 + 1e-6 and level and (best == nil or t < best) then
+							best, sn, cs, at = t, math.abs(den) / (rl * sl), math.abs(rx * sx + rz * sz) / (rl * sl), j
+						end
+					end
+				end
+			end
+		end
+	end
+	return best, sn, cs, at
+end
 
 -- opts (all optional): levelBias = whole LEVEL_STEPs to raise every piece by and levelSign = which way overlapping
 -- boxes alternate (-1: a ramp's go under), follow / clip = joints lying on another surface / trimmed at its edge (see
@@ -55,7 +165,8 @@ local Tuning = Config.Tuning
 -- traffic crosses it, bikeOuter[side] = where a line runs along its outer side (across a road's mouth), bikePast[side] =
 -- where one runs just past that side (a bike pocket's, where traffic weaves across it), and bikeLineGaps[side] = where
 -- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
--- paint dash beside its dashes.
+-- paint dash beside its dashes. parkingGaps[side] = where a parking lane is left out besides its emergency lane's gaps
+-- (up to a stop line with no crosswalk).
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -73,7 +184,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 
 	local model = Instance.new("Model")
 	model.Name = "Road"
-	local stats = { surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, bike = 0 }
+	local stats = {
+		surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, bike = 0, parking = 0,
+		lanes = 0,
+	}
 	-- (the road's own parts made for a piece laid level where it would have taken its turn in height, on a road made into
 	-- meshes, carry how far it would have stood, should they be left as parts: see roadSurface, GeneratedMeshes.convert)
 	local function lifting(sg: any?)
@@ -1418,6 +1532,163 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local plan = side and bikePlan(side)
 		return plan and plan.sections
 	end
+	-- The stretches, len studs long, traffic moving `travel` along the road (1, or -1 back) comes over to each junction the
+	-- lines stop at (opts.coreRanges' gaps: crosswalks, stop lines, across a junction), as ranges restyling them Dashed
+	-- (slanting as those gaps do); with `side`, also to each opening on that side of the road (opts.shoulderGaps[side]:
+	-- a side road's mouth, a ramp beside it), which the lines run on across, and across it too.
+	local function beforeJunctions(len: number, travel: number, side: number?): { any }
+		local out: { any } = {}
+		local lists: { any } = { { opts.coreRanges or {}, false } }
+		if side then
+			table.insert(lists, { (opts.shoulderGaps and opts.shoulderGaps[side]) or {}, true })
+		end
+		for _, entry in (if len > 0 then lists else {}) do
+			local across = entry[2]
+			for _, r in entry[1] do
+				if r[3] == "Gap" then
+					local zone: any = nil
+					if travel > 0 and r[1] > -1e8 then
+						zone = table.clone(r)
+						zone[1], zone[2] = r[1] - len, if across then r[2] else r[1]
+					elseif travel < 0 and r[2] < 1e8 then
+						zone = table.clone(r)
+						zone[1], zone[2] = if across then r[1] else r[2], r[2] + len
+					end
+					if zone then
+						zone[3] = "Dashed"
+						table.insert(out, zone)
+					end
+				end
+			end
+		end
+		return out
+	end
+	-- (the junction gaps in `list` - opts.coreRanges', see beforeJunctions - as Gap ranges clear all across a strip w wide
+	-- `off` out: where its slanted edge crosses either side of it, see the lines below; moved over at a flare as move says)
+	local function acrossStrip(list: { any }, off: number, w: number, move: (any) -> number): { any }
+		local out: { any } = {}
+		for _, r in list do
+			local m = table.clone(r)
+			m[3] = "Gap"
+			if r.shift then
+				local fl = if r.at then flares[r.at] else nil
+				local o = off + (if fl then move(fl) else 0)
+				local a, b, spread = r.shift(o - w / 2), r.shift(o + w / 2), r.spread or 0
+				m[1] += math.min(a, b) - spread
+				m[2] += math.max(a, b) + spread
+			elseif r.skew and r.skew ~= 0 then
+				local spread = (r.spread or 0) + math.abs(r.skew) * w / 2
+				m[1] += r.skew * off - spread
+				m[2] += r.skew * off + spread
+			end
+			table.insert(out, m)
+		end
+		return out
+	end
+	-- Transit and HOV lanes' paint (Transit Paint, HOV Paint; see Lanes.reservedLanes, none round a roundabout's ring),
+	-- laid before the lines so those dashed beside it clear its top where it stands higher than the road under them (laid
+	-- as triangles round a climbing bend, where a dash cuts across its corner): moving with the lanes beside them where
+	-- the road widens or meets another (as a line down their middle does, see lineShift), between their lines wherever
+	-- those run (not across a junction, nor its crosswalks and stop lines: opts.coreRanges), a transit lane by the curb not
+	-- over the Transit Dash Length before each junction either (its line dashed there, traffic turning crossing it). For
+	-- each lane (what stands on it follows, see below): { rl, junctions (where it's left out), and where it's at least
+	-- half a stud wide: width, poly and at (its middle), whole (the stretches painted whole), tops (its paint's) };
+	-- reservedTops: every lane's.
+	local reserved: { any } = {}
+	local reservedTops: { any } = {}
+	local reservedList = if opts.ring or not src.lanes then {} else reservedLanes(layout)
+	-- (a line two of them share is the first's, as Lanes.markingLines draws it: its reach, and what stands along it)
+	local lineOwner: { [number]: any } = {}
+	for _, rl in reservedList do
+		if rl.line then
+			local key = math.round(rl.line * 1000)
+			lineOwner[key] = lineOwner[key] or rl
+		end
+	end
+	for _, rl in reservedList do
+		local transit = rl.kind == "Transit"
+		-- (clear of the lines either side: a transit or HOV lane's own line's reach, a double center line's, or half a
+		-- line's)
+		local function clear(at: number): number
+			local owner = lineOwner[math.round(at * 1000)]
+			if owner then
+				return reservedReach(owner)
+			end
+			local paired = S.CenterLine == "Double" or S.CenterLine == "Double Double" or S.CenterLine == "Solid | Dashed"
+				or S.CenterLine == "Dashed | Solid"
+			if S.TwoWay and layout.median <= 1e-3 and paired and math.abs(at - layout.center) < 1e-3 then
+				return 1.375 * lw
+			end
+			return lw / 2
+		end
+		local lo, hi = rl.lo + clear(rl.lo), rl.hi - clear(rl.hi)
+		local width = hi - lo
+		-- (where it's left out: across junctions, and by the curb over the stretch before each and across a road's mouth on
+		-- its side, where traffic turning crosses it)
+		local junctions: { any } = {}
+		if transit and rl.curbside then
+			junctions = beforeJunctions(S.TransitDashLength, rl.travel, rl.side)
+			for _, r in (opts.shoulderGaps and opts.shoulderGaps[rl.side]) or {} do
+				table.insert(junctions, r)
+			end
+		end
+		table.move(opts.coreRanges or {}, 1, #(opts.coreRanges or {}), #junctions + 1, junctions)
+		-- (and over a taper its lines move apart or together on, bending over to meet those of a road it carries on into or
+		-- widening to: its paint keeps its width, so it would lie across them, see flares)
+		local function boundaryShift(at: number, fl: any): number
+			for _, line in lines do
+				if not line.split and math.abs((line.boundary or line[1]) - at) < 1e-3 then
+					return lineShift(line, fl)
+				end
+			end
+			return lineShift({ at, "Solid", false }, fl)
+		end
+		for e, fl in flares do
+			if not fl.bay and math.abs(boundaryShift(rl.lo, fl) - boundaryShift(rl.hi, fl)) > 0.05 then
+				local reach = (fl.hold or 0) + fl.len + 0.5
+				table.insert(junctions, if e == "start" then { -1e9, reach, "Gap" } else { total - reach, 1e9, "Gap" })
+			end
+		end
+		local rec: any = { rl = rl, junctions = junctions }
+		if width >= 0.5 then
+			local mid = (lo + hi) / 2
+			local middle: any = { mid, "Solid", false }
+			local function move(fl: any): number
+				return (lineShift(middle, fl))
+			end
+			local poly, lift, _, chordDip, at = offsetPath(path, segs, closed, roundAt, mid, halfW, width)
+			taper(poly, lift, at, chordDip, function(fl: any): (number, boolean)
+				return move(fl), false
+			end, width / 2)
+			shortOfEnds(poly, 2 * Tuning.LEVEL_STEP)
+			local paint = if opts.noShoulders then nil else src.lanes[rl.kind]
+			local name = if transit then "TransitLane" else "HOVLane"
+			local ranges = acrossStrip(junctions, mid, width, move)
+			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
+			local tops: { any } = {}
+			local whole: { any } = {}
+			if pieces then
+				for _, pc in pieces do
+					if paint then
+						stats.lanes += emitPolyline(model, paint, pc.poly, false, width, pc.lift, Tuning.SHOULDER_TOP, name, tops)
+					end
+					table.insert(whole, { pc.from, pc.to })
+				end
+			else
+				if paint then
+					stats.lanes += emitPolyline(model, paint, poly, closed, width, lift, Tuning.SHOULDER_TOP, name, tops)
+				end
+				local far = at[1]
+				for k = 2, #at do
+					far = math.max(far, at[k])
+				end
+				whole = { { at[1], if closed then at[1] + total else far } }
+			end
+			rec.width, rec.poly, rec.at, rec.whole, rec.tops = width, poly, at, whole, tops
+			table.move(tops, 1, #tops, #reservedTops + 1, reservedTops)
+		end
+		table.insert(reserved, rec)
+	end
 	if not (src.textured or opts.noMarkings) then
 		-- (where a single center line meets two, a second one parts from it over the taper: see lineShift)
 		local laid = lines
@@ -1439,10 +1710,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			if line.bike then
 				continue
 			end
-			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lw)
+			-- (a transit or HOV lane's own line may be wide, see Lanes.reservedLines)
+			local lwl = lw * (line.wide or 1)
+			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lwl)
 			chordDip = taper(poly, lift, along, chordDip, function(fl: any): number
 				return lineShift(line, fl)
-			end, lw / 2)
+			end, lwl / 2)
 			shortOfEnds(poly, Tuning.LEVEL_STEP)
 			local lineSrc = if line[3] then src.center else src.white
 			local ranges = if line[4] then opts.lineRanges and opts.lineRanges[line[4]] else opts.coreRanges
@@ -1455,39 +1728,48 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					poly[k] = q + Vector3.new(0, 0.01, 0)
 				end
 			end
-			if ranges and not line[4] then
-				-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right,
-				-- and wider by spread, what the marks along that edge reach past it across the line's width; or, its
-				-- marks following that edge round a bend (shift: how much further along at l across), as far as that
-				-- moves them at the line)
-				local slanted = nil
-				for k, r in ranges do
+			-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right, and
+			-- wider by spread, what the marks along that edge reach past it across the line's width; or, its marks following
+			-- that edge round a bend (shift: how much further along at l across), as far as that moves them at the line; a
+			-- wide line's sides, further out, as much more as the slant moves them)
+			local extra = (lwl - lw) / 2
+			local function slanted(list: { any }): { any }
+				local moved: any = nil
+				for k, r in list do
 					if r.shift then
-						slanted = slanted or table.clone(ranges)
-						local moved = table.clone(r)
+						moved = moved or table.clone(list)
+						local m = table.clone(r)
 						-- (where the line lies at that end of the road: moved over by a bay there, see lineShift)
 						local fl = if r.at then flares[r.at] else nil
-						local by, spread = r.shift(line[1] + (if fl then lineShift(line, fl) else 0)), r.spread or 0
-						moved[1] += by - spread
-						moved[2] += by + spread
-						slanted[k] = moved
+						local at = line[1] + (if fl then lineShift(line, fl) else 0)
+						local by, spread = r.shift(at), r.spread or 0
+						if extra > 0 then
+							spread += math.abs(r.shift(at + extra) - r.shift(at - extra)) / 2
+						end
+						m[1] += by - spread
+						m[2] += by + spread
+						moved[k] = m
 					elseif r.skew and r.skew ~= 0 then
-						slanted = slanted or table.clone(ranges)
-						local moved = table.clone(r)
-						local spread = r.spread or math.abs(r.skew) * lw / 2
-						moved[1] += r.skew * line[1] - spread
-						moved[2] += r.skew * line[1] + spread
-						slanted[k] = moved
+						moved = moved or table.clone(list)
+						local m = table.clone(r)
+						local spread = (r.spread or math.abs(r.skew) * lw / 2) + math.abs(r.skew) * extra
+						m[1] += r.skew * line[1] - spread
+						m[2] += r.skew * line[1] + spread
+						moved[k] = m
 					end
 				end
-				ranges = slanted or ranges
+				return moved or list
+			end
+			if ranges and not line[4] then
+				ranges = slanted(ranges)
 			end
 			-- (lane lines where turn lanes part from the through lanes: solid before a junction, see buildJoined, or left out
 			-- (style Gap); the junction's own ranges, after them, win where they meet)
 			if opts.turnRanges and not line[4] and not line[3] then
 				local solid: { any } = {}
+				local at = line.boundary or line[1]
 				for _, tr in opts.turnRanges do
-					if math.abs(tr.off - line[1]) < 1e-3 then
+					if math.abs(tr.off - at) < 1e-3 then
 						local fl = if tr.at then flares[tr.at] else nil
 						local slant = if tr.shift then tr.shift(line[1] + (if fl then lineShift(line, fl) else 0))
 							else (tr.skew or 0) * line[1]
@@ -1499,8 +1781,27 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					ranges = solid
 				end
 			end
+			-- (a transit lane's line by the curb dashed before each junction, where traffic turning crosses it: the turn
+			-- lanes' and the junction's own ranges, after these, win where they meet)
+			if line.dashBefore and not line[4] then
+				local dash = slanted(beforeJunctions(line.dashBefore, line.reserved.travel, line.reserved.side))
+				if #dash > 0 then
+					table.move(ranges or {}, 1, #(ranges or {}), #dash + 1, dash)
+					ranges = dash
+				end
+			end
+			-- (dashed beside a transit or HOV lane's paint, clear of its top where a dash cuts across that, round a corner where
+			-- the paint stands higher: see that paint, above; along its middle only - its sides would find the paint of the
+			-- next piece, where pieces overlap round a climbing bend, standing higher than its own)
+			local dip = chordDip
+			if #reservedTops > 0 then
+				local own = chordDip
+				dip = function(a: any, b: any, k1: number, k2: number): number
+					return math.max(if own then own(a, b, k1, k2) else -math.huge, topDip(reservedTops, a, b, 0))
+				end
+			end
 			stats.marking +=
-				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lw, line[2], ranges, chordDip,
+				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lwl, line[2], ranges, dip,
 					-- (beside its bike lane's dashes, unless its buffer lies between them: its own dots)
 					if line[4] and layout.spans[line[4]].buffer then nil else bikeDashes(line[4]))
 		end
@@ -1591,7 +1892,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		local made = 0
 		for _, pc in pieces do
-			local atStart, atFinish = pc.from <= lo + 1e-6, pc.to >= hi - 1e-6
+			-- (round a loop, cut by gaps, no piece of it ends where a road does: its seam is no end)
+			local atStart, atFinish = not closed and pc.from <= lo + 1e-6, not closed and pc.to >= hi - 1e-6
 			made += emit(pc.poly, pc.lift, false, if atStart and before then before else pc.from,
 				if atFinish and past then past else pc.to, atStart, atFinish)
 		end
@@ -1639,6 +1941,413 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
+	-- Ranges (see splitLine, "Gap") round the bends a strip reaching `off` out from the centerline (signed: + right) can't
+	-- follow: where the road turns tighter than that on that side, its inside (the turn's radius at a joint, the shorter
+	-- piece there over twice the tangent of half its turn, under |off|; a smoothed bend's joints in a row together), the
+	-- strip's line folding over itself there (see offsetPath); as far either side as the inside corner of all it turns
+	-- there reaches along the road, |off| times the tangent of half that (half of 150 degrees at most), and 2 studs more.
+	local function tightRanges(off: number): { any }
+		local out: { any } = {}
+		local n = #segs
+		local zone: any = nil
+		local function finish()
+			if zone then
+				local reach = math.abs(off) * math.tan(math.min(zone.turn, math.rad(150)) / 2) + 2
+				table.insert(out, { zone.from - reach, zone.to + reach, "Gap" })
+				zone = nil
+			end
+		end
+		for v = if closed then 1 else 2, n do
+			local phi = pd.turn[v] or 0
+			local prev, nxt = segs[if v > 1 then v - 1 else n], segs[v]
+			local tight = false
+			if prev and nxt and phi * off < 0 and math.abs(phi) > 1e-3 then
+				tight = math.min(prev.len, nxt.len) / (2 * math.tan(math.abs(phi) / 2)) < math.abs(off)
+			end
+			if tight then
+				if zone then
+					zone.to, zone.turn = cumLen[v], zone.turn + math.abs(phi)
+				else
+					zone = { from = cumLen[v], to = cumLen[v], turn = math.abs(phi) }
+				end
+			else
+				finish()
+			end
+		end
+		finish()
+		return out
+	end
+
+	-- Where something lying across the lanes (lettering, a parking stall's lines) rests at plan point q (q.Y: about the
+	-- height there): on the road's own top (see OffsetPath.surfaceTop; q.Y where there's none of it), or over paint (tops,
+	-- see Emit.topOver) so far under the paint's top there that its own top (MARK_TOP over this) clears that by TOP_CLEAR.
+	local roadTop: any = nil
+	local function restAt(q: any, tops: { any }?): number
+		roadTop = roadTop or surfaceTop(path, segs, closed, roundAt, halfW)
+		local y = roadTop(q.X, q.Z, q.Y) or q.Y
+		if tops and #tops > 0 then
+			local t = topOver(tops, q.X, q.Z, q.Y)
+			if t then
+				y = math.max(y, t + TOP_CLEAR - Tuning.MARK_TOP)
+			end
+		end
+		return y
+	end
+	-- One stroke of something lying across the lanes, from plan point a to b (their heights about the road's there), w
+	-- wide and `height` deep, its top `top` over where it rests (see emitStrip; up: the road's up about there): its ends
+	-- resting where restAt has them (tops: the paint under it). Where what's under it bends away from the line between
+	-- them by more than FOLD_GAP (a fold of pieces laid as triangles, a step between pieces), it's laid in two, parted
+	-- where that's most (a stroke under a stud long, or already in eight, no more); each piece raised where what's under
+	-- it stands higher than its own line and reaching down as far as that lies lower, so none cuts into the road or stands
+	-- off it. Returns the part count.
+	local function laid(from: any, a: any, b: any, w: number, height: number, top: number, name: string, up: any, tops: { any }?, split: number?): number
+		local flat = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+		if flat.Magnitude < 1e-3 then
+			return 0
+		end
+		local A, B = Vector3.new(a.X, restAt(a, tops), a.Z), Vector3.new(b.X, restAt(b, tops), b.Z)
+		local across = Vector3.new(-flat.Z, 0, flat.X).Unit * (w / 2)
+		-- (how much higher the strip's top stands across it, banked as emitStrip lays it: square to it, toward the road's up)
+		local dir = (B - A).Unit
+		local u = up - dir * up:Dot(dir)
+		u = if u.Magnitude > 1e-6 then u.Unit else Vector3.yAxis
+		local bank = if u.Y > 1e-3 then -(u.X * across.X + u.Z * across.Z) / u.Y else 0
+		local steps = math.clamp(math.ceil(flat.Magnitude), 1, 40)
+		local over, under, worst, worstAt = 0, 0, 0, nil
+		for i = 0, steps do
+			local p = A:Lerp(B, i / steps)
+			for s = -1, 1 do
+				local dy = restAt(p + across * s, tops) - (p.Y + bank * s)
+				over, under = math.max(over, dy), math.max(under, -dy)
+				if s == 0 and i > 0 and i < steps and math.abs(dy) > worst then
+					worst, worstAt = math.abs(dy), p
+				end
+			end
+		end
+		if worstAt and worst > Tuning.FOLD_GAP and flat.Magnitude >= 1 and (split or 0) < 3 then
+			local depth = (split or 0) + 1
+			return laid(from, A, worstAt, w, height, top, name, up, tops, depth)
+				+ laid(from, worstAt, B, w, height, top, name, up, tops, depth)
+		end
+		local raise = Vector3.new(0, over, 0)
+		return emitStrip(model, from, A + raise, B + raise, w, height + over + under, top, name, up)
+	end
+
+	-- A parking lane's stalls along a stretch of it (poly: the lane's middle, depth wide across it; isClosed: all round a
+	-- loop), on `side`: as many as fit (see Lanes.stallLayout) s0 / s1 studs clear of the stretch's start / end, laid
+	-- evenly between (round a loop, as many as fit all round), leaning the way its traffic goes (Angled), marked as Parking
+	-- Markings says in the Parking Line Color (see PARKING_MARKINGS: each line from the lane's side by the traffic to a
+	-- quarter stud short of its other side, a level over the lane's own line beside it and its surface; the lines across a
+	-- stall's back and a hairpin's bend a level over those), and (Wheel Stops) a concrete stop across the head of each
+	-- angled or perpendicular stall, a little way out from the curb. Round a bend, a line stops short of where the lane's
+	-- other side turns across it (the curb on a bend's inside; on its outside, the corner a leaning line would run on
+	-- past), its corners clear of that; the lines across the stalls' backs follow the lane round, and a stop that wouldn't
+	-- fit there is left out. All of it rests on the road (see laid), or the lane's own surface: tops (see Emit.topOver).
+	-- bare: no line runs along the lane's side by the traffic (an emergency or bike lane between it and the edge line):
+	-- T-Marks then have a bar along it, Boxes a line of their own there. Counted in stats.
+	local park: any = if opts.noShoulders then nil else src.parking
+	local function stalls(poly: any, isClosed: boolean, side: number, depth: number, s0: number, s1: number, tops: { any }?, bare: boolean?)
+		local style = S.ParkingMarkings
+		local stops = park.stop and S.ParkingStyle ~= "Parallel"
+		if style == "None" and not stops then
+			return
+		end
+		local pts = table.clone(poly)
+		if isClosed then
+			table.insert(pts, poly[1])
+		end
+		-- (each run's frame: along it as it climbs, out from the road on this side, up)
+		local acc, frames = { 0 }, {}
+		for k = 2, #pts do
+			local v = pts[k] - pts[k - 1]
+			acc[k] = acc[k - 1] + v.Magnitude
+			local flat = Vector3.new(v.X, 0, v.Z)
+			if v.Magnitude > 1e-6 and flat.Magnitude > 1e-6 then
+				local right = Vector3.new(-flat.Z, 0, flat.X).Unit
+				frames[k] = { dir = v.Unit, out = right * side, up = right:Cross(v.Unit).Unit }
+			end
+		end
+		local len = acc[#pts]
+		local lay = stallLayout()
+		local travel = if side > 0 or not S.TwoWay then 1 else -1
+		local lean = lay.lean * travel
+		local pitch = lay.pitch
+		local count, first
+		if isClosed then
+			count = math.floor(len / pitch + 1e-6)
+			if count < 2 then
+				return
+			end
+			pitch = len / count
+			first = 0
+		else
+			local avail = len - s0 - s1 - math.abs(lean)
+			count = math.floor(avail / pitch + 1e-6)
+			if count < 1 then
+				return
+			end
+			first = s0 + (avail - count * pitch) / 2 + math.max(-lean, 0)
+		end
+		-- (the stall line d studs along the lane: its end by the traffic, where it would meet the lane's other side, the
+		-- lane's up there and its way out toward that side; nil on a run too short to have a frame. Asked for in order
+		-- along the lane, each from the run the last was on.)
+		local cursor = 2
+		local function lineAt(d: number): (any, any, any, any)
+			local best: number? = nil
+			local k = cursor
+			while k <= #pts do
+				if frames[k] and (best == nil or d > acc[k - 1] - 1e-9) then
+					best = k
+				end
+				if d <= acc[k] + 1e-9 and best then
+					break
+				end
+				k += 1
+			end
+			if not best then
+				return nil, nil, nil, nil
+			end
+			cursor = best
+			local f = frames[best]
+			local a, seg = pts[best - 1], acc[best] - acc[best - 1]
+			local p = a:Lerp(pts[best], math.clamp((d - acc[best - 1]) / seg, 0, 1))
+			return p - f.out * (depth / 2), p + f.out * (depth / 2) + f.dir * lean, f.up, f.out
+		end
+		local m = #pts
+		local lw2 = S.LineWidth
+		local sa, ca = math.sin(math.rad(lay.angle)), math.abs(math.cos(math.rad(lay.angle)))
+		-- (how far short of the lane's other side a line ends along it, meeting that at an angle with sine sn and cosine
+		-- cs: its corners clear of it by a twentieth of a stud, and with Boxes the line across the stalls' backs, centred on
+		-- the lines' ends, too; a quarter stud at least)
+		local function gapFor(sn: number, cs: number): number
+			local clear = (if style == "Boxes" then lw2 / 2 else lw2 / 2 * cs) + 0.05
+			return math.max(0.25, clear / math.max(sn, 0.2))
+		end
+		-- (the lane's other side: by the curb, or the road's edge; as far in from that as the lines end on a straight run,
+		-- along which the lines across the stalls' backs run round bends; and, where no line runs along the lane's side by
+		-- the traffic (`bare`: an emergency or bike lane between it and the edge line), half a line in from that, where
+		-- a box's own line runs)
+		local inset = gapFor(sa, ca) * sa
+		local curb = besideLine(pts, side, depth / 2, isClosed)
+		local backLine = besideLine(pts, side, depth / 2 - inset, isClosed)
+		local frontLine = if bare and style == "Boxes" then besideLine(pts, side, -(depth / 2 - lw2 / 2), isClosed) else nil
+		if not (curb and backLine) then
+			return
+		end
+		local function crossing(a: any, b: any): (number?, number, number)
+			local t, sn, cs = crossingOf(curb, a, b)
+			return t, sn, cs
+		end
+		-- (a line from A meant to reach `to` on the lane's other side: ending short of that, or of where it crosses that
+		-- first, see gapFor)
+		local function ending(A: any, to: any): any
+			local v = to - A
+			local t, sn, cs = crossing(A, to)
+			if not t then
+				return to - v.Unit * gapFor(sa, ca)
+			end
+			return A + v * t - v.Unit * gapFor(sn, cs)
+		end
+		local top1, top2 = Tuning.MARK_TOP + 0.0035, Tuning.MARK_TOP + 0.007
+		local function line(a: any, b: any, top: number, up: any)
+			if Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude >= 0.05 then
+				stats.marking += laid(park.mark, a, b, lw2, Tuning.MARK_H, top, "ParkingLine", up, tops)
+			end
+		end
+		-- each line: { its end by the traffic, its other end, up, how far along the lane that lies, where it was meant to
+		-- reach, the lane's way out toward its other side there }; none where a bend leaves it under a stud long
+		local lines = if isClosed then count - 1 else count
+		local ends: { any } = {}
+		for k = 0, lines do
+			local d = first + k * pitch
+			local A, to, up, out = lineAt(d)
+			local B = if A then ending(A, to) else nil
+			ends[k] = if A and (B - A):Dot((to - A).Unit) >= 1 then { A, B, up, d + lean, to, out } else nil
+		end
+		for k = 0, lines do
+			local e = ends[k]
+			if e then
+				local A, B, up, out = e[1], e[2], e[3], e[6]
+				local v = B - A
+				-- (a hairpin's two lines either side of it, joined at the curb: not at the ends of a row)
+				local hairpin = style == "Hairpin" and (isClosed or (k > 0 and k < lines))
+				if style == "Lines" or style == "Boxes" or (style == "Hairpin" and not hairpin) then
+					line(A, B, top1, up)
+				elseif style == "T-Marks" then
+					line(A, A + v.Unit * math.min(3, v.Magnitude * 0.4), top1, up)
+					-- (and its bar along the lane's side, where no line runs there)
+					if bare then
+						local along = Vector3.new(-out.Z, 0, out.X) * 1.25
+						local c = A + out * (lw2 / 2)
+						line(c - along, c + along, top2, up)
+					end
+				elseif hairpin then
+					-- (each starting on the lane's side by the traffic, not past it where the stall leans)
+					local across = Vector3.new(-v.Z, 0, v.X).Unit * 0.75
+					local function start(P: any): any
+						local into = (P - A):Dot(out)
+						local slant = Vector3.new(v.X, 0, v.Z).Unit:Dot(out)
+						return if into < 0 then P + v.Unit * (-into / math.max(slant, 0.2)) else P
+					end
+					local A1, A2 = start(A - across), start(A + across)
+					local B1, B2 = ending(A1, e[5] - across), ending(A2, e[5] + across)
+					if (B1 - A1):Dot(v) > 0 and (B2 - A2):Dot(v) > 0 then
+						line(A1, B1, top1, up)
+						line(A2, B2, top1, up)
+						local bend = (B2 - B1).Unit * (lw2 / 2)
+						line(B1 - bend, B2 + bend, top2, up)
+					end
+				end
+			end
+		end
+		-- (a line along the lane from line e's end to line f's: round the bends between, along byLine (a point at each bend:
+		-- see besideLine), from e's end at a to f's at b; asked for in order along the lane, each picking up where the last
+		-- left off, but round the seam of a loop)
+		local function router(byLine: { any }): (any, any, any, any, any) -> { any }
+			local nextBend = if isClosed then 1 else 2
+			return function(e: any, f: any, a: any, b: any): { any }
+				local from, to = e[4], f[4]
+				local route = { a }
+				if isClosed and to < from then
+					for k = 1, m - 1 do
+						if acc[k] > from + 1e-6 then
+							table.insert(route, byLine[k])
+						end
+					end
+					for k = 1, m - 1 do
+						if acc[k] < to - 1e-6 then
+							table.insert(route, byLine[k])
+						end
+					end
+				else
+					while nextBend <= m - 1 and acc[nextBend] <= from + 1e-6 do
+						nextBend += 1
+					end
+					local k = nextBend
+					while k <= m - 1 and acc[k] < to - 1e-6 do
+						table.insert(route, byLine[k])
+						k += 1
+					end
+				end
+				table.insert(route, b)
+				return route
+			end
+		end
+		local backRoute = router(backLine)
+		local frontRoute = if frontLine then router(frontLine) else nil
+		local function layRoute(route: { any }, up: any)
+			for i = 1, #route - 1 do
+				local a, b = route[i], route[i + 1]
+				local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+				if d.Magnitude > 1e-3 then
+					local bend = d.Unit * (lw2 / 2)
+					line(a - bend, b + bend, top2, up)
+				end
+			end
+		end
+		for k = 0, count - 1 do
+			local e, f = ends[k], ends[if isClosed then (k + 1) % count else k + 1]
+			if e and f then
+				if style == "Boxes" then
+					layRoute(backRoute(e, f, e[2], f[2]), e[3])
+					if frontRoute then
+						layRoute(frontRoute(e, f, e[1] + e[6] * (lw2 / 2), f[1] + f[6] * (lw2 / 2)), e[3])
+					end
+				end
+				if stops then
+					-- (across the stall's middle, a fifth of a stud into the road, its ends clear of the curb: as far out from
+					-- the curb along the stall as its half length leans out toward it at the stall's angle, and a little more,
+					-- 2.2 studs at least; out from the shorter of its lines where one stops short round a bend; and left out
+					-- unless all of it lies inside the stall, clear of its lines, its end by the traffic and its other end)
+					local axis = (e[5] - e[1]).Unit
+					local stall = math.min((e[2] - e[1]).Magnitude, (f[2] - f[1]).Magnitude) + 0.25
+					local half = math.min(0.32 * math.max(S.StallWidth, 1), 3)
+					local a = math.rad(lay.angle)
+					local back = math.max(2.2, half * math.cos(a) / math.sin(a) + 1.2)
+					local at = (e[1] + f[1]) / 2 + axis * (stall - back)
+					local across = axis:Cross(e[3]).Unit * half
+					local flatAxis = Vector3.new(axis.X, 0, axis.Z)
+					flatAxis = if flatAxis.Magnitude > 1e-6 then flatAxis.Unit * 0.3 else Vector3.zero
+					-- (the stall's outline: line e, its other end, line f, its end by the traffic; inside to the left of each
+					-- side, or to the right, as it runs round)
+					local outline = { e[1], e[2], f[2], f[1] }
+					local area = 0
+					for i = 1, 4 do
+						local p, q = outline[i], outline[i % 4 + 1]
+						area += p.X * q.Z - q.X * p.Z
+					end
+					local turn = if area >= 0 then 1 else -1
+					local fits = true
+					for _, c in { at - across - flatAxis, at - across + flatAxis, at + across - flatAxis, at + across + flatAxis } do
+						for i = 1, 4 do
+							local p, q = outline[i], outline[i % 4 + 1]
+							local sx, sz = q.X - p.X, q.Z - p.Z
+							local sl = math.sqrt(sx * sx + sz * sz)
+							if sl > 1e-6 and turn * (sx * (c.Z - p.Z) - sz * (c.X - p.X)) / sl < lw2 / 2 + 0.05 then
+								fits = false
+							end
+						end
+					end
+					if fits then
+						stats.parking += laid(park.stop, at - across, at + across, 0.6, 0.65, 0.45, "WheelStop", e[3])
+					end
+				end
+			end
+		end
+	end
+	-- parking lanes (see Lanes.parkingSpan): moving out with the road's edge where it widens or meets another, as an
+	-- emergency lane does, left out where that lane would be (opts.shoulderGaps: junction mouths, up to the marks across a
+	-- way in, beside ramps) and round the inside of bends too tight for them (see tightRanges); their own surface (Parking Look Custom), laid on the road like the emergency lane's, and their
+	-- stalls along each stretch of them, none within Parking Setback studs of where they're left out (2 of the road's
+	-- own end; none of an end carrying on into another road, nor round a loop: see stalls)
+	for _, side in (if park then { 1, -1 } else {}) do
+		local inner, outer = parkingSpan(layout, side)
+		if inner and outer then
+			local width = outer - inner
+			-- (left out round bends too tight for it too, on the inside of them: see tightRanges; and up to a stop line with
+			-- no crosswalk, opts.parkingGaps, see buildJoined)
+			local gaps: any = opts.shoulderGaps and opts.shoulderGaps[side]
+			local tight = tightRanges(side * outer)
+			local own = opts.parkingGaps and opts.parkingGaps[side]
+			if #tight > 0 or (own and #own > 0) then
+				gaps = table.clone(gaps or {})
+				table.move(tight, 1, #tight, #gaps + 1, gaps)
+				if own then
+					table.move(own, 1, #own, #gaps + 1, gaps)
+				end
+			end
+			local function shift(fl: any): (number, boolean)
+				if fl.bay then
+					return side * fl.bay.w[side], false
+				end
+				return side * fl.delta, fl.m.parking ~= nil and fl.m.parking[side] == true
+			end
+			local off = side * (inner + outer) / 2
+			-- (the surface's tops, which the stalls' lines clear: see stalls)
+			local tops: { any } = {}
+			if park.surface then
+				stats.parking += along(off, width, gaps, function(poly: any, lift: any, isClosed: boolean): number
+					-- (run on over the other road's where it widens to meet it: a hair over that, see taper)
+					local over = cutHeads ~= nil and (cutHeads.start ~= nil or cutHeads.finish ~= nil)
+					return emitPolyline(model, park.surface, poly, isClosed, width, lift,
+						Tuning.SHOULDER_TOP + (if over then 0.005 else 0), "Parking", tops)
+				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2)
+			end
+			if not opts.noMarkings then
+				local function clear(atEnd: boolean?, linked: boolean?): number
+					return if not atEnd then math.max(S.ParkingSetback, 0) elseif linked then 0.5 else 2
+				end
+				-- (no line along its side by the traffic where something lies between it and the edge line)
+				local bare = inner > edgeLineAt(layout, side) + lw / 2 + 0.05
+				along(off, width, gaps, function(poly: any, _: any, isClosed: boolean, _: number?, _: number?, atStart: boolean?, atFinish: boolean?): number
+					stalls(poly, isClosed, side, width, if isClosed then 0 else clear(atStart, opts.linkStart),
+						if isClosed then 0 else clear(atFinish, opts.linkFinish), tops, bare)
+					return 0
+				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2)
+			end
+		end
+	end
+
 	-- bike lanes (see shoulderSpan): moving with the lanes beside them where the road widens or meets another, as their
 	-- line does (see lineShift: in a bay the turn lanes lie past them); painted where there's paint, open where the
 	-- emergency lane opens (junction mouths, ramps, a minor road's end), in dashes where traffic crosses
@@ -1652,8 +2361,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- tops lie at four heights a little apart, so no two that overlap lie in one plane. travelBy: one half of a two-way
 	-- bike lane (poly its middle, width its own), the way its riders go along the road (1, or -1 back), an arrow ahead of
 	-- each bicycle pointing that way (see Lanes.BIKE_ARROW). tops (optional): its paint's (see Emit.topOver), which each
-	-- symbol clears where that stands higher than the road under it. Returns the part count.
-	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?, travelBy: number?, tops: { any }?): number
+	-- symbol clears where that stands higher than the road under it. edgeReach (optional): how far the road's edge on
+	-- `side` lies out from poly; none is placed reaching past that where the lane turns sharply (by over 15 degrees: round
+	-- the inside of a bend tighter than the road is wide, whose curb cuts across the lane there). avoid (optional): ranges
+	-- of centerline distance ({ s0, s1 }) none lies in (the others where they'd be without them). Returns the part count.
+	local function bikeSymbols(poly: any, at: any, whole: { any }, side: number, width: number, marks: { any }?, travelBy: number?, tops: { any }?, edgeReach: number?, avoid: { any }?): number
 		local pts, ats = table.clone(poly), table.create(#at)
 		local reached = at[1]
 		for k = 1, #at do
@@ -1664,6 +2376,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			table.insert(pts, poly[1])
 			table.insert(ats, at[1] + total)
 		end
+		local edge = if edgeReach then (besideLine(pts, side, edgeReach, closed)) else nil
 		-- (drawn in units: wheels' middles at x = -1 and 1, rings 0.62 out and 0.2 wide; y up the bicycle; with an arrow
 		-- ahead of it, the two together half as long as they reach, centred where it's placed)
 		local sc = 0.75 * width / 3.44
@@ -1693,6 +2406,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local function place(c: any, fw: any, shared: boolean?)
 			local r = Vector3.new(-fw.Z, 0, fw.X).Unit
 			local up = r:Cross(fw).Unit
+			if edge then
+				local own = Vector3.new(fw.X, 0, fw.Z).Unit
+				local function sharp(j: number): boolean
+					local d = edge[j + 1] - edge[j]
+					local flat = Vector3.new(d.X, 0, d.Z)
+					return flat.Magnitude > 1e-6 and math.abs(flat.Unit:Dot(own)) < math.cos(math.rad(15))
+				end
+				for _, x in { -1.75, 1.75 } do
+					for _, y in { -0.95, 3.1 } do
+						if crossingOf(edge, c, c + r * (x * sc) + fw * (y * sc), sharp) then
+							return
+						end
+					end
+				end
+			end
 			-- (over paint standing higher than the road under it - laid as triangles round a climbing bend, or lifted for its
 			-- width - raised so its lowest tops, the wheels', clear the paint's by TOP_CLEAR all over it, bicycle, arrow and
 			-- chevrons, its pieces reaching down as far again, so none stands off the paint)
@@ -1762,16 +2490,32 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local count = math.max(1, math.floor(len / spacing + 0.5))
 				for i = 1, count do
 					local s = from + (i - 0.5) * len / count
+					-- (round a loop, on whichever lap of it that lies: a stretch can run on past the loop's seam)
+					local lap = 0
+					if closed then
+						while s + lap > ats[#ats] + 1e-6 do
+							lap -= total
+						end
+						while s + lap < ats[1] - 1e-6 do
+							lap += total
+						end
+					end
 					-- (on the straight run it lies on, clear of that run's ends and the stretch's)
 					for k = 1, #pts - 1 do
 						local A, B = ats[k], ats[k + 1]
-						if s >= A and s <= B then
+						if s + lap >= A and s + lap <= B then
 							local v = pts[k + 1] - pts[k]
 							local room = half + 0.5
 							if B - A > 1e-6 and v.Magnitude >= 2 * room then
-								local t = math.clamp((s - A) / (B - A), room / v.Magnitude, 1 - room / v.Magnitude)
-								local sAt = A + t * (B - A)
-								if sAt - half - 1 >= from and sAt + half + 1 <= to then
+								local t = math.clamp((s + lap - A) / (B - A), room / v.Magnitude, 1 - room / v.Magnitude)
+								local sAt = A + t * (B - A) - lap
+								local clear = true
+								for _, r in avoid or {} do
+									if sAt + half + 1 > r[1] and sAt - half - 1 < r[2] then
+										clear = false
+									end
+								end
+								if clear and sAt - half - 1 >= from and sAt + half + 1 <= to then
 									place(pts[k]:Lerp(pts[k + 1], t) - v.Unit * (travel * (if arrow then sc else 0)), v.Unit * travel)
 								end
 							end
@@ -1798,14 +2542,96 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		return made
 	end
+	-- Separators along a line of points pts (a stretch of a bike lane's buffer's middle, or of a transit or HOV lane's
+	-- line), 2 studs clear of its ends: low precast concrete curbs (curbs: cw wide, half a stud tall, 6 studs long with 3
+	-- between, in the curb's look, square to the road as it climbs and a tenth of a stud into it), flexible delineator
+	-- posts every 10 studs (posts: a dark foot, the white post 3 studs tall, two grey reflective bands near its top, named
+	-- postName), or with both a post on each curb. Returns the part count.
+	local function separatorRun(pts: { any }, curbs: boolean, posts: boolean, cw: number, postName: string): number
+		local made, ch = 0, 0.5
+		-- (a curb from A to B; its up, or nil where it's too short)
+		local function curb(A: any, B: any): any
+			local v = B - A
+			local flat = Vector3.new(v.X, 0, v.Z)
+			if v.Magnitude < 0.5 or flat.Magnitude < 1e-6 then
+				return nil
+			end
+			local fw = v.Unit
+			local right = Vector3.new(-flat.Z, 0, flat.X).Unit
+			local up = right:Cross(fw).Unit
+			local p: any = Instance.new("Part")
+			p.Name = "Separator"
+			p.Anchored, p.CanTouch = true, false
+			p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+			Materials.paint(p, "CurbMaterial")
+			p.Color = toColor(S.CurbColor)
+			p.Size = Vector3.new(cw, ch + 0.1, v.Magnitude)
+			p.CFrame = CFrame.fromMatrix((A + B) / 2 + up * ((ch - 0.1) / 2), right, up, -fw)
+			p.Parent = model
+			made += 1
+			return up
+		end
+		-- (a post standing at p, `base` up)
+		local function post(p: any, up: any, base: number)
+			local across = up:Cross(Vector3.zAxis)
+			across = if across.Magnitude > 1e-3 then across.Unit else Vector3.xAxis
+			for _, piece in { { 0.7, 0.12, 0.04, { 45, 45, 48 } }, { 0.3, 3, 1.5, { 240, 240, 240 } },
+				{ 0.34, 0.16, 2.28, { 175, 178, 185 } }, { 0.34, 0.16, 2.63, { 175, 178, 185 } } }
+			do
+				local c: any = Instance.new("Part")
+				c.Name = postName
+				c.Shape = Enum.PartType.Cylinder
+				c.Anchored, c.CanTouch = true, false
+				c.TopSurface, c.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+				c.Material = Enum.Material.SmoothPlastic
+				c.Color = toColor(piece[4])
+				c.Size = Vector3.new(piece[2], piece[1], piece[1])
+				c.CFrame = CFrame.fromMatrix(p + up * (base + piece[3]), up, across)
+				c.Parent = model
+				made += 1
+			end
+		end
+		local acc = { 0 }
+		for k = 2, #pts do
+			acc[k] = acc[k - 1] + (pts[k] - pts[k - 1]).Magnitude
+		end
+		local len = acc[#pts]
+		-- (the point d studs along it)
+		local function pointAt(d: number): any
+			for k = 2, #pts do
+				if d <= acc[k] or k == #pts then
+					local seg = acc[k] - acc[k - 1]
+					return pts[k - 1]:Lerp(pts[k], if seg > 1e-9 then math.clamp((d - acc[k - 1]) / seg, 0, 1) else 0)
+				end
+			end
+			return pts[1]
+		end
+		local room = len - 4
+		if curbs then
+			local n = math.floor((room + 3) / 9)
+			local from = 2 + (room - (9 * n - 3)) / 2
+			for i = 0, n - 1 do
+				local A, B = pointAt(from + 9 * i), pointAt(from + 9 * i + 6)
+				local up = curb(A, B)
+				if posts and up then
+					post((A + B) / 2, up, ch)
+				end
+			end
+		elseif posts and room >= 0 then
+			local n = math.floor(room / 10) + 1
+			local from = 2 + (room - 10 * (n - 1)) / 2
+			for i = 0, n - 1 do
+				post(pointAt(from + 10 * i), Vector3.yAxis, 0)
+			end
+		end
+		return made
+	end
 	-- A bike lane's buffer on `side` (buf = { inner, outer }, see laneLayout), moving with it, wherever the bike lane is
 	-- painted whole (see bikePlan's ranges: not where traffic crosses it, nor where it opens, nor where its own lines
 	-- open, bikeLineGaps: across a stop line, say): hatched across (Markings As Parts: a line at a slant every three
 	-- buffers' widths or so, at least 4 studs, clear of the lines either side and of each stretch's ends) and, Bike
-	-- Buffer Separator, down its middle: flexible delineator posts every 10 studs, low precast concrete curbs 6 studs long
-	-- with 3 between (in the curb's look), or a post on each curb; all 2 studs clear of each stretch's ends, and a stud
-	-- clear of an approach's own separator where that's built (opts.separators, see below), where they're left out.
-	-- Returns the part count.
+	-- Buffer Separator, down its middle (see separatorRun), a stud clear of an approach's own separator where that's built
+	-- (opts.separators, see below), where they're left out. Returns the part count.
 	local function bikeBuffer(side: number, buf: any): number
 		local made = 0
 		local bw = buf[2] - buf[1]
@@ -1872,49 +2698,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			return made
 		end
 		local curbs, posts = kind ~= "Posts", kind ~= "Curbs"
-		local cw, ch = math.clamp(bw * 0.4, 0.5, 1), 0.5
-		-- (a curb from A to B along the buffer's middle, square to the road as it climbs, a tenth of a stud into it)
-		local function curb(A: any, B: any): (number, any)
-			local v = B - A
-			local flat = Vector3.new(v.X, 0, v.Z)
-			if v.Magnitude < 0.5 or flat.Magnitude < 1e-6 then
-				return 0, nil
-			end
-			local fw = v.Unit
-			local right = Vector3.new(-flat.Z, 0, flat.X).Unit
-			local up = right:Cross(fw).Unit
-			local p: any = Instance.new("Part")
-			p.Name = "Separator"
-			p.Anchored, p.CanTouch = true, false
-			p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
-			Materials.paint(p, "CurbMaterial")
-			p.Color = toColor(S.CurbColor)
-			p.Size = Vector3.new(cw, ch + 0.1, v.Magnitude)
-			p.CFrame = CFrame.fromMatrix((A + B) / 2 + up * ((ch - 0.1) / 2), right, up, -fw)
-			p.Parent = model
-			return 1, up
-		end
-		-- (a delineator post standing at p, `base` up: a dark foot, the white post 3 studs tall, two grey reflective bands
-		-- near its top; counted in made)
-		local function post(p: any, up: any, base: number)
-			local across = up:Cross(Vector3.zAxis)
-			across = if across.Magnitude > 1e-3 then across.Unit else Vector3.xAxis
-			for _, piece in { { 0.7, 0.12, 0.04, { 45, 45, 48 } }, { 0.3, 3, 1.5, { 240, 240, 240 } },
-				{ 0.34, 0.16, 2.28, { 175, 178, 185 } }, { 0.34, 0.16, 2.63, { 175, 178, 185 } } }
-			do
-				local c: any = Instance.new("Part")
-				c.Name = "BikePost"
-				c.Shape = Enum.PartType.Cylinder
-				c.Anchored, c.CanTouch = true, false
-				c.TopSurface, c.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
-				c.Material = Enum.Material.SmoothPlastic
-				c.Color = toColor(piece[4])
-				c.Size = Vector3.new(piece[2], piece[1], piece[1])
-				c.CFrame = CFrame.fromMatrix(p + up * (base + piece[3]), up, across)
-				c.Parent = model
-				made += 1
-			end
-		end
+		local cw = math.clamp(bw * 0.4, 0.5, 1)
 		-- (beside an approach's separator, where it's built: a raised strip down the buffer, not a painted one, which is the
 		-- buffer itself; nor with texture markings, see below)
 		local extra: { any } = {}
@@ -1923,40 +2707,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			table.insert(extra, { r[1] - 1, r[2] + 1, "Gap" })
 		end
 		for _, pts in stretches(extra) do
-			local acc = { 0 }
-			for k = 2, #pts do
-				acc[k] = acc[k - 1] + (pts[k] - pts[k - 1]).Magnitude
-			end
-			local len = acc[#pts]
-			-- (the point d studs along it)
-			local function pointAt(d: number): any
-				for k = 2, #pts do
-					if d <= acc[k] or k == #pts then
-						local seg = acc[k] - acc[k - 1]
-						return pts[k - 1]:Lerp(pts[k], if seg > 1e-9 then math.clamp((d - acc[k - 1]) / seg, 0, 1) else 0)
-					end
-				end
-				return pts[1]
-			end
-			local room = len - 4
-			if curbs then
-				local n = math.floor((room + 3) / 9)
-				local from = 2 + (room - (9 * n - 3)) / 2
-				for i = 0, n - 1 do
-					local A, B = pointAt(from + 9 * i), pointAt(from + 9 * i + 6)
-					local count, up = curb(A, B)
-					made += count
-					if posts and up then
-						post((A + B) / 2, up, ch)
-					end
-				end
-			elseif room >= 0 then
-				local n = math.floor(room / 10) + 1
-				local from = 2 + (room - 10 * (n - 1)) / 2
-				for i = 0, n - 1 do
-					post(pointAt(from + 10 * i), Vector3.yAxis, 0)
-				end
-			end
+			made += separatorRun(pts, curbs, posts, cw, "BikePost")
 		end
 		return made
 	end
@@ -2010,6 +2761,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local sp = layout.spans[side]
 			local marks = opts.sharrows and opts.sharrows[side]
 			if not opts.noMarkings and (S.BikeSymbols or marks) then
+				-- (none round the inside of a bend too tight for the bike lane, its line folding over itself there: see
+				-- tightRanges)
+				local avoid = tightRanges(side * plan.outer)
+				local spots = if S.BikeSymbols then whole else {}
 				if sp.twoWay then
 					local mid = (plan.inner + plan.outer) / 2
 					for _, h in { { mid, plan.outer, side }, { plan.inner, mid, -side } } do
@@ -2017,10 +2772,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						local hpoly, hlift, _, _, hat = offsetPath(path, segs, closed, roundAt, side * (h[1] + h[2]) / 2, halfW, hw)
 						taper(hpoly, hlift, hat, nil, bikeShift(side), hw / 2)
 						shortOfEnds(hpoly, 2 * Tuning.LEVEL_STEP)
-						stats.bike += bikeSymbols(hpoly, hat, if S.BikeSymbols then whole else {}, side, hw, nil, h[3], tops)
+						stats.bike += bikeSymbols(hpoly, hat, spots, side, hw, nil, h[3], tops, halfW - (h[1] + h[2]) / 2, avoid)
 					end
 				else
-					stats.bike += bikeSymbols(poly, at, if S.BikeSymbols then whole else {}, side, width, marks, nil, tops)
+					stats.bike += bikeSymbols(poly, at, spots, side, width, marks, nil, tops, halfW - (plan.inner + plan.outer) / 2,
+						avoid)
 				end
 			end
 			-- its own lines (opening and dashed with its paint, and where the marks across a junction's end cross them:
@@ -2187,6 +2943,223 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
+	-- Words (and an HOV lane's diamond) along reserved lane rl's middle (poly, centerline distances at; width: its paint's)
+	-- in each stretch of it (whole: { from, to } by centerline distance), as many as Transit Text Spacing / HOV Symbol
+	-- Spacing divides it into (one where there's room), each on one straight run of it, upright to its traffic: in rows,
+	-- the nearest the traffic coming to them first (HOV Symbols' diamond, then each word of the text in turn, read first),
+	-- half a letter's height apart; its letters (see Lanes.LANE_GLYPHS) three times as tall as wide, as wide as the
+	-- longest word lets them fit across the lane (at most 2.5 studs), their strokes a fifth as wide, in the Line Color.
+	-- Built mirrored (Drive On: Left, see Mirror), drawn mirrored, so they read right once mirrored back. tops: its paint's
+	-- (see Emit.topOver), which they clear where that stands higher than the road under it. Returns the part count.
+	local function laneMessages(poly: any, at: any, whole: { any }, rl: any, width: number, tops: { any }): number
+		local text = if rl.kind == "Transit" then S.TransitText else S.HOVText
+		local words: { string } = {}
+		if text ~= "None" then
+			for word in string.gmatch(text, "%S+") do
+				table.insert(words, word)
+			end
+		end
+		local diamond = rl.kind == "HOV" and S.HOVSymbols
+		if #words == 0 and not diamond then
+			return 0
+		end
+		-- (a word's width in letter widths, with its strokes (a fifth of one each) and the gaps between its letters)
+		local function units(word: string): number
+			local w, n = 0, 0
+			for ch in string.gmatch(word, ".") do
+				local g = LANE_GLYPHS[ch]
+				if g then
+					w += g.w
+					n += 1
+				end
+			end
+			return w + 0.2 * n + 0.35 * math.max(n - 1, 0)
+		end
+		local widest = 0
+		for _, word in words do
+			widest = math.max(widest, units(word))
+		end
+		local cw = if widest > 0 then math.min(math.max(width - 1, 0.5) / widest, 2.5) else 0
+		local H, sw, gx = 3 * cw, 0.2 * cw, 0.35 * cw
+		local dh, dw, dsw = math.clamp(width * 0.55, 2.5, 6), math.clamp(width * 0.13, 0.6, 1.5), 0.4
+		-- (a diamond no wider than fits between the lane's lines: none where that's too narrow)
+		dw = math.min(dw, (width - dsw) / 2 - 0.1)
+		diamond = diamond and dw >= 0.3
+		local rows: { any } = {}
+		if diamond then
+			table.insert(rows, { len = 2 * dh })
+		end
+		for _, word in words do
+			table.insert(rows, { len = H, word = word })
+		end
+		if #rows == 0 then
+			return 0
+		end
+		local gap = math.max(0.5 * H, 2)
+		local long = -gap
+		for _, row in rows do
+			long += row.len + gap
+		end
+		local half = long / 2
+		local pts, ats = table.clone(poly), table.create(#at)
+		local reached = at[1]
+		for k = 1, #at do
+			reached = math.max(reached, at[k])
+			ats[k] = reached
+		end
+		if closed then
+			table.insert(pts, poly[1])
+			table.insert(ats, at[1] + total)
+		end
+		local flip = if Mirror.active then -1 else 1
+		local made = 0
+		local function place(c: any, fw: any)
+			local r = Vector3.new(-fw.Z, 0, fw.X).Unit
+			local up = r:Cross(fw).Unit
+			-- (each stroke resting on the road, or on the paint where that stands higher: see laid)
+			local function stroke(a: any, b: any, w: number, level: number, name: string)
+				local d = b - a
+				if d.Magnitude > 1e-3 then
+					local ext = d.Unit * (w / 2)
+					made += laid(src.lanes.mark, a - ext, b + ext, w, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
+						name, up, tops)
+				end
+			end
+			local y = -half
+			for _, row in rows do
+				local mid = y + row.len / 2
+				local function P(x: number, along: number): any
+					return c + r * (flip * x) + fw * (mid + along)
+				end
+				if not row.word then
+					stroke(P(0, -dh), P(dw, 0), dsw, 1, "LaneSymbol")
+					stroke(P(dw, 0), P(0, dh), dsw, 2, "LaneSymbol")
+					stroke(P(0, dh), P(-dw, 0), dsw, 1, "LaneSymbol")
+					stroke(P(-dw, 0), P(0, -dh), dsw, 2, "LaneSymbol")
+				else
+					local x = -units(row.word) * cw / 2
+					for ch in string.gmatch(row.word, ".") do
+						local g = LANE_GLYPHS[ch]
+						if g then
+							local left = x + sw / 2
+							for _, st in g.strokes do
+								stroke(P(left + st[1] * g.w * cw, (st[2] - 0.5) * H), P(left + st[3] * g.w * cw, (st[4] - 0.5) * H), sw,
+									st[5], "LaneText")
+							end
+							x += g.w * cw + sw + gx
+						end
+					end
+				end
+				y += row.len + gap
+			end
+		end
+		local spacing = math.max(if rl.kind == "Transit" then S.TransitTextSpacing else S.HOVSymbolSpacing, 10)
+		for _, run in whole do
+			local from, to = run[1], run[2]
+			local len = to - from
+			-- (one in each stretch with room for it, a block between two intersections say; more along a longer one, as
+			-- many as Spacing divides it into but no more than fit end to end with room between)
+			if len >= long + 6 then
+				local count = math.clamp(math.floor(len / spacing + 0.5), 1, math.max(1, math.floor(len / (long + 6))))
+				local placed: { number } = {}
+				for i = 1, count do
+					local s = from + (i - 0.5) * len / count
+					-- (on the straight run with room for it nearest there - round a loop, on whichever lap - clear of that run's
+					-- ends and the stretch's, and of those already placed)
+					local bestMiss, bestK, bestT, bestS = math.huge, nil, 0, 0
+					for k = 1, #pts - 1 do
+						local A, B = ats[k], ats[k + 1]
+						local v = pts[k + 1] - pts[k]
+						local room = half + 0.5
+						if B - A > 1e-6 and v.Magnitude >= 2 * room then
+							local tLo, tHi = room / v.Magnitude, 1 - room / v.Magnitude
+							for _, lap in (if closed then { 0, total, -total } else { 0 }) do
+								local lo = math.max(A + tLo * (B - A) + lap, from + half + 1)
+								local hi = math.min(A + tHi * (B - A) + lap, to - half - 1)
+								if lo <= hi then
+									local sAt = math.clamp(s, lo, hi)
+									local clear = true
+									for _, other in placed do
+										if math.abs(other - sAt) < long + 2 then
+											clear = false
+										end
+									end
+									if clear and math.abs(sAt - s) < bestMiss then
+										bestMiss, bestK, bestT, bestS = math.abs(sAt - s), k, (sAt - lap - A) / (B - A), sAt
+									end
+								end
+							end
+						end
+					end
+					if bestK then
+						table.insert(placed, bestS)
+						local v = pts[bestK + 1] - pts[bestK]
+						place(pts[bestK]:Lerp(pts[bestK + 1], bestT), v.Unit * rl.travel)
+					end
+				end
+			end
+		end
+		return made
+	end
+	-- Transit and HOV lanes (see Lanes.reservedLanes; none round a roundabout's ring): their words and an HOV lane's
+	-- diamond along each stretch of them painted whole (see laneMessages; their paint is laid before the lines, above);
+	-- and what stands along their own line where it's solid (its own, or the transit lane's it shares, see lineOwner;
+	-- none along a dashed one, nor where it's dashed): Transit Separator's posts or curbs (see separatorRun), HOV
+	-- Separation Posts down its buffer, or Barrier, a concrete barrier, 2 studs clear of each end of a stretch.
+	for _, rec in reserved do
+		local rl, junctions = rec.rl, rec.junctions
+		local transit = rl.kind == "Transit"
+		if rec.poly and not opts.noMarkings then
+			stats.marking += laneMessages(rec.poly, rec.at, rec.whole, rl, rec.width, rec.tops)
+		end
+		local stand = if transit then S.TransitSeparator
+			elseif S.HOVSeparation == "Posts" or S.HOVSeparation == "Barrier" then S.HOVSeparation
+			else "None"
+		local barrier = if stand == "Barrier" then src.lanes.barrier else nil
+		local owned = rl.line ~= nil and lineOwner[math.round(rl.line * 1000)] == rl
+		local dashed = transit and (S.TransitLine == "Dashed" or S.TransitLine == "Wide Dashed")
+		if rl.line and owned and not dashed and stand ~= "None" and not opts.noBarriers and (barrier or stand ~= "Barrier") then
+			local off = rl.line
+			local own: any = { off, "Solid", false }
+			local function move(fl: any): number
+				return (lineShift(own, fl))
+			end
+			local w = if barrier then barrier.width else 0.6
+			local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, off, halfW, w)
+			taper(poly, lift, at, nil, function(fl: any): (number, boolean)
+				return move(fl), false
+			end, w / 2)
+			shortOfEnds(poly, 2 * Tuning.LEVEL_STEP)
+			local ranges = acrossStrip(junctions, off, w, move)
+			if barrier then
+				for _, r in ranges do
+					r[1] -= 2
+					r[2] += 2
+				end
+			end
+			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
+			local runs: { any } = {}
+			if pieces then
+				for _, pc in pieces do
+					table.insert(runs, { pc.poly, pc.lift, false })
+				end
+			else
+				table.insert(runs, { poly, lift, closed })
+			end
+			for _, run in runs do
+				if barrier then
+					stats.barrier += emitBarrier(model, barrier, run[1], run[2], run[3], false, nil)
+				else
+					local pts = table.clone(run[1])
+					if run[3] then
+						table.insert(pts, run[1][1])
+					end
+					stats.lanes += separatorRun(pts, stand == "Curbs", stand == "Posts", 0.6, "LanePost")
+				end
+			end
+		end
+	end
+
 	-- sidewalks: outside the road's edges, on a curb
 	local walk: any = if opts.noSidewalks then nil else src.sidewalk
 	if walk then
@@ -2341,7 +3314,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
-		+ stats.bike
+		+ stats.bike + stats.parking + stats.lanes
 	return model, stats, { roundAt = roundAt, total = total, layout = layout }
 end
 

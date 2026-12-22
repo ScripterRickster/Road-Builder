@@ -25,6 +25,7 @@ local laneLayout = Lanes.laneLayout
 local edgeLineAt = Lanes.edgeLineAt
 local markingLines = Lanes.markingLines
 local shoulderSpan = Lanes.shoulderSpan
+local parkingSpan = Lanes.parkingSpan
 local Ring = RingPaving.Ring
 local buildGenerated = BuildGenerated.buildGenerated
 local finishBase = Sources.finishBase
@@ -58,7 +59,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- ends built on past where they lie inside the road they meet, see junctionApproaches' stubEnd)
 	local stats: any = {
 		surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, junction = 0, crowded = 0,
-		bike = 0, lengthened = 0,
+		bike = 0, lengthened = 0, parking = 0, lanes = 0,
 	}
 	local total, closed = ctx.hp.total, ctx.hp.closed
 	local cwDepth, stopDepth = S.CrosswalkWidth, S.StopLineGap + S.StopLineWidth
@@ -160,7 +161,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- every range in the road's own distances (see buildGenerated): its ramp openings, then its junctions'
 	local all: any = {
 		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
-		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {},
+		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {},
 	}
 	-- (side roads' mouths its bike lane crosses moved over at either side, see the Bike Crossings at the end)
 	local shiftedMouths: { any } = {}
@@ -705,6 +706,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			-- an emergency lane, the stop line reaches across that too, and both lines open; so do a bike lane's own lines,
 			-- past its buffer and down a two-way one's middle)
 			for _, side in { 1, -1 } do
+				-- (and a parking lane stops short of it beside them, Parking Setback back: past an emergency lane or a bike
+				-- lane the stop line reaches across it too)
+				if ctx.parking and ctx.parking[side] then
+					local dir = if S.TwoWay then side else 1
+					add("parkingGaps", side, slanted(if dir > 0
+						then { lo - zone - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }
+						else { hi - Tuning.LEVEL_STEP, hi + zone + Tuning.LEVEL_STEP, "Gap" }, dir,
+						side * edgeLineAt(endLayout, side), side * ctx.W / 2))
+				end
 				if ctx.bike[side] then
 					local dir = if S.TwoWay then side else 1
 					local inner, outer = shoulderSpan(endLayout, side, true)
@@ -722,6 +732,16 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					-- lane's island)
 					add("bikeOuter", side, table.clone(gap))
 				end
+			end
+		end
+		-- (a parking lane on a side no road comes in from stops short of the junction as well, across from the mouth: none
+		-- in the box between its ends, where traffic turns, its stalls Parking Setback back from them)
+		for _, side in { 1, -1 } do
+			if ctx.parking and ctx.parking[side] and not mouthSides[side] then
+				local l0, l1 = side * edgeLineAt(endLayout, side), side * ctx.W / 2
+				local a = slanted({ lo - Tuning.LEVEL_STEP, lo + Tuning.LEVEL_STEP, "Gap" }, 1, l0, l1)
+				local b = slanted({ hi - Tuning.LEVEL_STEP, hi + Tuning.LEVEL_STEP, "Gap" }, -1, l0, l1)
+				add("parkingGaps", side, { math.min(a[1], b[1]), math.max(a[2], b[2]), "Gap" })
 			end
 		end
 		-- (and where the bays move a bike lane over at a mouth, its crossing curving over it begins and ends clear of the
@@ -1713,8 +1733,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local throughLines: { number } = {}
 	for _, line in (if guides and S.GuideLines == "Turns And Straight" then markingLines(src.barrier and src.barrier.width,
 		src.medianBarrier and src.medianBarrier.width) else {}) do
-		if not line[3] and not line[4] and not line.bike then
-			table.insert(throughLines, line[1])
+		-- (a transit or HOV lane's own line once, where the lane line lies: see Lanes.reservedLines)
+		if not line[3] and not line[4] and not line.bike and not line.extra then
+			table.insert(throughLines, line.boundary or line[1])
 		end
 	end
 
@@ -1741,7 +1762,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local opts: any = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
 			platformMouths = {}, follow = {}, turnRanges = {}, bayLines = {}, slab = openings and openings.slab,
-			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, ring = ctx.roundabout ~= nil,
+			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {},
+			ring = ctx.roundabout ~= nil,
 			-- (Median End Sidewalk: see refugeAt)
 			islandGaps = if refuge then {} else nil, islandPaved = if refuge then {} else nil,
 			islandRamps = if refuge then {} else nil,
@@ -2255,13 +2277,18 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								end
 							end
 						end
-						-- (the emergency lane and a bike lane's paint, following the edge: clear of the marks all across them, as they
-						-- lie there, see edgeShift; not one going on inside a slip lane's island, painted on to the marks)
+						-- (the emergency lane, a parking lane and a bike lane's paint, following the edge: clear of the marks all across
+						-- them, as they lie there, see edgeShift; not one going on inside a slip lane's island, painted on to the marks)
 						local laneStop = stopAt
 						if follow and not inside then
-							for _, bike in { false, true } do
-								local inner, outer = shoulderSpan(endLayout, side, bike)
-								local by = if bike then edgeShift(side) else side * (if widen then widen[side] else 0)
+							for _, kind in { "shoulder", "bike", "parking" } do
+								local inner, outer
+								if kind == "parking" then
+									inner, outer = parkingSpan(endLayout, side)
+								else
+									inner, outer = shoulderSpan(endLayout, side, kind == "bike")
+								end
+								local by = if kind == "bike" then edgeShift(side) else side * (if widen then widen[side] else 0)
 								for _, off in (if inner and outer then { inner, outer } else {}) do
 									local z = base - dir * depth + slant(base - dir * depth, side * off + by)
 									laneStop = if dir > 0 then math.min(laneStop, z) else math.max(laneStop, z)
@@ -3584,7 +3611,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 	end
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
-		+ stats.junction + stats.bike
+		+ stats.junction + stats.bike + stats.parking + stats.lanes
 	return model, stats
 end
 

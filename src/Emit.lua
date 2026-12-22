@@ -7,6 +7,7 @@ local Config = require(script.Parent.Config)
 local CurveFit = require(script.Parent.CurveFit)
 
 local ROT_X = Config.ROT_X
+local MAX_PART = Config.MAX_PART
 local S = Config.S
 local frameFor = CurveFit.frameFor
 local levelOf = CurveFit.levelOf
@@ -43,6 +44,8 @@ local function emitStrip(parent: any, src: any, a: any, b: any, width: number, h
 		end
 	end
 	local pieces = if src.tile > 0 then math.max(1, math.round(len / src.tile)) else 1
+	-- (none longer than a part can be: a long straight run in as many as that takes)
+	pieces = math.max(pieces, math.ceil(len / MAX_PART))
 	local pieceLen = len / pieces
 	local base = src.base
 	base.Name = name
@@ -259,8 +262,10 @@ end
 -- Calls fn(i, runs, a, b) for each straight run of a polyline, extended so neighbouring runs (width wide) meet
 -- without a notch on the outside of the bend. Only bends in plan need that: each run is extended along its own
 -- slope by what closes the notch in plan (a run's slope changing at a crest leaves no notch worth filling, and
--- extending steep runs where a line rides over overlapping road pieces would push their ends into the road).
-local function eachRun(poly: any, closed: boolean, width: number, fn: any)
+-- extending steep runs where a line rides over overlapping road pieces would push their ends into the road). Past a
+-- right angle, runs extended so would reach past each other's insides; bevel (optional, a function of the runs either
+-- side of a joint) says where they stop square at the joint instead (the notch filled otherwise, see emitPolyline).
+local function eachRun(poly: any, closed: boolean, width: number, fn: any, bevel: ((number, number) -> boolean)?)
 	local m = #poly
 	local runs = if closed then m else m - 1
 	local dirs, plans = table.create(runs), table.create(runs)
@@ -275,7 +280,11 @@ local function eachRun(poly: any, closed: boolean, width: number, fn: any)
 		if not (f1 and f2) then
 			return 0
 		end
-		local e = width / 2 * math.min(math.tan(math.acos(math.clamp(f1:Dot(f2), -1, 1)) / 2), 4)
+		local cos = math.clamp(f1:Dot(f2), -1, 1)
+		if cos < 0 and bevel and bevel(i1, i2) then
+			return 0
+		end
+		local e = width / 2 * math.min(math.tan(math.acos(cos) / 2), 4)
 		return capReach(e / math.max(Vector3.new(d.X, 0, d.Z).Magnitude, 0.2), d)
 	end
 	for i = 1, runs do
@@ -357,6 +366,14 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 		local e = if i < runs then i + 1 elseif closed then 1 else nil
 		return twist[i] == true or (e ~= nil and twist[e] == true)
 	end
+	-- (a strip wider than two studs turning past a right angle between two boxes - round the inside of a bend tighter than
+	-- its offset, where the line folds over itself: see offsetPath - stops square at the joint, the notch on its outside
+	-- filled flat from the joint to their outer corners, a bevel: run on as far as their outsides meet, their insides
+	-- would reach far past each other's across the road)
+	local wide = width > 2 and src.tile == 0 and not src.faceUp and plainBlock(src.base)
+	local function bevel(i1: number, i2: number): boolean
+		return wide and not twisted(i1) and not twisted(i2)
+	end
 	eachRun(poly, closed, width, function(i, runs, a, b)
 		local runTop = (top or Tuning.MARK_TOP) + levelAt(i)
 		local reach = math.max(lift[i], lift[i % m + 1])
@@ -383,7 +400,25 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 			end
 			made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
 		end
-	end)
+	end, bevel)
+	for i2 = if closed then 1 else 2, runs do
+		local i1 = if i2 > 1 then i2 - 1 else runs
+		local d1, d2 = dirs[i1], dirs[i2]
+		if d1 and d2 and i1 ~= i2 and bevel(i1, i2) then
+			local f1, f2 = Vector3.new(d1.X, 0, d1.Z), Vector3.new(d2.X, 0, d2.Z)
+			if f1.Magnitude > 1e-4 and f2.Magnitude > 1e-4 and f1.Unit:Dot(f2.Unit) < 0 then
+				f1, f2 = f1.Unit, f2.Unit
+				local r1, r2 = Vector3.new(-f1.Z, 0, f1.X), Vector3.new(-f2.Z, 0, f2.X)
+				local out = if f2:Dot(r1) > 0 then -width / 2 else width / 2
+				local V = poly[i2] + Vector3.new(0, (top or Tuning.MARK_TOP) + math.max(levelAt(i1), levelAt(i2)), 0)
+				local P1, P2 = V + r1 * out, V + r2 * out
+				if tops then
+					table.insert(tops, { V, P1, P2, P2, split = true })
+				end
+				made += emitTriangle(parent, wedgeOf(src.base), V, P1, P2, Tuning.MARK_H + lift[i2], name or "Line")
+			end
+		end
+	end
 	return made
 end
 

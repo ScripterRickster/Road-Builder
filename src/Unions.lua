@@ -97,12 +97,17 @@ end
 -- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
 	RoadAs = { "Road", "RoadTaper", "Part" },
-	LinesAs = { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol" },
-	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker" },
+	LinesAs = {
+		"Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol", "ParkingLine", "LaneText",
+		"LaneSymbol",
+	},
+	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier" },
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
 	MedianAs = { "Median", "Refuge" },
 	ShouldersAs = { "Shoulder" },
 	BikeLanesAs = { "BikeLane" },
+	ParkingAs = { "Parking", "WheelStop" },
+	TransitLanesAs = { "TransitLane", "HOVLane" },
 	PlatformAs = { "Platform" },
 	BridgesAs = {
 		"BridgeDeck", "BridgePier", "BridgeAbutment", "BridgeTower", "BridgeTruss", "BridgeArch", "BridgeBracing", "BridgeCable",
@@ -116,17 +121,36 @@ for _, r in Config.TUNNEL_ROLES do
 	table.insert(Materials.KINDS.TunnelsAs, r.default)
 end
 
+-- Whether part p is one of a tunnel's: in the Model named Tunnel a road's model holds (see Tunnels.build), not one of
+-- the road's own pieces (its model is the first one up with a RoadBuilderId, see RoadData).
+local function inTunnel(p: any): boolean
+	local a = p.Parent
+	while a and a ~= workspace do
+		if a:IsA("Model") and a.Name == "Tunnel" then
+			return true
+		elseif a:GetAttribute("RoadBuilderId") ~= nil then
+			return false
+		end
+		a = a.Parent
+	end
+	return false
+end
+
 -- Which of a Generated road's parts are of the kinds of piece set to `as` ("Union", "Generated Mesh") in the settings
--- set it was built with: a function of the part (see Materials.KINDS), or nil where none is.
+-- set it was built with: a function of the part (see Materials.KINDS), or nil where none is. A tunnel's parts go by its
+-- names alone and the road's own by theirs, so one named as the other's are (a tunnel's Wall Parts named WheelStop,
+-- say) goes with its own kind.
 function Materials.kindFilter(set: any, as: string): any
 	if (set.Style or DEFAULTS.Style) ~= "Generated" then
 		return nil
 	end
 	local chosen: { [string]: boolean } = {}
+	local tunnel: { [string]: boolean } = {}
 	for key, names in Materials.KINDS do
 		if set[key] == as then
+			local into = if key == "TunnelsAs" then tunnel else chosen
 			for _, name in names do
-				chosen[name] = true
+				into[name] = true
 			end
 		end
 	end
@@ -135,11 +159,11 @@ function Materials.kindFilter(set: any, as: string): any
 		for _, r in Config.TUNNEL_ROLES do
 			local name = set[r.key]
 			if type(name) == "string" and name:match("%S") then
-				chosen[name] = true
+				tunnel[name] = true
 			end
 		end
 	end
-	if not next(chosen) then
+	if not next(chosen) and not next(tunnel) then
 		return nil
 	end
 	-- a raised median's curbs (named Curb, as a sidewalk's are) go with the median: told apart by the Median part each
@@ -148,6 +172,9 @@ function Materials.kindFilter(set: any, as: string): any
 	local median = set.MedianAs == as
 	local medians: { [any]: { any } } = {}
 	return function(p: any): boolean
+		if inTunnel(p) then
+			return tunnel[p.Name] == true
+		end
 		if p.Name ~= "Curb" or median == (chosen.Curb == true) then
 			return chosen[p.Name] == true
 		end

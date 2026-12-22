@@ -37,6 +37,15 @@ local function joinWindow(ctx: any, side: number, lanes: number): (number, numbe
 	return math.min(-laneW, centre - laneW), lanes * laneW + 12
 end
 
+-- Which side of road ctx a point `lateral` out from its centerline (+ right) is on, for a ramp to join it there: as the
+-- middle of its lanes has it (past its centerline where what lies along one side takes more room, see Lanes.laneLayout:
+-- a ramp's lanes beside it can lie past its centerline then); and how far outside its edge on that side it lies
+-- (negative: in from it).
+local function rampSide(ctx: any, lateral: number): (number, number)
+	local side = if lateral >= (if ctx.layout then ctx.layout.center else 0) then 1 else -1
+	return side, side * lateral - ctx.W / 2
+end
+
 -- Where ramp end q, travelling along dir, meets road ctx: { side (of the road), tau (+1 if travelling the way the
 -- road's points run), s (centerline distance), edge (distance outside its edge) }, or nil if q isn't at its edge.
 local function meetRoad(ctx: any, q: any, dir: any, lanes: number): any
@@ -44,8 +53,8 @@ local function meetRoad(ctx: any, q: any, dir: any, lanes: number): any
 	if not pr.seg then
 		return nil
 	end
-	local edge = math.abs(pr.lateral) - ctx.W / 2
-	local lo, hi = joinWindow(ctx, if pr.lateral >= 0 then 1 else -1, lanes)
+	local side, edge = rampSide(ctx, pr.lateral)
+	local lo, hi = joinWindow(ctx, side, lanes)
 	if edge < lo or edge > hi or math.abs(q.Y - pr.foot.Y) > Tuning.LEVEL_GAP then
 		return nil
 	end
@@ -58,7 +67,7 @@ local function meetRoad(ctx: any, q: any, dir: any, lanes: number): any
 	if math.abs(c) < 0.25 then
 		return nil
 	end
-	return { side = if pr.lateral >= 0 then 1 else -1, tau = if c > 0 then 1 else -1, s = pr.s, edge = edge }
+	return { side = side, tau = if c > 0 then 1 else -1, s = pr.s, edge = edge }
 end
 
 -- The stretch of road beside a ramp's junction where its lanes run alongside the road. w measures from the far end
@@ -68,8 +77,9 @@ end
 -- road's edge line), which lies `shift` further out than the road's edge line would without a bike lane there: over
 -- the first lane's taper the lanes' side by the road moves out that far (inner(w)), from where a road without one has
 -- it. open(w) = how wide they are there together, outer(w) = width added beyond the road edge (as much, and the
--- shift); sAt / wAt convert to and from centerline distance.
-local function rampRegion(ctx: any, att: any, lanes: number, laneW: number, taper: number, laneLength: number, isExit: boolean, from: number?, shift: number?): any
+-- shift, less `trim`: the room the road's parking lane takes there, which the lanes open over first, the ramp having
+-- none); sAt / wAt convert to and from centerline distance.
+local function rampRegion(ctx: any, att: any, lanes: number, laneW: number, taper: number, laneLength: number, isExit: boolean, from: number?, shift: number?, trim: number?): any
 	local Lt, Lp = math.max(taper, 1), math.max(laneLength, 0)
 	local Lr = lanes * (Lt + Lp)
 	local dirR = if isExit then -att.tau else att.tau
@@ -112,7 +122,14 @@ local function rampRegion(ctx: any, att: any, lanes: number, laneW: number, tape
 	function rg.inner(w)
 		return rg.from - rg.shift * (1 - first(w))
 	end
+	local cut = math.max(trim or 0, 0)
+	local function added(w: number): number
+		return rg.open(w) + rg.shift * first(w) - cut
+	end
 	function rg.outer(w)
+		if cut > 0 then
+			return math.max(added(w), 0)
+		end
 		return rg.open(w) + rg.shift * first(w)
 	end
 	for k = 1, lanes do
@@ -120,6 +137,18 @@ local function rampRegion(ctx: any, att: any, lanes: number, laneW: number, tape
 		table.insert(rg.breaks, (k - 1) * (Lt + Lp) + Lt)
 	end
 	table.insert(rg.breaks, Lr)
+	-- (and where the pavement starts to widen past the parking: added(w) is straight between the breaks, rising)
+	if cut > 0 then
+		local n = #rg.breaks
+		for k = 1, n - 1 do
+			local a, b = rg.breaks[k], rg.breaks[k + 1]
+			local fa, fb = added(a), added(b)
+			if b > a and fa < 0 and fb > 0 then
+				table.insert(rg.breaks, a + (b - a) * -fa / (fb - fa))
+				break
+			end
+		end
+	end
 	return rg
 end
 
@@ -762,6 +791,7 @@ end
 
 return {
 	joinWindow = joinWindow,
+	rampSide = rampSide,
 	meetRoad = meetRoad,
 	rampRegion = rampRegion,
 	regionLine = regionLine,
