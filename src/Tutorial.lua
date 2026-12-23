@@ -734,6 +734,18 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Banked Curves",
+			tab = "Road",
+			generated = true,
+			text = "Banked Curves (outlined) lean the road into its curves, like a racetrack's: its outside raised, everything "
+				.. "along it leaning with it, level again at intersections, ramps and its ends. Bank By sets how steeply: Design "
+				.. "Speed (tighter curves bank more, up to Max Bank Angle) or Fixed Angle (each by all of it). Show Banking "
+				.. "Preview shows a sample curve; Apply Banking To Selected Roads changes roads you've built.",
+			targets = function()
+				return T.rows("Road", { "Banked Curves", "Bank By", "Max Bank Angle (degrees)" })
+			end,
+		},
+		{
 			title = "Drive On",
 			tab = "Road",
 			text = "Drive On (outlined): the side traffic keeps to. Right, as in the US; Left, as in the UK, Japan or "

@@ -92,7 +92,7 @@ end
 -- see RoadAs): the names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the
 -- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
 -- the median: see Materials.kindFilter), the median (its paved ends too, see Median End), custom emergency lanes, bike
--- lanes' paint, the platform and a bridge's
+-- lanes' paint, the platform (and the fill under banked curves, see Banking) and a bridge's
 -- parts (see Bridges). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
 -- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
@@ -108,7 +108,7 @@ Materials.KINDS = {
 	BikeLanesAs = { "BikeLane" },
 	ParkingAs = { "Parking", "WheelStop" },
 	TransitLanesAs = { "TransitLane", "HOVLane" },
-	PlatformAs = { "Platform" },
+	PlatformAs = { "Platform", "BankFill" },
 	BridgesAs = {
 		"BridgeDeck", "BridgePier", "BridgeAbutment", "BridgeTower", "BridgeTruss", "BridgeArch", "BridgeBracing", "BridgeCable",
 		"BridgeHanger",

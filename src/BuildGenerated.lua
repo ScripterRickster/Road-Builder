@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local OffsetPath = require(script.Parent.OffsetPath)
@@ -11,6 +12,7 @@ local Barrier = require(script.Parent.Barrier)
 local Lanes = require(script.Parent.Lanes)
 local RoadSurface = require(script.Parent.RoadSurface)
 local Platform = require(script.Parent.Platform)
+local BankFill = require(script.Parent.BankFill)
 local RingPaving = require(script.Parent.RingPaving)
 
 local S = Config.S
@@ -43,13 +45,14 @@ local ARROW_STROKES = Lanes.BIKE_ARROW
 local LANE_GLYPHS = Lanes.LANE_GLYPHS
 local roadSurface = RoadSurface.roadSurface
 local emitPlatform = Platform.emitPlatform
+local emitFill = BankFill.emitFill
 local Ring = RingPaving.Ring
 local Tuning = Config.Tuning
 
 -- A line of points pts (in plan: a lane's middle) moved `reach` studs out toward `side` (its right: 1, left: -1),
 -- mitred at each bend, a sharp one no further out than four times the reach; isClosed: pts[#pts] is pts[1] again, the
--- bend there mitred too. Also each point's bend there: the angle in radians between the runs either side. Nil where the
--- line has no length.
+-- bend there mitred too; as high as a banked road leans there (see Banking). Also each point's bend there: the angle in
+-- radians between the runs either side. Nil where the line has no length.
 local function besideLine(pts: { any }, side: number, reach: number, isClosed: boolean): ({ any }?, { number })
 	local m = #pts
 	local outs: { [number]: any } = {}
@@ -87,10 +90,10 @@ local function besideLine(pts: { any }, side: number, reach: number, isClosed: b
 		bends[k] = math.acos(math.clamp(o1:Dot(o2), -1, 1))
 		local mo = o1 + o2
 		if mo.Magnitude < 1e-3 then
-			line[k] = pts[k] + o2 * reach
+			line[k] = pts[k] + Banking.lean(pts[k], o2 * reach)
 		else
 			mo = mo.Unit
-			line[k] = pts[k] + mo * (reach / math.max(mo:Dot(o2), 0.25))
+			line[k] = pts[k] + Banking.lean(pts[k], mo * (reach / math.max(mo:Dot(o2), 0.25)))
 		end
 	end
 	return line, bends
@@ -186,7 +189,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	model.Name = "Road"
 	local stats = {
 		surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, bike = 0, parking = 0,
-		lanes = 0,
+		lanes = 0, fill = 0,
 	}
 	-- (the road's own parts made for a piece laid level where it would have taken its turn in height, on a road made into
 	-- meshes, carry how far it would have stood, should they be left as parts: see roadSurface, GeneratedMeshes.convert)
@@ -1867,9 +1870,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		shortOfEnds(poly, short or 0, raise)
 		if raise and raise ~= 0 then
-			local up = Vector3.new(0, raise, 0)
 			for k, p in poly do
-				poly[k] = p + up
+				poly[k] = p + Banking.up(p) * raise
 			end
 		end
 		local pieces = gaps and splitLine(poly, lift, at, closed, total, "Solid", gaps)
@@ -1957,12 +1959,33 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				zone = nil
 			end
 		end
+		-- (how long the road runs from the joint at vertex v to its next bend `step` that way: the piece there, or, where a
+		-- banked road is parted into more to lean on, all those going straight on)
+		local function straight(v: number, step: number): number
+			local i = if step > 0 then v else v - 1
+			local len = 0
+			for _ = 1, n do
+				if closed then
+					i = (i - 1) % n + 1
+				end
+				if not segs[i] then
+					break
+				end
+				len += segs[i].len
+				local ahead = if step > 0 then i + 1 else i
+				if not pd.banked or math.abs(pd.turn[if closed then (ahead - 1) % n + 1 else ahead] or 0) > 1e-3 then
+					break
+				end
+				i += step
+			end
+			return len
+		end
 		for v = if closed then 1 else 2, n do
 			local phi = pd.turn[v] or 0
 			local prev, nxt = segs[if v > 1 then v - 1 else n], segs[v]
 			local tight = false
 			if prev and nxt and phi * off < 0 and math.abs(phi) > 1e-3 then
-				tight = math.min(prev.len, nxt.len) / (2 * math.tan(math.abs(phi) / 2)) < math.abs(off)
+				tight = math.min(straight(v, -1), straight(v, 1)) / (2 * math.tan(math.abs(phi) / 2)) < math.abs(off)
 			end
 			if tight then
 				if zone then
@@ -2005,14 +2028,26 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		if flat.Magnitude < 1e-3 then
 			return 0
 		end
-		local A, B = Vector3.new(a.X, restAt(a, tops), a.Z), Vector3.new(b.X, restAt(b, tops), b.Z)
+		if not split then
+			a, b = Banking.onto(a), Banking.onto(b)
+		end
+		-- (an end right on the edge of what it lies on - a stall line starts on its parking lane's - rests on that all the
+		-- same: as high as it runs on to there from just inside)
+		local into = flat.Unit * math.min(0.05, flat.Magnitude / 4)
+		local function rest(p: any, way: any): number
+			local own, near = restAt(p, tops), restAt(p + way, tops)
+			return if near - own > 0.02 then math.max(own, 2 * near - restAt(p + way * 2, tops)) else own
+		end
+		local A, B = Vector3.new(a.X, rest(a, into), a.Z), Vector3.new(b.X, rest(b, -into), b.Z)
 		local across = Vector3.new(-flat.Z, 0, flat.X).Unit * (w / 2)
 		-- (how much higher the strip's top stands across it, banked as emitStrip lays it: square to it, toward the road's up)
 		local dir = (B - A).Unit
 		local u = up - dir * up:Dot(dir)
 		u = if u.Magnitude > 1e-6 then u.Unit else Vector3.yAxis
 		local bank = if u.Y > 1e-3 then -(u.X * across.X + u.Z * across.Z) / u.Y else 0
-		local steps = math.clamp(math.ceil(flat.Magnitude), 1, 40)
+		-- (looked at a stud apart; closer where the road's banked, its triangles folding more often than that)
+		local steps = if Banking.active() then math.clamp(math.ceil(2 * flat.Magnitude), 3, 60)
+			else math.clamp(math.ceil(flat.Magnitude), 1, 40)
 		local over, under, worst, worstAt = 0, 0, 0, nil
 		for i = 0, steps do
 			local p = A:Lerp(B, i / steps)
@@ -2031,6 +2066,23 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		local raise = Vector3.new(0, over, 0)
 		return emitStrip(model, from, A + raise, B + raise, w, height + over + under, top, name, up)
+	end
+
+	-- Leaves out of a line's points pts (ats: how far along each lies) those it runs straight on through on a banked road,
+	-- parted into short pieces where it leans on: for what needs a straight run to lie along (a symbol, a word).
+	local function straightRuns(pts: { any }, ats: { number })
+		local k = 2
+		while Banking.active() and k < #pts do
+			local ux, uz = pts[k].X - pts[k - 1].X, pts[k].Z - pts[k - 1].Z
+			local vx, vz = pts[k + 1].X - pts[k].X, pts[k + 1].Z - pts[k].Z
+			local size = math.sqrt((ux * ux + uz * uz) * (vx * vx + vz * vz))
+			if ux * vx + uz * vz > 0 and math.abs(ux * vz - uz * vx) <= 0.002 * size then
+				table.remove(pts, k)
+				table.remove(ats, k)
+			else
+				k += 1
+			end
+		end
 	end
 
 	-- A parking lane's stalls along a stretch of it (poly: the lane's middle, depth wide across it; isClosed: all round a
@@ -2064,7 +2116,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local flat = Vector3.new(v.X, 0, v.Z)
 			if v.Magnitude > 1e-6 and flat.Magnitude > 1e-6 then
 				local right = Vector3.new(-flat.Z, 0, flat.X).Unit
-				frames[k] = { dir = v.Unit, out = right * side, up = right:Cross(v.Unit).Unit }
+				-- (leaning with a banked road: out as far in plan as without)
+				local leaning = Banking.lean((pts[k] + pts[k - 1]) / 2, right)
+				frames[k] = { dir = v.Unit, out = leaning * side, up = leaning:Cross(v.Unit).Unit }
 			end
 		end
 		local len = acc[#pts]
@@ -2376,6 +2430,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			table.insert(pts, poly[1])
 			table.insert(ats, at[1] + total)
 		end
+		straightRuns(pts, ats)
 		local edge = if edgeReach then (besideLine(pts, side, edgeReach, closed)) else nil
 		-- (drawn in units: wheels' middles at x = -1 and 1, rings 0.62 out and 0.2 wide; y up the bicycle; with an arrow
 		-- ahead of it, the two together half as long as they reach, centred where it's placed)
@@ -2403,8 +2458,36 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local made = 0
 		-- (on plain road, a shared-lane mark's wheels are rings round the road's look)
 		local roadHub: any = nil
+		-- (on a banked road: one lying as what's under it does there, across a fold or a twist of it too: its middle, on the
+		-- highest of that, its way ahead and to its right, and how far it reaches down for all of it to lie on it)
+		local function fit(c: any, fw: any, shared: boolean?): (any, any, any, number)
+			c = Banking.onto(c)
+			c = Vector3.new(c.X, restAt(c, tops), c.Z)
+			local r = Banking.lean(c, Vector3.new(-fw.Z, 0, fw.X).Unit)
+			local flatR, flatF = Vector3.new(r.X, 0, r.Z), Vector3.new(fw.X, 0, fw.Z)
+			local ahead = flatF.Unit
+			local climb = fw.Y / flatF.Magnitude
+			local function rest(x: number, y: number): number
+				local q = c + flatR * x + ahead * y
+				return restAt(Vector3.new(q.X, c.Y + r.Y * x + climb * y, q.Z), tops)
+			end
+			local dx, dy = 1.3 * sc, 0.9 * sc
+			r = Vector3.new(flatR.X, (rest(dx, 0) - rest(-dx, 0)) / (2 * dx), flatR.Z)
+			fw = Vector3.new(ahead.X, (rest(0, dy) - rest(0, -dy)) / (2 * dy), ahead.Z).Unit
+			local far = if shared or arrow then 3.1 else 1.1
+			local highest, lowest = -math.huge, math.huge
+			for i = 0, 8 do
+				for j = 0, 8 do
+					local q = c + r * ((-1.75 + 3.5 * i / 8) * sc) + fw * ((-0.95 + (far + 0.95) * j / 8) * sc)
+					local over = restAt(q, tops) - q.Y
+					highest, lowest = math.max(highest, over), math.min(lowest, over)
+				end
+			end
+			return c + Vector3.new(0, highest, 0), fw, r, highest - lowest
+		end
 		local function place(c: any, fw: any, shared: boolean?)
-			local r = Vector3.new(-fw.Z, 0, fw.X).Unit
+			-- (leaning with a banked road)
+			local r = Banking.lean(c, Vector3.new(-fw.Z, 0, fw.X).Unit)
 			local up = r:Cross(fw).Unit
 			if edge then
 				local own = Vector3.new(fw.X, 0, fw.Z).Unit
@@ -2424,8 +2507,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			-- (over paint standing higher than the road under it - laid as triangles round a climbing bend, or lifted for its
 			-- width - raised so its lowest tops, the wheels', clear the paint's by TOP_CLEAR all over it, bicycle, arrow and
 			-- chevrons, its pieces reaching down as far again, so none stands off the paint)
-			local raised = 0
-			if tops and #tops > 0 then
+			local raised, under = 0, 0
+			if Banking.active() then
+				c, fw, r, under = fit(c, fw, shared)
+				up = r:Cross(fw).Unit
+			elseif tops and #tops > 0 then
 				for i = 0, 8 do
 					for j = 0, 8 do
 						local q = c + r * ((-1.75 + 3.5 * i / 8) * sc) + fw * ((-0.95 + 4.05 * j / 8) * sc)
@@ -2437,7 +2523,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 				c += Vector3.new(0, raised, 0)
 			end
-			local deep = Tuning.MARK_H + raised
+			local deep = Tuning.MARK_H + raised + under
 			local function P(x: number, y: number): any
 				return c + r * (x * sc) + fw * ((y - 0.2) * sc)
 			end
@@ -2452,7 +2538,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					p.Name = "BikeSymbol"
 					local h = deep - 0.006 * k
 					p.Size = Vector3.new(h, 2 * disc[2] * sc, 2 * disc[2] * sc)
-					p.CFrame = CFrame.fromMatrix(P(x, 0) + up * (Tuning.MARK_TOP + disc[3] - h / 2), up, r)
+					p.CFrame = CFrame.fromMatrix(P(x, 0) + up * (Tuning.MARK_TOP + disc[3] - h / 2), up, r.Unit)
 					p.Parent = model
 					made += 1
 				end
@@ -2507,16 +2593,34 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 							local v = pts[k + 1] - pts[k]
 							local room = half + 0.5
 							if B - A > 1e-6 and v.Magnitude >= 2 * room then
-								local t = math.clamp((s + lap - A) / (B - A), room / v.Magnitude, 1 - room / v.Magnitude)
-								local sAt = A + t * (B - A) - lap
-								local clear = true
-								for _, r in avoid or {} do
-									if sAt + half + 1 > r[1] and sAt - half - 1 < r[2] then
-										clear = false
+								local tLo, tHi = room / v.Magnitude, 1 - room / v.Magnitude
+								local t = math.clamp((s + lap - A) / (B - A), tLo, tHi)
+								local function spot(share: number): (any, any)
+									return pts[k]:Lerp(pts[k + 1], share) - v.Unit * (travel * (if arrow then sc else 0)), v.Unit * travel
+								end
+								local function free(share: number): boolean
+									local sAt = A + share * (B - A) - lap
+									for _, r in avoid or {} do
+										if sAt + half + 1 > r[1] and sAt - half - 1 < r[2] then
+											return false
+										end
+									end
+									return sAt - half - 1 >= from and sAt + half + 1 <= to
+								end
+								-- (on a banked road, up to 6 studs either way along it, where the road under it bends least)
+								local best, least = t, math.huge
+								for _, by in if Banking.active() then { 0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6 } else {} do
+									local share = t + by / v.Magnitude
+									if least > 0.05 and share >= tLo and share <= tHi and free(share) then
+										local c, fw = spot(share)
+										local _, _, _, under = fit(c, fw)
+										if under < least - 0.01 then
+											best, least = share, under
+										end
 									end
 								end
-								if clear and sAt - half - 1 >= from and sAt + half + 1 <= to then
-									place(pts[k]:Lerp(pts[k + 1], t) - v.Unit * (travel * (if arrow then sc else 0)), v.Unit * travel)
+								if free(best) then
+									place(spot(best))
 								end
 							end
 							break
@@ -2534,7 +2638,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					local v = pts[k + 1] - pts[k]
 					local fw = Vector3.new(v.X, 0, v.Z).Unit * travel
 					local r = Vector3.new(-fw.Z, 0, fw.X)
-					local c = pts[k]:Lerp(pts[k + 1], (mk.s - A) / (B - A)) + r * (side * travel * mk.shift)
+					local c = pts[k]:Lerp(pts[k + 1], (mk.s - A) / (B - A))
+					c += Banking.lean(c, r) * (side * travel * mk.shift)
 					place(c - fw * (1.2 * sc), v.Unit * travel, true)
 					break
 				end
@@ -2557,8 +2662,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				return nil
 			end
 			local fw = v.Unit
-			local right = Vector3.new(-flat.Z, 0, flat.X).Unit
-			local up = right:Cross(fw).Unit
+			local right, up = Banking.frame(fw, (A + B) / 2)
 			local p: any = Instance.new("Part")
 			p.Name = "Separator"
 			p.Anchored, p.CanTouch = true, false
@@ -2621,7 +2725,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local n = math.floor(room / 10) + 1
 			local from = 2 + (room - 10 * (n - 1)) / 2
 			for i = 0, n - 1 do
-				post(pointAt(from + 10 * i), Vector3.yAxis, 0)
+				local p = pointAt(from + 10 * i)
+				post(p, Banking.up(p), 0)
 			end
 		end
 		return made
@@ -2679,7 +2784,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					if seg > 1e-6 and fw.Magnitude > 1e-6 then
 						-- (along the road as it climbs, out from it on this side, mirrored either side of the road)
 						local d = (b - a) / seg
-						local right = Vector3.new(-fw.Z, 0, fw.X).Unit
+						local right = Banking.lean((a + b) / 2, Vector3.new(-fw.Z, 0, fw.X).Unit)
 						local up = right:Cross(d).Unit
 						local t = (every / 2 - run) % every
 						while t <= seg and run + t <= len - reach - lw do
@@ -2883,10 +2988,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					return
 				end
 				fw = fw.Unit
-				local toLanes = Vector3.new(-fw.Z, 0, fw.X) * -side
+				local toLanes = Banking.lean(p, Vector3.new(-fw.Z, 0, fw.X) * -side)
+				local up = Banking.up(p)
 				local post = curbPart("Cylinder")
 				post.Size = Vector3.new(depth, 2 * radius, 2 * radius)
-				post.CFrame = CFrame.fromMatrix(p + toLanes * inward + Vector3.new(0, h - depth / 2 - 0.004, 0), Vector3.yAxis, fw)
+				post.CFrame = CFrame.fromMatrix(p + toLanes * inward + up * (h - depth / 2 - 0.004), up, fw)
 				post.Parent = model
 				stats.bike += 1
 			end
@@ -2912,7 +3018,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 							local fw = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 							if seg > 1e-6 and fw.Magnitude > 1e-6 then
 								fw = fw.Unit
-								local rr = Vector3.new(-fw.Z, 0, fw.X)
+								local rr = Banking.lean((a + b) / 2, Vector3.new(-fw.Z, 0, fw.X))
 								local up = rr:Cross(fw).Unit
 								local t = (4 - run % 4) % 4
 								while t <= seg do
@@ -3011,10 +3117,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			table.insert(pts, poly[1])
 			table.insert(ats, at[1] + total)
 		end
+		straightRuns(pts, ats)
 		local flip = if Mirror.active then -1 else 1
 		local made = 0
 		local function place(c: any, fw: any)
-			local r = Vector3.new(-fw.Z, 0, fw.X).Unit
+			-- (leaning with a banked road)
+			c = Banking.onto(c)
+			local r = Banking.lean(c, Vector3.new(-fw.Z, 0, fw.X).Unit)
 			local up = r:Cross(fw).Unit
 			-- (each stroke resting on the road, or on the paint where that stands higher: see laid)
 			local function stroke(a: any, b: any, w: number, level: number, name: string)
@@ -3313,11 +3422,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end, opts, { flares = flares, tris = flareTris, taper = taper, widen = widenAlong })
 	end
 
+	-- the wall under its raised side where it's banked (a ramp's sidewalks are laid apart from it, see emitRamp)
+	if pd.banked and src.fill then
+		stats.fill += emitFill(model, pd, src.fill, src.platform ~= nil and not opts.noPlatform, sidewalkOn)
+	end
+
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
-		+ stats.bike + stats.parking + stats.lanes
+		+ stats.bike + stats.parking + stats.lanes + stats.fill
 	return model, stats, { roundAt = roundAt, total = total, layout = layout }
 end
 
+-- buildGenerated, all it lays leaning with the road where that's banked (pd.bank: see Banking).
+local function buildLeaning(pd: any, src: any, opts: any): (any, any, any)
+	return Banking.over(pd, buildGenerated, pd, src, opts)
+end
+
 return {
-	buildGenerated = buildGenerated,
+	buildGenerated = buildLeaning,
 }

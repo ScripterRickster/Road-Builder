@@ -501,7 +501,8 @@ concern, contact:
 	    each opened by its "Show ... Preview" button or by opening one of its lists, and closed again with the list that
 	    opened it, unless its Show button was pressed since) show what the settings build, kept
 	    up to date as they change, a choice pointed at in one of their lists shown instead: the Material Preview (a
-	    material pointed at), the Bridge Preview (Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and
+	    material pointed at), the Banking Preview (Road tab: Banked Curves), the Bridge Preview (Bridges tab), the Tunnel
+	    Preview (Tunnels tab), the Guardrail and
 	    Barrier Previews (Barriers tab), the Markings Preview (Markings tab: Center Line, Lane Lines), the Median
 	    Preview (Median tab: Median Type, and Median End, a street crossing its sample), the Parking Preview (Parking tab:
 	    Parking Style, Stall Markings) and the Transit / HOV Preview (Transit / HOV tab: their lines, separators and
@@ -799,6 +800,25 @@ concern, contact:
 	dot beside every arrow's left turn round it, whichever lane it's in (the outer lanes' too, where they can go on round
 	to the left). A ring with Right Bike Lane on has a bike lane round its outer edge.
 
+	Banked Curves (Generated, off by default; Road tab, see Banking): each of a road's curves leans in, its outside
+	raised, like a racetrack's or a highway ramp's, and everything along the road with it: lanes, lines, sidewalks,
+	barriers, medians, bike, parking, transit and HOV lanes, its platform. Bank By: Design Speed (the default) banks each
+	curve as steeply as traffic going round it at that speed (studs a second) needs to hold its lane by itself at Roblox's
+	own gravity, up to Max Bank Angle; Fixed Angle banks every curve tighter than Widest Curve Banked by all of Max Bank
+	Angle. The road eases into each bank and out of it over Transition Length studs, two thirds of that before the curve
+	(0: as long as its raised edge takes to climb gently; a length set is kept to at least half of that). Banked Around:
+	what stays where the level road lay, its Inside Edge (the default: the outside rises, nothing sinks into the ground),
+	its Centerline or its Outside Edge. Fill Under Raised Side (on by default) is a wall from under the raised side down to
+	where the level road would lie (parts named BankFill, in the Fill look, of the platform's kind of piece). The road lies
+	level where it meets other roads, where ramps leave or join it, at its ends (and where it carries on into another road),
+	round corners over the Miter Limit and bends so tight for its width that its inside folds over itself, through tunnels
+	and over any bridge but plain girders (Beam, which lean with it on piers and abutments shaped to fit), easing out of its
+	bank before each; a curve with an intersection in its middle banks either side of it. A ramp
+	banks its own curves as the road whose look it takes is set to. Roundabouts, Model Template roads and roads with
+	texture markings or a custom road mesh stay level (the status says so). "Show Banking Preview" opens the Banking
+	Preview: a sample curve as the settings bank it; Apply Banking To Selected Roads rebuilds the selected roads with the
+	panel's.
+
 	Drive On (Road tab): the side traffic keeps to. Right (the default, as in the US) or Left (right-hand drive, as in
 	the UK, Japan or Australia): a network keeping left is built as the mirror image of the same network keeping right
 	(see Mirror), so everything traffic decides swaps sides - which way a two-way road's lanes run, which turns cross
@@ -895,8 +915,8 @@ concern, contact:
 	Generated Mesh), in their own looks (Tunnel Looks: lining, tiles, portals, walkways, railings, pillars, fixtures).
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
-	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Bridge,
-	Tunnel, Guardrail, Barrier, Markings, Median, Parking and Transit / HOV Preview windows (3D views) stay closed and
+	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
+	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and Transit / HOV Preview windows (3D views) stay closed and
 	nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
@@ -936,6 +956,9 @@ concern, contact:
 	    ride over the surface instead of sinking into it, and strips along the road wide enough to show a step there
 	    (sidewalks, a raised median's island, bike lane paint, emergency lanes; a bridge's girders, however deep) are
 	    laid as triangles too, level across the same bisectors, so they meet without one.
+	  * A banked curve (Banked Curves) is laid as triangles too, its pieces meeting along the bisectors of its bends: as
+	    many pieces as the same curve has level where its bank stays the same, more over its transitions, each leaning on
+	    from the last within the Max Bend, and cut into strips across where a piece twists too much for two triangles.
 	  * Bends use mitered overlaps (zero extra parts); only turns sharper than the Miter Limit get one filler cylinder,
 	    and lines arc around it with as few chords as weave within the Curve Tolerance. (Overlapping pieces take turns in
 	    height a Level Step apart; lines and paint on them sit their lift above the highest.) On the flat, "Level Flat
@@ -999,13 +1022,15 @@ require(script.Config)
 require(script.Mirror)
 require(script.CustomMaterials)
 require(script.CurveFit)
+require(script.Path)
+require(script.Banking)
 require(script.OffsetPath)
 require(script.Emit)
 require(script.Barrier)
-require(script.Path)
 require(script.Lanes)
 require(script.RoadSurface)
 require(script.Platform)
+require(script.BankFill)
 require(script.RingPaving)
 require(script.BuildGenerated)
 require(script.Templates)
@@ -1036,6 +1061,7 @@ require(script.TemplateJoined)
 require(script.Connections)
 require(script.Bridges)
 require(script.Tunnels)
+require(script.BankLevels)
 require(script.Network)
 require(script.RampChecks)
 require(script.PlacedPoints)
@@ -1049,6 +1075,7 @@ require(script.MedianPreview)
 require(script.TunnelPreview)
 require(script.ParkingPreview)
 require(script.LanePreview)
+require(script.BankPreview)
 require(script.BridgeTab)
 require(script.TunnelTab)
 require(script.Tutorial)

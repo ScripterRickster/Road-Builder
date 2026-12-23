@@ -1,7 +1,7 @@
 --[[
 	SamplePreview: The panel's 3D preview windows (the Bridge and Tunnel Previews, see BridgePreview and TunnelPreview; the
-	Guardrail, Barrier, Markings, Median, Parking and Transit / HOV Previews, see GuardrailPreview, BarrierPreview,
-	MarkingsPreview, MedianPreview, ParkingPreview and LanePreview): a sample as the
+	Guardrail, Barrier, Markings, Median, Parking, Transit / HOV and Banking Previews, see GuardrailPreview, BarrierPreview,
+	MarkingsPreview, MedianPreview, ParkingPreview, LanePreview and BankPreview): a sample as the
 	panel's settings build one, or with some of them changed (a choice the mouse is over in a setting's list, a
 	template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A sample is a straight road
 	through spec.points (and any roads spec.others crosses it with), built as Network.buildNetwork builds one but apart
@@ -85,7 +85,8 @@ end
 
 --[[
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
-	caption's title showing the panel's settings as they are; points, the sample's road; others(set), optional, the
+	caption's title showing the panel's settings as they are; points, the sample's road (or a function of the sample's
+	settings giving it); others(set), optional, the
 	roads built with it (crossing it: its intersections), each { points, settings }; ground, the size of the ground
 	under it (its top at 0); adjust(set), the settings made the sample's (over the panel's, with changes); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
@@ -132,7 +133,7 @@ function SamplePreview.new(spec: any): any
 	local function make(set: any): (any?, any)
 		local target = {
 			id = "RoadBuilderPreview",
-			points = table.clone(spec.points),
+			points = if type(spec.points) == "function" then spec.points(set) else table.clone(spec.points),
 			settings = set,
 			previewGround = 0,
 		}

@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Path = require(script.Parent.Path)
@@ -62,6 +63,11 @@ local Connect: any = (function(): any
 	for _, r in Config.TUNNEL_ROLES do
 		TUNNEL_ONLY[r.key] = true
 	end
+	-- Settings that shape only banked curves (see Banking): they change a road's look only with Banked Curves on.
+	local BANK_ONLY: { [string]: boolean } = {}
+	for _, k in Config.BANK_KEYS do
+		BANK_ONLY[k] = k ~= "BankedCurves"
+	end
 
 	-- Whether two stored setting values are the same (colours as lists).
 	local function same(x: any, y: any): boolean
@@ -107,9 +113,10 @@ local Connect: any = (function(): any
 		-- (a bridge's settings change nothing on a road with none: see Bridges; nor a tunnel's, see Tunnels)
 		local bridged = a.AutoBridges == true or a.BridgeWhole == true or b.AutoBridges == true or b.BridgeWhole == true
 		local tunneled = a.AutoTunnels == true or a.TunnelWhole == true or b.AutoTunnels == true or b.TunnelWhole == true
+		local banked = a.BankedCurves == true or b.BankedCurves == true
 		for k, default in DEFAULTS do
 			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k])
-				and (tunneled or not TUNNEL_ONLY[k])
+				and (tunneled or not TUNNEL_ONLY[k]) and (banked or not BANK_ONLY[k])
 			then
 				local x, y = a[k], b[k]
 				if x == nil then
@@ -540,7 +547,10 @@ local Connect: any = (function(): any
 						then pd.outer - W / 2
 						elseif rec.settings[walkKey] == true then tonumber(rec.settings.SidewalkWidth) or DEFAULTS.SidewalkWidth
 						else 0
-					if across <= W / 2 + math.max(walk, 1) and past <= 2 and math.abs(up) < 3 and pr.dist < bestDist then
+					-- (up: over where it lies unbanked; as far again as it may stand off that where it's banked, see Banking.most)
+					if across <= W / 2 + math.max(walk, 1) and past <= 2 and math.abs(up) < 3 + Banking.most(rec.settings)
+						and pr.dist < bestDist
+					then
 						-- (by an end: onto the nearer one free to carry on from; on a short road that may be either)
 						local nearStart = not pd.closed and pr.s <= W / 2 + 1
 						local nearFinish = not pd.closed and hp.total - pr.s <= W / 2 + 1

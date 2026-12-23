@@ -299,6 +299,21 @@ local function prepareSources(): any
 			then { template = platformTemplate, edge = platformEdgeTemplate, part = platformPart, overlap = platformOverlap }
 			else nil,
 	}
+	-- the wall under a banked road's raised side (see BankFill): a block and a wedge
+	if S.BankedCurves and S.BankFill then
+		local function piece(className: string): any
+			local p: any = Instance.new(className)
+			p.Name = "BankFill"
+			p.Anchored = true
+			p.CanTouch = false
+			p.TopSurface = Enum.SurfaceType.Smooth
+			p.BottomSurface = Enum.SurfaceType.Smooth
+			Materials.paint(p, "BankFillMaterial")
+			p.Color = toColor(S.BankFillColor)
+			return p
+		end
+		sources.fill = { base = piece(if S.PlatformAs == "MeshPart" then "MeshPart" else "Part"), wedge = piece("WedgePart") }
+	end
 	-- climbing bends are filled with wedges in the road's look (see roadSurface)
 	local wedge: any = Instance.new("WedgePart")
 	wedge.TopSurface = Enum.SurfaceType.Smooth
@@ -405,7 +420,7 @@ local function prepareSources(): any
 					tile = false, lo = -w / 2, hi = w / 2,
 				} },
 				repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1, pullBack = 3 * Tuning.LEVEL_STEP,
-				inset = Tuning.LEVEL_STEP,
+				inset = Tuning.LEVEL_STEP, rigid = true,
 			}
 		end
 		sources.lanes = lanes

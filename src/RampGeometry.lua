@@ -55,7 +55,8 @@ local function meetRoad(ctx: any, q: any, dir: any, lanes: number): any
 	end
 	local side, edge = rampSide(ctx, pr.lateral)
 	local lo, hi = joinWindow(ctx, side, lanes)
-	if edge < lo or edge > hi or math.abs(q.Y - pr.foot.Y) > Tuning.LEVEL_GAP then
+	-- (ctx.slack: as far again as a banked road may stand off the level one, a point placed on it when it did)
+	if edge < lo or edge > hi or math.abs(q.Y - pr.foot.Y) > Tuning.LEVEL_GAP + (ctx.slack or 0) then
 		return nil
 	end
 	local sg = ctx.pd.segs[pr.seg]

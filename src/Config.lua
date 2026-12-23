@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.15.0"
+local VERSION = "1.16.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -140,6 +140,10 @@ local BARRIER_MATERIALS = {
 	"SmoothPlastic", "Plastic",
 }
 local SHOULDER_LOOKS = { "Same As Road", "Custom" }
+-- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
+-- Bank Angle), and what stays where the road lay unbanked
+local BANK_BY = { "Design Speed", "Fixed Angle" }
+local BANK_PIVOTS = { "Inside Edge", "Centerline", "Outside Edge" }
 -- Whether this copy of the plugin was installed from the Creator Store: Studio names its Plugin object cloud_<asset id>
 -- (one loaded from a file in the Plugins folder is user_<file>). Roblox lets only local plugins upload assets
 -- (AssetService:CreateAssetAsync), so a store copy has no Generated Mesh and makes no marking texture of its own (see
@@ -262,6 +266,22 @@ local DEFAULTS = {
 	SmoothSlopes = true,
 	SmoothAngle = 2,
 	Closed = false,
+	-- banked curves (Road tab, see Banking; not with texture markings or a road mesh): each of the road's curves leans in,
+	-- its outside raised, by Bank Angle at most: as much as traffic going round it at Design Speed (studs a second) needs
+	-- (Bank By), or every one tighter than Widest Curve Banked (its radius) by all of it; easing in and out over the
+	-- Transition Length (0: as long as its raised edge takes to climb gently; one set, half of that at least), level again
+	-- where it meets other roads and at its ends. Banked Around: what stays at the height the level road had. Fill Under
+	-- Raised Side: a wall from under its raised side down to there
+	BankedCurves = false,
+	BankBy = "Design Speed",
+	BankAngle = 10,
+	BankSpeed = 60,
+	BankWidest = 1000,
+	BankTransition = 0,
+	BankPivot = "Inside Edge",
+	BankFill = true,
+	BankFillMaterial = "Concrete",
+	BankFillColor = { 165, 165, 160 },
 	CornerFill = true,
 	MiterLimit = 50,
 	RoadShadows = false,
@@ -754,6 +774,11 @@ local BIKE_KEYS = {
 	"BikeBufferWidth", "BikeBufferSeparator", "BikeLanePaint", "BikeLaneMaterial", "BikeLaneColor", "BikeSymbols",
 	"BikeSymbolSpacing", "BikeLanesInTexture", "BikeDashLength", "BikeCrossings", "BikeCrossingsThrough",
 	"BikeConflictPaint", "BikeSeparator",
+}
+-- The banked curve settings (Road tab): what Apply Banking To Selected Roads gives a built road.
+local BANK_KEYS = {
+	"BankedCurves", "BankBy", "BankAngle", "BankSpeed", "BankWidest", "BankTransition", "BankPivot", "BankFill",
+	"BankFillMaterial", "BankFillColor",
 }
 -- The parking settings (the Parking tab's): what Apply Parking Settings To Selected Roads gives a built road.
 local PARKING_KEYS = {
@@ -1293,6 +1318,8 @@ return {
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
+	BANK_BY = BANK_BY,
+	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
 	PIECE_KEYS = PIECE_KEYS,
@@ -1333,6 +1360,7 @@ return {
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
 	BIKE_KEYS = BIKE_KEYS,
+	BANK_KEYS = BANK_KEYS,
 	PARKING_KEYS = PARKING_KEYS,
 	TRANSIT_KEYS = TRANSIT_KEYS,
 	BRIDGE_KEYS = BRIDGE_KEYS,

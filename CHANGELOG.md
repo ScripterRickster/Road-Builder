@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.16
+
+- Banked Curves (Road tab): curves lean in, like a racetrack's or a highway ramp's.
+- Bank by Design Speed (tighter curves bank more) or one Fixed Angle, up to 45 degrees.
+- Lanes, lines, sidewalks, barriers, medians, parking, bike, bus and HOV lanes lean too.
+- Eases in and out; level at intersections, ramps, road ends and tunnels.
+- Banked Around: which edge stays put (or the centerline).
+- A wall fills in under the raised side (optional).
+- Ramps bank their own curves; girder bridges lean down to their piers.
+- Banking Preview, and Apply Banking To Selected Roads.
+
 ## V 1.15
 
 - Parking tab: parallel, angled (front- or back-in) or perpendicular stalls.

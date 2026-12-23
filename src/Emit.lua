@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local CurveFit = require(script.Parent.CurveFit)
 
 local ROT_X = Config.ROT_X
@@ -13,6 +14,8 @@ local frameFor = CurveFit.frameFor
 local levelOf = CurveFit.levelOf
 local smoothSlopes = CurveFit.smoothSlopes
 local jointStep = CurveFit.jointStep
+local leanFrame = Banking.frame
+local slopeAt = Banking.slopeAt
 local Tuning = Config.Tuning
 
 --------------------------------------------------------------------------------
@@ -27,7 +30,8 @@ local function withLength(size: any, axis: number, len: number): any
 end
 
 -- One box (or tiled mesh pieces) from a to b whose top face sits `top` studs above the a-b line; normal (optional):
--- the surface it lies on, which it is banked to where that also slopes across it.
+-- the surface it lies on, which it is banked to where that also slopes across it; without one, leaning as the road being
+-- built does there (see Banking), as wide in plan as it says.
 local function emitStrip(parent: any, src: any, a: any, b: any, width: number, height: number, top: number, name: string, normal: any?): number
 	local v = b - a
 	local len = v.Magnitude
@@ -35,13 +39,15 @@ local function emitStrip(parent: any, src: any, a: any, b: any, width: number, h
 		return 0
 	end
 	local d = v / len
-	local r, u = frameFor(d)
+	local r, u, wide = leanFrame(d, (a + b) / 2)
 	if normal then
 		local up = normal - d * normal:Dot(d)
 		if up.Magnitude > 1e-6 then
 			u = up.Unit
 			r = d:Cross(u)
 		end
+	elseif wide ~= 1 then
+		width *= wide
 	end
 	local pieces = if src.tile > 0 then math.max(1, math.round(len / src.tile)) else 1
 	-- (none longer than a part can be: a long straight run in as many as that takes)
@@ -82,9 +88,10 @@ local function emitStrip(parent: any, src: any, a: any, b: any, width: number, h
 	return pieces
 end
 
--- One WedgePart whose top face is the right triangle (f, p, q), right angle at f, `thickness` deep below it. A
+-- One WedgePart whose top face is the right triangle (f, p, q), right angle at f, `thickness` deep below it (or, given
+-- toward, to that side of it: an upright one's). A
 -- WedgePart's cross-section (its YZ plane) is the right triangle (-Y/2, +Z/2), (+Y/2, +Z/2), (-Y/2, -Z/2).
-local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, thickness: number, name: string): number
+local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, thickness: number, name: string, toward: any?): number
 	local yv, zv = p - f, f - q
 	local ylen, zlen = yv.Magnitude, zv.Magnitude
 	if ylen < 1e-3 or zlen < 1e-3 then
@@ -102,7 +109,7 @@ local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, th
 		yAxis = square / ylen
 	end
 	local xAxis = yAxis:Cross(zAxis)
-	local down = if xAxis.Y > 0 then -xAxis else xAxis
+	local down = if (if toward then xAxis:Dot(toward) < 0 else xAxis.Y > 0) then -xAxis else xAxis
 	local w = base:Clone()
 	w.Name = name
 	w.Size = Vector3.new(thickness, ylen, zlen)
@@ -112,13 +119,13 @@ local function emitRightWedge(parent: any, base: any, f: any, p: any, q: any, th
 end
 
 -- Fills triangle (a, b, c): with one WedgePart where it has a right angle, else two, split at the foot of its altitude
--- onto its longest side.
-local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thickness: number, name: string): number
+-- onto its longest side. toward: see emitRightWedge.
+local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thickness: number, name: string, toward: any?): number
 	for _, t in { { a, b, c }, { b, c, a }, { c, a, b } } do
 		local u, v = t[2] - t[1], t[3] - t[1]
 		local lu, lv = u.Magnitude, v.Magnitude
 		if lu > 1e-3 and lv > 1e-3 and math.abs(u:Dot(v)) < 1e-5 * lu * lv then
-			return emitRightWedge(parent, base, t[1], t[2], t[3], thickness, name)
+			return emitRightWedge(parent, base, t[1], t[2], t[3], thickness, name, toward)
 		end
 	end
 	local ab, bc, ca = (b - a).Magnitude, (c - b).Magnitude, (a - c).Magnitude
@@ -134,7 +141,8 @@ local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thic
 		return 0
 	end
 	local foot = b + side * math.clamp((a - b):Dot(side) / len2, 0, 1)
-	return emitRightWedge(parent, base, foot, a, b, thickness, name) + emitRightWedge(parent, base, foot, a, c, thickness, name)
+	return emitRightWedge(parent, base, foot, a, b, thickness, name, toward)
+		+ emitRightWedge(parent, base, foot, a, c, thickness, name, toward)
 end
 
 -- Strips laid along a road (sidewalks, a raised median, bike lane paint) are boxes, level across, one per straight run.
@@ -176,9 +184,26 @@ end
 
 -- Which joints of a line (runs heading dirs[i], from point i to i + 1) step by more than Smooth Step for a strip
 -- reaching `extent` studs to either side of the line: twist[k] for the joint at point k (between runs k - 1 and k; on a
--- closed line, joint 1 between the last run and the first). None without Smooth Climbing Bends.
-local function twistedJoints(dirs: { any }, closed: boolean, extent: number): { [number]: boolean }
+-- closed line, joint 1 between the last run and the first). None without Smooth Climbing Bends. pts: the line's points:
+-- on a banked road (see Banking) the joints a run beside leans on to or from too, by more than that from its middle,
+-- whatever Smooth Climbing Bends says.
+local function twistedJoints(dirs: { any }, closed: boolean, extent: number, pts: { any }?): { [number]: boolean }
 	local twist: { [number]: boolean } = {}
+	if pts and Banking.active() then
+		local m = #pts
+		for i, d in dirs do
+			if d then
+				local a, b = pts[i], pts[i % m + 1]
+				local r = frameFor(d)
+				local mid = slopeAt((a + b) / 2, r)
+				for k, p in { [i] = a, [i % m + 1] = b } do
+					if math.abs(slopeAt(p, r) - mid) * extent > Tuning.SMOOTH_STEP then
+						twist[k] = true
+					end
+				end
+			end
+		end
+	end
 	if not smoothSlopes() then
 		return twist
 	end
@@ -194,7 +219,8 @@ local function twistedJoints(dirs: { any }, closed: boolean, extent: number): { 
 end
 
 -- Where the cross-section at point p of a run heading d (along the bisector of its turn to or from the run heading
--- `other`; square across d where there's none) lies x studs toward the run's right, level with p and up studs above it.
+-- `other`; square across d where there's none) lies x studs toward the run's right, level with p and up studs above it;
+-- or, on a banked road (see Banking), leaning as that does at p, and up studs square to that.
 local function sectionPoint(p: any, d: any, other: any?, x: number, up: number): any
 	local r = frameFor(d)
 	local m = r
@@ -205,7 +231,24 @@ local function sectionPoint(p: any, d: any, other: any?, x: number, up: number):
 			m = sum.Unit
 		end
 	end
+	local k = slopeAt(p, m)
+	if k ~= 0 then
+		return p + Vector3.new(m.X, k, m.Z) * (x / math.max(m:Dot(r), 0.25)) + Vector3.new(-k * m.X, 1, -k * m.Z).Unit * up
+	end
 	return p + m * (x / math.max(m:Dot(r), 0.25)) + Vector3.new(0, up, 0)
+end
+
+-- Whether a strip's run from A to B (heading d; before, after: the headings of those beside it, nil where there's none),
+-- reaching from x0 to x1 toward its right, has its cross-sections in order as triangles all across: by a corner sharper
+-- than it's long (round the inside of a bend tighter than its offset) they'd cross, its triangles running far out past it.
+local function fitsTwisted(A: any, B: any, d: any, before: any?, after: any?, x0: number, x1: number): boolean
+	for _, x in { x0, x1 } do
+		local p, q = sectionPoint(A, d, before, x, 0), sectionPoint(B, d, after, x, 0)
+		if (q.X - p.X) * d.X + (q.Z - p.Z) * d.Z <= 0.02 then
+			return false
+		end
+	end
+	return true
 end
 
 -- How a strip's run as triangles (its top the quad a0, a1, b1, b0, see emitTwisted) is split: along a0 - b1 (true) or
@@ -301,13 +344,21 @@ end
 
 -- poly (and its lifts) without the points where it carries straight on (a joint without a bend, such as where a ramp is
 -- split at the road's edge), so each straight run is one part; a point stays where the run's reach (the larger lift at
--- its ends) wouldn't cover its own.
-local function straightRuns(poly: any, lift: any): (any, any)
+-- its ends) wouldn't cover its own, or where a banked road (see Banking) leans on along it by more than a hair over the
+-- line's width.
+local function straightRuns(poly: any, lift: any, width: number): (any, any)
 	local m = #poly
 	if m < 3 then
 		return poly, lift
 	end
+	local leaning = Banking.active()
+	-- (how the road leans at point k of it, across the run from point k - 1 on to the next)
+	local function leanOf(k: number): number
+		local v = poly[math.min(k + 1, m)] - poly[math.max(k - 1, 1)]
+		return if v.Magnitude > 1e-6 then slopeAt(poly[k], (frameFor(v.Unit))) else 0
+	end
 	local pts, lifts = { poly[1] }, { lift[1] }
+	local from = 1
 	for k = 2, m - 1 do
 		local a, p, b = pts[#pts], poly[k], poly[k + 1]
 		local ab = b - a
@@ -317,9 +368,11 @@ local function straightRuns(poly: any, lift: any): (any, any)
 			and (p - a):Dot(ab) > 0
 			and (b - p):Dot(ab) > 0
 			and lift[k] <= math.max(lifts[#lifts], lift[k + 1]) + 1e-6
+			and not (leaning and math.abs(leanOf(k + 1) - leanOf(from)) * width > 0.005)
 		if not straight then
 			table.insert(pts, p)
 			table.insert(lifts, lift[k])
+			from = k
 		end
 	end
 	table.insert(pts, poly[m])
@@ -334,8 +387,8 @@ local function stripTop(a: any, b: any, width: number, top: number): any?
 	if v.Magnitude < 1e-3 then
 		return nil
 	end
-	local r, u = frameFor(v.Unit)
-	local half, up = r * (width / 2), u * top
+	local r, u, wide = leanFrame(v.Unit, (a + b) / 2)
+	local half, up = r * (width / 2 * wide), u * top
 	return { a - half + up, a + half + up, b + half + up, b - half + up, split = true }
 end
 
@@ -346,7 +399,7 @@ end
 -- left; split as twistedSplit has it), so what lies on the strip can clear it where it's laid as triangles, or stands
 -- higher than the road under a narrower line (see topOver).
 local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, width: number, lift: any, top: number?, name: string?, tops: { any }?): number
-	poly, lift = straightRuns(poly, lift)
+	poly, lift = straightRuns(poly, lift, width)
 	local m, made = #poly, 0
 	local runs = if closed then m else m - 1
 	local dirs: { any } = table.create(runs)
@@ -354,17 +407,31 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 		local v = poly[i % m + 1] - poly[i]
 		dirs[i] = if v.Magnitude > 1e-4 then v.Unit else false
 	end
+	local leaning = Banking.active()
 	local twist: { [number]: boolean } = if width >= 1 and src.tile == 0 and not src.faceUp and plainBlock(src.base)
-		then twistedJoints(dirs, closed, width / 2)
+		then twistedJoints(dirs, closed, width / 2, poly)
 		else {}
 	local function levelAt(i: number): number
 		return levelOf(i, runs, closed) * 0.005
 	end
-	-- (a run is laid as triangles where either of its joints steps; two such runs share the cross-section between them,
-	-- at the higher of their levels; one meeting a box ends on the bisector at its own, the box reaching past as boxes do)
+	-- (a run is laid as triangles where either of its joints steps, and, on a banked road, they fit; two such runs share the
+	-- cross-section between them, at the higher of their levels; one meeting a box ends on the bisector at its own, the box
+	-- reaching past as boxes do)
+	local fits: { [number]: boolean } = {}
 	local function twisted(i: number): boolean
 		local e = if i < runs then i + 1 elseif closed then 1 else nil
-		return twist[i] == true or (e ~= nil and twist[e] == true)
+		if not (twist[i] == true or (e ~= nil and twist[e] == true)) then
+			return false
+		end
+		if not leaning then
+			return true
+		end
+		if fits[i] == nil then
+			local before = if i > 1 then dirs[i - 1] elseif closed then dirs[runs] else nil
+			fits[i] = dirs[i] ~= false and fitsTwisted(poly[i], poly[i % m + 1], dirs[i], before or nil,
+				if e then dirs[e] or nil else nil, -width / 2, width / 2)
+		end
+		return fits[i]
 	end
 	-- (a strip wider than two studs turning past a right angle between two boxes - round the inside of a bend tighter than
 	-- its offset, where the line folds over itself: see offsetPath - stops square at the joint, the notch on its outside
@@ -389,10 +456,21 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 			end
 			local a0, a1 = section(poly[i], prev)
 			local b0, b1 = section(poly[i % m + 1], nxt)
-			if tops then
-				table.insert(tops, { a0, a1, b1, b0, split = twistedSplit(a0, a1, b1, b0) })
+			-- (on a banked road leaning on along it, each pair of triangles standing over an even twist rather than under it,
+			-- where the road would show through, in as many strips across as keep that to Banking.twistGap)
+			local ridge = leaning
+			local across = if leaning
+				then math.clamp(math.ceil(math.abs(a1.Y - a0.Y - b1.Y + b0.Y) / 4 / Banking.twistGap() - 0.5), 1, Tuning.MAX_STRIPS)
+				else 1
+			for j = 1, across do
+				local f, g = (j - 1) / across, j / across
+				local p0, p1 = if j > 1 then a0:Lerp(a1, f) else a0, if j < across then a0:Lerp(a1, g) else a1
+				local q0, q1 = if j > 1 then b0:Lerp(b1, f) else b0, if j < across then b0:Lerp(b1, g) else b1
+				if tops then
+					table.insert(tops, { p0, p1, q1, q0, split = twistedSplit(p0, p1, q1, q0, ridge) })
+				end
+				made += emitTwisted(parent, wedgeOf(src.base), p0, p1, q1, q0, Tuning.MARK_H + reach, name or "Line", ridge)
 			end
-			made += emitTwisted(parent, wedgeOf(src.base), a0, a1, b1, b0, Tuning.MARK_H + reach, name or "Line")
 		else
 			local q = tops and stripTop(a, b, width, runTop)
 			if q then
@@ -425,7 +503,8 @@ end
 -- Walks a polyline from offsetPath: returns its length and piece(s0, s1), the ends of a straight piece spanning
 -- distances s0..s1 along it plus how far that piece must reach down. A straight piece cuts under the bend of a
 -- crest and floats over a dip, so it is raised to clear the corners it spans and reaches down to the lowest of
--- them, as well as by the lift where it touches. chordDip (from offsetPath) also raises it where it cuts across
+-- them, as well as by the lift where it touches (on a banked road, the road beside each corner, where the piece cuts
+-- across it: lower on the inside of the bend). chordDip (from offsetPath) also raises it where it cuts across
 -- the inside of a sharp corner on a slope, whose road can stand higher than the line there.
 local function walker(poly, closed, lift, chordDip): (number, any)
 	local pts, lifts = table.clone(poly), table.clone(lift)
@@ -451,6 +530,7 @@ local function walker(poly, closed, lift, chordDip): (number, any)
 		return pts[idx]:Lerp(pts[idx + 1], if segLen > 0 then (s - csegm[idx]) / segLen else 0)
 	end
 
+	local leaning = Banking.active()
 	local function piece(s0, s1)
 		local a = at(s0)
 		local first = idx
@@ -468,6 +548,9 @@ local function walker(poly, closed, lift, chordDip): (number, any)
 			for i = first + 1, idx do
 				local t = math.clamp(Vector3.new(pts[i].X - a.X, 0, pts[i].Z - a.Z):Dot(ab) / ab:Dot(ab), 0, 1)
 				local above = pts[i].Y - (a.Y + (b.Y - a.Y) * t)
+				if leaning then
+					above += Banking.lean(pts[i], Vector3.new(a.X + ab.X * t - pts[i].X, 0, a.Z + ab.Z * t - pts[i].Z)).Y
+				end
 				rise, dip = math.max(rise, above), math.max(dip, -above)
 				if csegm[i] > s0 + 1e-3 and csegm[i] < s1 - 1e-3 then
 					local inA, outA = pts[i] - pts[i - 1], if i < m then pts[i + 1] - pts[i] else Vector3.zero
@@ -884,6 +967,7 @@ return {
 	plainBlock = plainBlock,
 	twistedJoints = twistedJoints,
 	sectionPoint = sectionPoint,
+	fitsTwisted = fitsTwisted,
 	twistedSplit = twistedSplit,
 	emitTwisted = emitTwisted,
 	emitPrism = emitPrism,

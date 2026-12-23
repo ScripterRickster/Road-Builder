@@ -29,6 +29,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Path = require(script.Parent.Path)
@@ -182,6 +183,13 @@ end
 -- The road's surface's height at s.
 local function topAt(b: any, s: number): number
 	return (b.hp.point(s)).Y
+end
+
+-- How the road leans at s, banked (see Banking): studs up per stud across to its right. Only a Beam bridge's deck leans:
+-- through any other the road runs level (see BankLevels).
+local function leanOf(b: any, s: number): number
+	local _, sg, _, t = b.hp.point(s)
+	return if sg.k0 then sg.k0 + (sg.k1 - sg.k0) * t / math.max(sg.len, 1e-9) else 0
 end
 
 -- The ground straight under q: its height and whether it's a road (any part of one); nil if there's none. s: where along
@@ -411,6 +419,22 @@ local function wedgeOver(b: any, name: string, look: string, lo: any, hi: any, w
 	b.made += 1
 end
 
+-- What stands under a leaning deck (k: see leanOf), `wide` across the road (its right r) round plan point q and `along`
+-- studs thick along it, its top level at `base`, just under the deck's lower side: a wedge on that up to the rest of the
+-- deck.
+local function leanWedge(b: any, name: string, look: string, q: any, base: number, k: number, wide: number, along: number, r: any)
+	local h = math.abs(k) * wide
+	if h < 0.02 then
+		return
+	end
+	local z = r * (if k > 0 then 1 else -1)
+	local p = newPart(name, look, "Wedge")
+	p.Size = Vector3.new(along, h, wide)
+	p.CFrame = CFrame.fromMatrix(Vector3.new(q.X, base + h / 2, q.Z), Vector3.yAxis:Cross(z), Vector3.yAxis, z)
+	p.Parent = b.parent
+	b.made += 1
+end
+
 -- A member through points pts in order (each { p = where, across = the way across it }): one block w by h (or a
 -- cylinder dia thick) per straight run, the points lying within 0.03 of the line between a run's ends left out; each
 -- run carried on past its joints just far enough to close round the outside of the bend there.
@@ -595,17 +619,19 @@ end
 -- az = half its width across and along the road }, the ground looked for under its corners and middle. Returns where,
 -- and the lowest ground under each column; nil where nothing is clear, or there's no ground (or the road is on it).
 local function pierSite(b: any, s: number, feet: { any }, topRel: number, lo: number, hi: number, room: number): (number?, { number }?)
-	for k = 0, 2 * math.floor(room / 2) do
-		local s2 = s + (if k % 2 == 1 then 1 else -1) * 2 * math.ceil(k / 2)
+	for try = 0, 2 * math.floor(room / 2) do
+		local s2 = s + (if try % 2 == 1 then 1 else -1) * 2 * math.ceil(try / 2)
 		if s2 >= lo - 1e-6 and s2 <= hi + 1e-6 then
 			local p, f, r = frameAt(b, s2)
+			local k = leanOf(b, s2)
 			local grounds, ok = {}, true
 			for i, foot in feet do
 				local low = math.huge
 				for _, c in { { 0, 0 }, { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } } do
-					local q = p + r * (foot.x + c[1] * foot.ax) + f * (c[2] * foot.az) + Vector3.new(0, topRel - 0.05, 0)
+					local q = p + r * (foot.x + c[1] * foot.ax) + f * (c[2] * foot.az)
+						+ Vector3.new(0, topRel - 0.05 + k * (foot.x + c[1] * foot.ax), 0)
 					local g, onRoad = ground(b, q, s2)
-					if not g or onRoad or p.Y + topRel - g < 0.5 then
+					if not g or onRoad or p.Y + topRel + k * foot.x - g < 0.5 then
 						ok = false
 						break
 					end
@@ -646,6 +672,8 @@ local function pier(b: any, s: number, topRel: number, lo: number, hi: number, r
 		return
 	end
 	local p, f, r = frameAt(b, site)
+	-- (under a leaning deck: its cap leaning with it, each column up to that)
+	local lean = leanOf(b, site)
 	local top = p.Y + topRel
 	local function post(x: number, bottom: number, colTop: number, wide: number, along: number, round: boolean?)
 		local q = p + r * x
@@ -658,20 +686,28 @@ local function pier(b: any, s: number, topRel: number, lo: number, hi: number, r
 	end
 	if style == "Wall" then
 		local g = grounds[1]
-		post(b.mid, g - 1, top, wallW, w)
+		local low = top + lean * b.mid - math.abs(lean) * wallW / 2
+		post(b.mid, g - 1, low, wallW, w)
+		leanWedge(b, "BridgePier", "Pier", p + r * b.mid, low, lean, wallW, w, r)
 		post(b.mid, g - 1, g + 0.5, wallW + 1.5, w + 1.5)
 		return
 	end
 	local capDepth = math.clamp(w * 0.5, 1.5, 3)
 	local capW = if style == "Hammerhead" then b.deckW * 0.9 else 2 * spread + w + 1
-	local c0 = p + r * (b.mid - capW / 2) + Vector3.new(0, topRel - capDepth / 2, 0)
-	local c1 = p + r * (b.mid + capW / 2) + Vector3.new(0, topRel - capDepth / 2, 0)
+	local c0 = p + r * (b.mid - capW / 2) + Vector3.new(0, topRel - capDepth / 2 + lean * (b.mid - capW / 2), 0)
+	local c1 = p + r * (b.mid + capW / 2) + Vector3.new(0, topRel - capDepth / 2 + lean * (b.mid + capW / 2), 0)
 	block(b, "BridgePier", "Pier", c0, c1, w + 0.5, capDepth, f)
 	for i, x in xs do
-		local colTop = top - capDepth + 0.05
+		-- (under a leaning cap, to its lower side there and a wedge on that; a round one up into it)
+		local round = style == "Round Columns"
+		local skew = math.abs(lean) * across / 2
+		local colTop = top - capDepth + 0.05 + lean * x + (if round then math.min(skew, capDepth / 2 - 0.05) else -skew)
 		local bottom = grounds[i] - 1
 		if colTop - bottom >= 1 then
-			post(x, bottom, colTop, across, w, style == "Round Columns")
+			post(x, bottom, colTop, across, w, round)
+			if not round then
+				leanWedge(b, "BridgePier", "Pier", p + r * x, colTop, lean, across, w, r)
+			end
 			post(x, bottom, grounds[i] + 0.5, across + 1.5, w + 1.5)
 		end
 	end
@@ -720,12 +756,15 @@ local function abutment(b: any, s: number, dir: number)
 	local c = alongRoad(b, s, dir)
 	local p, _, r = frameAt(b, c)
 	local q = p + r * b.mid
-	local top = p.Y + b.deckBottom
+	-- (up to the lower side of a leaning deck, a wedge on it to the rest)
+	local lean, wide = leanOf(b, c), b.deckW + 0.4
+	local top = p.Y + b.deckBottom + lean * b.mid - math.abs(lean) * wide / 2
 	local g, onRoad = ground(b, Vector3.new(q.X, top - 0.05, q.Z), c)
 	if not g or onRoad or top - g < 0.3 then
 		return
 	end
-	block(b, "BridgeAbutment", "Pier", Vector3.new(q.X, g - 1, q.Z), Vector3.new(q.X, top, q.Z), b.deckW + 0.4, 4, r)
+	block(b, "BridgeAbutment", "Pier", Vector3.new(q.X, g - 1, q.Z), Vector3.new(q.X, top, q.Z), wide, 4, r)
+	leanWedge(b, "BridgeAbutment", "Pier", q, top, lean, wide, 4, r)
 end
 
 -- Beam: girders under the deck on piers.
@@ -1828,10 +1867,12 @@ local function spansOf(b: any, opts: any, joins: any): ({ any }, { any })
 		for k = 0, if closed then n - 1 else n do
 			-- (looked for from the road's surface: from under it, a road on the ground would look from inside it, and
 			-- find nothing)
+			-- (a banked road as it'd lie level: a bridge starts where it would without)
 			local s = total * k / n
-			local p = (hp.point(s))
-			local g = ground(b, p + Vector3.new(0, 0.05, 0), s, p.Y - 3)
-			raw[k + 1] = if g then p.Y + b.deckBottom - g else math.huge
+			local p, sg, _, t = hp.point(s)
+			local level = Banking.levelY(sg, t)
+			local g = ground(b, Vector3.new(p.X, math.max(p.Y, level) + 0.05, p.Z), s, level - 3)
+			raw[k + 1] = if g then level + b.deckBottom - g else math.huge
 		end
 		-- (round a loop, its samples from the lowest round to it again)
 		local k0 = 0
@@ -2014,6 +2055,105 @@ local function sidesOf(s0: number, s1: number, zones: { any }): { any }
 	return out
 end
 
+-- (Bridges.build's bridge, the road's settings in force)
+local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number, { any }?)
+	if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
+		return nil, 0, 0
+	end
+	local halfW = S.Width / 2
+	local pd = if ctx and ctx.pd
+		then ctx.pd
+		else computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+	local list = table.clone(exclude)
+	for _, name in { Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER } do
+		local folder = workspace:FindFirstChild(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	local model = Instance.new("Model")
+	model.Name = "Bridge"
+	local b = newBridge(pd, model, list, others or {})
+	-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
+	b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
+	-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
+	-- where it has no context, its markings a texture, say)
+	b.layout = (ctx and ctx.layout) or (if S.Style == "Generated" then laneLayout(barrierWidths()) else nil)
+	local kind = S.BridgeType
+	local beside = kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
+		or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")
+		or (kind == "Arch" and (S.ArchStyle == "Through" or S.ArchStyle == "Tied"))
+	-- (a pier's top where the bridge stops on one: up under a deck truss's chord at the deck, into a viaduct's cornice,
+	-- else under the girders)
+	b.endTop = if (kind == "Truss" or kind == "Cantilever") and S.TrussPosition == "Deck"
+		then b.deckBottom - math.max(S.MemberWidth, 0.2) * 1.3
+		elseif kind == "Arch" and S.ArchStyle == "Viaduct" then b.deckBottom - 0.4
+		else b.girderBottom
+	local pieces, zones = spansOf(b, opts, joins)
+	for _, pc in pieces do
+		local s0, s1, e0, e1 = pc[1], pc[2], pc[3], pc[4]
+		local subs = if beside then sidesOf(s0, s1, zones) else { { s0, s1, true } }
+		-- (a custom bridge's own abutment at either end)
+		local own0, own1 = false, false
+		for i, sub in subs do
+			local a, c = sub[1], sub[2]
+			if not sub[3] then
+				beam(b, a, c)
+			elseif kind == "Truss" then
+				truss(b, a, c)
+			elseif kind == "Cantilever" then
+				if c - a < 60 then
+					truss(b, a, c)
+				else
+					cantilever(b, a, c)
+				end
+			elseif kind == "Arch" then
+				arch(b, a, c)
+			elseif kind == "Suspension" then
+				suspension(b, a, c)
+			elseif kind == "Cable-Stayed" then
+				-- (its deck's edges may reach further out for the stays: each stretch afresh)
+				local xc, xo = table.clone(b.xc), table.clone(b.xo)
+				cableStayed(b, a, c)
+				b.xc, b.xo = xc, xo
+			elseif kind == "Custom" then
+				local own = customBridge(b, a, c, i == 1 and e0 == "end", i == #subs and e1 == "end")
+				own0 = own0 or (own and i == 1)
+				own1 = own1 or (own and i == #subs)
+			else
+				beam(b, a, c)
+			end
+			-- (where it changes: on a pier, under both)
+			if i > 1 then
+				pier(b, a, b.girderBottom, a - 6, a + 6, 6)
+			end
+		end
+		local top0 = if subs[1][3] then b.endTop else b.girderBottom
+		local top1 = if subs[#subs][3] then b.endTop else b.girderBottom
+		if e0 == "end" then
+			if not own0 then
+				abutment(b, s0, 1)
+			end
+		elseif e0 == "joined" then
+			pier(b, s0, math.min(top0, top1), s0 - 6, s0 + 6, 6)
+		else
+			pier(b, s0, top0, s0, s0 + 6, 6)
+		end
+		if e1 == "end" then
+			if not own1 then
+				abutment(b, s1, -1)
+			end
+		elseif e1 == "open" then
+			pier(b, s1, top1, s1 - 6, s1, 6)
+		end
+	end
+	makeRopes(b)
+	if b.made == 0 then
+		return nil, 0, 0
+	end
+	return model, b.made, #pieces, pieces
+end
+
 -- The bridge under (and over) road rec (built with ctx, opts and joins: see buildNetwork's emitRoad), with its own
 -- settings: a Model named Bridge (unparented), the parts in it, and how many pieces it spans; nil (and 0) where it has
 -- none. exclude = what the ground is never looked for on (what this build replaces); others = the other roads (and
@@ -2021,103 +2161,23 @@ end
 -- their surfaces count as ground (a road's) all the same. Along each piece (see spansOf) the bridge is of its Bridge
 -- Type, but plain girders (Beam, on a pier where it changes) where nothing may stand beside the deck, for a bridge with
 -- something there: round an intersection's curb returns, where a ramp leaves or joins.
-function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number)
-	return withSettings(rec.settings, function(): (any, number, number)
+function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number, { any }?)
+	return withSettings(rec.settings, function(): (any, number, number, { any }?)
+		-- (its girders leaning with the road where that's banked: see Banking)
+		return Banking.over(ctx and ctx.pd, buildOf, rec, ctx, opts, joins, exclude, others)
+	end)
+end
+
+-- Where road rec's bridges run (see Bridges.build), with its own settings: { { from, to } } along it, worked out alone (for
+-- where it stays level: see BankLevels). exclude = what the ground is never looked for on.
+function Bridges.spans(rec: any, ctx: any, opts: any, joins: any, exclude: { any }): { any }
+	return withSettings(rec.settings, function(): { any }
 		if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
-			return nil, 0, 0
+			return {}
 		end
-		local halfW = S.Width / 2
-		local pd = if ctx and ctx.pd
-			then ctx.pd
-			else computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
-		local list = table.clone(exclude)
-		for _, name in { Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER } do
-			local folder = workspace:FindFirstChild(name)
-			if folder then
-				table.insert(list, folder)
-			end
-		end
-		local model = Instance.new("Model")
-		model.Name = "Bridge"
-		local b = newBridge(pd, model, list, others or {})
-		-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
+		local b = newBridge(ctx.pd, nil, exclude, {})
 		b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
-		-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
-		-- where it has no context, its markings a texture, say)
-		b.layout = (ctx and ctx.layout) or (if S.Style == "Generated" then laneLayout(barrierWidths()) else nil)
-		local kind = S.BridgeType
-		local beside = kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
-			or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")
-			or (kind == "Arch" and (S.ArchStyle == "Through" or S.ArchStyle == "Tied"))
-		-- (a pier's top where the bridge stops on one: up under a deck truss's chord at the deck, into a viaduct's cornice,
-		-- else under the girders)
-		b.endTop = if (kind == "Truss" or kind == "Cantilever") and S.TrussPosition == "Deck"
-			then b.deckBottom - math.max(S.MemberWidth, 0.2) * 1.3
-			elseif kind == "Arch" and S.ArchStyle == "Viaduct" then b.deckBottom - 0.4
-			else b.girderBottom
-		local pieces, zones = spansOf(b, opts, joins)
-		for _, pc in pieces do
-			local s0, s1, e0, e1 = pc[1], pc[2], pc[3], pc[4]
-			local subs = if beside then sidesOf(s0, s1, zones) else { { s0, s1, true } }
-			-- (a custom bridge's own abutment at either end)
-			local own0, own1 = false, false
-			for i, sub in subs do
-				local a, c = sub[1], sub[2]
-				if not sub[3] then
-					beam(b, a, c)
-				elseif kind == "Truss" then
-					truss(b, a, c)
-				elseif kind == "Cantilever" then
-					if c - a < 60 then
-						truss(b, a, c)
-					else
-						cantilever(b, a, c)
-					end
-				elseif kind == "Arch" then
-					arch(b, a, c)
-				elseif kind == "Suspension" then
-					suspension(b, a, c)
-				elseif kind == "Cable-Stayed" then
-					-- (its deck's edges may reach further out for the stays: each stretch afresh)
-					local xc, xo = table.clone(b.xc), table.clone(b.xo)
-					cableStayed(b, a, c)
-					b.xc, b.xo = xc, xo
-				elseif kind == "Custom" then
-					local own = customBridge(b, a, c, i == 1 and e0 == "end", i == #subs and e1 == "end")
-					own0 = own0 or (own and i == 1)
-					own1 = own1 or (own and i == #subs)
-				else
-					beam(b, a, c)
-				end
-				-- (where it changes: on a pier, under both)
-				if i > 1 then
-					pier(b, a, b.girderBottom, a - 6, a + 6, 6)
-				end
-			end
-			local top0 = if subs[1][3] then b.endTop else b.girderBottom
-			local top1 = if subs[#subs][3] then b.endTop else b.girderBottom
-			if e0 == "end" then
-				if not own0 then
-					abutment(b, s0, 1)
-				end
-			elseif e0 == "joined" then
-				pier(b, s0, math.min(top0, top1), s0 - 6, s0 + 6, 6)
-			else
-				pier(b, s0, top0, s0, s0 + 6, 6)
-			end
-			if e1 == "end" then
-				if not own1 then
-					abutment(b, s1, -1)
-				end
-			elseif e1 == "open" then
-				pier(b, s1, top1, s1 - 6, s1, 6)
-			end
-		end
-		makeRopes(b)
-		if b.made == 0 then
-			return nil, 0, 0
-		end
-		return model, b.made, #pieces
+		return (spansOf(b, opts, joins))
 	end)
 end
 

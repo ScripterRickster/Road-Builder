@@ -30,6 +30,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Path = require(script.Parent.Path)
@@ -117,11 +118,16 @@ end
 -- Along the road
 --------------------------------------------------------------------------------
 
--- The road's middle at s along it (on its surface), its heading in plan, its right, and its heading (climbing with it).
+-- The road's middle at s along it (on its surface; where it's banked, as it'd lie level: a tunnel never runs there, see
+-- BankLevels, and what stands in its way is looked for alike either way), its heading in plan, its right, and its heading
+-- (climbing with it).
 local function frameAt(t: any, s: number): (any, any, any, any)
-	local p, sg = t.hp.point(s)
+	local p, sg, _, along = t.hp.point(s)
 	local f = Vector3.new(sg.d.X, 0, sg.d.Z)
 	f = if f.Magnitude > 1e-6 then f.Unit else Vector3.new(0, 0, -1)
+	if sg.l0 then
+		p = Vector3.new(p.X, Banking.levelY(sg, along), p.Z)
+	end
 	return p, f, f:Cross(Vector3.yAxis), sg.d
 end
 
@@ -1815,8 +1821,13 @@ end
 -- The runs of the road's centerline from s0 to s1, as the clearing works through them: each { a, b (its ends), f (its
 -- heading in plan), r (its right), grade (rise per stud along f), stretch (studs along the road per stud along f),
 -- s0 (how far along the road a lies), n0, n1 (its slice starts and ends on these planes through a and b: the bisectors
--- with the runs either side, square at s0 and s1) }, in the world (mirrored back into it, building mirrored).
+-- with the runs either side, square at s0 and s1), k0, k1 (how a banked road leans at a and b: studs up per stud to its
+-- right) }, in the world (mirrored back into it, building mirrored).
 local function runsOf(t: any, s0: number, s1: number): { any }
+	local function leanOf(s: number): number
+		local _, sg, _, along = t.hp.point(s)
+		return if sg.k0 then sg.k0 + (sg.k1 - sg.k0) * along / math.max(sg.len, 1e-9) else 0
+	end
 	local line = lineOf(t, s0, s1)
 	local runs = {}
 	local along = s0
@@ -1829,7 +1840,7 @@ local function runsOf(t: any, s0: number, s1: number): { any }
 			local f = flat / len
 			table.insert(runs, {
 				a = a, b = b, f = f, r = f:Cross(Vector3.yAxis), grade = (b.Y - a.Y) / len, stretch = len3 / len, s0 = along,
-				len = len,
+				len = len, k0 = leanOf(along), k1 = leanOf(along + len3),
 			})
 		end
 		along += len3
@@ -1880,6 +1891,12 @@ local function sliceFrame(run: any, reach: number): (any, any, any, any, number)
 	local r = Vector3.new(d.X, 0, d.Z)
 	r = (if r.Magnitude > 1e-6 then r.Unit else Vector3.new(0, 0, -1)):Cross(Vector3.yAxis)
 	local up = r:Cross(d).Unit
+	-- (leaning with a banked road, as it does half way)
+	local lean = (run.k0 + run.k1) / 2
+	if lean ~= 0 then
+		up = Vector3.new(r.X, lean, r.Z):Cross(d).Unit
+		r = d:Cross(up)
+	end
 	local first, last = run.n0 == run.f, run.n1 == run.f
 	local e0, e1 = if first then 0 else reach, if last then 0 else reach
 	return a - d * e0, d, r, up, (b - a).Magnitude + e0 + e1
@@ -1925,7 +1942,8 @@ local function cutSlices(mid: number, half: number, top: number, lo: number, hi:
 	local function add(cf: any, size: any, wedge: boolean)
 		table.insert(out, { cf = if Mirror.active then Mirror.cframe(cf) else cf, size = size, wedge = wedge })
 	end
-	local y0 = -0.05
+	-- (from as far down as a banked road leaning on along the run lies under its middle's)
+	local y0 = -0.05 - math.abs(run.k1 - run.k0) / 2 * (math.abs(mid) + half)
 	add(CFrame.fromMatrix(along + r * mid + up * ((y0 + top) / 2), r, up, -d), Vector3.new(2 * half + 0.1, top - y0, len), false)
 	local L = top - 2
 	if L > 0.05 then
@@ -1975,7 +1993,8 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 						for k = 0, ny do
 							local y = 0.5 + (region.top - 0.5) * k / ny
 							if region.sdf(x, y, run.s0 + along * run.stretch) + inset < 0 then
-								local q = a + f * along + r * x + Vector3.new(0, (b.Y - a.Y) * along / flen + y, 0)
+								local lean = run.k0 + (run.k1 - run.k0) * along / flen
+								local q = a + f * along + r * x + Vector3.new(0, (b.Y - a.Y) * along / flen + y + lean * x, 0)
 								if insidePart(t, p, if Mirror.active then Mirror.point(q) else q) then
 									return true
 								end
@@ -2104,8 +2123,10 @@ local function carvePlan(job: any, overlay: any): ({ any }, number)
 		for _, p in { run.a - run.f * reach, run.b + run.f * reach } do
 			for _, x in { job.lo, job.hi } do
 				for _, y in { -1, job.top } do
-					local q = p + run.r * x + Vector3.new(0, y, 0)
-					lo, hi = lo:Min(q), hi:Max(q)
+					for _, lean in { run.k0, run.k1 } do
+						local q = p + run.r * x + Vector3.new(0, y + lean * x, 0)
+						lo, hi = lo:Min(q), hi:Max(q)
+					end
 				end
 			end
 		end
@@ -2139,6 +2160,7 @@ local function carvePlan(job: any, overlay: any): ({ any }, number)
 							local along = rel.X * run.f.X + rel.Z * run.f.Z
 							local x = rel.X * run.r.X + rel.Z * run.r.Z
 							local y = v.Y - (run.a.Y + along * run.grade)
+								- (run.k0 + (run.k1 - run.k0) * math.clamp(along / run.len, 0, 1)) * x
 							local d = job.sdf(x, y, run.s0 + along * run.stretch)
 							local mat = my[iz]
 							local keep = math.clamp(0.5 + d / 4, 0, 1)
