@@ -579,15 +579,92 @@ local function onPieces(pd: any, bank: { number }, lift: { number })
 	end
 end
 
--- Road pd (as computePath lays it out, halfW to either side; reach as pathData takes it) with its curves banked, its
--- settings in force: raised by its lift and in as many more pieces as it takes to lean and climb evenly (those on
--- straight runs and curves alike, clear of the bends its pieces meet at), parted where each bank starts and ends: what
--- lies level stays a box (see roadSurface), for the road to widen along (see buildGenerated's flares). level: see
--- profile. pd itself where it banks nowhere.
-function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any }): any
-	local at, edges = profile(pd, halfW, level)
-	if not at then
+-- A road's humps (see Crossings: where a railway track crosses it, it comes up, or down, to lie in the plane of the
+-- track's rails, and eases back either side): each { s (how far along it in plan), half (it lies in that plane this far
+-- either side), y, grade, k (the plane: its height at s, how it climbs a stud along the road, and across it to its right),
+-- before, after (how long it takes to ease into it and back) }. Returns at(s) -> its bank and lift for them, s studs along
+-- the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where along it each
+-- part of one starts and ends.
+local HUMP_BEND = math.rad(3)
+local function humpProfile(pd: any, humps: { any }): ((number) -> (number, number, number), { number })
+	local _, starts, total = planLengths(pd)
+	local segs, count = pd.segs, #pd.segs
+	local function heightAt(s: number): number
+		local lo, hi = 1, count
+		while lo < hi do
+			local mid = (lo + hi + 1) // 2
+			if starts[mid] <= s then
+				lo = mid
+			else
+				hi = mid - 1
+			end
+		end
+		local len = math.max(starts[lo + 1] - starts[lo], 1e-9)
+		return segs[lo].a.Y + (segs[lo].b.Y - segs[lo].a.Y) * math.clamp((s - starts[lo]) / len, 0, 1)
+	end
+	local list, edges = {}, {}
+	for _, h in humps do
+		for _, lap in if pd.closed then { -total, 0, total } else { 0 } do
+			local c = table.clone(h)
+			c.s += lap
+			table.insert(list, c)
+			for _, e in { c.s - c.half - c.before, c.s - c.half, c.s + c.half, c.s + c.half + c.after } do
+				if e > 0 and e < total then
+					table.insert(edges, e)
+				end
+			end
+		end
+	end
+	table.sort(edges)
+	return function(s: number): (number, number, number)
+		-- (each hump's share: 1 in its plane, less and less out along its transitions; where two overlap, the nearer to its
+		-- plane counting more, that one alone in its own)
+		local shares, k, y, density = 0, 0, 0, 0
+		local base: number? = nil
+		for _, h in list do
+			local d = s - h.s
+			local out, long = math.abs(d) - h.half, math.max(if d < 0 then h.before else h.after, 1e-3)
+			if out < long then
+				local w = if out <= 0 then 1 else (1 + math.cos(math.pi * out / long)) / 2
+				local share = w / math.max(1 - w, 1e-7)
+				base = base or heightAt(s)
+				local rise = h.y + h.grade * d - (base :: number)
+				shares += share
+				k += share * h.k
+				y += share * rise
+				if out > 0 then
+					density = math.max(density, math.abs(rise) * math.pi ^ 2 / (2 * long * long) / HUMP_BEND)
+				end
+			end
+		end
+		return k / (1 + shares), y / (1 + shares), density
+	end, edges
+end
+
+-- Road pd (as computePath lays it out, halfW to either side; reach as pathData takes it) with its curves banked (where its
+-- Banked Curves are on), and its humps, if any (see humpProfile), its settings in force: raised by its lift and in as many
+-- more pieces as it takes to lean and climb evenly (those on straight runs and curves alike, clear of the bends its pieces
+-- meet at), parted where each bank (and hump) starts and ends: what lies level stays a box (see roadSurface), for the road
+-- to widen along (see buildGenerated's flares). level: see profile. pd itself where it neither banks nor rises.
+function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any }?, humps: { any }?): any
+	local bankAt: any, edges: { number } = nil, {}
+	if level and Banking.on() then
+		bankAt, edges = profile(pd, halfW, level)
+	end
+	local humpAt: any, marks: { number } = nil, {}
+	if humps and #humps > 0 then
+		humpAt, marks = humpProfile(pd, humps)
+	end
+	if not (bankAt or humpAt) then
 		return pd
+	end
+	edges = table.move(marks, 1, #marks, #edges + 1, table.clone(edges))
+	table.sort(edges)
+	local function at(s: number): (number, number, number, number)
+		if not bankAt then
+			return 0, 0, 0, 0
+		end
+		return bankAt(s)
 	end
 	local path, turn = pd.path, pd.turn
 	local n = #path
@@ -600,6 +677,10 @@ function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any })
 		local k, lift = at(q.s)
 		if k ~= 0 or lift ~= 0 then
 			k, lift = at(from)
+		end
+		if humpAt then
+			local hk, hl = humpAt(q.s)
+			k, lift = k + hk, lift + hl
 		end
 		local lies = math.abs(k) * math.max(outL, outR) + math.abs(lift) <= LEVEL
 		q.k, q.lift = if lies then 0 else k, if lies then 0 else lift
@@ -656,7 +737,12 @@ function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any })
 			local steps = math.clamp(math.ceil((to - from) / 2), 2, 400)
 			local sum, sums, last = 0, table.create(steps + 1, 0), nil
 			for k = 0, steps do
-				local _, _, density = at(s0 + from + (to - from) * k / steps)
+				local s = s0 + from + (to - from) * k / steps
+				local _, _, density = at(s)
+				if humpAt then
+					local _, _, more = humpAt(s)
+					density = math.max(density, more)
+				end
 				density = math.min(density, 1 / 2)
 				if last then
 					sum += (last + density) / 2 * (to - from) / steps
@@ -782,6 +868,8 @@ function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any })
 	end
 	out.joined = pd.joined
 	onPieces(out, bank, lift)
+	-- (whether a curve of it banks, for the panel to say so where none does; and whether it rises to a crossing)
+	out.leans, out.humped = bankAt ~= nil, humpAt ~= nil
 	return out
 end
 

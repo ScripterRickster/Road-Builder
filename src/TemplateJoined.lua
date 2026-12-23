@@ -370,7 +370,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			stats.unjoined = if joins then joins.unjoined or 0 else 0
 			return model, stats
 		end
-		local src: any = prepareSources()
+		local src: any = prepareSources(ctx ~= nil and ctx.pd ~= nil and ctx.pd.humped == true)
 		local halfW = S.Width / 2
 		local pd: any = if ctx
 			then ctx.pd
@@ -398,7 +398,9 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if (stats.lanes or 0) > 0 then string.format(", %d transit / HOV lane", stats.lanes) else "")
 			.. (if stats.sidewalk > 0 then string.format(", %d sidewalk", stats.sidewalk) else "")
 			.. (if (stats.platform or 0) > 0 then string.format(", %d platform", stats.platform) else "")
-			.. (if (stats.fill or 0) > 0 then string.format(", %d under its banked curves", stats.fill) else "")
+			.. (if (stats.fill or 0) > 0
+				then string.format(", %d under its %s", stats.fill, if pd.humped then "raised parts" else "banked curves")
+				else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 			.. (if (stats.island or 0) > 0 then string.format(", %d island", stats.island) else "")
 		stats.unjoined = if joins then joins.unjoined or 0 else 0

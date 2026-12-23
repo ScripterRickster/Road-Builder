@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.16.0"
+local VERSION = "1.17.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -159,6 +159,37 @@ end
 local PIECE_KEYS = {
 	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "ParkingAs", "TransitLanesAs",
 	"PlatformAs", "BridgesAs", "TunnelsAs",
+}
+-- railway tracks (Build: Railway, see Rails) and the level crossings where they cross roads (see Crossings): what a track
+-- lies on (Ballast: sleepers in a bed of stones; Concrete Slab: rails fixed to a slab; Street: rails flush in paving, as a
+-- tram's; Grass: flush in grass; None: sleepers on the ground), its rails' shape (a head, web and foot, or one block), what a
+-- crossing is paved with between and beside the rails, whose signs, lights and gates it has, how far the gates reach (across
+-- the lanes coming in, or the whole road) and how they stand; the materials there are for them; and the look each bed and
+-- surface comes with ({ material, color }: choosing another swaps it for that one's, never one you picked)
+local RAIL = {
+	BEDS = { "Ballast", "Concrete Slab", "Street", "Grass", "None" },
+	SHAPES = { "I-Shaped", "Block" },
+	SURFACES = { "Concrete Panels", "Rubber Panels", "Timber", "Asphalt" },
+	STYLES = { "United States", "United Kingdom", "Europe", "Japan" },
+	GATES = { "Half Gates", "Full Gates" },
+	GATE_POSES = { "Raised", "Lowered" },
+	MATERIALS = {
+		"Pebble", "Slate", "Rock", "Ground", "Concrete", "Asphalt", "Pavement", "Cobblestone", "Brick", "Granite", "Limestone",
+		"Basalt", "Grass", "LeafyGrass", "Wood", "WoodPlanks", "Metal", "DiamondPlate", "CorrodedMetal", "Rubber", "SmoothPlastic",
+		"Plastic",
+	},
+	BED_LOOKS = {
+		Ballast = { "Pebble", { 118, 112, 105 } },
+		["Concrete Slab"] = { "Concrete", { 165, 163, 157 } },
+		Street = { "Asphalt", { 55, 55, 60 } },
+		Grass = { "Grass", { 86, 125, 70 } },
+	},
+	SURFACE_LOOKS = {
+		["Concrete Panels"] = { "Concrete", { 150, 148, 142 } },
+		["Rubber Panels"] = { "Rubber", { 48, 48, 50 } },
+		Timber = { "WoodPlanks", { 105, 82, 62 } },
+		Asphalt = { "Asphalt", { 55, 55, 60 } },
+	},
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -723,6 +754,57 @@ local DEFAULTS = {
 	TunnelLightName = "TunnelLight",
 	TunnelFanName = "TunnelFan",
 	TunnelsAs = "Part",
+	-- railway tracks (Build: Railway; Rails tab, see Rails): Tracks of them side by side, Track Spacing apart (middle to
+	-- middle), the rails of each Gauge apart (inside to inside), on a Track Bed (see RAIL.BEDS) Bed Depth deep, its level top
+	-- Bed Shoulder wider each side than the sleepers. Rails Rail Height by Rail Width; sleepers every Sleeper Spacing,
+	-- Sleeper Length by Sleeper Width. Banked Track: its curves lean in as a banked road's do (see Banking), up to Max Track
+	-- Bank. Kept with a track, never with a road (see TRACK_KEYS)
+	TrackCount = 1,
+	TrackSpacing = 14,
+	TrackGauge = 5,
+	TrackBed = "Ballast",
+	TrackBedDepth = 1,
+	TrackBedShoulder = 2,
+	TrackBedMaterial = "Pebble",
+	TrackBedColor = { 118, 112, 105 },
+	TrackRailShape = "I-Shaped",
+	TrackRailHeight = 0.7,
+	TrackRailWidth = 0.35,
+	TrackRailMaterial = "Metal",
+	TrackRailColor = { 128, 120, 113 },
+	TrackSleeperSpacing = 3,
+	TrackSleeperLength = 8.5,
+	TrackSleeperWidth = 1,
+	TrackSleeperMaterial = "Wood",
+	TrackSleeperColor = { 90, 70, 54 },
+	TrackBanked = false,
+	TrackBankAngle = 6,
+	TracksAs = "Part",
+	-- level crossings (Level Crossings tab, see Crossings): on, a track crossing a Generated road on its level makes one: the
+	-- road eases up (or down) to the rails over Approach Length (0: as gently as a car needs) and is paved round them in
+	-- Crossing Surface. Everything else there is only where asked for: signs, flashing lights, gates (Half Gates or Full
+	-- Gates, standing Raised or Lowered), all in Crossing Style; stop lines, markings on the way up to it, a yellow box to
+	-- keep clear, tactile paving on the sidewalks; and Working Lights And Gates: a script that lowers and lights them as a
+	-- train (anything tagged Train Tag) comes within Warning Distance, with a bell (a sound's ID). Kept with the track
+	LevelCrossings = true,
+	CrossingSurface = "Concrete Panels",
+	CrossingMaterial = "Concrete",
+	CrossingColor = { 150, 148, 142 },
+	CrossingApproach = 0,
+	CrossingStyle = "United States",
+	CrossingSigns = false,
+	CrossingLights = false,
+	CrossingGates = false,
+	CrossingGateType = "Half Gates",
+	CrossingGatePose = "Raised",
+	CrossingStopLines = false,
+	CrossingMarkings = false,
+	CrossingBox = false,
+	CrossingTactile = false,
+	CrossingWorking = false,
+	CrossingTrainTag = "Train",
+	CrossingWarning = 300,
+	CrossingBellId = "",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -793,6 +875,54 @@ local TRANSIT_KEYS = {
 	"HOVPosition", "HOVSeparation", "HOVBufferWidth", "HOVSymbols", "HOVText", "HOVSymbolSpacing", "HOVPaint",
 	"HOVMaterial", "HOVColor",
 }
+
+-- The track settings (the Rails tab's) and the level crossings' (the Level Crossings tab's): what the Apply buttons there
+-- give a built track. They're kept with tracks alone: a road's stored settings have none of them (see forRoad), and a
+-- track's nothing of a road's but what lays out its path (PATH_KEYS; see forTrack).
+RAIL.TRACK_KEYS = {
+	"TrackCount", "TrackSpacing", "TrackGauge", "TrackBed", "TrackBedDepth", "TrackBedShoulder", "TrackBedMaterial",
+	"TrackBedColor", "TrackRailShape", "TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor",
+	"TrackSleeperSpacing", "TrackSleeperLength", "TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
+	"TrackBanked", "TrackBankAngle", "TracksAs",
+}
+RAIL.CROSSING_KEYS = {
+	"LevelCrossings", "CrossingSurface", "CrossingMaterial", "CrossingColor", "CrossingApproach", "CrossingStyle",
+	"CrossingSigns", "CrossingLights", "CrossingGates", "CrossingGateType", "CrossingGatePose", "CrossingStopLines",
+	"CrossingMarkings", "CrossingBox", "CrossingTactile", "CrossingWorking", "CrossingTrainTag", "CrossingWarning",
+	"CrossingBellId",
+}
+RAIL.PATH_KEYS = {
+	"HeightOffset", "Smooth", "CurveTolerance", "SlopeTolerance", "SmoothSlopes", "SmoothAngle", "Simplify", "SimplifyAngle",
+	"Closed", "MiterLimit", "JoinDistance", "GeneratedMeshCollision", "MarkThickness", "MarkLift", "LevelStep", "LevelGap",
+	"SmoothStep", "MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "TuningVersion",
+}
+-- (OWN[key]: whether a setting is a track's alone)
+RAIL.OWN = {}
+for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS } do
+	for _, k in list do
+		RAIL.OWN[k] = true
+	end
+end
+-- Settings `set` as a road keeps them, and as a track does: copies.
+function RAIL.forRoad(set: any): any
+	local out = {}
+	for k, v in set do
+		if not RAIL.OWN[k] then
+			out[k] = v
+		end
+	end
+	return out
+end
+function RAIL.forTrack(set: any): any
+	local out = {}
+	for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.PATH_KEYS } do
+		for _, k in list do
+			local v = set[k]
+			out[k] = if type(v) == "table" then table.clone(v) else v
+		end
+	end
+	return out
+end
 
 -- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearances)
 -- nor what it's built from (Bridges As, Cables As).
@@ -1323,6 +1453,7 @@ return {
 	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
 	PIECE_KEYS = PIECE_KEYS,
+	RAIL = RAIL,
 	MESH_COLLISIONS = MESH_COLLISIONS,
 	BRIDGE_TYPES = BRIDGE_TYPES,
 	DECK_STYLES = DECK_STYLES,

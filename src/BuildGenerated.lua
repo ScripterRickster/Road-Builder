@@ -1548,7 +1548,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		for _, entry in (if len > 0 then lists else {}) do
 			local across = entry[2]
 			for _, r in entry[1] do
-				if r[3] == "Gap" then
+				-- (nobody turns at a level crossing)
+				if r[3] == "Gap" and not r.crossing then
 					local zone: any = nil
 					if travel > 0 and r[1] > -1e8 then
 						zone = table.clone(r)
@@ -1566,11 +1567,30 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		return out
 	end
+	-- (a level crossing's gap r (see Crossings.openings) as it lies for what runs along the road `off` out, w wide: a little
+	-- clear of its paving's edges there; among the lanes coming up to it, but not down the middle, on back to their stop line)
+	local function atCrossing(r: any, off: number, w: number, middle: boolean?): any
+		local m = table.clone(r)
+		local a, b = r.edges(off)
+		local clear = r.near + math.abs(r.skew) * w / 2
+		m[1], m[2] = r[1] + a - clear, r[2] + b + clear
+		if r.before and not middle and (not S.TwoWay or off > layout.center) then
+			m[1] = math.min(m[1], r[1] + r.before)
+		end
+		if r.after and not middle and S.TwoWay and off < layout.center then
+			m[2] = math.max(m[2], r[2] + r.after)
+		end
+		return m
+	end
 	-- (the junction gaps in `list` - opts.coreRanges', see beforeJunctions - as Gap ranges clear all across a strip w wide
 	-- `off` out: where its slanted edge crosses either side of it, see the lines below; moved over at a flare as move says)
 	local function acrossStrip(list: { any }, off: number, w: number, move: (any) -> number): { any }
 		local out: { any } = {}
 		for _, r in list do
+			if r.edges then
+				table.insert(out, atCrossing(r, off, w))
+				continue
+			end
 			local m = table.clone(r)
 			m[3] = "Gap"
 			if r.shift then
@@ -1739,7 +1759,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local function slanted(list: { any }): { any }
 				local moved: any = nil
 				for k, r in list do
-					if r.shift then
+					if r.edges then
+						moved = moved or table.clone(list)
+						moved[k] = atCrossing(r, line[1], lwl, line[3])
+					elseif r.shift then
 						moved = moved or table.clone(list)
 						local m = table.clone(r)
 						-- (where the line lies at that end of the road: moved over by a bay there, see lineShift)
@@ -2069,18 +2092,34 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 
 	-- Leaves out of a line's points pts (ats: how far along each lies) those it runs straight on through on a banked road,
-	-- parted into short pieces where it leans on: for what needs a straight run to lie along (a symbol, a word).
+	-- parted into short pieces where it leans on: for what needs a straight run to lie along (a symbol, a word). None it would
+	-- then pass so far over or under that what's laid on it no longer finds the road there (see Banking.onto): where a slope
+	-- lies flat across a railway track, say.
 	local function straightRuns(pts: { any }, ats: { number })
-		local k = 2
+		local k, dropped = 2, {}
 		while Banking.active() and k < #pts do
-			local ux, uz = pts[k].X - pts[k - 1].X, pts[k].Z - pts[k - 1].Z
-			local vx, vz = pts[k + 1].X - pts[k].X, pts[k + 1].Z - pts[k].Z
+			local a, p, b = pts[k - 1], pts[k], pts[k + 1]
+			local ux, uz = p.X - a.X, p.Z - a.Z
+			local vx, vz = b.X - p.X, b.Z - p.Z
 			local size = math.sqrt((ux * ux + uz * uz) * (vx * vx + vz * vz))
-			if ux * vx + uz * vz > 0 and math.abs(ux * vz - uz * vx) <= 0.002 * size then
+			local straight = ux * vx + uz * vz > 0 and math.abs(ux * vz - uz * vx) <= 0.002 * size
+			if straight then
+				table.insert(dropped, p)
+				local far = Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude
+				for _, q in dropped do
+					local share = Vector3.new(q.X - a.X, 0, q.Z - a.Z).Magnitude / math.max(far, 1e-6)
+					if math.abs(q.Y - a.Y - (b.Y - a.Y) * share) > 1.75 * Tuning.LEVEL_GAP then
+						straight = false
+						break
+					end
+				end
+			end
+			if straight then
 				table.remove(pts, k)
 				table.remove(ats, k)
 			else
 				k += 1
+				dropped = {}
 			end
 		end
 	end
@@ -3422,7 +3461,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end, opts, { flares = flares, tris = flareTris, taper = taper, widen = widenAlong })
 	end
 
-	-- the wall under its raised side where it's banked (a ramp's sidewalks are laid apart from it, see emitRamp)
+	-- the wall under its raised side where it's banked, and under both where it rises to a level crossing (a ramp's
+	-- sidewalks are laid apart from it, see emitRamp)
 	if pd.banked and src.fill then
 		stats.fill += emitFill(model, pd, src.fill, src.platform ~= nil and not opts.noPlatform, sidewalkOn)
 	end

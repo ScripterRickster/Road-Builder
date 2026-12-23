@@ -28,7 +28,10 @@ function Materials.unionModel(model: any, op: any?, keep: any?): (number, number
 		local groups: { [string]: { any } } = {}
 		for _, c in container:GetChildren() do
 			if c:IsA("Model") or c:IsA("Folder") then
-				visit(c)
+				-- (what stands by a level crossing stays as it is, its gates to turn: a track's paving there goes by its kind)
+				if c.Name ~= "LevelCrossing" or keep then
+					visit(c)
+				end
 			elseif (c.ClassName == "Part" or c.ClassName == "WedgePart" or c.ClassName == "CornerWedgePart")
 				and #c:GetChildren() == 0
 				and (not keep or keep(c))
@@ -93,13 +96,13 @@ end
 -- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
 -- the median: see Materials.kindFilter), the median (its paved ends too, see Median End), custom emergency lanes, bike
 -- lanes' paint, the platform (and the fill under banked curves, see Banking) and a bridge's
--- parts (see Bridges). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
+-- parts (see Bridges); a railway track's, with its paving over the roads it crosses (see Rails, Crossings). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
 -- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
 	RoadAs = { "Road", "RoadTaper", "Part" },
 	LinesAs = {
 		"Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol", "ParkingLine", "LaneText",
-		"LaneSymbol",
+		"LaneSymbol", "BoxLine",
 	},
 	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier" },
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
@@ -114,6 +117,7 @@ Materials.KINDS = {
 		"BridgeHanger",
 	},
 	TunnelsAs = {},
+	TracksAs = { "Rail", "Sleeper", "TrackBed", "TrackBeam", "CrossingPanel", "Flangeway" },
 }
 -- (a tunnel's parts, by role: each role's name is a setting, see Config.TUNNEL_ROLES: these are their defaults, a
 -- road's own names besides, see kindFilter)
@@ -209,7 +213,8 @@ function Materials.unionFilter(set: any): any
 		return if set.TemplateUnionParts == true then true else nil
 	end
 	for key in Materials.KINDS do
-		if (set[key] or DEFAULTS[key]) ~= "Union" then
+		-- (a road keeps none of a railway track's settings: see Config.RAIL)
+		if key ~= "TracksAs" and (set[key] or DEFAULTS[key]) ~= "Union" then
 			return Materials.kindFilter(set, "Union")
 		end
 	end

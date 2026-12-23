@@ -181,6 +181,19 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 	end
+	-- (and what opens over the railway tracks crossing it: see Crossings.openings)
+	for _, field in { "bikeOuter", "bikeLineGaps", "parkingGaps" } do
+		for side, list in (openings and openings[field]) or {} do
+			for _, r in list do
+				add(field, side, r)
+			end
+		end
+	end
+	for _, field in { "coreRanges", "medianGaps" } do
+		for _, r in (openings and openings[field]) or {} do
+			add(field, nil, r)
+		end
+	end
 	local function unwrap(s: number, near: number): number
 		return if closed then near + ((s - near + total / 2) % total - total / 2) else s
 	end

@@ -66,11 +66,11 @@ function SavedPoints.label(p: any, k: number)
 	gui.Parent = p
 end
 
--- Saves the waypoints of road models `models` under parent, each road's in a Folder named for it ("Road 3", "Ramp 1":
--- numbered as first saved), replacing the points a road already had saved there. Roundabouts are left out (one is
+-- Saves the waypoints of road models `models` under parent, each road's in a Folder named for it ("Road 3", "Ramp 1", a
+-- railway track's "Railway 1": numbered as first saved), replacing the points a road already had saved there. Roundabouts are left out (one is
 -- placed again rather than moved point by point). Returns the folders saved and how many roads were left out.
 function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
-	local existing, counts = {}, { Road = 0, Ramp = 0 }
+	local existing, counts = {}, { Road = 0, Ramp = 0, Railway = 0 }
 	for _, f in parent:GetChildren() do
 		local of = f:GetAttribute("RoadPointsOf")
 		if type(of) == "string" then
@@ -93,7 +93,7 @@ function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
 					c.Parent = nil
 				end
 			else
-				local kind = if rec.ramp then "Ramp" else "Road"
+				local kind = if rec.ramp then "Ramp" elseif rec.track then "Railway" else "Road"
 				counts[kind] += 1
 				folder = Instance.new("Folder")
 				folder.Name = kind .. " " .. counts[kind]
@@ -130,7 +130,7 @@ function SavedPoints.folderOf(inst: any): any
 end
 
 -- What a saved points folder's road is built again from: { id, points (its parts' positions, in order), settings, ramp,
--- turns (as saved: nil where it kept none) }.
+-- turns (as saved: nil where it kept none); track (a railway track's), crossings (its crossings' own settings) }.
 function SavedPoints.read(folder: any): any
 	local points = {}
 	for _, p in sortedParts(folder) do
@@ -150,6 +150,8 @@ function SavedPoints.read(folder: any): any
 		settings = if type(data.settings) == "table" then data.settings else nil,
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		turns = if type(data.turns) == "table" then data.turns else nil,
+		track = if data.track == true then true else nil,
+		crossings = if type(data.crossings) == "table" then data.crossings else nil,
 	}
 end
 

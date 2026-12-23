@@ -40,8 +40,9 @@ end
 -- isn't banked. Where a road meets others depends on how they all lie, and how it's banked on where it meets them: so
 -- they're worked out here from every road as it lies unbanked, once each as they're asked for, on copies of the records
 -- (what matching turn lanes to junctions keeps on them stays with those). replaced: the models the build takes away (what
--- a bridge never stands on).
-function BankLevels.new(recs: any, replaced: { any }): (string) -> { any }?
+-- a bridge never stands on). Also: the same for any Generated road, banked or not (where it can't rise to a level crossing
+-- either: see Crossings), and a road's context as it lies unbanked.
+function BankLevels.new(recs: any, replaced: { any }): ((string) -> { any }?, (string) -> { any }?, (string) -> any)
 	local own: any, legs: any = nil, {}
 	local contexts, joinCache = {}, {}
 	local function ctxOf(id: any): any
@@ -79,9 +80,9 @@ function BankLevels.new(recs: any, replaced: { any }): (string) -> { any }?
 			legs[id], own[info.leg.id] = info, info.leg
 		end
 	end
-	return function(id: string): { any }?
+	local function zonesOf(id: string): { any }?
 		local rec = recs[id]
-		if not (rec and BankLevels.wanted(rec)) then
+		if not rec or rec.ramp or rec.roundabout then
 			return nil
 		end
 		ready()
@@ -220,6 +221,21 @@ function BankLevels.new(recs: any, replaced: { any }): (string) -> { any }?
 			end
 		end
 		return level
+	end
+	-- (worked out once each: false where it has none)
+	local kept: { [string]: any } = {}
+	local function once(id: string): { any }?
+		if kept[id] == nil then
+			kept[id] = zonesOf(id) or false
+		end
+		return kept[id] or nil
+	end
+	return function(id: string): { any }?
+		local rec = recs[id]
+		return if rec and BankLevels.wanted(rec) then once(id) else nil
+	end, once, function(id: string): any
+		ready()
+		return rampCtx(id)
 	end
 end
 

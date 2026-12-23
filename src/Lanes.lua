@@ -494,7 +494,8 @@ end
 -- (wheels' middles at x = -1 and 1, y up it, toward where its riders go): its shaft and the two strokes of its head.
 local BIKE_ARROW = { { 0, 1.55, 0, 3 }, { -0.5, 2.5, 0, 3 }, { 0.5, 2.5, 0, 3 } }
 
--- The letters of a transit or HOV lane's words (see buildGenerated's laneMessages), as road markings write them: tall and
+-- The letters of a transit or HOV lane's words (see buildGenerated's laneMessages), and of those on the way up to a level
+-- crossing (see CrossingGear), as road markings write them: tall and
 -- narrow, read upright by the traffic coming to them. Each { w = its width (in letter widths: 0 for a stroke's alone),
 -- strokes = { x0, y0, x1, y1, level } }, x across it (0 its left, 1 its right), y up it (0 its foot, 1 its top); its
 -- round corners cut off. Strokes at one level never touch (the strokes meeting at a corner each at a height of its own).
@@ -514,6 +515,10 @@ local LANE_GLYPHS: { [string]: any } = {
 		{ 0.3, 0, 0.7, 0, 2 }, { 0.7, 0, 1, 0.1, 3 }, { 1, 0.1, 1, 0.9, 1 }, { 1, 0.9, 0.7, 1, 4 }, { 0.7, 1, 0.3, 1, 2 },
 		{ 0.3, 1, 0, 0.9, 3 }, { 0, 0.9, 0, 0.1, 1 }, { 0, 0.1, 0.3, 0, 4 },
 	} },
+	P = { w = 1, strokes = {
+		{ 0, 0, 0, 1, 1 }, { 0, 1, 0.7, 1, 2 }, { 0.7, 1, 1, 0.9, 3 }, { 1, 0.9, 1, 0.62, 1 }, { 1, 0.62, 0.7, 0.52, 4 },
+		{ 0, 0.52, 0.7, 0.52, 2 },
+	} },
 	R = { w = 1, strokes = {
 		{ 0, 0, 0, 1, 1 }, { 0, 1, 0.7, 1, 2 }, { 0.7, 1, 1, 0.9, 3 }, { 1, 0.9, 1, 0.62, 1 }, { 1, 0.62, 0.7, 0.52, 4 },
 		{ 0, 0.52, 0.7, 0.52, 2 }, { 0.45, 0.52, 1, 0, 3 },
@@ -528,6 +533,7 @@ local LANE_GLYPHS: { [string]: any } = {
 		{ 0, 1, 0, 0.1, 1 }, { 0, 0.1, 0.3, 0, 3 }, { 0.3, 0, 0.7, 0, 2 }, { 0.7, 0, 1, 0.1, 4 }, { 1, 0.1, 1, 1, 1 },
 	} },
 	V = { w = 1, strokes = { { 0, 1, 0.5, 0, 3 }, { 0.5, 0, 1, 1, 4 } } },
+	W = { w = 1.3, strokes = { { 0, 1, 0.25, 0, 3 }, { 0.25, 0, 0.5, 0.75, 4 }, { 0.5, 0.75, 0.75, 0, 3 }, { 0.75, 0, 1, 1, 4 } } },
 	Y = { w = 1, strokes = { { 0, 1, 0.5, 0.45, 3 }, { 1, 1, 0.5, 0.45, 4 }, { 0.5, 0.45, 0.5, 0, 1 } } },
 	["2"] = { w = 1, strokes = {
 		{ 0, 0.9, 0.3, 1, 3 }, { 0.3, 1, 0.7, 1, 2 }, { 0.7, 1, 1, 0.9, 4 }, { 1, 0.9, 1, 0.62, 1 }, { 1, 0.62, 0, 0, 3 },
