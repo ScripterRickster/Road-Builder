@@ -89,7 +89,9 @@ end
 
 -- Every built road keeps its waypoints and settings (a ramp: its lanes and the ids of the roads it joins) in
 -- attributes, so ramps can find and follow the road they join, and anything can be rebuilt exactly. The model's
--- pivot is kept too, so a road that was moved or rotated since is read where it now is.
+-- pivot is kept too, so a road that was moved or rotated since is read where it now is. A railway track (Build: Railway,
+-- see Rails) is kept the same way (track), but found apart from the roads: see storedTracks. crosses: the tracks a road
+-- crosses on the level, or the roads a track does (see Crossings).
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -113,6 +115,20 @@ local function readRoad(model)
 		end
 	end
 	local kept = if type(data.settings) == "table" then data.settings else {}
+	if data.track == true then
+		-- (where each crossing with settings of its own lay, see Crossings: moved with it)
+		local crossings: any = if type(data.crossings) == "table" then data.crossings else nil
+		for _, own in crossings or {} do
+			if type(own) == "table" and type(own.at) == "table" then
+				local at = moved * Vector3.new(tonumber(own.at[1]) or 0, tonumber(own.at[2]) or 0, tonumber(own.at[3]) or 0)
+				own.at = { at.X, at.Y, at.Z }
+			end
+		end
+		return {
+			id = id, model = model, points = points, settings = kept, track = true,
+			crosses = if type(data.crosses) == "table" then data.crosses else nil, crossings = crossings,
+		}
+	end
 	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show; and
 	-- Barrier Joint Hole's, 0.008, slits a close look shows where barriers on a slope bend)
 	if kept.TuningVersion == nil and kept.SmoothStep == 0.02 then
@@ -197,6 +213,7 @@ local function readRoad(model)
 		links = if type(data.links) == "table" then data.links else nil,
 		turns = turns,
 		roundabout = if data.roundabout == true then true else nil,
+		crosses = if type(data.crosses) == "table" then data.crosses else nil,
 	}
 end
 
@@ -218,22 +235,29 @@ local function writeRoad(model, rec)
 		links = rec.links,
 		turns = rec.turns,
 		roundabout = rec.roundabout,
+		track = rec.track,
+		crosses = if rec.crosses and #rec.crosses > 0 then rec.crosses else nil,
+		crossings = if rec.crossings and #rec.crossings > 0 then rec.crossings else nil,
 	}))
 end
 
--- Every road built into the Roads folder that kept its data, by id (a duplicated road gets an id of its own: the same
--- one each time it's asked for, till it's rebuilt and keeps it, so a build and what picked the road agree on which is
--- which).
+-- (what a railway track's kept data has in it, as text: a place's roads needn't all be read to find its tracks)
+local TRACK_MARK = '"track":true'
+
+-- Every road (or, tracks, every railway track) built into the Roads folder that kept its data, by id (a duplicated one
+-- gets an id of its own: the same one each time it's asked for, till it's rebuilt and keeps it, so a build and what picked
+-- it agree on which is which).
 local duplicateIds: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
-local function storedRoads()
+local function stored(tracks: boolean): any
 	local recs = {}
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
 	if folder then
 		local list = {}
 		for _, m in folder:GetDescendants() do
-			if m:IsA("Model") then
+			local raw = if m:IsA("Model") then m:GetAttribute(DATA_ATTR) else nil
+			if type(raw) == "string" and (not tracks or string.find(raw, TRACK_MARK, 1, true)) then
 				local rec = readRoad(m)
-				if rec then
+				if rec and (rec.track == true) == tracks then
 					table.insert(list, rec)
 				end
 			end
@@ -259,9 +283,16 @@ local function storedRoads()
 	return recs
 end
 
--- The built roads among objects (a selection: any part of each, each once), not ramps or roundabouts: each as stored
--- (a duplicated one under its own id, see storedRoads).
-local function selectedRoads(objects: { any }): { any }
+local function storedRoads(): any
+	return stored(false)
+end
+local function storedTracks(): any
+	return stored(true)
+end
+
+-- The built roads among objects (a selection: any part of each, each once), not ramps or roundabouts (tracks: the railway
+-- tracks among them instead): each as stored (a duplicated one under its own id, see stored).
+local function selectedRoads(objects: { any }, tracks: boolean?): { any }
 	local found, seen = {}, {}
 	local byModel: { [Instance]: any }? = nil
 	for _, o in objects do
@@ -273,12 +304,12 @@ local function selectedRoads(objects: { any }): { any }
 			seen[m] = true
 			if not byModel then
 				byModel = {}
-				for _, stored in storedRoads() do
-					(byModel :: any)[stored.model] = stored
+				for _, rec in stored(tracks == true) do
+					(byModel :: any)[rec.model] = rec
 				end
 			end
 			local rec = (byModel :: any)[m] or readRoad(m)
-			if rec and not rec.ramp and not rec.roundabout and #rec.points >= 2 then
+			if rec and (rec.track == true) == (tracks == true) and not rec.ramp and not rec.roundabout and #rec.points >= 2 then
 				table.insert(found, rec)
 			end
 		end
@@ -286,15 +317,79 @@ local function selectedRoads(objects: { any }): { any }
 	return found
 end
 
--- Each selected road (see selectedRoads) rebuilt with its own settings, changed by change(its settings), through ui's
--- run and build (the panel's), all in one undo step (ui.record: a failure in any puts every one back as it was); then
+-- The level crossings among objects (a selection: any part of a track's paving there, or of what stands by the road: see
+-- Crossings.tag), each once: { track (the railway track's record), road (that road's id), at (where they cross) }.
+local function selectedCrossings(objects: { any }): { any }
+	-- (how far q lies from the line through points, in plan)
+	local function apart(points: { any }, q: any): number
+		local best = math.huge
+		for i = 2, #points do
+			local a, b = points[i - 1], points[i]
+			local v = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+			local f = math.clamp(Vector3.new(q.X - a.X, 0, q.Z - a.Z):Dot(v) / math.max(v:Dot(v), 1e-6), 0, 1)
+			best = math.min(best, Vector3.new(a.X + v.X * f - q.X, 0, a.Z + v.Z * f - q.Z).Magnitude)
+		end
+		return best
+	end
+	local found, seen = {}, {}
+	local tracks: any, roads: any = nil, nil
+	for _, o in objects do
+		local m = o
+		while m and m ~= workspace and not (m:IsA("Model") and m.Name == "LevelCrossing" and m:GetAttribute("CrossingTrack")) do
+			m = m.Parent
+		end
+		if m and m ~= workspace then
+			tracks, roads = tracks or stored(true), roads or stored(false)
+			local at = m:GetPivot().Position
+			-- (the one it's part of; the other: the one it says, or where that's not by there - in a copy, which still names what
+			-- it was copied from - the nearest)
+			local function which(recs: any, said: any): any
+				local best: any, near = nil, 40
+				for id, rec in recs do
+					if m:IsDescendantOf(rec.model) then
+						return rec
+					end
+					local d = apart(rec.points, at)
+					if id == said and d < 40 then
+						d = -1
+					end
+					if d < near then
+						best, near = rec, d
+					end
+				end
+				return best
+			end
+			local track, road = which(tracks, m:GetAttribute("CrossingTrack")), which(roads, m:GetAttribute("CrossingRoad"))
+			if track and road then
+				local key = string.format("%s|%s|%d|%d", track.id, road.id, math.round(at.X / 4), math.round(at.Z / 4))
+				if not seen[key] then
+					seen[key] = true
+					table.insert(found, { track = track, road = road.id, at = at })
+				end
+			end
+		end
+	end
+	return found
+end
+
+-- Each selected road (see selectedRoads) rebuilt with its own settings, changed by change(its settings, its record), through
+-- ui's run and build (the panel's), all in one undo step (ui.record: a failure in any puts every one back as it was); then
 -- says done (with how many) before what the builds said. generatedOnly: why a Model Template road can't take them (none
--- is rebuilt then); without it, any road.
-local function rebuildSelected(ui: any, change: (any) -> (), done: string, generatedOnly: string?)
+-- is rebuilt then); without it, any road. tracks: each selected railway track instead, or as well ("Both").
+local function rebuildSelected(ui: any, change: (any, any) -> (), done: string, generatedOnly: string?, tracks: any?)
 	ui.run(function()
-		local list = selectedRoads(Config.Selection:Get())
+		local picked = Config.Selection:Get()
+		local list = selectedRoads(picked, tracks == true)
+		if tracks == "Both" then
+			for _, rec in selectedRoads(picked, true) do
+				table.insert(list, rec)
+			end
+		end
 		if #list == 0 then
-			error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
+			error(if tracks == true
+				then "Select a built railway track (any part of one) first."
+				elseif tracks then "Select a built road or railway track (any part of one; not a ramp or roundabout) first."
+				else "Select a built road (any part of one; not a ramp or roundabout) first.", 0)
 		end
 		for _, rec in (if generatedOnly then list else {}) do
 			if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
@@ -304,12 +399,17 @@ local function rebuildSelected(ui: any, change: (any) -> (), done: string, gener
 		local function all()
 			for _, rec in list do
 				local set = table.clone(rec.settings)
-				change(set)
-				ui.build(rec.points, { id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot() })
+				change(set, rec)
+				ui.build(rec.points, {
+					id = rec.id, model = rec.model, settings = set, panel = settingsSnapshot(), crossings = rec.crossings,
+				}, nil, nil, nil, nil, nil, nil, nil, rec.track)
 			end
 		end
 		if ui.record then
-			ui.record("Apply Settings To Selected Roads", all)
+			ui.record(if tracks == "Both"
+				then "Rebuild Selected Roads"
+				elseif tracks then "Apply Settings To Selected Tracks"
+				else "Apply Settings To Selected Roads", all)
 		else
 			all()
 		end
@@ -327,6 +427,8 @@ return {
 	readRoad = readRoad,
 	writeRoad = writeRoad,
 	storedRoads = storedRoads,
+	storedTracks = storedTracks,
 	selectedRoads = selectedRoads,
+	selectedCrossings = selectedCrossings,
 	rebuildSelected = rebuildSelected,
 }

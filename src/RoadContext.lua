@@ -114,8 +114,9 @@ end
 
 -- A road a ramp can join: its path and lane layout from its stored settings (nil unless Generated with part markings).
 -- level (optional; none: as it lies unbanked): the stretches of it that stay level, its curves otherwise banked where its
--- Banked Curves are on (see Banking.bankPath, BankLevels).
-local function roadContext(rec: any, level: { any }?): any
+-- Banked Curves are on (see Banking.bankPath, BankLevels). humps (optional): where it rises to level crossings (see
+-- Crossings).
+local function roadContext(rec: any, level: { any }?, humps: { any }?): any
 	return withSettings(rec.settings, function()
 		if S.Style ~= "Generated" or S.MarkingStyle ~= "Parts" or #rec.points < 2 then
 			return nil
@@ -123,8 +124,8 @@ local function roadContext(rec: any, level: { any }?): any
 		local halfW = S.Width / 2
 		local reach = halfW * math.tan(math.rad(S.MiterLimit) / 2)
 		local pd = computePath(rec.points, reach, halfW, nil, rec.lead)
-		if level and Banking.on() then
-			pd = Banking.bankPath(pd, halfW, reach, level)
+		if (level and Banking.on()) or humps then
+			pd = Banking.bankPath(pd, halfW, reach, level, humps)
 		end
 		-- how its pieces are laid (triangulated bends, heights), for following its surface
 		roadSurface(pd, halfW)

@@ -502,7 +502,7 @@ end
 -- if any are, so none joins them): a divided highway with barriers and emergency lanes; a one-way frontage road beside
 -- it, with an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
--- a roundabout. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and
+-- a roundabout; and a railway over both side streets, a level crossing on each. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and
 -- contextsFor. Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
 	-- (Drive On: Left: all of it the mirror image, see Mirror: laid out mirrored, the sides things are on swapped to
@@ -530,15 +530,21 @@ function PanelParts.exampleRoads(ui: any): string
 	local frontage = look({ Width = 35, TwoWay = false, LanesPerDirection = 2, RightSidewalk = true, LeftShoulder = true,
 		LeftBarrier = true })
 	local street = look({ Width = 26, LeftSidewalk = true, RightSidewalk = true })
-	-- (laid out over x -600..850, z 0..520 from o; if a road built already reaches in there, past them all along x)
+	-- (laid out over x -600..850, z 0..680 from o; if a road built already reaches in there, past them all along x)
 	local camera = workspace.CurrentCamera
 	local o = (if camera then camera.Focus.Position else Vector3.zero) - Vector3.new(125, 0, 260)
 	local lo, hi = -700, 950
 	local maxX, clash = -math.huge, false
 	local function inside(p: any, w: number): boolean
-		return p.X + w > o.X + lo and p.X - w < o.X + hi and p.Z + w > o.Z - 100 and p.Z - w < o.Z + 620
+		return p.X + w > o.X + lo and p.X - w < o.X + hi and p.Z + w > o.Z - 100 and p.Z - w < o.Z + 780
 	end
-	for _, rec in storedRoads() do
+	local there = {}
+	for _, list in { storedRoads(), RoadData.storedTracks() } do
+		for _, rec in list do
+			table.insert(there, rec)
+		end
+	end
+	for _, rec in there do
 		local w = (tonumber(rec.settings.Width) or DEFAULTS.Width) / 2 + 60
 		local pts = rec.points
 		for i, p in pts do
@@ -565,8 +571,8 @@ function PanelParts.exampleRoads(ui: any): string
 		road("highway", { at(-600, 0), at(850, 0) }, highway)
 		road("frontage", { at(-600, 160), at(850, 160) }, frontage)
 		road("cross", { at(-100, 360), at(420, 360) }, street)
-		road("west", { at(60, 160), at(60, 520) }, street)
-		road("east", { at(220, 160), at(220, 520) }, street)
+		road("west", { at(60, 160), at(60, 680) }, street)
+		road("east", { at(220, 160), at(220, 680) }, street)
 		-- the roundabout where the cross street and the east street cross, as big as they need (as Place Roundabouts)
 		local recs = storedRoads()
 		Connect.resolve(recs)
@@ -591,6 +597,15 @@ function PanelParts.exampleRoads(ui: any): string
 				turns = { [key] = { left = if lhd then 0 else 1, right = if lhd then 1 else 0, arrows = true, length = 60,
 					style = "Added Lanes" } } })
 		end
+
+		-- the railway over both streets, its crossings with signs, lights, gates and stop lines (the rest of their settings the
+		-- defaults, in the style of the side traffic keeps to)
+		ui.build({ at(-160, 590), at(440, 590) }, {
+			id = HttpService:GenerateGUID(false), panel = settingsSnapshot(), settings = Config.RAIL.forTrack(look({
+				TrackCount = 2, CrossingStyle = if lhd then "United Kingdom" else "United States", CrossingSigns = true,
+				CrossingLights = true, CrossingGates = true, CrossingStopLines = true, CrossingTactile = true,
+			})),
+		}, nil, nil, nil, nil, nil, nil, nil, true)
 
 		local signs = Instance.new("Folder")
 		signs.Name = "Example Road Signs"
@@ -619,12 +634,15 @@ function PanelParts.exampleRoads(ui: any): string
 		sign("ROUNDABOUT: Build: Roundabout (Build tab), placed where the two streets cross: they join it, and it's made big "
 			.. "enough for them (Roundabouts tab)", 220, 360, 30)
 		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Sidewalks tab)", -40, 360, 10)
+		sign("RAILWAY AND LEVEL CROSSINGS: Build: Railway (Build tab), Tracks 2 (Rails tab), straight over both streets: they "
+			.. "rise to the rails by themselves. Turned on there (Level Crossings tab): Warning Signs, Flashing Lights, Gates, "
+			.. "Crossing Stop Lines, Tactile Paving", 140, 590, 16)
 		signs.Parent = workspace
 	end)
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
-		.. "intersection with a " .. string.lower(L) .. " turn lane and a roundabout" .. (if lhd
+		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout and a railway over two level crossings" .. (if lhd
 			then ", traffic keeping left"
 			else "")
 		.. ". Signs (Workspace > Example Road Signs) say what made each; "

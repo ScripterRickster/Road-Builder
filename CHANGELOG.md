@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.17
+
+- Railways (Build: Railway): tracks through points you place, up to 8 side by side.
+- Track beds: ballast, concrete slab, street, grass or none.
+- Level crossings: roads rise to the rails and are paved across them.
+- Only if you turn them on: signs, flashing lights, gates, stop lines, markings, a yellow box, tactile paving.
+- United States, United Kingdom, Europe and Japan styles.
+- Working Lights And Gates: a script that closes the crossing as trains come.
+- Settings for a whole track, or one crossing alone.
+- Rebuild Selected Roads, for after you move or delete one.
+
 ## V 1.16
 
 - Banked Curves (Road tab): curves lean in, like a racetrack's or a highway ramp's.

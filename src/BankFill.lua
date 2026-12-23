@@ -42,9 +42,28 @@ local function emitFill(parent: any, pd: any, src: any, platform: boolean, walkO
 			local low = path[v].Y - lift - T - depth
 			at[v] = { p = p, k = k, low = low, gap = lift + k * x, plane = path[v].Y + k * x }
 		end
+		-- (where one end of a piece stands over that and the other well under it, as on a slope lying flat across a railway
+		-- track: the wall only as far as it does)
+		local function upTo(low: any, high: any): any
+			if low.gap > -slab / 2 then
+				return low
+			end
+			local f = low.gap / (low.gap - high.gap)
+			local function mix(a: number, b: number): number
+				return a + (b - a) * f
+			end
+			return {
+				p = low.p:Lerp(high.p, f), k = mix(low.k, high.k), low = mix(low.low, high.low), gap = 0, plane = mix(low.plane, high.plane),
+			}
+		end
 		for i, sg in segs do
 			local A, B = at[i], at[i % n + 1]
 			if math.max(A.gap, B.gap) > 0.03 and sg.d.Magnitude > 0 then
+				if A.gap < B.gap then
+					A = upTo(A, B)
+				else
+					B = upTo(B, A)
+				end
 				local steep = math.max(math.abs(A.k), math.abs(B.k))
 				local w = if steep > 1e-3 then math.clamp(0.15 * slab / steep, 0.05, 1) else 1
 				local under = sunk + math.min(0.05 + 0.1 * steep, slab / 2)

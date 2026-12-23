@@ -377,8 +377,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "What To Build",
 			tab = "Build",
 			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
-				.. "Highway Ramp, a Roundabout, a Bridge or a Tunnel. Click it for the list and pick another, then set it "
-				.. "back to Road.",
+				.. "Highway Ramp, a Roundabout, a Bridge, a Tunnel or a Railway. Click it for the list and pick another, then "
+				.. "set it back to Road.",
 			targets = function()
 				return { T.row("Build", "Build") }
 			end,
@@ -437,7 +437,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Build",
 			text = "Ctrl+Z undoes a build, like any change in Studio. Every road keeps its points and the settings it "
 				.. "was built with. Rebuild Last Road (outlined) builds the last road again with the panel's settings as "
-				.. "they are now: change a setting, press it, and see.",
+				.. "they are now: change a setting, press it, and see. Rebuild Selected Roads, under it, keeps each one's own: for "
+				.. "after you've moved a road by hand, or deleted one it met.",
 			targets = function()
 				return { T.button("Build", "^Rebuild Last Road") }
 			end,
@@ -577,6 +578,17 @@ function PanelParts.tutorial(ui: any): any
 				.. "what's in its way cleared), templates, look and a preview. (The four tabs outlined.)",
 			targets = function()
 				return { tabs.buttons.Ramps, tabs.buttons.Roundabouts, tabs.buttons.Bridges, tabs.buttons.Tunnels }
+			end,
+		},
+		{
+			title = "Railways And Level Crossings",
+			text = "For a railway track, set Build (Build tab) to Railway and place its points like a road's, straight on over "
+				.. "any road it crosses. There the road rises to the rails and is paved across them: a level crossing. The Rails "
+				.. "tab (outlined) has what the track's made of; on the Level Crossings tab, turn on signs, flashing lights, "
+				.. "gates and markings if you want them (in US, UK, European or Japanese style), and a script that works them "
+				.. "as trains come.",
+			targets = function()
+				return { tabs.buttons.Rails, tabs.buttons["Level Crossings"] }
 			end,
 		},
 		{
@@ -1044,6 +1056,34 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Rails",
+			tab = "Rails",
+			text = "Set Build (Build tab) to Railway to build a track through points you place. Here: how many Tracks run side "
+				.. "by side, how far apart, and their Gauge; the Track Bed (outlined): ballast and sleepers, a concrete slab, "
+				.. "street paving as a tram's, grass, or the bare ground; then the rails' and sleepers' shapes and looks. Show "
+				.. "Rail Preview opens a window with a piece of it. Apply Rail Settings To Selected Tracks changes built ones.",
+			targets = function()
+				return T.each(T.row("Rails", "Tracks (side by side)"), T.row("Rails", "Gauge (between the rails)"),
+					T.row("Rails", "Track Bed"), T.button("Rails", "^Show Rail Preview"),
+					T.button("Rails", "^Apply Rail Settings To Selected Tracks"))
+			end,
+		},
+		{
+			title = "Level Crossings",
+			tab = "Level Crossings",
+			text = "Where a track crosses a road at its height, the road rises to the rails and is paved across them in Crossing "
+				.. "Surface. Everything else there is yours to turn on (outlined): Warning Signs, Flashing Lights and Gates, in "
+				.. "the Style you pick; below them, stop lines, approach markings, a yellow box and tactile paving; and Working "
+				.. "Lights And Gates, a script that closes the crossing when something tagged as a train comes near. Apply To "
+				.. "Selected Crossing Only gives one crossing settings of its own.",
+			targets = function()
+				return T.each(T.row("Level Crossings", "Crossing Surface"), T.row("Level Crossings", "Style"),
+					T.row("Level Crossings", "Warning Signs"), T.row("Level Crossings", "Flashing Lights"),
+					T.row("Level Crossings", "Gates"), T.button("Level Crossings", "^Show Level Crossing Preview"),
+					T.row("Level Crossings", "Working Lights And Gates"))
+			end,
+		},
+		{
 			title = "Union Parts",
 			tab = "Unions / MeshParts",
 			template = true,
@@ -1134,8 +1174,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Example Roads",
 			tab = "Build",
 			text = "Insert Example Roads (outlined) builds a set of every kind of road round the camera's focus: a divided "
-				.. "highway with an exit and an entrance, intersections with turn lanes and a roundabout, and signs saying what "
-				.. "made each. Select any part of one and press Use Selected Road's Settings to build like it.",
+				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout and a railway over two level "
+				.. "crossings, and signs saying what made each. Select any part of one and press Use Selected Road's Settings to build like it.",
 			targets = function()
 				return T.each(T.button("Build", "^Insert Example Roads"))
 			end,

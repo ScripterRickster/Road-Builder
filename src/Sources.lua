@@ -130,7 +130,8 @@ local function makeSource(
 	}
 end
 
-local function prepareSources(): any
+-- What a road is built of, its settings in force. rises: it rises to a level crossing (see Crossings), on walls of its own.
+local function prepareSources(rises: boolean?): any
 	local textured = S.MarkingStyle == "Texture"
 	if textured and S.RoadMesh then
 		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Unions / MeshParts tab).", 0)
@@ -299,8 +300,8 @@ local function prepareSources(): any
 			then { template = platformTemplate, edge = platformEdgeTemplate, part = platformPart, overlap = platformOverlap }
 			else nil,
 	}
-	-- the wall under a banked road's raised side (see BankFill): a block and a wedge
-	if S.BankedCurves and S.BankFill then
+	-- the wall under a banked road's raised side, and a level crossing's (see BankFill): a block and a wedge
+	if (S.BankedCurves or rises) and S.BankFill then
 		local function piece(className: string): any
 			local p: any = Instance.new(className)
 			p.Name = "BankFill"
