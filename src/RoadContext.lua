@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local OffsetPath = require(script.Parent.OffsetPath)
 local Path = require(script.Parent.Path)
 local Lanes = require(script.Parent.Lanes)
@@ -112,13 +113,19 @@ local function eachSegment(hp: any, lo: number, hi: number, fn: any)
 end
 
 -- A road a ramp can join: its path and lane layout from its stored settings (nil unless Generated with part markings).
-local function roadContext(rec: any): any
+-- level (optional; none: as it lies unbanked): the stretches of it that stay level, its curves otherwise banked where its
+-- Banked Curves are on (see Banking.bankPath, BankLevels).
+local function roadContext(rec: any, level: { any }?): any
 	return withSettings(rec.settings, function()
 		if S.Style ~= "Generated" or S.MarkingStyle ~= "Parts" or #rec.points < 2 then
 			return nil
 		end
 		local halfW = S.Width / 2
-		local pd = computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+		local reach = halfW * math.tan(math.rad(S.MiterLimit) / 2)
+		local pd = computePath(rec.points, reach, halfW, nil, rec.lead)
+		if level and Banking.on() then
+			pd = Banking.bankPath(pd, halfW, reach, level)
+		end
 		-- how its pieces are laid (triangulated bends, heights), for following its surface
 		roadSurface(pd, halfW)
 		-- (its edge barriers' template, and as its lanes are laid out the median barrier's width too)
@@ -176,6 +183,8 @@ local function roadContext(rec: any): any
 			-- intersections with other roads (see roadJunctions)
 			join = S.AutoIntersections,
 			reach = S.JoinDistance,
+			-- (how far its surface, banked, may stand off where it lies level where others meet it: see Banking.most)
+			slack = Banking.most(rec.settings),
 			corner = { radius = math.max(S.CornerRadius, 0.5), segments = math.clamp(math.round(S.CornerSegments), 1, 12) },
 			-- emergency lanes with their own surface (parts that ramps have to open)
 			shoulderParts = { [1] = S.RightShoulder and shoulderSurface, [-1] = S.LeftShoulder and shoulderSurface },
@@ -231,6 +240,7 @@ function TemplateRoad.context(rec: any): any
 			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
 			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
 			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
+			slack = 0,
 			barrier = no, shoulder = no, shoulderParts = no, parking = no, transitCurb = no, bike = no, bikeW = 0, bikeOut = no,
 			bikeBuffer = { [1] = 0, [-1] = 0 },
 			bikeTwoWay = no, platform = false,

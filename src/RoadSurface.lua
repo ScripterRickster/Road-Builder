@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local CurveFit = require(script.Parent.CurveFit)
 local OffsetPath = require(script.Parent.OffsetPath)
 
@@ -66,7 +67,8 @@ end
 -- Lays out a Generated road's surface. Where the road turns while it climbs, flat pieces would meet with a step
 -- (see jointStep); with Smooth Slopes, the pieces on either side of such a joint are laid as triangles (wedges)
 -- between cross-sections along the bisector of each turn, level across, so the surface runs on without a step,
--- in strips across the road where it twists enough for the triangles' shading to show (see Max Bend). Other pieces
+-- in strips across the road where it twists enough for the triangles' shading to show (see Max Bend); so are a banked
+-- road's (pd.bank, see Banking) wherever it leans, its cross-sections leaning as it does there. Other pieces
 -- stay boxes, mitered into each other; where one meets a triangulated piece it is cut back to the inside of the
 -- bend, and a wedge in its own plane fills out to the bisector. Boxes whose ends overlap on the flat (mitered
 -- joints, sharp corners) alternate height by LEVEL_STEP (upward, or downward with levelSign -1) so they don't
@@ -107,6 +109,15 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 	end
 
 	local tri = table.create(segCount, false)
+	-- (how the road leans at each vertex: see Banking)
+	local bank: any = pd.bank or {}
+	if pd.banked then
+		for i = 1, segCount do
+			if (bank[i] or 0) ~= 0 or (bank[i % n + 1] or 0) ~= 0 then
+				tri[i] = true
+			end
+		end
+	end
 	-- whether a joint's cross-section lying on another surface (lie) would lie just where a level one does, needing no
 	-- triangles (a junction or ramp on the flat)
 	local function liesLevel(v: number, lie: any): boolean
@@ -864,7 +875,12 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 				return onPlane(box, q, if withRaise then box.raise else 0)
 			end
 		end
-		return Vector3.new(q.X, path[v].Y + (if withRaise then bias else 0), q.Z)
+		local k = bank[v] or 0
+		if k ~= 0 then
+			-- (leaning: as far up as q lies out to the right, square to the piece)
+			k *= (q.X - path[v].X) * segs[i].r.X + (q.Z - path[v].Z) * segs[i].r.Z
+		end
+		return Vector3.new(q.X, path[v].Y + k + (if withRaise then bias else 0), q.Z)
 	end
 	-- the most a piece's triangles may fold (a simplified road allows more, see fitOptions)
 	local bendLimit: number = fitOptions(halfW) or smoothBend()
@@ -964,6 +980,9 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 	-- into strips across the road, each strip's pair meets at that angle over the number of strips, so a piece gets
 	-- as many as keep it within the Max Bend (or as many as still help, and within reason: steep tight spirals would
 	-- want dozens). A simplified road takes a second strip at most, where a piece would fold beyond its bend.
+	-- A banked road's piece leaning on from its start to its end: its triangles stray from an even twist by a quarter of
+	-- how much that lifts one side of a strip over the other, most in a strip's middle; into as many strips as keep that
+	-- within Banking.twistGap, so what lies along it (a bike lane's paint, laid as triangles of its own) never cuts into them.
 	local maxStrips = if S.Simplify then 2 else math.clamp(math.ceil(8 / math.deg(bendLimit) - 1e-3), 1, Tuning.MAX_STRIPS)
 	local stripsOf, cutsOf = table.create(segCount, 0), {}
 	for i = 1, segCount do
@@ -988,9 +1007,11 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 			end
 			local strips = 1
 			local cuts, angle = layout(1)
-			while angle > bendLimit and strips < maxStrips do
+			local twist = math.abs((segs[i].k1 or 0) - (segs[i].k0 or 0)) * 2 * halfW / 4
+			local least = if twist > 0 then math.min(math.ceil(twist / Banking.twistGap()), Tuning.MAX_STRIPS) else 1
+			while (angle > bendLimit and strips < maxStrips) or strips < least do
 				local more, moreAngle = layout(strips + 1)
-				if moreAngle > 0.95 * angle then
+				if moreAngle > 0.95 * angle and strips >= least then
 					break
 				end
 				strips, cuts, angle = strips + 1, more, moreAngle

@@ -5,6 +5,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 
 local ROADS_FOLDER = Config.ROADS_FOLDER
 local DEFAULTS = Config.DEFAULTS
@@ -66,7 +67,10 @@ local function breathe()
 		S[k] = v
 	end
 	applyTuning()
+	-- (nor does anything else run leaning as the road being built does: see Banking)
+	local resume = Banking.pause()
 	Config.breathe()
+	resume()
 	panel.saved = table.clone(S)
 	table.clear(S)
 	for k, v in mine do

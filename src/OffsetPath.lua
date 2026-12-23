@@ -242,11 +242,12 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	end
 	-- Highest and lowest road surface at plan point q: the planes s1 and s2 ({ a = point, u = normal }, a road
 	-- piece or corner cylinder known to cover q), plus the pieces around path vertex v that reach q too (on the
-	-- inside of a bend that is tight for the road's width, a piece's square end can reach past its neighbours).
-	local function surfaceAt(q: any, s1: any, s2: any, v: number): (number, number)
-		local base = pieceHeight(s1, q) + (s1.above or 0)
+	-- inside of a bend that is tight for the road's width, a piece's square end can reach past its neighbours). known
+	-- (optional): the height of s1 and s2 there.
+	local function surfaceAt(q: any, s1: any, s2: any, v: number, known: number?): (number, number)
+		local base = known or (pieceHeight(s1, q) + (s1.above or 0))
 		local highest, lowest = base, base
-		if s2 then
+		if s2 and not known then
 			local y = pieceHeight(s2, q) + (s2.above or 0)
 			highest, lowest = math.max(highest, y), math.min(lowest, y)
 		end
@@ -277,8 +278,21 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		end
 		return highest, lowest
 	end
+	-- (where the road is banked, see Banking: each cross-section leans as it does there, all along the line across it, past
+	-- the road's edges too)
+	local banked = false
+	for _, sg in segs do
+		banked = banked or sg.k0 ~= nil
+	end
 	local function put(q: any, v: number, s1: any, s2: any)
-		local hi, lo = surfaceAt(q, s1, s2, v)
+		local hi, lo
+		local prev, nxt = if v > 1 then segs[v - 1] elseif closed then segs[segCount] else nil, segs[v]
+		local k = if not banked then 0 elseif prev and prev.k1 then prev.k1 elseif nxt and nxt.k0 then nxt.k0 else 0
+		if k ~= 0 then
+			hi, lo = surfaceAt(q, s1, s2, v, path[v].Y + k * off)
+		else
+			hi, lo = surfaceAt(q, s1, s2, v)
+		end
 		table.insert(out, Vector3.new(q.X, hi, q.Z))
 		table.insert(lift, if hi - lo > 1e-4 then hi - lo else 0)
 		table.insert(from, v)
@@ -405,6 +419,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 
 	-- A run across a piece laid as triangles cuts under their folds or floats over them (most in the middle of a
 	-- strip, hardly at its sides); where that would show, the line gets a point on the fold and bends with the surface.
+	-- (On a banked road, not a run going back along it, inside a bend tighter than the offset: that is cut out whole, below.)
 	if anyTriangles then
 		local m = #final
 		local fFinal: { any }, fLift: { number }, fFrom: { number }, fMovable: { any } = {}, {}, {}, {}
@@ -420,7 +435,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 				local a, b = final[k], final[k2]
 				local rx, rz = b.X - a.X, b.Z - a.Z
 				local cuts = {}
-				for _, fold in sg.folds do
+				for _, fold in if banked and rx * sg.d.X + rz * sg.d.Z < -1e-6 then {} else sg.folds do
 					local p, q = fold[1], fold[2]
 					local sx, sz = q.X - p.X, q.Z - p.Z
 					local den = rx * sz - rz * sx
@@ -449,27 +464,33 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	end
 
 	-- On the inside of a bend, the corners of a piece shorter than the offset times its turn swap over, and slides
-	-- from neighbouring joints can pass each other; drop a joint point that makes the line double back.
-	local j = 1
-	while adjusted and j <= #final and #final > 3 do
-		local m = #final
-		local a = final[if j > 1 then j - 1 elseif closed then m else 0]
-		local c = final[if j < m then j + 1 elseif closed then 1 else 0]
-		local b = final[j]
-		if
-			movable[j]
-			and a
-			and c
-			and Vector3.new(b.X - a.X, 0, b.Z - a.Z):Dot(Vector3.new(c.X - b.X, 0, c.Z - b.Z)) < 0
-		then
-			table.remove(final, j)
-			table.remove(finalLift, j)
-			table.remove(finalFrom, j)
-			table.remove(movable, j)
-			j = math.max(j - 1, 1)
-		else
-			j += 1
+	-- from neighbouring joints can pass each other; drop a joint point that makes the line double back. (On a banked road
+	-- only once its folds are cut out, below: one point of a fold gone, the rest is left a hook.)
+	local function dropDoubling()
+		local j = 1
+		while adjusted and j <= #final and #final > 3 do
+			local m = #final
+			local a = final[if j > 1 then j - 1 elseif closed then m else 0]
+			local c = final[if j < m then j + 1 elseif closed then 1 else 0]
+			local b = final[j]
+			if
+				movable[j]
+				and a
+				and c
+				and Vector3.new(b.X - a.X, 0, b.Z - a.Z):Dot(Vector3.new(c.X - b.X, 0, c.Z - b.Z)) < 0
+			then
+				table.remove(final, j)
+				table.remove(finalLift, j)
+				table.remove(finalFrom, j)
+				table.remove(movable, j)
+				j = math.max(j - 1, 1)
+			else
+				j += 1
+			end
 		end
+	end
+	if not banked then
+		dropDoubling()
 	end
 
 	-- Round a bend tighter than the offset (its inside, past the road's own edge there), the line folds over itself: its
@@ -478,14 +499,21 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	-- reaching far off the road. So each loop is cut out where the line crosses itself, a sharp corner there (sitting on
 	-- the higher of the two runs, reaching down to the lower), and any point still running back goes too. Lines that
 	-- never run back (any road whose bends its offset clears) are left as they are.
+	-- (a run along several pieces, the points between taken out already: back along every one of them; but not one to the
+	-- line's end, which stays where it is: without the point before it, all the run up to there would turn aside)
 	local function runsBack(k: number): boolean
 		local v, v2 = finalFrom[k], finalFrom[k + 1]
-		local sg = segs[v]
-		if not (sg and v2 == (if closed then v % segCount + 1 else v + 1)) then
+		if v2 <= v or (v2 > v + 1 and k + 1 == #final) then
 			return false
 		end
 		local a, b = final[k], final[k + 1]
-		return (b.X - a.X) * sg.d.X + (b.Z - a.Z) * sg.d.Z < -1e-6
+		for i = v, v2 - 1 do
+			local sg = segs[i]
+			if not sg or (b.X - a.X) * sg.d.X + (b.Z - a.Z) * sg.d.Z >= -1e-6 then
+				return false
+			end
+		end
+		return true
 	end
 	local folded = false
 	for k = 1, #final - 1 do
@@ -566,13 +594,16 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			end
 		end
 	end
+	if banked then
+		dropDoubling()
+	end
 
 	-- Last check, for bends tight for the road's width where a piece further along reaches across a run: lift any
 	-- run that still dips into the road (along its centre or either edge), and let its ends reach down as far.
 	-- Each piece's top is a plane, so over the stretch of a run it covers the dip is largest at an end of it.
-	-- Clips the run x0 + dx * t, z0 + dz * t (t in 0..1) to face f; returns t0 > t1 if it misses it.
-	local function clipToFace(f, x0, z0, dx, dz)
-		local t0, t1 = 0, 1
+	-- Clips the run x0 + dx * t, z0 + dz * t (t in from..to, 0..1 without) to face f; returns t0 > t1 if it misses it.
+	local function clipToFace(f, x0, z0, dx, dz, from: number?, to: number?)
+		local t0, t1 = from or 0, to or 1
 		for _, e in f.edges do
 			local room = e[3] - (e[1] * x0 + e[2] * z0)
 			local rate = e[1] * dx + e[2] * dz
@@ -589,9 +620,67 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		end
 		return t0, t1
 	end
-	-- How far the road stands above the run from a to b under either edge of the line (worst point and where); with
-	-- below, how far the run stands above the road instead.
-	local function worstDip(a, b, v, v2, below)
+	-- (how a banked road leans at plan point q, on one of its pieces first..last: the one it lies nearest)
+	local function leanAt(q: any, first: number, last: number): number
+		local best, k = math.huge, 0
+		for i = first, last do
+			local sg = segs[if closed then (i - 1) % segCount + 1 else i]
+			if sg then
+				local fx, fz = sg.d.X, sg.d.Z
+				local t = math.clamp(((q.X - sg.a.X) * fx + (q.Z - sg.a.Z) * fz) / math.max(fx * fx + fz * fz, 1e-12), 0, sg.len)
+				local dx, dz = q.X - sg.a.X - fx * t, q.Z - sg.a.Z - fz * t
+				local dist = dx * dx + dz * dz
+				if dist < best then
+					best = dist
+					k = if sg.k0 then sg.k0 + (sg.k1 - sg.k0) * t / math.max(sg.len, 1e-9) else 0
+				end
+			end
+		end
+		return k
+	end
+	-- (on a banked road, whose pieces lean apart past the bisector of each bend: how much of either edge of a wide strip is
+	-- its own along run k, from the bisector of its bend with the run before to that with the one after: own[side] = { from,
+	-- to } as shares of the run)
+	local function ownEdges(k: number): any
+		if not banked or width <= 1 then
+			return nil
+		end
+		local m = #final
+		local a, b = final[k], final[k % m + 1]
+		local wx, wz = b.X - a.X, b.Z - a.Z
+		local len = math.sqrt(wx * wx + wz * wz)
+		if len < 1e-3 then
+			return nil
+		end
+		-- (the tangent of half the turn, + to the right, between the run and the one `step` on from its end there)
+		local function halfTurn(step: number): number
+			local from = if step < 0 then k else k % m + 1
+			for i = 1, m - 1 do
+				local j = from + step * i
+				if closed then
+					j = (j - 1) % m + 1
+				elseif j < 1 or j > m then
+					return 0
+				end
+				local ox, oz = final[j].X - final[from].X, final[j].Z - final[from].Z
+				local far = math.sqrt(ox * ox + oz * oz)
+				if far > 1e-3 then
+					-- (the way it runs, along the line)
+					ox, oz = step * ox / far, step * oz / far
+					local ux, uz = wx / len, wz / len
+					local turned = step * (ux * oz - uz * ox)
+					return math.clamp(turned / math.max(1 + ux * ox + uz * oz, 0.1), -2, 2)
+				end
+			end
+			return 0
+		end
+		local pad = width / 2 / len
+		local ta, tb = halfTurn(-1) * pad, halfTurn(1) * pad
+		return { [1] = { ta, 1 - tb }, [-1] = { -ta, 1 + tb } }
+	end
+	-- How far the road stands above the run from a to b under either edge of the line (worst point and where), the line
+	-- leaning across it as a banked road does; with below, how far the run stands above the road instead. own: see ownEdges.
+	local function worstDip(a, b, v, v2, below, own: any)
 		local ax, ay, az, by = a.X, a.Y, a.Z, b.Y
 		local dx, dz = b.X - ax, b.Z - az
 		local dl = math.sqrt(dx * dx + dz * dz)
@@ -600,22 +689,35 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		local sx, sz = if dl > 1e-6 then -dz / dl * pad else 0, if dl > 1e-6 then dx / dl * pad else 0
 		local x0, x1 = math.min(ax, ax + dx) - pad, math.max(ax, ax + dx) + pad
 		local z0, z1 = math.min(az, az + dz) - pad, math.max(az, az + dz) + pad
+		if own then
+			-- (its edges running on past its ends round the outside of its bends)
+			local past = 2 * pad
+			x0, x1, z0, z1 = x0 - past, x1 + past, z0 - past, z1 + past
+		end
 		local worst, worstT = -math.huge, 0.5
 		local first, last = window(v, v2)
+		-- (its lean at each end, as a height at its right edge)
+		local la, lb = 0, 0
+		if banked then
+			la, lb = leanAt(a, v - 1, v2) * pad, leanAt(b, v - 1, v2) * pad
+		end
 		for i = first, last do
 			for _, ft in facesAt(i) do
 				if ft.x1 >= x0 and ft.x0 <= x1 and ft.z1 >= z0 and ft.z0 <= z1 then
 					for side = -1, 1, 2 do
 						local ex0, ez0 = ax + sx * side, az + sz * side
-						local t0, t1 = clipToFace(ft, ex0, ez0, dx, dz)
+						local t0, t1 = clipToFace(ft, ex0, ez0, dx, dz, if own then own[side][1] else nil, if own then own[side][2] else nil)
 						if t0 <= t1 then
 							for _, t in { t0, t1 } do
 								local over = faceY(ft, ex0 + dx * t, ez0 + dz * t) - (ay + (by - ay) * t)
+								if banked then
+									over -= side * (la + (lb - la) * t)
+								end
 								if below then
 									over = -over
 								end
 								if over <= Tuning.LEVEL_GAP and over > worst then
-									worst, worstT = over, t
+									worst, worstT = over, if own then math.clamp(t, 0, 1) else t
 								end
 							end
 						end
@@ -645,7 +747,8 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			for _, k in check do
 				local k2 = k % m + 1
 				local a, b = final[k], final[k2]
-				local over, t = worstDip(a, b, spanOf(k, k2))
+				local v, v2 = spanOf(k, k2)
+				local over, t = worstDip(a, b, v, v2, nil, ownEdges(k))
 				local need = over - Tuning.MARK_SINK
 				if need > 1e-4 then
 					local w = (1 - t) ^ 2 + t ^ 2
@@ -667,7 +770,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			for k = 1, if closed then m else m - 1 do
 				local k2 = k % m + 1
 				local v, v2 = spanOf(k, k2)
-				local under = worstDip(final[k], final[k2], v, v2, true) - (Tuning.MARK_H - Tuning.MARK_TOP)
+				local under = worstDip(final[k], final[k2], v, v2, true, ownEdges(k)) - (Tuning.MARK_H - Tuning.MARK_TOP)
 				if under > 0 then
 					finalLift[k], finalLift[k2] = math.max(finalLift[k], under), math.max(finalLift[k2], under)
 				end

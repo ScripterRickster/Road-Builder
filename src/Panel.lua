@@ -32,6 +32,8 @@ local MarkingsPreview = require(script.Parent.MarkingsPreview)
 local MedianPreview = require(script.Parent.MedianPreview)
 local ParkingPreview = require(script.Parent.ParkingPreview)
 local LanePreview = require(script.Parent.LanePreview)
+local Banking = require(script.Parent.Banking)
+local BankPreview = require(script.Parent.BankPreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 local TurnPrompt = require(script.Parent.TurnPrompt)
@@ -1155,7 +1157,7 @@ local function buildPanel()
 			then BridgePreview
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
-		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview } do
+		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview } do
 			if not preview and table.find(p.KEYS, key) then
 				preview = p
 			end
@@ -1681,6 +1683,16 @@ local function buildPanel()
 					.. (if narrowed then string.format(", narrowed to %.4g studs (that half's width)", target.settings.Width) else "")
 					.. ": its lines bend over to meet that road's, whose center line parts in two."
 				else " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
+		end
+		-- (Banked Curves on, and none of its curves banked: see Banking)
+		if target.settings.BankedCurves == true and not ring and not rampParams and st.banked == false
+			and Banking.turns(target.points)
+		then
+			joined ..= if (target.settings.MarkingStyle or DEFAULTS.MarkingStyle) == "Texture" or target.settings.RoadMesh == true
+				then " Its curves lie level: they bank only with part markings and no custom road mesh."
+				else " None of its curves is banked: they're too gentle to need it, too sharp (over the Miter Limit, or too tight "
+					.. "for the road's width), or too near its ends, an intersection, a ramp or a tunnel to ease into a bank (see "
+					.. "Transition Length)."
 		end
 		-- (intersections too close together: a stretch between them left out, see buildJoined)
 		local crowded = 0
@@ -2333,15 +2345,16 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
+					then "Preview windows on: the Material, Banking, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
 						.. "Transit / HOV Previews show again."
-					else "Preview windows off: the Material, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
+					else "Preview windows off: the Material, Banking, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking and "
 						.. "Transit / HOV Previews stay closed (every list works as before).")
 			end)
 		end
 		note(
-			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Bridge Preview "
-				.. "(Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and Barrier Previews (Barriers tab), the "
+			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Banking Preview "
+				.. "(Road tab), the Bridge Preview (Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and Barrier "
+				.. "Previews (Barriers tab), the "
 				.. "Markings Preview (Markings tab), the Median Preview (Median tab), the Parking Preview (Parking tab) and the "
 				.. "Transit / HOV Preview (Transit / HOV tab), each a 3D view. Turn it off if your computer's graphics struggle "
 				.. "with them: they close and stay closed, and nothing is built for them. Kept for this computer, apart from the "
@@ -3119,6 +3132,73 @@ local function buildPanel()
 		end)
 	end
 
+	-- (a tab's settings onto each selected road's, see RoadData.rebuildSelected: keys, then what the status says)
+	local function applyKeys(keys: { string }, done: string, why: string)
+		RoadData.rebuildSelected({
+			run = run, build = build, setStatus = setStatus, record = record,
+			status = function(): string
+				return statusLabel.Text
+			end,
+		}, function(set: any)
+			for _, k in keys do
+				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
+			end
+		end, done, why)
+	end
+
+	table.insert(generatedSections, section("Banked Curves"))
+	toggleField("Banked Curves", "BankedCurves", function()
+		if S.BankedCurves and (S.MarkingStyle == "Texture" or S.RoadMesh) then
+			setStatus("Banked curves are built only with part markings and the road's own pieces: set Markings As to Parts "
+				.. "(Markings tab) and turn Road Uses Custom Mesh off (Unions / MeshParts tab). Until then its curves lie level.")
+		end
+	end)
+	choiceField("Bank By", "BankBy", Config.BANK_BY)
+	numberField("Max Bank Angle (degrees)", "BankAngle", 0.5, 45)
+	numberField("Design Speed (studs / second)", "BankSpeed", 1, 2000)
+	numberField("Widest Curve Banked (radius, Fixed Angle)", "BankWidest", 10, 100000)
+	numberField("Transition Length (studs, 0 = automatic)", "BankTransition", 0, 2000)
+	choiceField("Banked Around", "BankPivot", Config.BANK_PIVOTS)
+	note(
+		"Banked Curves: each of the road's curves leans in, its outside raised, like a racetrack's or a highway ramp's, "
+			.. "everything along the road leaning with it: lanes, lines, sidewalks, barriers, medians, bike, parking, transit "
+			.. "and HOV lanes, its platform and a girder bridge under it. Bank By: Design Speed (the default) banks each curve "
+			.. "as steeply as traffic going round it at Design Speed needs to stay in its lane by itself (at Roblox's own "
+			.. "gravity: tighter curves bank more), up to Max Bank Angle; Fixed Angle banks every curve tighter than Widest "
+			.. "Curve Banked by all of Max Bank Angle. The road eases into each bank and out of it over Transition Length "
+			.. "studs, most of that before the curve (0: as long as its raised edge takes to climb gently, about 1 in 6 at the "
+			.. "most; a length you set is kept to at least half of that). Banked Around: what stays where the level road lay: its "
+			.. "Inside Edge (the default: nothing sinks into the ground, the outside rises), its Centerline, or its Outside Edge "
+			.. "(the inside sinks).",
+		"Curves that lean in, like a racetrack's: how steeply, how gently, and what stays put. Off by default."
+	)
+	toggleField("Fill Under Raised Side", "BankFill")
+	materialField("Fill Material", "BankFillMaterial", MATERIALS)
+	colorField("Fill Color", "BankFillColor")
+	previewButton("Banking Preview", BankPreview)
+	note(
+		"Fill Under Raised Side: a wall from under a banked curve's raised side down to where the level road would lie, so "
+			.. "you never see under it (none where the road runs on a bridge). It goes with the Platform's kind of piece (Unions / "
+			.. "MeshParts tab). The road is level where it meets other roads, where ramps leave or join it, at its ends, "
+			.. "round bends sharper than the Miter Limit or too tight for its width, through tunnels and over any bridge but "
+			.. "plain girders (Beam), easing out of its bank before them: a curve with "
+			.. "an intersection in its middle banks either side of it. A ramp takes the banking of the road it joins, on its own "
+			.. "curves. Roundabouts, Model Template roads, and roads with texture markings or a custom road mesh stay level. A "
+			.. "banked curve is built of wedges, so it takes more parts than a level one, most over its transitions (raise Max "
+			.. "Bend, Advanced tab, for fewer).",
+		"A wall under the raised side; the road stays level at intersections, ramps, ends and tunnels."
+	)
+	button("Apply Banking To Selected Roads", function()
+		applyKeys(Config.BANK_KEYS, "Rebuilt %d road(s) with the panel's banked curve settings.",
+			"only Generated roads have banked curves.")
+	end)
+	note(
+		"Apply Banking To Selected Roads: the selected roads (any part of each; not ramps or roundabouts) take these banked "
+			.. "curve settings, on or off, everything else staying as each was built, and are rebuilt (and the roads joining them "
+			.. "with them).",
+		"Give the selected roads these banked curve settings, rebuilding them."
+	)
+
 	tabs.open("Markings")
 	table.insert(generatedSections, section("Markings"))
 	choiceField("Markings As", "MarkingStyle", MARKING_STYLES)
@@ -3857,20 +3937,6 @@ local function buildPanel()
 			.. "given it so.",
 		"Give the selected roads this tab's settings, rebuilding them."
 	)
-
-	-- (a tab's settings onto each selected road's, see RoadData.rebuildSelected: keys, then what the status says)
-	local function applyKeys(keys: { string }, done: string, why: string)
-		RoadData.rebuildSelected({
-			run = run, build = build, setStatus = setStatus, record = record,
-			status = function(): string
-				return statusLabel.Text
-			end,
-		}, function(set: any)
-			for _, k in keys do
-				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
-			end
-		end, done, why)
-	end
 
 	tabs.open("Parking")
 	table.insert(generatedSections, section("Parking"))

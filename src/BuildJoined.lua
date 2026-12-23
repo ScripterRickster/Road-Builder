@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local Emit = require(script.Parent.Emit)
 local Path = require(script.Parent.Path)
 local Lanes = require(script.Parent.Lanes)
@@ -59,7 +60,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- ends built on past where they lie inside the road they meet, see junctionApproaches' stubEnd)
 	local stats: any = {
 		surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, junction = 0, crowded = 0,
-		bike = 0, lengthened = 0, parking = 0, lanes = 0,
+		bike = 0, lengthened = 0, parking = 0, lanes = 0, fill = 0,
 	}
 	local total, closed = ctx.hp.total, ctx.hp.closed
 	local cwDepth, stopDepth = S.CrosswalkWidth, S.StopLineGap + S.StopLineWidth
@@ -1754,6 +1755,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				stats.lengthened += 1
 			end
 			spd = pathData(pts, false, reach)
+			-- (banked as the road is there: see Banking)
+			Banking.carry(spd, ctx.pd)
 			twisting = tw
 		end
 		local hp2 = if st.whole then ctx.hp else pathHelper(spd)
@@ -3611,7 +3614,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		end
 	end
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
-		+ stats.junction + stats.bike + stats.parking + stats.lanes
+		+ stats.junction + stats.bike + stats.parking + stats.lanes + stats.fill
 	return model, stats
 end
 

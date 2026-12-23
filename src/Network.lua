@@ -21,6 +21,8 @@ local Connections = require(script.Parent.Connections)
 local Tidy = require(script.Parent.Tidy)
 local Bridges = require(script.Parent.Bridges)
 local Tunnels = require(script.Parent.Tunnels)
+local BankLevels = require(script.Parent.BankLevels)
+local BankFill = require(script.Parent.BankFill)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -98,7 +100,7 @@ function Plan2.steepEnd(rec: any, which: string, recs: any, rampCtx: any): (any,
 				if pr.seg then
 					local side, edge = rampSide(ctx, pr.lateral)
 					local lo, hi = joinWindow(ctx, side, lanes)
-					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= Tuning.LEVEL_GAP then
+					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= Tuning.LEVEL_GAP + ctx.slack then
 						if meetRoad(ctx, lq, dir, lanes) then
 							return nil, nil, nil
 						elseif math.abs(edge) < bestEdge then
@@ -213,6 +215,7 @@ function Plan2.ringLeg(rec: any, recs: any, ctxOf: any, rampCtx: any): any
 			end
 			local set = table.clone(plan.SR)
 			set.Style, set.AutoIntersections, set.MarkingStyle = "Generated", true, "Parts"
+			set.BankedCurves = false
 			set.LeftBarrier, set.RightBarrier = plan.bt ~= nil, plan.bt ~= nil
 			-- (carrying on from the ramp there: leaving it its way, its height there kept, see computePath and stretchPath)
 			local joint = if which == "finish" then "start" else "finish"
@@ -263,11 +266,17 @@ local function buildCore(target: any, recs: any)
 	end
 	breathe()
 	local contexts = {}
-	-- (a road's context where it meets others: a Generated road's, or a template road's)
+	-- (where each banked road stays level: worked out from how they all lie unbanked, see BankLevels)
+	local replaced = table.clone(target.retired or {})
+	table.insert(replaced, target.model)
+	local levelsOf = BankLevels.new(recs, replaced)
+	-- (a road's context where it meets others: a Generated road's, banked where its curves are, or a template road's)
 	local function ctxOf(id)
 		if contexts[id] == nil then
 			local rec = recs[id]
-			contexts[id] = if rec and not rec.ramp then roadContext(rec) or TemplateRoad.context(rec) or false else false
+			contexts[id] = if rec and not rec.ramp
+				then roadContext(rec, levelsOf(id)) or TemplateRoad.context(rec) or false
+				else false
 		end
 		return contexts[id] or nil
 	end
@@ -661,13 +670,24 @@ local function buildCore(target: any, recs: any)
 			end
 		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
+		-- (whether any curve of it is banked, for the panel to say so where none is)
+		local laid = ctxOf(id)
+		stats.banked = laid ~= nil and laid.pd ~= nil and laid.pd.banked == true
 		if (rec.settings.Style or DEFAULTS.Style) == "Generated" then
 			tidy(model, stats)
 			-- (its bridge, if it has one: see Bridges; a ramp's entry into a roundabout never has)
 			if not legIds[id] then
 				local exclude, others = bridgeGround(id)
-				local bridge, made = Bridges.build(rec, ctxOf(id), opts, joinsFor(id), exclude, others)
+				local bridge, made, _, spans = Bridges.build(rec, ctxOf(id), opts, joinsFor(id), exclude, others)
 				if bridge then
+					-- (no wall under a banked road's raised side where it runs on a bridge: see BankFill)
+					if spans and (stats.fill or 0) > 0 then
+						local fewer = BankFill.clearFill(model, ctxOf(id).hp, spans)
+						stats.fill -= fewer
+						if type(stats.total) == "number" then
+							stats.total -= fewer
+						end
+					end
 					bridge.Parent = model
 					stats.bridge = made
 					if type(stats.total) == "number" then

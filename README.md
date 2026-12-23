@@ -75,6 +75,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Mirror` | Drive On: Left (right-hand drive): a network whose traffic keeps left built as the mirror image of one keeping right (mirroring points, frames, settings' sides and built models, `Mirror.tree`; templates of your own mirrored first, `Mirror.across`; the world raycast as the mirrored build sees it). |
 | `CustomMaterials` | Custom materials (MaterialVariants) for any Material setting: the `Materials` table. |
 | `CurveFit` | Spline sampling of the waypoints and fitting it with the fewest chords (`fitPath`). |
+| `Banking` | Banked Curves: how far a Generated road leans into each of its bends, where it eases in and out and where it lies level (`bankPath`), and how it leans at any point while it's built, for what lies along it to lean with it (`over`, `slopeAt`, `frame`, `up`). |
 | `OffsetPath` | Piece faces and heights, and `offsetPath` (lines to either side of a road's centerline). |
 | `Emit` | Strips, wedges, triangles and lines (solid, dashed) laid along a polyline. |
 | `Barrier` | Barriers along a line (`emitBarrier`), and a guardrail's end treatments where it stops. |
@@ -94,7 +95,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tidy` | A Generated road just built, less the parts that change nothing: its own pieces lying wholly inside another solid part of it taken out (`Tidy.model`). |
 | `MarkingTexture` | Markings As: Texture (baking and uploading the marking image). |
 | `Sources` | The Part / MeshPart templates pieces are cloned from (`prepareSources`), custom meshes. |
-| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels, Bike Lanes, Parking and Transit / HOV tabs' buttons). |
+| `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Bridges, Tunnels, Bike Lanes, Parking and Transit / HOV tabs' buttons, and the Road tab's for banked curves). |
 | `Roundabouts` | A roundabout's size, shape, fitting, entry markings and island. |
 | `RoadContext` | A built road's context (`roadContext`) for ramps and intersections. |
 | `PlanGeometry` | Plan geometry (the `Plan2` table). |
@@ -106,11 +107,14 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Connections` | Roads joined end to end (the `Connect` table). |
 | `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension (two towers or one, self-anchored; Portal, Art Deco or X-Braced towers; upright or inclined hangers), cable-stayed (H-Frame, A-Frame, Inverted Y, Diamond, Single Mast or Twin Masts pylons, 1 to 8 of them), cantilever, or a custom bridge model; nothing over the road lower than Clearance Over Road; piers and abutments down to the ground; the road's sidewalks, bike and emergency lanes carried over it on a deck all across it (box girders and I-beams hung from a slab of their own under a road without a platform); cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
 | `Tunnels` | The tunnel round a Generated road: where it runs (`Tunnels.plan`: all along a road built as a tunnel, or with Auto Tunnels wherever terrain or parts lie at least Min Cover over its roof, by voxel reads and part queries, a cut with sloping sides where something only stands in the way), the road's sidewalks opened for raised walkways (`Tunnels.openSidewalks`), its structure by type (`Tunnels.build`): box, arch (a double arch round a middle wall), horseshoe, circular, gallery, rock (unlined) or a custom tunnel model, fitted round the road for Tunnel Clearance, with walkways and railings, pillars or a wall down the middle, portals (headwall, hood, bevelled), lights (SurfaceLights optional), jet fans and wall tiles, each part named by its role (names are settings); and what's cleared out of its way: terrain carved (`Tunnels.apply`), parts in the way cut out by solid modeling (`Tunnels.prepare`, outside the undo recording: `GeometryService:SubtractAsync`, or `BasePart:SubtractAsync` where that fails; one part cut once for every road built with it; a part that can't be cut removed where it reaches into a tunnel) or removed. |
+| `BankLevels` | Where a banked road stays level (`BankLevels.new`): where it meets other roads, where ramps leave or join it, where it carries on into another road, through tunnels and over bridges other than plain girders. |
+| `BankFill` | The wall under a banked road's raised side (`emitFill`), taken out where a bridge carries the road (`clearFill`). |
 | `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
 | `SamplePreview` | The panel's 3D preview windows: a sample built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a view you turn and zoom; kept up to date as the settings change. |
+| `BankPreview` | The Banking Preview window (a `SamplePreview`): a sample road round a curve, banked as set. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |

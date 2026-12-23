@@ -2,10 +2,12 @@
 	Junctions: Intersections: where two roads meet (roadJunctions), and the ways on round a roundabout (Ring.exits).
 ]]
 
+local Banking = require(script.Parent.Banking)
 local RingPaving = require(script.Parent.RingPaving)
 local RoadContext = require(script.Parent.RoadContext)
 
 local Ring = RingPaving.Ring
+local levelY = Banking.levelY
 local flatUnit = RoadContext.flatUnit
 local roadPoint = RoadContext.roadPoint
 
@@ -112,7 +114,8 @@ local function roadJunctions(a: any, b: any): { any }
 			if math.abs(den) > 1e-9 then
 				local t = ((q.X - p.X) * w.Z - (q.Z - p.Z) * w.X) / den
 				local u = ((q.X - p.X) * r.Z - (q.Z - p.Z) * r.X) / den
-				if t >= 0 and t <= 1 and u >= 0 and u <= 1 and math.abs(p.Y + r.Y * t - (q.Y + w.Y * u)) <= reach then
+				-- (banked roads as they'd lie level, as where they meet: see BankLevels)
+				if t >= 0 and t <= 1 and u >= 0 and u <= 1 and math.abs(levelY(sa, sa.len * t) - levelY(sb, sb.len * u)) <= reach then
 					local sA, sB = a.hp.cum[i] + sa.len * t, b.hp.cum[j] + sb.len * u
 					local seen = false
 					for _, c in crossings do
@@ -165,7 +168,10 @@ local function roadJunctions(a: any, b: any): { any }
 					local toward = Vector3.new(pr.foot.X - p.X, 0, pr.foot.Z - p.Z)
 					local heading = math.abs(pr.lateral) <= y.W / 2 or outward:Dot(toward.Unit) > 0.3
 					local roomy = y.hp.closed or (pr.s > x.W and y.hp.total - pr.s > x.W)
-					local level = math.abs(p.Y - (y.hp.point(pr.s)).Y) <= reach
+					-- (a banked road as it'd lie level; an end placed on it as it was banked, as far off that again)
+					local _, sgY, _, tY = y.hp.point(pr.s)
+					local own = if e > 0 then levelY(segs[#segs], segs[#segs].len) else levelY(segs[1], 0)
+					local level = math.abs(own - levelY(sgY, tY)) <= reach + (y.slack or 0)
 					if pr.dist <= y.W / 2 + reach and heading and roomy and level then
 						table.insert(out, { minor = x, major = y, kind = "T", s = if e > 0 then x.hp.total else 0, dirIn = e })
 					end

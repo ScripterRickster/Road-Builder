@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local OffsetPath = require(script.Parent.OffsetPath)
 local Emit = require(script.Parent.Emit)
@@ -227,11 +228,12 @@ local function sidewalkClear(plan: any, e: any): number?
 	return nil
 end
 
--- Where ramp end e's pavement has left the road's (centerline distance on that road; nil if it never does): going out
--- along the ramp from the junction a stud at a time, the first spot whose side facing the road lies past the road's edge
--- (the gore).
-local function paveClear(plan: any, e: any): number?
+-- Where ramp end e's pavement has left the road's (centerline distance on that road, and along the ramp; nil if it
+-- never does): going out along the ramp from the junction a stud at a time, the first spot whose side facing the road
+-- lies past the road's edge (the gore), or `beyond` studs out from that (optional).
+local function paveClear(plan: any, e: any, beyond: number?): (number?, number?)
 	local hp = pathHelper(plan.pd)
+	local out = e.ctx.W / 2 + (beyond or 0)
 	local side = e.att.side
 	local towardRoad = -side * e.att.tau
 	local s, step = if e.isExit then 0 else hp.total, if e.isExit then 1 else -1
@@ -239,12 +241,27 @@ local function paveClear(plan: any, e: any): number?
 		local p, sg = hp.point(s)
 		local r = Vector3.new(sg.r.X, 0, sg.r.Z)
 		local pr = e.ctx.hp.project(p + (if r.Magnitude > 1e-6 then r.Unit else r) * (towardRoad * plan.rampW / 2))
-		if side * pr.lateral >= e.ctx.W / 2 then
-			return pr.s
+		if side * pr.lateral >= out then
+			return pr.s, s
 		end
 		s += step
 	end
-	return nil
+	return nil, nil
+end
+
+-- How much of the road ramp end e joins its lanes and pavement there take up (centerline distances on that road): from
+-- where the first opens beside it to where the ramp's pavement, and any sidewalk and barrier between the two, have left it.
+local function rampReach(plan: any, e: any): (number, number)
+	local rg, hp = e.rg, e.ctx.hp
+	local near = rg.sAt(rg.Lr)
+	local lo, hi = near, near
+	for _, s in { rg.sAt(0), (paveClear(plan, e)) or near, e.nose or near, e.shoulderNose or near, if e.walk then e.walk.s else near } do
+		if hp.closed and hp.total > 0 then
+			s = near + ((s - near + hp.total / 2) % hp.total - hp.total / 2)
+		end
+		lo, hi = math.min(lo, s), math.max(hi, s)
+	end
+	return lo - 6, hi + 6
 end
 
 -- Openings in the roads a ramp joins (by road id): no edge line where its first lane tapers, a dashed one beside the
@@ -841,7 +858,24 @@ local function rampPlan(rec: any, getCtx): any
 			levelWithRoads(samples, plan.ends, rampW, ctrl)
 		end)
 		path = splitWhereClear(path, plan)
-		plan.pd = pathData(path, false, rampW / 2 * math.tan(math.rad(S.MiterLimit) / 2))
+		local reach = rampW / 2 * math.tan(math.rad(S.MiterLimit) / 2)
+		plan.pd = pathData(path, false, reach)
+		if Banking.on() then
+			-- (its own curves banked as the road's are, level from each road it joins on to where it and its sidewalks have
+			-- left that one's: see Banking)
+			local along, length = Banking.planOf(plan.pd, pathHelper(plan.pd))
+			local level = {}
+			for _, e in plan.ends do
+				local walks = (if e.ctx.sidewalk[e.att.side] then e.ctx.sidewalkW else 0) + (if S.LeftSidewalk then S.SidewalkWidth else 0)
+				local _, clear = paveClear(plan, e, walks)
+				if e.isExit then
+					table.insert(level, { -1e9, if clear then along(clear) + 4 else length })
+				else
+					table.insert(level, { if clear then along(clear) - 4 else 0, 1e9 })
+				end
+			end
+			plan.pd = Banking.bankPath(plan.pd, rampW / 2, reach, level)
+		end
 		plan.follow = rampFollow(plan)
 		plan.clip = rampClip(plan)
 		-- the ramp meets the road it joins edge to edge (see rampClip), level with it
@@ -866,7 +900,7 @@ end
 -- tapers beside the road (flush with the ramp where they meet), its lines continuing into those beside the road, its
 -- barriers and its emergency lanes.
 local function emitRamp(plan: any)
-	return withSettings(plan.SR, function()
+	local function emit(): (any, any)
 		local src = prepareSources()
 		local model, stats = buildGenerated(plan.pd, src, {
 			levelSign = -1,
@@ -990,7 +1024,7 @@ local function emitRamp(plan: any)
 				if bl.raise > 0 then
 					pts = table.create(#bl.pts)
 					for k, p in bl.pts do
-						pts[k] = p + Vector3.new(0, bl.raise, 0)
+						pts[k] = p + Banking.up(p) * bl.raise
 					end
 				end
 				-- raised a hair over the road's barrier it runs on from, so their joint never lies in one plane
@@ -1042,11 +1076,17 @@ local function emitRamp(plan: any)
 			end
 		end
 		stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
+			+ stats.fill
 		return model, stats
+	end
+	return withSettings(plan.SR, function(): (any, any)
+		-- (all of it leaning as the ramp does, where that's banked: see Banking)
+		return Banking.over(plan.pd, emit)
 	end)
 end
 
 return {
 	rampPlan = rampPlan,
+	rampReach = rampReach,
 	emitRamp = emitRamp,
 }

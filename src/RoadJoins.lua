@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local RingPaving = require(script.Parent.RingPaving)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 local RoadContext = require(script.Parent.RoadContext)
@@ -266,7 +267,10 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				if math.abs(den) > 1e-9 then
 					local t = ((q.X - p.X) * w.Z - (q.Z - p.Z) * w.X) / den
 					local u = ((q.X - p.X) * r.Z - (q.Z - p.Z) * r.X) / den
-					if t >= 0 and t <= 1 and u >= 0 and u <= 1 and math.abs(p.Y + r.Y * t - (q.Y + w.Y * u)) <= c.reach then
+					-- (a banked road as it'd lie level: see roadJunctions)
+					if t >= 0 and t <= 1 and u >= 0 and u <= 1
+						and math.abs(Banking.levelY(sa, sa.len * t) - Banking.levelY(sb, sb.len * u)) <= c.reach
+					then
 						local s1, s2 = cum[i] + sa.len * t, cum[k] + sb.len * u
 						local seen = apart(s1, s2) < gap
 						for _, f in found do

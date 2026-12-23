@@ -4,16 +4,20 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local CurveFit = require(script.Parent.CurveFit)
 local Emit = require(script.Parent.Emit)
 
 local MAX_PART = Config.MAX_PART
 local frameFor = CurveFit.frameFor
+local leanFrame = Banking.frame
+local slopeAt = Banking.slopeAt
 local withLength = Emit.withLength
 local wedgeOf = Emit.wedgeOf
 local plainBlock = Emit.plainBlock
 local twistedJoints = Emit.twistedJoints
 local sectionPoint = Emit.sectionPoint
+local fitsTwisted = Emit.fitsTwisted
 local twistedSplit = Emit.twistedSplit
 local emitTwisted = Emit.emitTwisted
 local emitPrism = Emit.emitPrism
@@ -22,7 +26,9 @@ local Tuning = Config.Tuning
 
 -- Sweeps barrier bt along poly, a line from offsetPath riding the road surface: each strip once per straight run
 -- (tiled every bt.length if it tiles), blocks reaching down by the lift where the road steps, and repeats (posts,
--- nested models) every spacing along it, standing upright. bt is laid out with +x facing away from the road;
+-- nested models) every spacing along it, standing upright; on a banked road all of it leaning as the road does there (see
+-- Banking), as wide in plan as it is, but for what's bt.rigid (a barrier), turned with it whole. bt is laid out with +x
+-- facing away from the road;
 -- mirror turns it around for the left side; it stands bt.inset (optional) in toward the road from where the line puts
 -- it (a barrier's outer side a level step in from the edge it lines up with, so the two never lie in one plane). Runs
 -- overlapping at a bend take levels a hair apart (bt.levelStep, default 0.005): up, and in toward the road unless
@@ -127,6 +133,19 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			end
 		end
 		local n = #pts
+		-- (how a banked road leans at each point, across the line: none is dropped where it leans on along the line by more
+		-- than tol's worth over what stands there)
+		local leans: { number }? = nil
+		if Banking.active() then
+			leans = table.create(n, 0)
+			for k = 1, n do
+				local v: any = pts[math.min(k + 1, n)] - pts[math.max(k - 1, 1)]
+				if v.Magnitude > 1e-6 then
+					(leans :: { number })[k] = slopeAt(pts[k], (frameFor(v.Unit)))
+				end
+			end
+		end
+		local across: number = math.max(math.abs(bt.lo), math.abs(bt.hi), 2)
 		line[1] = pts[1]
 		-- (a run no longer than a part may be, with room for its ends to reach past bends)
 		local longest: number = math.max(MAX_PART - 4 * bt.width, MAX_PART / 2)
@@ -137,6 +156,9 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				local a: any, ab: any = pts[i], pts[j + 1] - pts[i]
 				local len2: number = ab:Dot(ab)
 				local reach: number, fits: boolean = math.max(lifts[i], lifts[j + 1]), len2 > 1e-8 and len2 <= longest * longest
+				if leans and math.abs(leans[j + 1] - leans[i]) * across > 0.3 * tol then
+					break
+				end
 				for k = i + 1, j do
 					local p: any = pts[k]
 					local q: any = a + ab * math.clamp((p - a):Dot(ab) / math.max(len2, 1e-8), 0, 1)
@@ -307,7 +329,7 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 	-- straight template, at least as wide as it is deep, not under the road (a platform's lies in the road's slab), nor
 	-- tiled but in grooved tiles (a sidewalk's); with bt.anyDepth, any plain block strip. Each one's joints that step:
 	-- twists[s][k].
-	local twists: { [any]: { [number]: boolean } } = {}
+	local twists: { [any]: { [number]: boolean } }, fits: { [any]: { [number]: boolean } } = {}, {}
 	if not bt.fixed or bt.anyDepth then
 		for _, s: any in bt.strips do
 			local lo: number, hi: number = s.lo or bt.lo, s.hi or bt.hi
@@ -315,7 +337,7 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			if (bt.anyDepth or (not s.whole and hi - lo >= math.max(h, 1))) and (not s.tile or s.groove) and s.axis == 3
 				and s.yAxis == 2 and s.rot == CFrame.identity and plainBlock(s.base)
 			then
-				local t = twistedJoints(dirs, closed, math.max(math.abs(lo), math.abs(hi)))
+				local t = twistedJoints(dirs, closed, math.max(math.abs(lo), math.abs(hi)), if bt.rigid then nil else line)
 				if next(t) then
 					twists[s] = t
 				end
@@ -396,7 +418,7 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			return 0
 		end
 		local count = 0
-		local r: any, u: any = frameFor(d)
+		local r: any, u: any = leanFrame(d, if atFinish then line[m] else line[1])
 		local level: number = levelOfRun[run]
 		local inward: number = level + (bt.inset or 0)
 		local out: any = if atFinish then d else -d
@@ -408,18 +430,25 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				return 0
 			end
 			flatOut, flatR = flatOut.Unit, flatR.Unit
+			-- (standing up out of a banked road square to it)
+			local stand: any = Vector3.yAxis
+			local lean = slopeAt(E, flatR)
+			if lean ~= 0 then
+				stand = Vector3.new(-lean * flatR.X, 1, -lean * flatR.Z).Unit
+				flatR = Vector3.new(flatR.X, lean, flatR.Z).Unit
+			end
 			local down: number = math.max((if atFinish then lift[#lift] else lift[1]) or 0, 0)
 			local post: any = ends.post:Clone()
 			local pw: number = post.Size.X
 			post.Size = Vector3.new(pw, ends.postTop + ends.sink + down, pw)
 			local foot: any = E + flatOut * 0.25
-			local at: any = foot + flatR * (sx * (ends.postX - inward)) + Vector3.yAxis * ((ends.postTop - ends.sink - down) / 2)
-			post.CFrame = CFrame.lookAt(at, at + flatOut)
+			local at: any = foot + flatR * (sx * (ends.postX - inward)) + stand * ((ends.postTop - ends.sink - down) / 2)
+			post.CFrame = CFrame.lookAt(at, at + flatOut, stand)
 			post.Parent = parent
 			local board: any = ends.board:Clone()
 			local mid: any = foot + flatOut * (pw / 2 + 0.06) + flatR * (sx * (ends.boardX - inward))
-				+ Vector3.yAxis * (ends.boardBottom + board.Size.Y / 2)
-			board.CFrame = CFrame.lookAt(mid, mid + flatOut)
+				+ stand * (ends.boardBottom + board.Size.Y / 2)
+			board.CFrame = CFrame.lookAt(mid, mid + flatOut, stand)
 			-- (seen from the front, its right is the part's left: stripes falling to whichever side the road is on)
 			local stripes: any = board:FindFirstChild("UIGradient", true)
 			if stripes and (-sx * flatR):Dot(-board.CFrame.RightVector) > 0 then
@@ -473,7 +502,7 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 					local xa, xb = xs[j], xs[j + 1]
 					local pa: any, pb: any = pointAt(xa), pointAt(xb)
 					local _, k = pointAt((xa + xb) / 2)
-					local rr: any, uu: any = frameFor(dirs[k] or d)
+					local rr: any, uu: any = leanFrame(dirs[k] or d, (pa + pb) / 2)
 					local lv: number = levelOfRun[k]
 					local inw: number = lv + (bt.inset or 0)
 					-- (how far from the end, 0, to the cut, 1)
@@ -526,7 +555,17 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			local after: any = if i < runs then dirs[i + 1] elseif closed then dirs[1] else joins and joins.finish
 			local t0: number?, side0: number = turnAt(before, d)
 			local t1: number?, side1: number = turnAt(d, after)
-			local r: any, u: any = frameFor(d)
+			-- (leaning with a banked road; wide: how much wider it lies along the lean than in plan)
+			local r: any, u: any, wide: number = leanFrame(d, (line[i] + line[i % m + 1]) / 2)
+			if bt.rigid then
+				wide = 1
+			end
+			-- (then: how far out across it in plan a stud along r and one along u lie)
+			local across: number, sway: number = 1, 0
+			if Banking.active() and math.abs(r.Y) > 1e-6 then
+				local level: any = frameFor(d)
+				across, sway = wide * r:Dot(level), u:Dot(level)
+			end
 			local down: number = downs[i]
 			-- overlapping runs sit a hair apart, up and in toward the road (bt.fixed: a hair wider each side instead), so
 			-- neither their tops nor (where they meet at a vertical bend) their sides ever z-fight; the whole barrier also
@@ -544,10 +583,22 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				local extra: number = if s.thicken then down else 0
 				local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
 				local tw = twists[s]
-				-- (laid as triangles where either of its joints steps)
+				-- (laid as triangles where either of its joints steps, and, on a banked road, they fit: see Emit.fitsTwisted)
 				local function twisted(j: number): boolean
 					local e = if j < runs then j + 1 elseif closed then 1 else nil
-					return tw ~= nil and (tw[j] == true or (e ~= nil and tw[e] == true))
+					if not (tw ~= nil and (tw[j] == true or (e ~= nil and tw[e] == true))) then
+						return false
+					end
+					if not Banking.active() then
+						return true
+					end
+					fits[s] = fits[s] or {}
+					if fits[s][j] == nil then
+						local prev = if j > 1 then dirs[j - 1] elseif closed then dirs[runs] else nil
+						fits[s][j] = dirs[j] ~= false and fitsTwisted(line[j], line[j % m + 1], dirs[j], prev or nil,
+							if e then dirs[e] or nil else nil, sx * (s.lo or bt.lo), sx * (s.hi or bt.hi))
+					end
+					return fits[s][j]
 				end
 				if twisted(i) then
 					-- its top between the cross-sections at its ends, each along the bisector with the run beyond (square at an
@@ -603,8 +654,16 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				-- the strip's span across the run, toward r
 				local la: number = sx * ((s.lo or bt.lo) - inward - grow)
 				local lb: number = sx * ((s.hi or bt.hi) - inward + grow)
-				local e0: number? = if t0 then miterOf(t0, side0, la, lb) else nil
-				local e1: number? = if t1 then miterOf(t1, side1, la, lb) else nil
+				-- (leaning, its sides lie further out at its bottom or its top than by its line: as far as they go, so no slot
+				-- opens between two runs at either)
+				local ma: number, mb: number = la, lb
+				if sway ~= 0 then
+					local low, high = (s.y + level - h / 2 - extra) * sway, (s.y + level + h / 2) * sway
+					ma = math.min(la, lb) * across + math.min(low, high)
+					mb = math.max(la, lb) * across + math.max(low, high)
+				end
+				local e0: number? = if t0 then miterOf(t0, side0, ma, mb) else nil
+				local e1: number? = if t1 then miterOf(t1, side1, ma, mb) else nil
 				-- both runs at a joint must aim at the same height: the strip's span above the line (not its reach down),
 				-- or all of it for a strip lying wholly under the road (a platform: its bottom must close at a dip too)
 				local yHi: number = s.y + h / 2
@@ -643,12 +702,15 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				local len: number = math.max((b - a):Dot(d), 0.05)
 				local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
 				local pieceLen: number = len / pieces
-				local side: any = r * (sx * (s.x - inward)) + u * (s.y + level - extra / 2)
+				local side: any = r * (sx * (s.x - inward) * wide) + u * (s.y + level - extra / 2)
 				local function sized(l: number)
 					s.base.Size = withLength(if extra > 0 then withLength(s.size, s.yAxis, h + extra) else s.size, s.axis, l)
 					if grow > 0 then
 						-- (a fixed template's strips lie across x)
 						s.base.Size += Vector3.new(2 * grow, 0, 0)
+					end
+					if wide ~= 1 and s.axis == 3 and s.yAxis == 2 and s.rot == CFrame.identity then
+						s.base.Size *= Vector3.new(wide, 1, 1)
 					end
 				end
 				if s.groove or s.shrink then
@@ -782,7 +844,13 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				local f: any = heading(i)
 				-- a post reaches down by the step its run stands over, like a block
 				local extra: number = if rp.thicken then math.max(lift[i] or 0, lift[i % #poly + 1] or 0) else 0
-				local cf: any = CFrame.fromMatrix(p, f:Cross(Vector3.yAxis), Vector3.yAxis, -f)
+				-- (upright, or square to a banked road as it leans there)
+				local right: any, stand: any = f:Cross(Vector3.yAxis), Vector3.yAxis
+				local lean: number = slopeAt(p, right)
+				if lean ~= 0 then
+					right, stand = Vector3.new(right.X, lean, right.Z).Unit, Vector3.new(-lean * right.X, 1, -lean * right.Z).Unit
+				end
+				local cf: any = CFrame.fromMatrix(p, right, stand, -f)
 					* CFrame.new(sx * (rp.x - (bt.inset or 0)), rp.y - extra / 2, 0)
 					* turn
 					* rp.rot

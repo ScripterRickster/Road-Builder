@@ -86,7 +86,7 @@ local function analyzeBarrier(inst: any): any
 	end
 	return {
 		strips = tpl.strips, repeats = tpl.repeats, lo = x0, hi = x1, width = x1 - x0, length = tpl.length,
-		pullBack = 3 * Tuning.LEVEL_STEP, inset = Tuning.LEVEL_STEP,
+		pullBack = 3 * Tuning.LEVEL_STEP, inset = Tuning.LEVEL_STEP, rigid = true,
 	}
 end
 
@@ -323,13 +323,14 @@ local function barrierTemplate(median: boolean?): any
 		end
 		return {
 			strips = strips, repeats = repeats, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 3 * Tuning.LEVEL_STEP,
-			inset = Tuning.LEVEL_STEP, ends = ends,
+			inset = Tuning.LEVEL_STEP, ends = ends, rigid = true,
 		}
 	end
 	local w = S.BarrierWidth
 	return {
 		strips = { strip("Barrier", 0, w, h, h + sink, true, "BarrierMaterial", S.BarrierColor) },
 		repeats = {}, lo = -w / 2, hi = w / 2, width = w, length = 1, pullBack = 3 * Tuning.LEVEL_STEP, inset = Tuning.LEVEL_STEP,
+		rigid = true,
 	}
 end
 
