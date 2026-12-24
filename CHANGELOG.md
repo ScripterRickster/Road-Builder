@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.18
+
+- Rail bridges and rail tunnels, in every type roads have.
+- Track switches: start a track on another one's side and it branches off.
+- Stations: platforms with shelters or a canopy.
+- Overhead wires, rail signals and buffer stops.
+- Tram lines along streets, with tram stops, and bus stops.
+- Bike, transit and other painted lanes run right up to level crossings.
+- Two level crossings close together: no signs, gates or stop lines between them.
+- Previews for all of it, and nothing new is there until you turn it on or place it.
+
 ## V 1.17
 
 - Railways (Build: Railway): tracks through points you place, up to 8 side by side.

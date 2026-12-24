@@ -367,6 +367,55 @@ local function reservedLines(rl: any, off: number): { any }
 	return { line(off - apart, false), line(off + apart, false, nil, true) }
 end
 
+-- What stands along a Generated road within its edges, as `layout` lays it out (bw, mbw: its edge barriers' and its median
+-- barrier's width in use, nil for none): { lo, hi (its sides, as offsets from the centerline), low (a curb, or a raised island:
+-- under what drives past, not under its wheels), median (down the middle) }.
+local function standing(layout: any, bw: number?, mbw: number?): { any }
+	local list: { any } = {}
+	local function add(at: number, half: number, low: boolean?, median: boolean?)
+		table.insert(list, { lo = at - half, hi = at + half, low = low == true, median = median == true })
+	end
+	-- (transit and HOV lanes': on their own lines, one two of them share the first's: see reservedLanes)
+	local owned: { [number]: boolean } = {}
+	for _, rl in reservedLanes(layout) do
+		local key = rl.line and math.round(rl.line * 1000)
+		if key and not owned[key] then
+			owned[key] = true
+			local kind = if rl.kind == "Transit" then S.TransitSeparator else S.HOVSeparation
+			local dashed = rl.kind == "Transit" and (S.TransitLine == "Dashed" or S.TransitLine == "Wide Dashed")
+			if kind == "Barrier" then
+				add(rl.line, math.max(S.BarrierWidth, 0.2) / 2)
+			elseif (kind == "Posts" or kind == "Curbs") and not dashed then
+				add(rl.line, 0.35, kind == "Curbs")
+			end
+		end
+	end
+	if layout.island then
+		add(layout.center, layout.island, true, true)
+	elseif layout.gap then
+		add(layout.center, layout.gap, false, true)
+	end
+	if mbw and S.TwoWay and S.MedianBarrier and S.MedianType ~= "Turn Lane" and layout.median > 0 then
+		if layout.barrierFace then
+			for _, side in { 1, -1 } do
+				add(layout.center + side * (layout.barrierFace - mbw / 2), mbw / 2, false, true)
+			end
+		else
+			add(layout.center, mbw / 2, false, true)
+		end
+	end
+	for _, side in { 1, -1 } do
+		local sp = layout.spans[side]
+		if sp.buffer and S.BikeBufferSeparator ~= "None" then
+			add(side * (sp.buffer[1] + sp.buffer[2]) / 2, 0.4, S.BikeBufferSeparator == "Curbs")
+		end
+		if bw and (if side > 0 then S.RightBarrier else S.LeftBarrier) and not sidewalkOn(side) then
+			add(side * (S.Width - bw) / 2, bw / 2)
+		end
+	end
+	return list
+end
+
 -- Lines as { offset, style, isCenterColor, edgeSide }, edgeSide = 1 / -1 for the right / left edge line; a bike lane's
 -- own lines (its line past an emergency lane or its buffer, its buffer's other line past an emergency lane, see
 -- laneLayout, and a two-way bike lane's middle, dashed in the Center Color: centerColor) have bike = its side and no
@@ -556,6 +605,7 @@ return {
 	edgeLineAt = edgeLineAt,
 	reservedLanes = reservedLanes,
 	reservedReach = reservedReach,
+	standing = standing,
 	markingLines = markingLines,
 	shoulderSpan = shoulderSpan,
 	parkingSpan = parkingSpan,

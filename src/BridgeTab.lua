@@ -121,7 +121,7 @@ local function bridgeTab(ui: any): any
 	)
 	-- each selected road rebuilt with its own settings, changed by change(its settings); says `done` (with how many)
 	local function rebuildSelected(change: (any) -> (), done: string)
-		RoadData.rebuildSelected(ui, change, done, "bridges are built under Generated roads.")
+		RoadData.rebuildSelected(ui, change, done, "bridges are built under Generated roads.", "Both")
 	end
 	-- (the panel's bridge settings onto a road's)
 	local function panelBridge(set: any)
@@ -149,7 +149,7 @@ local function bridgeTab(ui: any): any
 		"Make Selected Roads Bridges: the selected roads (any part of each) become bridges all along, with the panel's "
 			.. "bridge settings; Apply Bridge Settings To Selected Roads: they take the panel's bridge settings (Auto "
 			.. "Bridges too), staying bridges all along if they were; Remove Bridges From Selected Roads: no bridge, "
-			.. "Auto Bridges off. Everything else stays as each was built.",
+			.. "Auto Bridges off. Railway tracks selected take part too. Everything else stays as each was built.",
 		"Make selected roads bridges, give them these bridge settings, or take their bridges away."
 	)
 

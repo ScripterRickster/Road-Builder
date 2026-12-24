@@ -11,6 +11,7 @@ local Emit = require(script.Parent.Emit)
 local Barrier = require(script.Parent.Barrier)
 local Lanes = require(script.Parent.Lanes)
 local RoadSurface = require(script.Parent.RoadSurface)
+local LaneEnds = require(script.Parent.LaneEnds)
 local Platform = require(script.Parent.Platform)
 local BankFill = require(script.Parent.BankFill)
 local RingPaving = require(script.Parent.RingPaving)
@@ -1515,6 +1516,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				table.insert(ranges, r)
 			end
 		end
+		ranges = LaneEnds.cut(ranges, side * inner, side * outer)
 		local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
 		local sections: { any } = {}
 		for _, pc in pieces or {} do
@@ -1525,7 +1527,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		local plan = {
 			inner = inner, outer = outer, width = width, poly = poly, lift = lift, chordDip = chordDip, at = at, pieces = pieces,
-			sections = sections,
+			sections = sections, ranges = ranges,
 		}
 		bikePlans[side] = plan
 		return plan
@@ -1573,12 +1575,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local m = table.clone(r)
 		local a, b = r.edges(off)
 		local clear = r.near + math.abs(r.skew) * w / 2
-		m[1], m[2] = r[1] + a - clear, r[2] + b + clear
+		m[1], m[2] = r.trim(r.s + a - clear, 1), r.trim(r.s + b + clear, -1)
 		if r.before and not middle and (not S.TwoWay or off > layout.center) then
-			m[1] = math.min(m[1], r[1] + r.before)
+			m[1] = math.min(m[1], r.s + r.before)
 		end
 		if r.after and not middle and S.TwoWay and off < layout.center then
-			m[2] = math.max(m[2], r[2] + r.after)
+			m[2] = math.max(m[2], r.s + r.after)
 		end
 		return m
 	end
@@ -1690,11 +1692,22 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
 			local tops: { any } = {}
 			local whole: { any } = {}
+			-- (up to a level crossing's paving, past the stop line there too)
+			local crossed = LaneEnds.cut(junctions, lo, hi)
+			local painted = pieces
+			if crossed ~= junctions then
+				crossed = acrossStrip(crossed, mid, width, move)
+				painted = splitLine(poly, lift, at, closed, total, "Solid", crossed)
+				if paint then
+					stats.lanes += LaneEnds.fill(model, paint, { poly = poly, lift = lift, at = at, closed = closed, total = total }, width,
+						Tuning.SHOULDER_TOP, name, crossed)
+				end
+			end
 			if pieces then
+				for _, pc in if paint then painted or {} else {} do
+					stats.lanes += emitPolyline(model, paint, pc.poly, false, width, pc.lift, Tuning.SHOULDER_TOP, name, tops)
+				end
 				for _, pc in pieces do
-					if paint then
-						stats.lanes += emitPolyline(model, paint, pc.poly, false, width, pc.lift, Tuning.SHOULDER_TOP, name, tops)
-					end
 					table.insert(whole, { pc.from, pc.to })
 				end
 			else
@@ -1866,8 +1879,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- stopping `short` of the road's open ends, moved out with the flares by shift (and half: see taper); emit gets each
 	-- piece's centerline range and whether it starts / ends where the whole strip does (an end meeting a junction's
 	-- corner that begins past the road's own end, a gap from there on with its joint, see buildJoined: that gap's end)
+	-- fill (optional) = { src, top, name }: it's laid on as far as a level crossing's paving, however slanted (see LaneEnds)
 	local cutHeads: any = nil
-	local function along(off: number, width: number, gaps: any, emit: any, raise: number?, short: number?, shift: any?, half: number?): number
+	local function along(off: number, width: number, gaps: any, emit: any, raise: number?, short: number?, shift: any?, half: number?, fill: any?): number
 		-- (a gap ending on marks that follow a junction's edge (shift, see buildJoined): kept clear of them all across the
 		-- strip where it lies at that end of the road (moved over with a bay there), its ends square to the road)
 		local clear: any = nil
@@ -1884,7 +1898,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				clear[k] = m
 			end
 		end
-		gaps = clear or gaps
+		gaps = LaneEnds.cut(clear or gaps, off - width / 2, off + width / 2)
 		local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, off, halfW, width)
 		cutHeads = nil
 		if shift then
@@ -1921,6 +1935,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local atStart, atFinish = not closed and pc.from <= lo + 1e-6, not closed and pc.to >= hi - 1e-6
 			made += emit(pc.poly, pc.lift, false, if atStart and before then before else pc.from,
 				if atFinish and past then past else pc.to, atStart, atFinish)
+		end
+		if fill then
+			made += LaneEnds.fill(model, fill[1], { poly = poly, lift = lift, at = at, closed = closed, total = total }, width, fill[2],
+				fill[3], gaps)
 		end
 		return made
 	end
@@ -1961,7 +1979,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						local same = ((fl.m.bikeOut ~= nil and fl.m.bikeOut[side] == true) == layout.spans[side].out)
 							and sameBuffer(fl.m, side)
 						return side * fl.delta, fl.m.shoulder[side] == true and same
-					end, width / 2)
+					end, width / 2, { src.shoulder, Tuning.SHOULDER_TOP, "Shoulder" })
 			end
 		end
 	end
@@ -2402,11 +2420,17 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local gaps: any = opts.shoulderGaps and opts.shoulderGaps[side]
 			local tight = tightRanges(side * outer)
 			local own = opts.parkingGaps and opts.parkingGaps[side]
+			-- (its surface's own: that runs on past the last stall to a level crossing)
+			local bed: any = gaps
 			if #tight > 0 or (own and #own > 0) then
 				gaps = table.clone(gaps or {})
 				table.move(tight, 1, #tight, #gaps + 1, gaps)
-				if own then
-					table.move(own, 1, #own, #gaps + 1, gaps)
+				bed = table.clone(gaps)
+				for _, r in own or {} do
+					table.insert(gaps, r)
+					if not r.crossing then
+						table.insert(bed, r)
+					end
 				end
 			end
 			local function shift(fl: any): (number, boolean)
@@ -2419,12 +2443,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			-- (the surface's tops, which the stalls' lines clear: see stalls)
 			local tops: { any } = {}
 			if park.surface then
-				stats.parking += along(off, width, gaps, function(poly: any, lift: any, isClosed: boolean): number
+				stats.parking += along(off, width, bed, function(poly: any, lift: any, isClosed: boolean): number
 					-- (run on over the other road's where it widens to meet it: a hair over that, see taper)
 					local over = cutHeads ~= nil and (cutHeads.start ~= nil or cutHeads.finish ~= nil)
 					return emitPolyline(model, park.surface, poly, isClosed, width, lift,
 						Tuning.SHOULDER_TOP + (if over then 0.005 else 0), "Parking", tops)
-				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2)
+				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2, { park.surface, Tuning.SHOULDER_TOP, "Parking" })
 			end
 			if not opts.noMarkings then
 				local function clear(atEnd: boolean?, linked: boolean?): number
@@ -2786,7 +2810,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local function stretches(extra: { any }): { any }
 			local ranges: { any } = {}
 			for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
-				for _, r in (opts[field] and opts[field][side]) or {} do
+				for _, r in LaneEnds.cut(opts[field] and opts[field][side], side * buf[1], side * buf[2]) or {} do
 					table.insert(ranges, { r[1], r[2], if r[3] == "Solid" then "Solid" else "Gap" })
 				end
 			end
@@ -2891,6 +2915,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						table.insert(whole, { pc.from, pc.to })
 					end
 				end
+				if paint then
+					stats.bike += LaneEnds.fill(model, paint, { poly = poly, lift = lift, at = at, closed = closed, total = total }, width,
+						Tuning.SHOULDER_TOP, "BikeLane", plan.ranges)
+				end
 			else
 				stats.bike += lay(poly, lift, closed, "Solid", chordDip)
 				local hi = at[1]
@@ -2955,6 +2983,14 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					table.insert(own, { (plan.inner + plan.outer) / 2, "Dashed", src.center, plan.sections, middleRanges, true })
 				end
 				for _, ln in own do
+					-- (each up to a level crossing's paving where it lies)
+					local list = ln[5]
+					for k, r in list do
+						if r.edges then
+							list = if list == ln[5] then table.clone(list) else list
+							list[k] = atCrossing(r, side * ln[1], lw, true)
+						end
+					end
 					local lpoly, llift, _, ldip, lat = offsetPath(path, segs, closed, roundAt, side * ln[1], halfW, lw)
 					ldip = taper(lpoly, llift, lat, ldip, bikeShift(side), lw / 2)
 					shortOfEnds(lpoly, Tuning.LEVEL_STEP)
@@ -2966,7 +3002,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						end
 					end
 					stats.marking += emitLineRanges(model, ln[3], lpoly, llift, lat, closed, total, lw, ln[2],
-						if #ln[5] > 0 then ln[5] else nil, dip, ln[4])
+						if #list > 0 then list else nil, dip, ln[4])
 				end
 			end
 		end

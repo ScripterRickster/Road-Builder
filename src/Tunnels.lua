@@ -329,9 +329,11 @@ local function profileOf(ctx: any, open: number): any
 	local lined = kind ~= "Rock" and kind ~= "Custom"
 	local foot = math.max(S.Thickness, 0.1) + (if S.Platform then math.max(S.PlatformDepth, 0.05) else 0) + 0.5
 	local mode = S.TunnelWalkways
+	-- (sunk: how far under its surface what it lies on is, over what it takes on a road: a railway track's bed, see RailWorks)
 	local prof: any = {
 		kind = kind, lined = lined, C = C, T = if lined then T else 0, foot = foot, halfW = halfW, edge = {}, walk = {},
-		kerb = {}, xw = {}, rings = {}, polys = {}, rows = {}, open = open,
+		kerb = {}, xw = {}, rings = {}, polys = {}, rows = {}, open = open, sunk = (ctx and ctx.sunk) or 0,
+		under = ctx and ctx.under,
 	}
 	for _, side in { 1, -1 } do
 		local sidewalk = if side > 0 then S.RightSidewalk else S.LeftSidewalk
@@ -374,6 +376,10 @@ local function profileOf(ctx: any, open: number): any
 		prof.rows = { (reach(1) - reach(-1)) / 2 }
 	else
 		prof.rows = { 0 }
+	end
+	-- (a railway track's: beside its wires)
+	if ctx and ctx.rows then
+		prof.rows = ctx.rows
 	end
 	-- what must lie under the inside of the lining: the clearance over the lanes, from edge to edge and out from the
 	-- middle, and room for the lights and fans over them; headroom over walkways (a round roof's pieces, chords of it,
@@ -498,7 +504,7 @@ local function profileOf(ctx: any, open: number): any
 			table.insert(prof.polys, polyOf(p2))
 			crown = math.max(c1, c2)
 			prof.support = { kind = support, x = xc, w = wm, top = Hs }
-			prof.rows = { (left + xa) / 2, (xb + right) / 2 }
+			prof.rows = if ctx and ctx.rows then ctx.rows else { (left + xa) / 2, (xb + right) / 2 }
 		else
 			local Hs = archSpring(left, right)
 			local pts, c = archRing(left, right, Hs, true, true)
@@ -639,7 +645,7 @@ local function profileOf(ctx: any, open: number): any
 	-- (and parts in its way lower down, from half a stud up, where a cut or a portal's approach ends: see cutsOf)
 	prof.low = {}
 	for i = 0, nx do
-		table.insert(prof.low, { x0 + (x1 - x0) * i / nx, 0.5 })
+		table.insert(prof.low, { x0 + (x1 - x0) * i / nx, 0.5 - prof.sunk })
 	end
 	return prof
 end
@@ -684,6 +690,10 @@ end
 -- where nothing walks.
 local function floorStrips(prof: any, list: { any })
 	local into = if prof.lined then prof.T / 2 else ROCK_PAD + 0.5
+	-- (under a railway track's bed, where that's narrower than the tunnel: see RailWorks)
+	if prof.under then
+		table.insert(list, { role = "Floor", x = 0, y = 0.1 - prof.under - 0.3, w = 2 * prof.halfW, h = 0.6 })
+	end
 	for _, side in { 1, -1 } do
 		local w = prof.walk[side]
 		if w and w.own then
@@ -763,6 +773,8 @@ local function ceilingAt(prof: any, x: number): (number?, number)
 	end
 	return best, angle
 end
+
+Tunnels.ceilingAt = ceilingAt
 
 -- The wall's inside on `side` at height y: how far across, and its slant there (the outermost found on that side of
 -- the middle); nil where none.
@@ -1800,7 +1812,7 @@ local function tunnelShape(prof: any): (any, number, number, number, number)
 				d = math.min(d, polyDistance(rect :: { any }, x, y))
 			end
 		end
-		return math.max(d - grow, -0.5 - y)
+		return math.max(d - grow, -0.5 - prof.sunk - y)
 	end
 	return sdf, prof.lo - grow, prof.hi + grow, prof.top + grow + 1, grow
 end
@@ -1813,7 +1825,7 @@ local function cutShape(prof: any): (any, number, number, number, number, number
 	local half = (prof.hi - prof.lo) / 2 + PAD
 	local top = prof.cover[1][2] + 4
 	local sdf = function(x: number, y: number, _s: number): number
-		return math.max(math.abs(x - mid) - (half + math.max(y - 2, 0)), -0.5 - y, y - top)
+		return math.max(math.abs(x - mid) - (half + math.max(y - 2, 0)), -0.5 - prof.sunk - y, y - top)
 	end
 	return sdf, mid - half - top, mid + half + top, top, mid, half
 end
@@ -1905,7 +1917,7 @@ end
 -- Blocks filling what's cleared out of a run's slice (sdf, reaching lo..hi across, up to top): upright slices across
 -- it, each as tall as the shape over it (and a quarter stud), run on past the bisectors at its joints; as { cf, size },
 -- in the world. For cutting it out of a part (see Tunnels.prepare).
-local function slicesOf(sdf: any, lo: number, hi: number, top: number, run: any): { any }
+local function slicesOf(sdf: any, lo: number, hi: number, top: number, run: any, sunk: number): { any }
 	local out = {}
 	local n = math.clamp(math.ceil((hi - lo) / 4), 2, 10)
 	local base, d, r, up, len = sliceFrame(run, math.max(math.abs(lo), math.abs(hi)))
@@ -1921,7 +1933,7 @@ local function slicesOf(sdf: any, lo: number, hi: number, top: number, run: any)
 		end
 		if h > -0.25 then
 			-- (from the road's surface up: what it lies on stays whole under it)
-			local y0, y1 = -0.05, h + 0.75
+			local y0, y1 = -0.05 - sunk, h + 0.75
 			local cf = CFrame.fromMatrix(base + d * (len / 2) + r * ((xa + xb) / 2) + up * ((y0 + y1) / 2), r, up, -d)
 			table.insert(out, { cf = if Mirror.active then Mirror.cframe(cf) else cf, size = Vector3.new(xb - xa, y1 - y0, len) })
 		end
@@ -1932,7 +1944,7 @@ end
 -- What's cleared out of a run's slice of a cut (see cutShape: mid, half, top), as blocks to cut out of a part: a block
 -- over the bottom (from the road's surface up), and a wedge each side for its slope (from 2 studs up, sloping out one
 -- to one), so the part keeps its shape under the slopes; { cf, size, wedge }, in the world.
-local function cutSlices(mid: number, half: number, top: number, lo: number, hi: number, run: any): { any }
+local function cutSlices(mid: number, half: number, top: number, lo: number, hi: number, run: any, sunk: number): { any }
 	local out = {}
 	local base, d, r, up, len = sliceFrame(run, math.max(math.abs(lo), math.abs(hi)))
 	if not base then
@@ -1943,7 +1955,7 @@ local function cutSlices(mid: number, half: number, top: number, lo: number, hi:
 		table.insert(out, { cf = if Mirror.active then Mirror.cframe(cf) else cf, size = size, wedge = wedge })
 	end
 	-- (from as far down as a banked road leaning on along the run lies under its middle's)
-	local y0 = -0.05 - math.abs(run.k1 - run.k0) / 2 * (math.abs(mid) + half)
+	local y0 = -0.05 - sunk - math.abs(run.k1 - run.k0) / 2 * (math.abs(mid) + half)
 	add(CFrame.fromMatrix(along + r * mid + up * ((y0 + top) / 2), r, up, -d), Vector3.new(2 * half + 0.1, top - y0, len), false)
 	local L = top - 2
 	if L > 0.05 then
@@ -1981,7 +1993,8 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 		local near = partsIn(t, box, Vector3.new(region.hi - region.lo + 2, region.top + 4 + rise, flen + 4))
 		if #near > 0 then
 			local nx = math.max(1, math.ceil((region.hi - region.lo) / 2))
-			local ny = math.max(1, math.ceil((region.top - 0.5) / 2))
+			local foot = 0.5 - t.prof.sunk
+			local ny = math.max(1, math.ceil((region.top - foot) / 2))
 			local ns = math.max(1, math.ceil(flen / 2))
 			-- (whether part p reaches into the region, grown in by `inset`)
 			local function reaches(p: any, inset: number): boolean
@@ -1991,7 +2004,7 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 					for j = 0, nx do
 						local x = region.lo + (region.hi - region.lo) * j / nx
 						for k = 0, ny do
-							local y = 0.5 + (region.top - 0.5) * k / ny
+							local y = foot + (region.top - foot) * k / ny
 							if region.sdf(x, y, run.s0 + along * run.stretch) + inset < 0 then
 								local lean = run.k0 + (run.k1 - run.k0) * along / flen
 								local q = a + f * along + r * x + Vector3.new(0, (b.Y - a.Y) * along / flen + y + lean * x, 0)
@@ -2053,7 +2066,7 @@ local function clearJobs(t: any, plan: any): { any }
 			table.insert(regions, {
 				s0 = c[1], s1 = c[2], sdf = csdf, lo = clo, hi = chi, top = ctop, grow = 0,
 				slices = function(run: any): { any }
-					return cutSlices(cmid, chalf, ctop, clo, chi, run)
+					return cutSlices(cmid, chalf, ctop, clo, chi, run, prof.sunk)
 				end,
 			})
 		end
@@ -2071,7 +2084,7 @@ local function clearJobs(t: any, plan: any): { any }
 		local runs = runsOf(t, region.s0, region.s1)
 		if S.ClearTerrain and t.terrain then
 			table.insert(jobs, {
-				kind = "carve", runs = runs, sdf = region.sdf, lo = region.lo, hi = region.hi, top = region.top,
+				kind = "carve", runs = runs, sdf = region.sdf, lo = region.lo, hi = region.hi, top = region.top, low = -1 - prof.sunk,
 				shell = if region.rock and material then ROCK_SHELL else nil, material = if region.rock then material else nil,
 			})
 		end
@@ -2090,7 +2103,7 @@ local function clearJobs(t: any, plan: any): { any }
 						breathe()
 						local list = if region.slices
 							then region.slices(run)
-							else slicesOf(region.sdf, region.lo, region.hi, region.top, run)
+							else slicesOf(region.sdf, region.lo, region.hi, region.top, run, prof.sunk)
 						for _, sl in list do
 							table.insert(slices, sl)
 						end
@@ -2122,7 +2135,7 @@ local function carvePlan(job: any, overlay: any): ({ any }, number)
 		local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
 		for _, p in { run.a - run.f * reach, run.b + run.f * reach } do
 			for _, x in { job.lo, job.hi } do
-				for _, y in { -1, job.top } do
+				for _, y in { job.low, job.top } do
 					for _, lean in { run.k0, run.k1 } do
 						local q = p + run.r * x + Vector3.new(0, y + lean * x, 0)
 						lo, hi = lo:Min(q), hi:Max(q)

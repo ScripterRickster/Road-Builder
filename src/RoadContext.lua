@@ -154,6 +154,8 @@ local function roadContext(rec: any, level: { any }?, humps: { any }?): any
 			pd = pd,
 			hp = pathHelper(pd),
 			layout = layout,
+			-- (what stands along it, within its edges: see Lanes.standing)
+			walls = Lanes.standing(layout, bt and bt.width, mbw),
 			centers = centers,
 			perDir = S.LanesPerDirection,
 			twoWay = S.TwoWay,

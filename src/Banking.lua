@@ -582,9 +582,10 @@ end
 -- A road's humps (see Crossings: where a railway track crosses it, it comes up, or down, to lie in the plane of the
 -- track's rails, and eases back either side): each { s (how far along it in plan), half (it lies in that plane this far
 -- either side), y, grade, k (the plane: its height at s, how it climbs a stud along the road, and across it to its right),
--- before, after (how long it takes to ease into it and back) }. Returns at(s) -> its bank and lift for them, s studs along
--- the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where along it each
--- part of one starts and ends.
+-- before, after (how long it takes to ease into it and back) }. One may follow a line instead of a plane: at(d), its height d
+-- studs on from s, parted at `marks` (studs on from s) as that line is (see Switches). Returns at(s) -> its bank and lift for
+-- them, s studs along the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where
+-- along it each part of one starts and ends.
 local HUMP_BEND = math.rad(3)
 local function humpProfile(pd: any, humps: { any }): ((number) -> (number, number, number), { number })
 	local _, starts, total = planLengths(pd)
@@ -613,6 +614,11 @@ local function humpProfile(pd: any, humps: { any }): ((number) -> (number, numbe
 					table.insert(edges, e)
 				end
 			end
+			for _, m in h.marks or {} do
+				if c.s + m > 0 and c.s + m < total then
+					table.insert(edges, c.s + m)
+				end
+			end
 		end
 	end
 	table.sort(edges)
@@ -628,7 +634,7 @@ local function humpProfile(pd: any, humps: { any }): ((number) -> (number, numbe
 				local w = if out <= 0 then 1 else (1 + math.cos(math.pi * out / long)) / 2
 				local share = w / math.max(1 - w, 1e-7)
 				base = base or heightAt(s)
-				local rise = h.y + h.grade * d - (base :: number)
+				local rise = (if h.at then h.at(d) else h.y + h.grade * d) - (base :: number)
 				shares += share
 				k += share * h.k
 				y += share * rise

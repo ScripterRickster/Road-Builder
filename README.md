@@ -109,9 +109,22 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tunnels` | The tunnel round a Generated road: where it runs (`Tunnels.plan`: all along a road built as a tunnel, or with Auto Tunnels wherever terrain or parts lie at least Min Cover over its roof, by voxel reads and part queries, a cut with sloping sides where something only stands in the way), the road's sidewalks opened for raised walkways (`Tunnels.openSidewalks`), its structure by type (`Tunnels.build`): box, arch (a double arch round a middle wall), horseshoe, circular, gallery, rock (unlined) or a custom tunnel model, fitted round the road for Tunnel Clearance, with walkways and railings, pillars or a wall down the middle, portals (headwall, hood, bevelled), lights (SurfaceLights optional), jet fans and wall tiles, each part named by its role (names are settings); and what's cleared out of its way: terrain carved (`Tunnels.apply`), parts in the way cut out by solid modeling (`Tunnels.prepare`, outside the undo recording: `GeometryService:SubtractAsync`, or `BasePart:SubtractAsync` where that fails; one part cut once for every road built with it; a part that can't be cut removed where it reaches into a tunnel) or removed. |
 | `BankLevels` | Where a banked road stays level (`BankLevels.new`): where it meets other roads, where ramps leave or join it, where it carries on into another road, through tunnels and over bridges other than plain girders. |
 | `Rails` | Railway tracks: how one is laid out across by its Track Bed (`layout`), its path (`trackContext`), and what it's built of (`build`): rails, sleepers and the bed under them. |
+| `RailWorks` | A railway track's bridges and tunnels: the road ones (`Bridges`, `Tunnels`), built as for a road as wide as its bed, all along a Rail Bridge or Rail Tunnel or where Auto Bridges and Auto Tunnels put them; and where a banked track lies level for them. |
+| `Switches` | Railway tracks joined to one another: going on from another's end (or a tram line's), or branching off its side by a switch (blades, frog, wing and check rails, longer sleepers), the branch keeping the other's height till they've parted (`new`); what a track being built joins, and what moves with it (`settle`); where a click by one puts a point (`snap`). |
+| `Wires` | Overhead wires along a path (`build`): contact and messenger wires, droppers, and what holds them: masts beside or between the tracks, beams over them, brackets in a tunnel; as ropes or parts. |
+| `Trackside` | What stands beside a railway track where it's turned on: overhead wires, signals in five looks, buffer stops; and where there's room for it (`site`). |
+| `SignalScript` | The script that works a railway's signals in a game, as text, and putting it in. |
 | `Crossings` | Level crossings: where a track crosses a Generated road on its level and why one can't be there (`new`), how the road rises to the rails (`humps`, for `Banking`), what along the road opens for them (`openings`), the paving round the rails (`onTrack`) and the sidewalks over them (`onRoad`). |
 | `CrossingScript` | The script that works a level crossing's lights and gates in a game, as text, and putting it in (`install`). |
 | `CrossingGear` | What a level crossing has besides its paving, where it's turned on: signs, flashing lights and gates in four countries' styles, stop lines, approach markings, a yellow box and tactile paving. |
+| `LaneEnds` | Wide paint along a road (bike, transit, HOV and emergency lanes, parking) brought right up to a level crossing's paving, cut along it however slanted the track lies. |
+| `AddOns` | What's laid along built roads and tracks, each a record of its own: tram lines and stops (`read`, `write`, `stored`), and which of them lie on what (`dependents`). |
+| `TramRoutes` | Where a tram line runs along the built roads: the way from each of its points to the next (`route`), its lanes, clear of what stands between them (`lane`), and each track's own line, turning as wide as stays on the pavement (`lines`). |
+| `Trams` | Tram lines as built: rails and grooves flush in whatever surface is there, their paving and their wires. |
+| `StopSites` | Where a station, a tram stop or a bus stop can stand, or why it can't, looked at on what's built; and what a station means for its track (where it lies level, where nothing else stands). |
+| `StopParts` | What stands on a stop: shelters, benches, lamps, name boards, signs, railings. |
+| `Stops` | Stations, tram stops and bus stops as built (`build`): platforms with their walls or columns, ramps, stairs and edges, a canopy, their furniture placed clear of one another, a bus stop's box on the road. |
+| `AddOnBuild` | Building a tram line or a stop and putting it in the place, and laying again whatever lies on roads or tracks just built again (`follow`), in the same undo step. |
 | `BankFill` | The wall under a banked road's raised side (`emitFill`), taken out where a bridge carries the road (`clearFill`). |
 | `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
@@ -119,8 +132,9 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
 | `SamplePreview` | The panel's 3D preview windows: a sample built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a view you turn and zoom; kept up to date as the settings change. |
 | `BankPreview` | The Banking Preview window (a `SamplePreview`): a sample road round a curve, banked as set. |
-| `RailPreview` | The Rail Preview window (a `SamplePreview`): a short piece of railway track. |
+| `RailPreview` | The Rail Preview window (a `SamplePreview`): a short piece of railway track, with its wires, signals and buffer stops where they're on. |
 | `CrossingPreview` | The Level Crossing Preview window (a `SamplePreview`): a track crossing a road. |
+| `StopPreview` | The Station, Tram Stop, Bus Stop and Tram Preview windows (each a `SamplePreview`): one beside a short track or street, as set. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
@@ -131,7 +145,9 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `LanePreview` | The Transit / HOV Preview window (a `SamplePreview`): a sample road 280 studs long with its transit and HOV lanes (where none is set, one on its right of the kind a choice pointed at is of, else a transit lane), a street crossing its middle (how they end at the crosswalks, a transit lane's line dashed before them). |
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
-| `RailTab` | The panel's Rails and Level Crossings tabs: the track's and the crossings' settings, their previews, and the buttons for built tracks, or one crossing alone. |
+| `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
+| `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
+| `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |
 | `Tutorial` | The tutorial. |
 | `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |

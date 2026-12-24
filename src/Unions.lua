@@ -9,6 +9,11 @@ local CustomMaterials = require(script.Parent.CustomMaterials)
 local DEFAULTS = Config.DEFAULTS
 local Materials = CustomMaterials.Materials
 
+-- What stands beside a road or a track, each in a Model of its own, stays as it was built (gates to turn, lamps to light).
+local APART = {
+	LevelCrossing = true, OverheadWires = true, RailSignals = true, BufferStops = true, SwitchGear = true, StopFurniture = true,
+}
+
 -- Union Parts: model's plain parts (blocks, wedges, cylinders; not MeshParts, nor parts carrying anything such as a decal
 -- or texture) merged into unions, model by model (sub-models and folders each on their own): those of one look
 -- (material, variant, transparency, reflectance, collision, shadows; each keeps its own color) in batches of up to 40
@@ -28,8 +33,8 @@ function Materials.unionModel(model: any, op: any?, keep: any?): (number, number
 		local groups: { [string]: { any } } = {}
 		for _, c in container:GetChildren() do
 			if c:IsA("Model") or c:IsA("Folder") then
-				-- (what stands by a level crossing stays as it is, its gates to turn: a track's paving there goes by its kind)
-				if c.Name ~= "LevelCrossing" or keep then
+				-- (a track's paving over a level crossing goes by its kind)
+				if not APART[c.Name] or keep then
 					visit(c)
 				end
 			elseif (c.ClassName == "Part" or c.ClassName == "WedgePart" or c.ClassName == "CornerWedgePart")
@@ -114,10 +119,11 @@ Materials.KINDS = {
 	PlatformAs = { "Platform", "BankFill" },
 	BridgesAs = {
 		"BridgeDeck", "BridgePier", "BridgeAbutment", "BridgeTower", "BridgeTruss", "BridgeArch", "BridgeBracing", "BridgeCable",
-		"BridgeHanger",
+		"BridgeHanger", "BridgeRailing",
 	},
 	TunnelsAs = {},
-	TracksAs = { "Rail", "Sleeper", "TrackBed", "TrackBeam", "CrossingPanel", "Flangeway" },
+	TracksAs = { "Rail", "Sleeper", "TrackBed", "TrackBeam", "CrossingPanel", "Flangeway", "CheckRail", "TramRail",
+		"TramGroove", "TramPaving" },
 }
 -- (a tunnel's parts, by role: each role's name is a setting, see Config.TUNNEL_ROLES: these are their defaults, a
 -- road's own names besides, see kindFilter)

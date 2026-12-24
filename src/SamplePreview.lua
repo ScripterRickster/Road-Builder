@@ -2,7 +2,7 @@
 	SamplePreview: The panel's 3D preview windows (the Bridge and Tunnel Previews, see BridgePreview and TunnelPreview; the
 	Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Banking, Rail and Level Crossing Previews, see
 	GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview, RailPreview and
-	CrossingPreview): a sample as the
+	CrossingPreview; the Station, Tram Stop, Bus Stop and Tram Previews, see StopPreview): a sample as the
 	panel's settings build one, or with some of them changed (a choice the mouse is over in a setting's list, a
 	template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A sample is a straight road
 	through spec.points (and any roads spec.others crosses it with), built as Network.buildNetwork builds one but apart
@@ -88,7 +88,8 @@ end
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
 	caption's title showing the panel's settings as they are; points, the sample's road (or a function of the sample's
 	settings giving it); track: it's a railway track, not a road; others(set), optional, the
-	roads built with it (crossing it: its intersections), each { points, settings }; ground, the size of the ground
+	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target), optional, what's laid
+	along it once it's built (target: its record): a list of Models, or an error saying why not; ground, the size of the ground
 	under it (its top at 0); adjust(set), the settings made the sample's (over the panel's, with changes); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
 	says of a sample built (parts: how many it has); focus(model), optional, the box the view aims at (a CFrame and size,
@@ -108,7 +109,7 @@ function SamplePreview.new(spec: any): any
 			set[k] = if type(v) == "table" then table.clone(v) else v
 		end
 		set.Style, set.AutoBridges, set.AutoTunnels = "Generated", false, false
-		set.CablesAs, set.MarkingStyle, set.RoadMesh, set.MarkingMesh = "Parts", "Parts", false, false
+		set.CablesAs, set.WiresAs, set.MarkingStyle, set.RoadMesh, set.MarkingMesh = "Parts", "Parts", "Parts", false, false
 		for _, k in Config.PIECE_KEYS do
 			set[k] = "Part"
 		end
@@ -157,11 +158,24 @@ function SamplePreview.new(spec: any): any
 		if not model then
 			return nil, "nothing was built"
 		end
-		if #all > 1 then
+		local more = {}
+		if spec.extra then
+			local laid, result = pcall(Config.hold, function(): any
+				return spec.extra(set, target)
+			end)
+			if not laid then
+				return nil, tostring(result)
+			end
+			more = result
+		end
+		if #all > 1 or #more > 0 then
 			model = Instance.new("Model")
 			model.Name = "Sample"
 			for _, b in all do
 				b.model.Parent = model
+			end
+			for _, m in more do
+				m.Parent = model
 			end
 		end
 		local parts = 0

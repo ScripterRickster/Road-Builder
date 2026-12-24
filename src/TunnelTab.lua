@@ -125,7 +125,7 @@ local function tunnelTab(ui: any): any
 	)
 	-- each selected road rebuilt with its own settings, changed by change(its settings); says `done` (with how many)
 	local function rebuildSelected(change: (any) -> (), done: string)
-		RoadData.rebuildSelected(ui, change, done, "tunnels are built round Generated roads.")
+		RoadData.rebuildSelected(ui, change, done, "tunnels are built round Generated roads.", "Both")
 	end
 	-- (the panel's tunnel settings onto a road's)
 	local function panelTunnel(set: any)
@@ -161,7 +161,7 @@ local function tunnelTab(ui: any): any
 			.. "tunnel settings; Apply Tunnel Settings To Selected Roads: they take the panel's tunnel settings (Auto "
 			.. "Tunnels too), staying tunnels all along if they were; Remove Tunnels From Selected Roads: no tunnel, Auto "
 			.. "Tunnels off (the terrain and parts cleared stay cleared: Undo the build that cleared them to put them back). "
-			.. "Everything else stays as each was built.",
+			.. "Railway tracks selected take part too. Everything else stays as each was built.",
 		"Make selected roads tunnels, give them these tunnel settings, or take their tunnels away."
 	)
 

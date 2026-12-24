@@ -34,13 +34,20 @@ local ParkingPreview = require(script.Parent.ParkingPreview)
 local LanePreview = require(script.Parent.LanePreview)
 local Banking = require(script.Parent.Banking)
 local Rails = require(script.Parent.Rails)
+local Switches = require(script.Parent.Switches)
 local BankPreview = require(script.Parent.BankPreview)
 local RailTab = require(script.Parent.RailTab)
 local RailPreview = require(script.Parent.RailPreview)
 local CrossingPreview = require(script.Parent.CrossingPreview)
+local StopPreview = require(script.Parent.StopPreview)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 local TurnPrompt = require(script.Parent.TurnPrompt)
+local BuildKinds = require(script.Parent.BuildKinds)
+local AddOns = require(script.Parent.AddOns)
+local AddOnBuild = require(script.Parent.AddOnBuild)
+local AddOnTab = require(script.Parent.AddOnTab)
+local TramRoutes = require(script.Parent.TramRoutes)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -178,7 +185,7 @@ local function buildPanel()
 	local tabs: any = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
-			"Unions / MeshParts", "Advanced" },
+			"Wires / Signals", "Trams", "Stations / Stops", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -1162,7 +1169,7 @@ local function buildPanel()
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
 		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
-			RailPreview, CrossingPreview } do
+			RailPreview, CrossingPreview, table.unpack(StopPreview.LIST) } do
 			if not preview and table.find(p.KEYS, key) then
 				preview = p
 			end
@@ -1521,14 +1528,14 @@ local function buildPanel()
 		-- (with the custom template's name, for a template road: see TemplateRoad.named)
 		using = if track then Config.RAIL.forTrack(using) else Config.RAIL.forRoad(TemplateRoad.named(using))
 		if bridge then
-			if using.Style ~= "Generated" then
+			if not track and using.Style ~= "Generated" then
 				error("Bridges are built under Generated roads: set Road Style (Road tab) to Generated first.", 0)
 			end
 			using = table.clone(using)
 			using.BridgeWhole = true
 		end
 		if tunnel then
-			if using.Style ~= "Generated" then
+			if not track and using.Style ~= "Generated" then
 				error("Tunnels are built round Generated roads: set Road Style (Road tab) to Generated first.", 0)
 			end
 			using = table.clone(using)
@@ -1604,11 +1611,13 @@ local function buildPanel()
 		end
 		local clearing = if #jobs > 0 then Tunnels.prepare(jobs) else nil
 		local cleared: any = nil
-		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made)
+		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made; and the tram lines and
+		-- stops laid again, and why any weren't)
 		local unitedParts, unions = 0, 0
+		local relaid, unlaid: string? = 0, nil
 		record(if rampParams
 				then "Build Ramp"
-				elseif track then "Build Railway"
+				elseif track then BuildKinds.track(bridge, tunnel).record
 				elseif ring then "Build Roundabout"
 				elseif bridge then "Build Bridge"
 				elseif tunnel then "Build Tunnel"
@@ -1619,6 +1628,7 @@ local function buildPanel()
 				folder.Name = ROADS_FOLDER
 				folder.Parent = workspace
 			end
+			local ids: { [string]: boolean } = {}
 			for _, b in built do
 				local old = b.rec.model
 				local parent = if old and old.Parent then old.Parent else folder
@@ -1626,18 +1636,24 @@ local function buildPanel()
 					old.Parent = nil
 				end
 				b.model.Parent = parent
+				ids[b.rec.id] = true
+			end
+			-- roads taken into the one built (see Connect.plan)
+			for _, rec in taken do
+				if rec.model then
+					rec.model.Parent = nil
+				end
+				ids[rec.id] = true
+			end
+			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns)
+			relaid, unlaid = AddOnBuild.follow(ids)
+			for _, b in built do
 				-- (as each was built: every plain part, or those of some kinds of piece, see Materials.unionFilter)
 				local keep = b.rec.settings and Materials.unionFilter(b.rec.settings)
 				if keep then
 					local p, u = Materials.unionModel(b.model, nil, if keep == true then nil else keep)
 					unitedParts += p
 					unions += u
-				end
-			end
-			-- roads taken into the one built (see Connect.plan)
-			for _, rec in taken do
-				if rec.model then
-					rec.model.Parent = nil
 				end
 			end
 			if clearing then
@@ -1694,6 +1710,11 @@ local function buildPanel()
 			if rails > 0 then
 				others ..= string.format(" Updated %d railway track(s).", rails)
 			end
+			if (tonumber(st.switches) or 0) > 0 then
+				others ..= if st.switches > 1
+					then " It branches off other track at both ends, by switches, built as the track it leaves is."
+					else " It branches off another track by a switch, built as that track is."
+			end
 			-- (where tracks cross roads on the level: see Crossings)
 			local crossed = tonumber(st.crossings) or 0
 			if crossed > 0 then
@@ -1720,7 +1741,14 @@ local function buildPanel()
 		elseif #taken > 0 then
 			joined = string.format(" It took in %d road(s) it runs into: one road now.", #taken)
 		end
-		if target.links and next(target.links) then
+		if track and target.links then
+			for _, link in target.links do
+				if link.at ~= "side" then
+					joined ..= " It goes on from another track's end."
+					break
+				end
+			end
+		elseif target.links and next(target.links) then
 			local half = false
 			for _, link in target.links do
 				half = half or (type(link) == "table" and link.half ~= nil)
@@ -1808,18 +1836,30 @@ local function buildPanel()
 					.. "on them): they're left as they were.", cleared.failed)
 			end
 		end
+		if relaid > 0 then
+			joined ..= string.format(" Laid %d tram line(s) or stop(s) along them again.", relaid)
+		end
+		if unlaid then
+			joined ..= " A tram line or stop there stayed as it was: " .. unlaid .. "."
+		end
 		if meshed then
 			joined ..= GeneratedMeshes.describe(meshed)
 		end
 		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams
 				then "ramp, "
-				elseif track then "railway, "
+				elseif track then BuildKinds.track(target.settings.BridgeWhole, target.settings.TunnelWhole).noun .. ", "
 				elseif ring then "roundabout, "
 				elseif bridge then "bridge, "
 				elseif tunnel then "tunnel, "
 				else "",
 			st.total, what, others, joined))
 		askTurns(built)
+	end
+	-- (a railway track again, as it is: for a station by it, see AddOnBuild)
+	function tabs.trackAgain(rec: any)
+		build(rec.points, {
+			id = rec.id, model = rec.model, settings = rec.settings, panel = settingsSnapshot(), crossings = rec.crossings,
+		}, nil, nil, nil, nil, nil, nil, nil, true)
 	end
 
 	-- Way in c (see turnConflicts) as chosen: its road built again with its turn lanes there kept so (fit: "lanes", the slip
@@ -1939,8 +1979,10 @@ local function buildPanel()
 	do
 		-- the width the placed points' bars show for a road: as wide as the panel would build it (a railway track: its bed)
 		local function roadWidthNow(): number
-			if tabs.kind == "Railway" then
+			if BuildKinds.of(tabs.kind).track then
 				return 2 * Rails.layout().half
+			elseif BuildKinds.of(tabs.kind).tram then
+				return 2 * S.TramGauge
 			end
 			if S.Style == "Generated" then
 				return S.Width
@@ -2030,7 +2072,7 @@ local function buildPanel()
 	local mouse = plugin:GetMouse()
 	-- "road" or "ramp" while clicking in the viewport places points ("roundabout": builds one where clicked)
 	local placing: string? = nil
-	-- what the panel's build and place buttons make: "Road", "Ramp", "Roundabout", "Bridge", "Tunnel" or "Railway"
+	-- what the panel's build and place buttons make: one of BuildKinds'
 	local buildKind = "Road"
 	-- shows the panel's sections for the road style (and the ramp settings while building a ramp), once laid out
 	local updateStyle: any
@@ -2040,15 +2082,8 @@ local function buildPanel()
 
 	local function setPlacing(mode: string?)
 		placing = mode
-		placeButton.Text = if mode == "roundabout"
-			then "Stop Placing Roundabouts"
-			elseif mode and mode ~= "approach" then "Stop Placing Points"
-			elseif buildKind == "Ramp" then "Place Ramp Points (click the highway, then the ramp)"
-			elseif buildKind == "Roundabout" then "Place Roundabouts (click in viewport)"
-			elseif buildKind == "Bridge" then "Place Bridge Points (click in viewport)"
-			elseif buildKind == "Tunnel" then "Place Tunnel Points (click in viewport)"
-			elseif buildKind == "Railway" then "Place Track Points (click in viewport)"
-			else "Place Road Points (click in viewport)"
+		local now = BuildKinds.of(buildKind)
+		placeButton.Text = if mode and mode ~= "approach" then now.stop or "Stop Placing Points" else now.place
 		if mode then
 			if not plugin:IsActivated() then
 				plugin:Activate(true)
@@ -2132,6 +2167,7 @@ local function buildPanel()
 						.. (if kept > 0 then string.format("Carrying on after point %d. ", kept) else "")
 						.. (if mode == "track"
 							then "Click in the viewport to place the track's points in order, straight on over any road it crosses."
+							elseif mode == "tram" then "Click along the streets the line should follow, in order."
 							else "Click in the viewport to place the road's points in order."))
 				end
 			end)
@@ -2211,29 +2247,58 @@ local function buildPanel()
 		end
 
 		-- Places a railway track's point where the viewport was clicked: on a track's end by there (the new track goes on from
-		-- it); on a road, at the height of that road's own points (it rises to the rails where they cross, see Crossings);
-		-- else where clicked.
+		-- it), or the middle of the track clicked on (it branches off that one there: see Switches); on a road, at the height of
+		-- that road's own points (it rises to the rails where they cross, see Crossings); else where clicked.
 		local function placeTrackPoint(hit: any)
 			local at, rec = onPoints(hit)
-			local best, on = 8, nil
-			for _, track in RoadData.storedTracks() do
-				for _, k in { 1, #track.points } do
-					local p = track.points[k]
-					local d = Vector3.new(p.X - at.X, 0, p.Z - at.Z).Magnitude
-					if d < best and math.abs(p.Y - hit.Position.Y) < 6 then
-						best, on = d, p
-					end
-				end
-			end
-			at = on or at
+			local on = Switches.snap(hit.Position, RoadData.storedTracks(), 8, rec ~= nil and rec.track == true)
+			at = if on then on.p else at
 			local index
 			record("Add Track Point", function()
 				index = addPoint(at)
 				linePointsUp()
 			end)
-			setStatus(string.format("Point %d placed%s. %s", index,
-				if on then " on the end of a track" elseif rec and not rec.track then " on a road: the track crosses it there" else "",
+			local what = ""
+			if on and on.at == "side" then
+				what = if S.TrackSwitches == false
+					then " on a track"
+					elseif index < 2 then " on a track: the new one branches off it here, by a switch, along the way you click next"
+					else " on a track: the new one joins it here, by a switch, if this is its last point"
+			elseif on then
+				local of = if on.tram then " on the end of a tram line: the track " else " on the end of a track: the new one "
+				what = of .. (if index < 2 then "goes on from it" else "runs into it")
+			elseif rec and not rec.track then
+				what = " on a road: the track crosses it there"
+			end
+			setStatus(string.format("Point %d placed%s. %s", index, what,
 				if index < 2 then "Keep clicking along the track." else "Keep clicking, or press Build Railway From Placed Points."))
+		end
+
+		-- Places a tram line's point on the road clicked on, and says how the line runs so far.
+		local function placeTramPoint(hit: any)
+			local R = TramRoutes.now(storedRoads())
+			if #R.locate(hit.Position) == 0 then
+				setStatus("That isn't on a road: a tram line runs along built roads. Click on one (not a ramp).")
+				return
+			end
+			local index
+			record("Add Tram Point", function()
+				index = addPoint(hit.Position)
+				linePointsUp()
+			end)
+			local said = "Keep clicking along the streets."
+			if index >= 2 then
+				local legs, why = R.route(positions(sortedParts(workspace:FindFirstChild(POINTS_FOLDER))))
+				local length = 0
+				for _, l in legs or {} do
+					length += math.abs(l.s1 - l.s0)
+				end
+				said = if legs
+					then string.format("The line runs %d studs along %d road(s) so far. Keep clicking, or press Build Tram Line From Placed Points.",
+						math.round(length), #legs)
+					else "It can't run there: " .. tostring(why) .. ". Ctrl+Z takes the point back."
+			end
+			setStatus(string.format("Point %d placed. %s", index, said))
 		end
 
 		-- Places a ramp point where the viewport was clicked: beside the edge of a highway clicked on or next to (its
@@ -2350,6 +2415,15 @@ local function buildPanel()
 			buildRing(center)
 		end
 
+		-- (for what's laid along roads and tracks: see AddOnBuild)
+		local addOnUi = {
+			record = record, setStatus = setStatus,
+			status = function(): string
+				return statusLabel.Text
+			end,
+			track = tabs.trackAgain,
+		}
+
 		mouse.Button1Down:Connect(function()
 			if not placing then
 				return
@@ -2358,8 +2432,19 @@ local function buildPanel()
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
 			local folder = workspace:FindFirstChild(POINTS_FOLDER)
-			params.FilterDescendantsInstances = if folder then { folder } else {}
+			local past = if folder then { folder } else {}
+			params.FilterDescendantsInstances = past
 			local hit = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+			-- (through wires hung over what's clicked on)
+			while hit do
+				local wires = hit.Instance:FindFirstAncestor("OverheadWires")
+				if not wires or #past > 200 then
+					break
+				end
+				table.insert(past, wires)
+				params.FilterDescendantsInstances = past
+				hit = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+			end
 			if not hit then
 				return
 			end
@@ -2373,6 +2458,10 @@ local function buildPanel()
 					placeRampPoint(hit)
 				elseif placing == "track" then
 					placeTrackPoint(hit)
+				elseif placing == "tram" then
+					placeTramPoint(hit)
+				elseif placing == "stop" then
+					lastBuild = { addOn = AddOnBuild.stop(addOnUi, buildKind, hit.Position, nil) }
 				else
 					placeRoadPoint(hit)
 				end
@@ -2382,45 +2471,6 @@ local function buildPanel()
 		--------------------------------------------------------------------------------
 		-- Layout
 		--------------------------------------------------------------------------------
-
-		local ROAD_HELP = "Select waypoint parts in order (Ctrl+Click), or one Model/Folder of numbered parts, or place points "
-			.. "by clicking. Then build. Ctrl+Z undoes. To connect to a built road, start (or finish) on its end, to carry it "
-			.. "on, or on its side, to branch off: the point snaps onto it. Save Road Points keeps the points of the selected "
-			.. "roads (or all) as numbered parts, a folder for each road. With Keep Road Points on (off by default), every "
-			.. "road you build keeps them, and selecting a road's folder (after moving, adding or deleting points) and pressing "
-			.. "Build Road From Selection rebuilds that road through them, as it was built. Moved a road by hand, or deleted one "
-			.. "it met? Select it and press Rebuild Selected Roads."
-		local ROUNDABOUT_HELP = "Press Place Roundabouts, then click where each roundabout's center goes (on the ground, or "
-			.. "on a road: it sits at that road's level), or select a part and press Build Roundabout At Selection. Its size, "
-			.. "lanes and island are on the Roundabouts tab. Roads crossing it or ending on it join it as entries (Auto "
-			.. "Intersections), with yield lines. Ctrl+Z undoes."
-		local BRIDGE_HELP = "Place a bridge's points like a road's (or select waypoint parts): its whole length is a bridge "
-			.. "of the Bridge Type on the Bridges tab, with piers down to the ground below and an abutment at each end. To "
-			.. "span a gap between two roads, start on one road's end and finish on the other's: the bridge carries both on, "
-			.. "end to end. With Auto Bridges on (Bridges tab), roads you build get bridges wherever they run high over the "
-			.. "ground too. Ctrl+Z undoes."
-		local TUNNEL_HELP = "Place a tunnel's points like a road's (or select waypoint parts): its whole length is a tunnel "
-			.. "of the Tunnel Type on the Tunnels tab, with a portal at each end. With Clear Terrain on, the terrain inside "
-			.. "it is carved out; parts in its way are cut, removed or kept (Parts In The Way). With Auto Tunnels on "
-			.. "(Tunnels tab), roads you build get tunnels wherever terrain or parts lie over them too. Ctrl+Z undoes, "
-			.. "putting the terrain and parts back."
-		local RAIL_HELP = "Place a railway track's points in order, straight on over any road it crosses (or select waypoint "
-			.. "parts), then build. What it's made of is on the Rails tab: one track or several side by side, their bed, rails and "
-			.. "sleepers. Where it crosses a road at its height, the road rises to the rails and is paved across them: a level "
-			.. "crossing. Signs, lights, gates and markings there are yours to turn on (Level Crossings tab). More than "
-			.. Config.DEFAULTS.JoinDistance .. " studs over or under a road (Join Distance), it passes by without one. Start on "
-			.. "another track's end to go on from it. Ctrl+Z undoes. If you delete a track later, select the roads it crossed and "
-			.. "press Rebuild Selected Roads: they lie level again."
-		local RAMP_HELP = table.concat({
-			"A ramp joins a highway built with this plugin (Road Style: Generated, Markings As: Parts).",
-			"1. Set Ramp Lanes below: 1 for a single-lane ramp, 2 or more for a multi-lane exit or entrance.",
-			"2. Press Place Ramp Points.",
-			"3. Exit: click the highway near its edge where the ramp leaves it (the point snaps beside the edge), then click "
-				.. "along the ramp, away from the highway, in driving order.",
-			"    Entrance: click along the ramp in driving order, finishing on the highway near its edge where it joins.",
-			"    Between two highways: start on one and finish on the other.",
-			"4. Press Build Ramp From Placed Points. Ctrl+Z undoes.",
-		}, "\n")
 
 		-- the plugin's own options for this computer first (how the notes read, the preview windows, updates), then the
 		-- presets, then Advanced Settings: how the points become a path, and the fine tuning
@@ -2572,6 +2622,15 @@ local function buildPanel()
 				end)
 			end)
 		end
+		-- (Advanced Settings: every setting on every tab back to its default; how the points become a path; then the fine
+		-- tuning, each under a heading of its own)
+		section("Advanced Settings")
+		tabs.subheading = function(text: string)
+			local l = header(text)
+			l.TextSize = 15
+			l.Size = UDim2.new(1, 0, 0, 22)
+		end
+		tabs.subheading("Reset Everything")
 		-- (pressed twice within 4 seconds, so one stray click changes nothing)
 		local armed, arming = false, 0
 		local resetAll: any
@@ -2599,13 +2658,6 @@ local function buildPanel()
 		end)
 		note("Reset All Settings: every setting on every tab back to its default (press it twice). Roads built already "
 			.. "keep their own settings.")
-		-- (Advanced Settings: how the points become a path, then the fine tuning, each under a heading of its own)
-		section("Advanced Settings")
-		tabs.subheading = function(text: string)
-			local l = header(text)
-			l.TextSize = 15
-			l.Size = UDim2.new(1, 0, 0, 22)
-		end
 		tabs.subheading("Path")
 		numberField("Height Offset", "HeightOffset", -100, 100)
 		toggleField("Smooth Curves", "Smooth", updatePoints)
@@ -2775,7 +2827,6 @@ local function buildPanel()
 		local function kindParams(): any
 			return if buildKind == "Ramp" then currentRampParams() else nil
 		end
-
 		local selectionButton = button("", function()
 			run(function()
 				-- (Keep Road Points: a road's saved points, see SavedPoints, build that road again through them, with its own
@@ -2800,20 +2851,30 @@ local function buildPanel()
 						if rec then "Rebuilt" else "Built again", #info.points, saved.Name)
 					return
 				end
-				if buildKind == "Roundabout" then
-					-- (centered on the selected part, on the ground under it, or a model's pivot)
+				local now = BuildKinds.of(buildKind)
+				if buildKind == "Roundabout" or now.stopAt then
+					-- (centered on the selected part, on the ground under it, or a model's pivot; or on the first of a folder of them)
 					local sel: any = Selection:Get()[1]
+					sel = if sel and now.stopAt and sel:IsA("Folder") then sel:FindFirstChildWhichIsA("BasePart") else sel
 					if not sel or not (sel:IsA("BasePart") or sel:IsA("Model")) then
-						error("Select a part (or model) where the roundabout's center goes.", 0)
+						error(if now.stopAt then string.format("Select a part (or model) where the %s goes.", now.noun)
+							else "Select a part (or model) where the roundabout's center goes.", 0)
 					end
 					local center = if sel:IsA("BasePart")
 						then sel.Position - Vector3.new(0, sel.Size.Y / 2, 0)
 						else sel:GetPivot().Position
-					buildRing(center)
+					if now.stopAt then
+						lastBuild = { addOn = AddOnBuild.stop(addOnUi, buildKind, center, nil) }
+					else
+						buildRing(center)
+					end
 					return
 				end
-				build(selectedPoints(), nil, kindParams(), nil, nil, nil, nil, buildKind == "Bridge", buildKind == "Tunnel",
-					buildKind == "Railway")
+				if now.tram then
+					lastBuild = { addOn = AddOnBuild.tram(addOnUi, selectedPoints(), nil, nil) }
+					return
+				end
+				build(selectedPoints(), nil, kindParams(), nil, nil, nil, nil, now.bridge, now.tunnel, now.track)
 			end)
 		end)
 
@@ -2823,8 +2884,12 @@ local function buildPanel()
 			elseif buildKind == "Roundabout" then
 				setPlacing("roundabout")
 				setStatus("Click in the viewport where each roundabout's center goes. Press Stop Placing Roundabouts when done.")
+			elseif BuildKinds.of(buildKind).stopAt then
+				local now = BuildKinds.of(buildKind)
+				setPlacing(now.mode)
+				setStatus(string.format("%s Press %s when done.", now.asks, tostring(now.stop)))
 			else
-				startPlacing(if buildKind == "Ramp" then "ramp" elseif buildKind == "Railway" then "track" else "road")
+				startPlacing(BuildKinds.of(buildKind).mode)
 			end
 		end)
 
@@ -2832,11 +2897,20 @@ local function buildPanel()
 			run(function()
 				local pts, folder = placedPoints()
 				local params, recs, ends = nil, nil, nil
+				local now = BuildKinds.of(buildKind)
+				if now.tram then
+					lastBuild = {
+						addOn = AddOnBuild.tram(addOnUi, pts, nil, nil, function()
+							folder:SetAttribute("RoadPointsBuilt", true)
+						end),
+					}
+					return
+				end
 				if buildKind == "Ramp" then
 					local ctxOf
 					recs, ctxOf = storedRoadsAndContexts()
 					params = placedRampParams(sortedParts(folder), recs, ctxOf)
-				elseif buildKind ~= "Railway" then
+				elseif not now.track then
 					-- points snapped onto built roads' ends (the first and last carry the road on from / into them) while
 					-- still on them; they sit on those ends, so as waypoints they are the Height Offset under them
 					local parts = sortedParts(folder)
@@ -2861,7 +2935,7 @@ local function buildPanel()
 				-- these points have made their road: placing again starts afresh
 				build(pts, nil, params, function()
 					folder:SetAttribute("RoadPointsBuilt", true)
-				end, recs, ends, nil, buildKind == "Bridge", buildKind == "Tunnel", buildKind == "Railway")
+				end, recs, ends, nil, now.bridge, now.tunnel, now.track)
 			end)
 		end)
 
@@ -2883,7 +2957,7 @@ local function buildPanel()
 				local models, seen = {}, {}
 				for _, o in Selection:Get() do
 					local m = roadModelOf(o)
-					if m and not seen[m] then
+					if m and not seen[m] and m:GetAttribute(DATA_ATTR) then
 						seen[m] = true
 						table.insert(models, m)
 					end
@@ -2932,6 +3006,10 @@ local function buildPanel()
 				if not lastBuild then
 					error("Nothing has been built this session.", 0)
 				end
+				if lastBuild.addOn then
+					lastBuild = { addOn = AddOnBuild.again(addOnUi, { lastBuild.addOn }, S)[1] }
+					return
+				end
 				-- from the road's stored waypoints when it is still there, so a moved road is rebuilt where it now is
 				local stored = lastBuild.model and lastBuild.model.Parent and readRoad(lastBuild.model)
 				local points = if stored and #stored.points >= 2 then stored.points else lastBuild.points
@@ -2952,6 +3030,15 @@ local function buildPanel()
 		-- each selected road or railway track built again where it is, with its own settings: moved by hand, say, or with one it
 		-- met deleted since (an intersection there closes up, a road a track crossed lies level again)
 		button("Rebuild Selected Roads (their own settings)", function()
+			-- (what's laid along roads alone: a road's follow it)
+			local picked = Selection:Get()
+			local lines = AddOns.selected(picked)
+			if #lines > 0 and #RoadData.selectedRoads(picked) == 0 and #RoadData.selectedRoads(picked, true) == 0 then
+				run(function()
+					AddOnBuild.again(addOnUi, lines)
+				end)
+				return
+			end
 			RoadData.rebuildSelected({
 				run = run, build = build, setStatus = setStatus, record = record,
 				status = function(): string
@@ -2966,16 +3053,33 @@ local function buildPanel()
 			run(function()
 				local model = roadModelOf(Selection:Get()[1])
 				local rec = model and readRoad(model)
+				local laid = if model and not rec then AddOns.read(model) else nil
+				if laid then
+					for k, v in laid.settings do
+						if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
+							S[k] = if type(v) == "table" then table.clone(v) else v
+							if refreshField[k] then
+								refreshField[k]()
+							end
+						end
+					end
+					save()
+					setStatus("The panel has the settings that " .. AddOnBuild.noun(laid) .. " was built with now.")
+					return
+				end
 				if not rec then
 					error("Select a road built with this plugin (any part of it) first.", 0)
 				elseif rec.roundabout then
 					error("That's a roundabout: its own settings are on the Roundabouts tab. Select a road or a ramp instead.", 0)
 				end
 				for k, default in DEFAULTS do
-					if (Config.RAIL.OWN[k] == true) ~= (rec.track == true) then
+					-- (a track's: its own, and the Bridges and Tunnels tabs' it was built with; a road's: all but a track's)
+					local v = rec.settings[k]
+					if (Config.RAIL.OWN[k] == true) ~= (rec.track == true)
+						and not (rec.track and Config.RAIL.WORKS[k] and v ~= nil)
+					then
 						continue
 					end
-					local v = rec.settings[k]
 					if v == nil or type(v) ~= type(default) then
 						v = default
 					end
@@ -3007,8 +3111,8 @@ local function buildPanel()
 					tabs.ringSummary()
 				end
 				if rec.track then
-					setStatus("The panel has the settings that railway track was built with now (Rails and Level Crossings tabs): set "
-						.. "Build to Railway to build more like it.")
+					setStatus("The panel has the settings that railway track was built with now (Rails, Level Crossings, Bridges and "
+						.. "Tunnels tabs): set Build to " .. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it.")
 					return
 				end
 				setStatus("The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now: the "
@@ -3021,7 +3125,7 @@ local function buildPanel()
 		-- (see PanelParts.exampleRoads)
 		button("Insert Example Roads (labelled)", function()
 			run(function()
-				setStatus(PanelParts.exampleRoads({ build = build, contextsFor = contextsFor }))
+				setStatus(PanelParts.exampleRoads({ build = build, contextsFor = contextsFor, addOns = addOnUi }))
 			end)
 		end)
 
@@ -3030,56 +3134,34 @@ local function buildPanel()
 			tabs.tutorial.offer(true)
 		end)
 
-		-- (what Build makes, picked from a list: a ramp's shown as Highway Ramp)
-		local KINDS = { "Road", "Ramp", "Roundabout", "Bridge", "Tunnel", "Railway" }
-		local function kindName(kind: string): string
-			return if kind == "Ramp" then "Highway Ramp" else kind
-		end
+		-- (what Build makes, picked from a list: see BuildKinds)
 		local function refreshKind()
-			local ramp, ring = buildKind == "Ramp", buildKind == "Roundabout"
-			local bridge, tunnel, rail = buildKind == "Bridge", buildKind == "Tunnel", buildKind == "Railway"
+			local now = BuildKinds.of(buildKind)
 			tabs.kind = buildKind
-			kindButton.Text = kindName(buildKind)
-			help.Text = if ramp
-				then RAMP_HELP
-				elseif ring then ROUNDABOUT_HELP
-				elseif bridge then BRIDGE_HELP
-				elseif tunnel then TUNNEL_HELP
-				elseif rail then RAIL_HELP
-				else ROAD_HELP
-			selectionButton.Text = if ramp then "Build Ramp From Selection"
-				elseif ring then "Build Roundabout At Selection"
-				elseif bridge then "Build Bridge From Selection"
-				elseif tunnel then "Build Tunnel From Selection"
-				elseif rail then "Build Railway From Selection"
-				else "Build Road From Selection"
-			placedButton.Text = if ramp then "Build Ramp From Placed Points"
-				elseif bridge then "Build Bridge From Placed Points"
-				elseif tunnel then "Build Tunnel From Placed Points"
-				elseif rail then "Build Railway From Placed Points"
-				else "Build Road From Placed Points"
-			placedButton.Visible = not ring
-			rampFields.Visible = ramp
+			kindButton.Text = BuildKinds.shown(buildKind)
+			help.Text = now.help
+			selectionButton.Text = now.select
+			placedButton.Text = now.placed or ""
+			placedButton.Visible = now.placed ~= nil
+			rampFields.Visible = buildKind == "Ramp"
 			setPlacing(nil)
 		end
 		pickers.list(kindButton, {
 			names = function()
-				return KINDS
+				local names = {}
+				for _, k in BuildKinds.LIST do
+					table.insert(names, k.kind)
+				end
+				return names
 			end,
 			get = function()
 				return buildKind
 			end,
-			entry = kindName,
+			entry = BuildKinds.shown,
 			set = function(kind: string)
 				buildKind = kind
 				refreshKind()
-				setStatus(if buildKind == "Ramp"
-					then "Building a highway ramp: follow the steps above."
-					elseif buildKind == "Roundabout" then "Building a roundabout: follow the steps above (its settings: Roundabouts tab)."
-					elseif buildKind == "Bridge" then "Building a bridge: place its points like a road's (its settings: Bridges tab)."
-					elseif buildKind == "Tunnel" then "Building a tunnel: place its points like a road's (its settings: Tunnels tab)."
-					elseif buildKind == "Railway" then "Building a railway: place its points like a road's (its settings: Rails tab)."
-					else "Building a road.")
+				setStatus(BuildKinds.of(kind).says)
 			end,
 		})
 		refreshKind()
@@ -4388,7 +4470,8 @@ local function buildPanel()
 		tabs.ringSummary = describe
 	end
 
-	-- (railway tracks, and the level crossings where they cross roads: see RailTab)
+	-- (railway tracks, the level crossings where they cross roads and what stands beside them: see RailTab; and what's laid
+	-- along built roads: see AddOnTab)
 	do
 		local ui = {
 			section = section, note = note, button = button, previewButton = previewButton, choiceField = choiceField,
@@ -4397,11 +4480,18 @@ local function buildPanel()
 			status = function(): string
 				return statusLabel.Text
 			end,
+			track = tabs.trackAgain,
 		}
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
 		tabs.open("Level Crossings")
 		RailTab.crossingsTab(ui)
+		tabs.open("Wires / Signals")
+		RailTab.tracksideTab(ui)
+		tabs.open("Trams")
+		AddOnTab.tramsTab(ui)
+		tabs.open("Stations / Stops")
+		AddOnTab.stopsTab(ui)
 	end
 
 	-- (Union Parts for Model Template roads; what each kind of piece is built from for Generated roads, Union merging

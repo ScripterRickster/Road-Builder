@@ -61,7 +61,9 @@ local function fitOptions(halfWidth: number): (number?, any)
 end
 
 -- lead (optional, see computePath): lead.start / lead.finish = the way an open curve must leave its first point / arrive
--- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly. reach
+-- at its last (unit): that end span is a cubic leaving (arriving) exactly that way, meeting the rest smoothly.
+-- lead.gentle.start / .finish: it turns off that way at once, never first to its other side (a railway track branching off
+-- another: see Switches). reach
 -- (optional) = how far the road reaches out to either side of the curve (its sidewalks too): a climb is kept off bends
 -- too tight for that (see the heights below). chordEnds: an open curve's free ends (none carrying on from another road)
 -- leave its first point and arrive at its last along its own first and last spans, as those points were placed from
@@ -114,7 +116,7 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 		ends = {
 			start = if lead and lead.start then lead.start else flatWay(pts[2] - pts[1]),
 			finish = if lead and lead.finish then lead.finish else flatWay(pts[n] - pts[n - 1]),
-			radius = (lead and lead.radius) or reach,
+			radius = (lead and lead.radius) or reach, gentle = lead and lead.gentle,
 		}
 	end
 	-- how tight a span may turn round where it must turn back (see spanAt)
@@ -423,6 +425,18 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 				return
 			end
 			local natural = through(k)
+			if ends.gentle and ends.gentle[if e < k then "start" else "finish"] then
+				-- (seen from the joint out: a cubic arriving there turned over three times as far as the way straight to it first
+				-- swings out to the other side; at twice as far, it's a plain arc)
+				local out = if e < k then 1 else -1
+				local from = dirs[e] * out
+				local to, turned = turnBetween(from, chord(pts[e], pts[k])), turnBetween(from, natural * out)
+				if to * turned > 0 and math.abs(turned) > 2.3 * math.abs(to) then
+					local angle = 2.3 * to
+					dirs[k] = (from * math.cos(angle) + Vector3.new(from.Z, 0, -from.X) * math.sin(angle)) * out
+					return
+				end
+			end
 			local arc = if e < k then mirrored(dirs[e], pts[e], pts[k]) else mirrored(dirs[e], pts[k], pts[e])
 			local h0 = math.atan2(natural.Z, natural.X)
 			local dh = (math.atan2(arc.Z, arc.X) - h0 + math.pi) % (2 * math.pi) - math.pi

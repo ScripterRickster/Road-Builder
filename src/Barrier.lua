@@ -110,12 +110,12 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 			end
 		end
 	end
-	-- The line without the points where it runs straight to within 0.05 (strip cuts, short connectors past a step),
+	-- The line without the points where it runs straight to within 0.05, or bt.tol (strip cuts, short connectors past a step),
 	-- and how far each of its runs must reach down: the lift at its ends, or more where it now passes above a point
 	-- it dropped.
 	local line: { any }, downs: { number } = {}, {}
 	do
-		local tol, count = Tuning.STRAIGHTEN, #poly
+		local tol: number, count = bt.tol or Tuning.STRAIGHTEN, #poly
 		local pts: any, lifts: any = poly, lift
 		if closed then
 			-- open the loop at its sharpest corner, which stays
