@@ -41,10 +41,19 @@ local function setting(name, default)
 end
 
 local lamps, gates, amber = {}, {}, false
+local function lightsIn(part)
+	local list = {}
+	for _, d in part:GetDescendants() do
+		if d:IsA("Light") then
+			table.insert(list, d)
+		end
+	end
+	return list
+end
 for _, d in crossing:GetDescendants() do
 	local kind = d:GetAttribute("Lamp")
 	if kind and COLORS[kind] and d:IsA("BasePart") then
-		table.insert(lamps, { part = d, colors = COLORS[kind], phase = d:GetAttribute("Phase") or 1, lit = nil })
+		table.insert(lamps, { part = d, colors = COLORS[kind], phase = d:GetAttribute("Phase") or 1, lit = nil, lights = lightsIn(d) })
 		amber = amber or kind == "Amber"
 	elseif d.Name == "Gate" and d:IsA("Model") and d.PrimaryPart and d:FindFirstChild("Arm") then
 		table.insert(gates, {
@@ -68,6 +77,9 @@ local function setLamps(lit)
 			lamp.lit = on
 			lamp.part.Color = if on then lamp.colors.on else lamp.colors.off
 			lamp.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			for _, light in lamp.lights do
+				light.Enabled = on
+			end
 		end
 	end
 end

@@ -44,7 +44,13 @@ for _, model in holder:GetChildren() do
 		for _, d in model:GetDescendants() do
 			local aspect = d:GetAttribute("Aspect")
 			if d:IsA("BasePart") and COLORS[aspect] then
-				table.insert(signal.lamps, { part = d, aspect = aspect })
+				local lights = {}
+				for _, l in d:GetDescendants() do
+					if l:IsA("Light") then
+						table.insert(lights, l)
+					end
+				end
+				table.insert(signal.lamps, { part = d, aspect = aspect, lights = lights })
 			end
 		end
 		local arm = model:FindFirstChild("Arm")
@@ -68,6 +74,9 @@ local function show(signal, aspect)
 		local on = lamp.aspect == aspect
 		lamp.part.Color = if on then COLORS[lamp.aspect].on else COLORS[lamp.aspect].off
 		lamp.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		for _, light in lamp.lights do
+			light.Enabled = on
+		end
 	end
 	if signal.arm then
 		signal.arm:PivotTo(signal.level * CFrame.Angles(0, 0, math.rad(ARM[aspect]) * signal.way))

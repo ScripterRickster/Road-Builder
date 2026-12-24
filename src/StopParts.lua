@@ -1,11 +1,13 @@
 --[[
 	StopParts: What stands on a stop (see Stops): shelters, benches, lamps, name boards, the sign at a tram or bus stop, a canopy's
 	columns and railings. Each is built in a frame of its own (K: see CrossingGear's kit): its middle on the floor, x out toward
-	the front (the track or the road), y up, z along; in the look the stop's settings have (StopParts.look).
+	the front (the track or the road), y up, z along; in the look the stop's settings have (StopParts.look), or a model of your own
+	in its place where they name one (see OwnModels).
 ]]
 
 local Config = require(script.Parent.Config)
 local CrossingGear = require(script.Parent.CrossingGear)
+local OwnModels = require(script.Parent.OwnModels)
 
 local DEFAULTS = Config.DEFAULTS
 local kit, lettering = CrossingGear.kit, CrossingGear.lettering
@@ -22,20 +24,40 @@ local BEHIND, AHEAD = CFrame.identity, CFrame.Angles(0, math.pi, 0)
 local HIGH = 8.6
 StopParts.HIGH = HIGH
 
--- The colors and looks a stop's furniture has, by its settings.
+-- The colors and looks a stop's furniture has, by its settings, and the models of your own it is instead (own, by kind).
 function StopParts.look(set: any): any
 	local function get(key: string): any
 		local v = set[key]
 		return if v == nil then DEFAULTS[key] else v
 	end
+	-- (each looked for when it's first asked for: one a stop has no use for isn't)
+	local own: any = setmetatable({}, {
+		__index = function(found: any, kind: string): any
+			local one = OwnModels.of(kind, set) or false
+			rawset(found, kind, one)
+			return one
+		end,
+	})
 	return {
-		frame = get("StopFrameColor"), roof = get("StopRoofColor"), wall = get("StopWallColor"), sign = get("StopSignColor"),
+		own = own, frame = get("StopFrameColor"), roof = get("StopRoofColor"), wall = get("StopWallColor"), sign = get("StopSignColor"),
 		style = get("StopShelterStyle"), signStyle = get("StopSign"),
 	}
 end
 
+-- (a model of your own at x, z on K's floor, its front turned from K's by `turn`)
+local function put(K: any, own: any, x: number, z: number, turn: any)
+	local _, made = OwnModels.stand(K.parent, own, K.frame * CFrame.new(x, 0, z) * turn)
+	K.made += made
+end
+
 -- A bench `long` studs along, its seat facing the front, its back `x` back.
 function StopParts.bench(K: any, look: any, x: number, z: number, long: number)
+	local own = look.own.Bench
+	if own then
+		-- (its back where the built-in one's is)
+		put(K, own, if own.pivoted then x else x - 0.88 + own.hi.Z, z, FRONT)
+		return
+	end
 	K.block("Bench", x, 1.55, z, 1.35, 0.18, long, WOOD, Enum.Material.Wood)
 	K.block("Bench", x - 0.72, 2.45, z, 0.14, 0.9, long, WOOD, Enum.Material.Wood)
 	for _, e in { -1, 1 } do
@@ -48,6 +70,13 @@ end
 -- posts), a bench along its back and the stop's name along its front (name: nil for none). both: open to both sides, a wall
 -- down its middle.
 function StopParts.shelter(K: any, look: any, long: number, deep: number, bench: boolean, name: string?, both: boolean?)
+	local own = look.own.Shelter
+	if own then
+		-- (all it covers in the middle)
+		local _, made = OwnModels.stand(K.parent, own, K.frame * FRONT * CFrame.new(-(own.lo.X + own.hi.X) / 2, 0, -(own.lo.Z + own.hi.Z) / 2))
+		K.made += made
+		return
+	end
 	local style = look.style
 	local x0, x1 = -deep / 2, deep / 2
 	local bays = math.max(math.round((long - 0.6) / 6), 1)
@@ -110,6 +139,10 @@ end
 
 -- A lamp on a post `high` studs up, its arm out over the front (both: one to each side).
 function StopParts.lamp(K: any, look: any, x: number, z: number, high: number, both: boolean?)
+	if look.own.Light then
+		put(K, look.own.Light, x, z, FRONT)
+		return
+	end
 	K.rod("LampPost", x, high / 2, z, 0.34, high, look.frame, METAL)
 	K.rod("LampPost", x, 0.35, z, 0.75, 0.7, look.frame, METAL)
 	for _, e in if both then { 1, -1 } else { 1 } do
@@ -133,6 +166,10 @@ end
 
 -- A board with the stop's name on two posts, read from both sides, its middle `high` up.
 function StopParts.board(K: any, look: any, x: number, z: number, name: string, high: number?)
+	if look.own.NameBoard then
+		put(K, look.own.NameBoard, x, z, FRONT)
+		return
+	end
 	local y = high or 7.2
 	local wide = math.clamp(0.95 * #name + 1.6, 5, 16)
 	for _, e in { -1, 1 } do
@@ -145,7 +182,11 @@ function StopParts.board(K: any, look: any, x: number, z: number, name: string, 
 end
 
 -- How far a stop's sign (see below) reaches out from its pole to the front.
-function StopParts.signReach(look: any, name: string): number
+function StopParts.signReach(look: any, name: string, way: number): number
+	local own = look.own.StopSign
+	if own then
+		return if way > 0 then own.hi.X else -own.lo.X
+	end
 	if look.signStyle == "Flag" then
 		return 0.4
 	end
@@ -153,10 +194,14 @@ function StopParts.signReach(look: any, name: string): number
 end
 
 -- The sign at a stop, on a pole at x, z, read along the road both ways: `word` (BUS, TRAM) and the stop's name; its board on
--- the side away from the front (Flag), or on the pole.
-function StopParts.sign(K: any, look: any, x: number, z: number, word: string, name: string)
+-- the side away from the front (Flag), or on the pole. way: 1 where the traffic that reads it goes along z, -1: against it (a model
+-- of your own faces that).
+function StopParts.sign(K: any, look: any, x: number, z: number, word: string, name: string, way: number)
 	local style = look.signStyle
 	if style == "None" then
+		return
+	elseif look.own.StopSign then
+		put(K, look.own.StopSign, x, z, if way > 0 then BEHIND else AHEAD)
 		return
 	end
 	K.rod("StopPole", x, 4.7, z, 0.26, 9.4, look.frame, METAL)

@@ -42,8 +42,10 @@ local RailPreview = SamplePreview.new({
 	end,
 	caption = function(set: any, parts: number): string
 		local tracks = math.clamp(math.round(tonumber(set.TrackCount) or 1), 1, 8)
-		return string.format("%d track%s, %s, %.4g studs between the rails: %d parts for 95 studs. Drag to turn it, scroll to "
-			.. "zoom.", tracks, if tracks == 1 then "" else "s side by side", tostring(set.TrackBed), tonumber(set.TrackGauge) or 5, parts)
+		return string.format("%d track%s, %s: %d parts for 95 studs. Drag to turn it, scroll to "
+			.. "zoom.", tracks, if tracks == 1 then "" else "s side by side",
+			if set.TrackModel ~= "" then "'" .. set.TrackModel .. "'"
+				else string.format("%s, %.4g studs between the rails", tostring(set.TrackBed), tonumber(set.TrackGauge) or 5), parts)
 	end,
 	yaw = 0.5,
 	pitch = 0.5,

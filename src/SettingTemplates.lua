@@ -1,0 +1,420 @@
+--[[
+	SettingTemplates: Templates of settings on the rail tabs (section): fill in every setting of a kind at once - a railway's, a level
+	crossing's, a tram line's, a station's, a tram stop's, a bus stop's - from a built-in one or one of your own, saved from
+	the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see BridgeTab), one
+	pointed at in the list shows in the preview window. Models of your own (see OwnModels) are kept by name: a place without them
+	has the built-in ones.
+]]
+
+local PluginRef = require(script.Parent.PluginRef)
+local Config = require(script.Parent.Config)
+local CrossingPreview = require(script.Parent.CrossingPreview)
+local RailPreview = require(script.Parent.RailPreview)
+local StopPreview = require(script.Parent.StopPreview)
+
+local plugin = PluginRef.plugin
+local S = Config.S
+local DEFAULTS = Config.DEFAULTS
+local RAIL = Config.RAIL
+local save = Config.save
+
+local SettingTemplates: any = {}
+
+-- what each choice setting may be (one saved before a choice was renamed falls back to its default)
+local CHOICES = {
+	TrackBed = RAIL.BEDS, TrackRailShape = RAIL.SHAPES, TrackSwitchSet = RAIL.SWITCH_SETS, TrackSwitchGear = RAIL.SWITCH_GEARS,
+	WireMasts = RAIL.WIRE_MASTS, WireMastStyle = RAIL.MAST_STYLES, SignalStyle = RAIL.SIGNAL_STYLES, SignalSide = RAIL.SIGNAL_SIDES,
+	SignalWays = RAIL.SIGNAL_WAYS, SignalAspect = RAIL.SIGNAL_ASPECTS, BufferStops = RAIL.BUFFER_STYLES, BufferEnds = RAIL.BUFFER_ENDS,
+	CrossingSurface = RAIL.SURFACES, CrossingStyle = RAIL.STYLES, CrossingGateType = RAIL.GATES, CrossingGatePose = RAIL.GATE_POSES,
+	TramTracks = RAIL.TRAM_TRACKS, TramPosition = RAIL.TRAM_PLACES, TramPaving = RAIL.TRAM_PAVINGS, TramWires = RAIL.TRAM_WIRES,
+	TramPoleStyle = RAIL.POLE_STYLES, StationSides = RAIL.STATION_SIDES, StationEnds = RAIL.STATION_ENDS, StationRoof = RAIL.STATION_ROOFS,
+	StationEdge = RAIL.STOP_EDGES, StationBuildingSide = RAIL.BUILDING_SIDES, TramStopSides = RAIL.TRAM_STOP_SIDES,
+	TramStopEdge = RAIL.STOP_EDGES, BusStopMarking = RAIL.BUS_MARKINGS, StopShelterStyle = RAIL.SHELTER_STYLES, StopSign = RAIL.STOP_SIGNS,
+}
+
+-- Lists of settings joined, but those in `out`.
+local function keysOf(lists: { { string } }, out: { string }): { string }
+	local list, seen = {}, {}
+	for _, k in out do
+		seen[k] = true
+	end
+	for _, keys in lists do
+		for _, k in keys do
+			if not seen[k] then
+				seen[k] = true
+				table.insert(list, k)
+			end
+		end
+	end
+	return list
+end
+
+local CONCRETE, DARK_GREEN = { 168, 165, 158 }, { 44, 72, 58 }
+
+-- Each kind: noun, what it's called; key, where yours are kept; keys, the settings one holds (never what a stop is called, nor
+-- what things are built from); keep, those a built-in one leaves as they are (what works by itself, and how); preview; and the
+-- built-in ones ({ name, values: the rest go back to their defaults }).
+local KINDS: { [string]: any } = {}
+SettingTemplates.KINDS = KINDS
+
+KINDS.Rail = {
+	noun = "rail", key = "RoadBuilder_RailTemplates_v1", preview = RailPreview,
+	keys = keysOf({ RAIL.TRACK_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS }, { "TracksAs", "WiresAs" }),
+	keep = { TrackSwitches = true, TrackSwitchSet = true, SignalWorking = true, SignalTrainTag = true },
+	presets = {
+		{
+			name = "Main Line",
+			values = {
+				TrackCount = 2, TrackSleeperMaterial = "Concrete", TrackSleeperColor = CONCRETE, TrackSleeperLength = 9, OverheadWires = true,
+				RailSignals = true, BufferStops = "Steel Frame",
+			},
+		},
+		{
+			name = "High-Speed Line",
+			values = {
+				TrackCount = 2, TrackSpacing = 16, TrackBed = "Concrete Slab", TrackBedMaterial = "Concrete", TrackBedColor = { 165, 163, 157 },
+				TrackBanked = true, TrackBankAngle = 7, OverheadWires = true, WireSpacing = 70, WireMastStyle = "H-Beam",
+			},
+		},
+		{
+			name = "Country Branch",
+			values = { TrackBedShoulder = 1, TrackSleeperSpacing = 3.4, RailSignals = true, SignalStyle = "Semaphore", BufferStops = "Timber", TrackSwitchGear = "Lever Stand" },
+		},
+		{
+			name = "Narrow Gauge",
+			values = {
+				TrackGauge = 3, TrackSpacing = 10, TrackBedDepth = 0.6, TrackBedShoulder = 0.8, TrackRailHeight = 0.5, TrackRailWidth = 0.25,
+				TrackSleeperLength = 5.4, TrackSleeperWidth = 0.8, TrackSleeperSpacing = 2.4, BufferStops = "Wheel Stops",
+			},
+		},
+		{
+			name = "Metro",
+			values = {
+				TrackCount = 2, TrackSpacing = 13, TrackBed = "Concrete Slab", TrackBedMaterial = "Concrete", TrackBedColor = { 128, 127, 124 },
+				TrackRailShape = "Block", RailSignals = true, SignalStyle = "Japan", SignalSpacing = 200, BufferStops = "Concrete Block",
+			},
+		},
+		{
+			name = "Freight Yard",
+			values = {
+				TrackCount = 4, TrackBedColor = { 104, 98, 92 }, TrackSwitchGear = "Lever Stand", BufferStops = "Steel Frame",
+				TrackRailColor = { 122, 100, 84 },
+			},
+		},
+		{
+			name = "Grass Tramway",
+			values = {
+				TrackCount = 2, TrackSpacing = 13, TrackBed = "Grass", TrackBedMaterial = "Grass", TrackBedColor = { 86, 125, 70 }, OverheadWires = true,
+				WireMasts = "Between Tracks", WireMastStyle = "Round Pole", WireCatenary = false, WireMastColor = DARK_GREEN,
+			},
+		},
+	},
+}
+KINDS.Crossing = {
+	noun = "level crossing", key = "RoadBuilder_CrossingTemplates_v1", preview = CrossingPreview,
+	keys = keysOf({ RAIL.CROSSING_KEYS }, { "LevelCrossings" }),
+	keep = { CrossingWorking = true, CrossingTrainTag = true, CrossingWarning = true, CrossingBellId = true, CrossingApproach = true },
+	presets = {
+		{ name = "Farm Track", values = { CrossingSurface = "Timber", CrossingMaterial = "WoodPlanks", CrossingColor = { 105, 82, 62 }, CrossingSigns = true } },
+		{ name = "Quiet Road", values = { CrossingSigns = true, CrossingLights = true, CrossingStopLines = true } },
+		{
+			name = "American Highway",
+			values = {
+				CrossingSigns = true, CrossingLights = true, CrossingGates = true, CrossingStopLines = true, CrossingMarkings = true, CrossingTactile = true,
+			},
+		},
+		{
+			name = "British Road",
+			values = {
+				CrossingStyle = "United Kingdom", CrossingSigns = true, CrossingLights = true, CrossingGates = true, CrossingStopLines = true, CrossingBox = true,
+				CrossingSurface = "Rubber Panels", CrossingMaterial = "Rubber", CrossingColor = { 48, 48, 50 },
+			},
+		},
+		{
+			name = "European Road",
+			values = { CrossingStyle = "Europe", CrossingSigns = true, CrossingLights = true, CrossingGates = true, CrossingStopLines = true },
+		},
+		{
+			name = "Japanese Street",
+			values = {
+				CrossingStyle = "Japan", CrossingSigns = true, CrossingLights = true, CrossingGates = true, CrossingGateType = "Full Gates",
+				CrossingStopLines = true, CrossingTactile = true, CrossingSurface = "Asphalt", CrossingMaterial = "Asphalt", CrossingColor = { 55, 55, 60 },
+			},
+		},
+	},
+}
+KINDS.Tram = {
+	noun = "tram line", key = "RoadBuilder_TramTemplates_v1", preview = StopPreview["Tram Line"],
+	keys = keysOf({ RAIL.TRAM_KEYS }, { "TracksAs", "WiresAs", "WireColor" }), keep = {},
+	presets = {
+		{ name = "Plain Tracks", values = {} },
+		{ name = "Modern Tramway", values = { TramPaving = "Under Each Track", TramWires = "Span Wires", TramPoleColor = { 92, 98, 102 } } },
+		{
+			name = "Heritage Streetcar",
+			values = { TramPaving = "Under Each Track", TramPavingMaterial = "Cobblestone", TramPavingColor = { 122, 114, 106 }, TramWires = "Side Poles", TramPoleStyle = "Lattice", TramPoleColor = DARK_GREEN },
+		},
+		{
+			name = "Middle Of The Avenue",
+			values = { TramPosition = "Middle", TramPaving = "Across Both Tracks", TramWires = "Center Poles", TramPoleStyle = "Round Pole" },
+		},
+		{ name = "Without Wires", values = { TramPaving = "Under Each Track", TramPavingColor = { 160, 158, 152 } } },
+	},
+}
+KINDS.Station = {
+	noun = "station", key = "RoadBuilder_StationTemplates_v1", preview = StopPreview.Station, keys = keysOf({ RAIL.STATION_KEYS }, { "StationName" }), keep = {},
+	presets = {
+		{
+			name = "Country Halt",
+			values = {
+				StationSides = "Right Side", StationLength = 60, StationWidth = 9, StationShelters = 1, StationEdge = "White Line", StopShelterStyle = "Solid",
+				StopShelterLength = 11, StopWallColor = { 122, 92, 66 }, StopRoofColor = { 92, 60, 48 }, StopFrameColor = { 88, 66, 50 }, StopSignColor = { 52, 84, 60 },
+			},
+		},
+		{ name = "Town Station", values = { StationLength = 120, StationWidth = 14, StationShelters = 2 } },
+		{
+			name = "City Station",
+			values = {
+				StationLength = 180, StationWidth = 18, StationRoof = "Canopy", StationEnds = "Stairs", StationEdge = "Tactile Paving",
+				StopFloorMaterial = "Granite", StopFloorColor = { 176, 174, 170 },
+			},
+		},
+		{
+			name = "Island Platform",
+			values = { StationSides = "Between Tracks", StationLength = 140, StationRoof = "Canopy", StationEdge = "Tactile Paving" },
+		},
+		{
+			name = "Bare Platform",
+			values = { StationRoof = "None", StationShelters = 0, StationBenches = false, StationLights = false, StationRailing = false, StationEdge = "White Line" },
+		},
+	},
+}
+KINDS["Tram Stop"] = {
+	noun = "tram stop", key = "RoadBuilder_TramStopTemplates_v1", preview = StopPreview["Tram Stop"], keys = keysOf({ RAIL.TRAM_STOP_KEYS }, { "TramStopName" }), keep = {},
+	presets = {
+		{ name = "Street Stop", values = {} },
+		{ name = "Low Kerb", values = { TramStopHeight = 0.6, TramStopLength = 40, TramStopWidth = 6, TramStopShelter = false, TramStopRailing = false, TramStopEdge = "White Line" } },
+		{ name = "Interchange", values = { TramStopLength = 100, TramStopWidth = 11, StopShelterLength = 26, StopSign = "Round" } },
+	},
+}
+KINDS["Bus Stop"] = {
+	noun = "bus stop", key = "RoadBuilder_BusStopTemplates_v1", preview = StopPreview["Bus Stop"], keys = keysOf({ RAIL.BUS_STOP_KEYS }, { "BusStopName" }), keep = {},
+	presets = {
+		{ name = "Just A Sign", values = { BusStopShelter = false, BusStopBench = false, BusStopLength = 24 } },
+		{ name = "Suburban", values = {} },
+		{ name = "City", values = { BusStopLength = 60, StopShelterLength = 22, BusStopMarking = "Box And Words", StopSign = "Square" } },
+		{
+			name = "Red And White",
+			values = {
+				BusStopMarking = "Box And Words", StopSign = "Round", StopSignColor = { 196, 38, 42 }, StopRoofColor = { 176, 40, 42 }, StopFrameColor = { 150, 152, 154 },
+			},
+		},
+		{
+			name = "Country Lane",
+			values = {
+				StopShelterStyle = "Solid", StopShelterLength = 10, StopWallColor = { 122, 92, 66 }, StopRoofColor = { 84, 66, 50 }, StopFrameColor = { 96, 72, 54 },
+				StopSignColor = { 52, 84, 60 },
+			},
+		},
+	},
+}
+
+-- Yours for kind `how`: { { name, values } }, in the order saved.
+local function saved(how: any): { any }
+	local out = {}
+	local list = plugin:GetSetting(how.key)
+	for _, t in if type(list) == "table" then list else {} do
+		if type(t) == "table" and type(t.name) == "string" and type(t.values) == "table" then
+			table.insert(out, t)
+		end
+	end
+	return out
+end
+
+-- Every one for kind `how`: the built-in ones, then yours (own).
+local function all(how: any): { any }
+	local list = {}
+	for _, t in how.presets do
+		table.insert(list, { name = t.name, values = t.values })
+	end
+	for _, t in saved(how) do
+		table.insert(list, { name = t.name, values = t.values, own = true })
+	end
+	return list
+end
+SettingTemplates.all = all
+
+-- The settings template t of kind `how` gives: each of its keys its value, or its default (or what the panel has, for one a
+-- built-in template leaves alone) where it has none, or one that can't be.
+local function settingsOf(how: any, t: any): { [string]: any }
+	local out = {}
+	for _, k in how.keys do
+		local v = t.values[k]
+		if v == nil or type(v) ~= type(DEFAULTS[k]) or (CHOICES[k] and not table.find(CHOICES[k], v)) then
+			v = if how.keep[k] and not t.own then S[k] else DEFAULTS[k]
+		end
+		out[k] = if type(v) == "table" then table.clone(v) else v
+	end
+	return out
+end
+SettingTemplates.settingsOf = settingsOf
+
+-- A templates section titled `title` for `names` (of KINDS; several: one picked in a row of its own), laid out on the tab open
+-- with ui's field makers and actions (section, row, control, list, button, note, refreshField, run, setStatus); applied: what
+-- gives built ones the panel's settings.
+function SettingTemplates.section(ui: any, title: string, names: { string }, applied: string)
+	local kind = names[1]
+	local how = KINDS[kind]
+	-- (the one picked of each kind, by its place in all)
+	local picks: { [string]: number } = {}
+	local function label(t: any): string
+		return t.name .. (if t.own then " (yours)" else "")
+	end
+	local function labels(): { string }
+		local out = {}
+		for i, t in all(how) do
+			out[i] = label(t)
+		end
+		return out
+	end
+	local function picked(): any
+		local list = all(how)
+		picks[kind] = math.clamp(picks[kind] or 1, 1, math.max(#list, 1))
+		return list[picks[kind]]
+	end
+
+	ui.section(title)
+	local kindButton = if #names > 1 then ui.control(ui.row("Template For"), "TextButton") else nil
+	local picker = ui.control(ui.row("Template"), "TextButton")
+	local function show()
+		local t = picked()
+		picker.Text = if t then label(t) else "(none)"
+		if kindButton then
+			kindButton.Text = kind
+		end
+	end
+	if kindButton then
+		ui.list(kindButton, {
+			names = function(): { string }
+				return names
+			end,
+			get = function(): string
+				return kind
+			end,
+			set = function(name: string)
+				kind, how = name, KINDS[name]
+				show()
+			end,
+		})
+	end
+	local function preview(name: string)
+		local t = all(how)[table.find(labels(), name) or 0]
+		if t then
+			how.preview.show(settingsOf(how, t), "Template: " .. label(t))
+		end
+	end
+	local openedIt = false
+	ui.list(picker, {
+		names = labels,
+		get = function(): string
+			local t = picked()
+			return if t then label(t) else ""
+		end,
+		set = function(name: string)
+			picks[kind] = table.find(labels(), name) or picks[kind]
+			show()
+			preview(name)
+		end,
+		hover = preview,
+		leave = function()
+			how.preview.show()
+		end,
+		opened = function()
+			openedIt = not how.preview.isOpen()
+			how.preview.show(nil, nil, true)
+		end,
+		closed = function()
+			if openedIt then
+				how.preview.close()
+			end
+			openedIt = false
+		end,
+	})
+	ui.button("Apply Template", function()
+		ui.run(function()
+			local t = picked()
+			for k, v in settingsOf(how, t) do
+				S[k] = v
+			end
+			save()
+			for _, k in how.keys do
+				if ui.refreshField[k] then
+					ui.refreshField[k]()
+				end
+			end
+			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. Build one, or press %s, to use them.", t.name, how.noun, applied))
+		end)
+	end)
+	local nameBox = ui.control(ui.row("New Template Name"), "TextBox")
+	nameBox.Text = ""
+	nameBox.PlaceholderText = "My Template"
+	ui.button("Save As Template", function()
+		ui.run(function()
+			local name = string.match(nameBox.Text, "^%s*(.-)%s*$") or ""
+			if name == "" then
+				error("Type a name for the template in New Template Name first.", 0)
+			end
+			for _, t in how.presets do
+				if t.name == name then
+					error(string.format("'%s' is a built-in template's name: pick another.", name), 0)
+				end
+			end
+			local list, again = saved(how), false
+			local values = settingsOf(how, { values = S, own = true })
+			for _, t in list do
+				if t.name == name then
+					t.values, again = values, true
+				end
+			end
+			if not again then
+				table.insert(list, { name = name, values = values })
+			end
+			plugin:SetSetting(how.key, list)
+			for i, t in all(how) do
+				if t.own and t.name == name then
+					picks[kind] = i
+				end
+			end
+			show()
+			ui.setStatus(string.format("%s %s template '%s': pick it in Template and press Apply Template to use it again, in any place.",
+				if again then "Updated your" else "Saved your", how.noun, name))
+		end)
+	end)
+	ui.button("Delete Template", function()
+		ui.run(function()
+			local t = picked()
+			if not (t and t.own) then
+				error("Only templates you saved can be deleted: pick one of yours (marked yours) in Template first.", 0)
+			end
+			local list = saved(how)
+			for i = #list, 1, -1 do
+				if list[i].name == t.name then
+					table.remove(list, i)
+				end
+			end
+			plugin:SetSetting(how.key, list)
+			show()
+			ui.setStatus(string.format("Deleted your %s template '%s'.", how.noun, t.name))
+		end)
+	end)
+	ui.note(
+		"A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
+			.. "Apply Template. Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
+			.. "(a name you've used updates that one), with the plugin, for every place. Delete Template deletes the one picked (only your "
+			.. "own). A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
+			.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones.",
+		"Fill in every setting at once, or save the panel's as a template of your own."
+	)
+	show()
+end
+
+return SettingTemplates

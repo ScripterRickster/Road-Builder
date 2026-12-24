@@ -1002,6 +1002,29 @@ concern, contact:
 	meet the track at 20 degrees or more; a ramp, a roundabout, a Model Template road, and a road too near an intersection or
 	its own end can't have one (the status says why).
 
+	Your own models in place of what's built at stops, along tracks and at crossings (Your Own Models, on the Rails, Level
+	Crossings, Wires / Signals, Trams and Stations / Stops tabs; see OwnModels, ModelFields): pick what it's for in Piece (a whole
+	station, tram stop or bus stop; a platform, a station's roof or building, a shelter, bench, light, stop sign or name board;
+	track, switch gear; a wire mast, signal or buffer stop; a crossing's sign, gate or the sign ahead of it; a tram pole), select
+	the model and press "Use Selected Model": a copy is kept in the place (ServerStorage > RoadBuilderModels) and used from then
+	on, each thing built keeping the one it was built with. Model lists all the place has for that piece, and the built-in one. A
+	model stands on its lowest point, its pivot's front (-Z) facing the road, the track, the driver or the traffic ("Turn Model"
+	turns it a quarter round); with the attribute RoadPivot it stands by its pivot instead. Platforms, roofs and track are pieces,
+	swept as a road template is: their front along the line, the track on a platform's and a roof's left, parts as long as the
+	piece stretched, shorter ones and Models repeated (RoadMode, RoadSpacing as a template's). A track's rails are its parts named
+	Rail, which its gauge and heights are taken from, for crossings, switches and bridges to fit. A signal's lamps are its parts
+	named Red, Yellow and Green, a crossing's Red1, Red2 and Amber: they light, and flash, as the built-in ones, lights in them too;
+	a part or Model named Arm is what moves (a semaphore's, a gate's, that one made as long as the road asks for). {name} in a
+	TextLabel is the stop's name. "Insert Example Model" puts the built-in piece in Workspace > RoadTemplates as a model, labelled;
+	or change a built stop by hand, select it, and use that as a whole one. A model that's gone leaves the built-in piece, and the
+	status says so.
+
+	Templates of settings (on the same tabs; see SettingTemplates): each fills in every setting of a kind at once - a railway's with
+	what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram line's, a station's, a tram stop's, a
+	bus stop's. "Apply Template" gives the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
+	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
+	list shows it in the preview.
+
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
 	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Rail, Level Crossing, Tram, Station and Stop
@@ -1156,7 +1179,11 @@ require(script.Connections)
 require(script.Bridges)
 require(script.Tunnels)
 require(script.BankLevels)
+require(script.OwnModels)
+require(script.OwnTrack)
+require(script.OwnGear)
 require(script.Rails)
+require(script.OwnStops)
 require(script.Wires)
 require(script.RailWorks)
 require(script.AddOns)
@@ -1172,10 +1199,12 @@ require(script.StopSites)
 require(script.Network)
 require(script.StopParts)
 require(script.Stops)
+require(script.StopSamples)
 require(script.AddOnBuild)
 require(script.RampChecks)
 require(script.PlacedPoints)
 require(script.Examples)
+require(script.ModelExamples)
 require(script.SamplePreview)
 require(script.BridgePreview)
 require(script.GuardrailPreview)
@@ -1189,6 +1218,8 @@ require(script.BankPreview)
 require(script.RailPreview)
 require(script.CrossingPreview)
 require(script.StopPreview)
+require(script.ModelFields)
+require(script.SettingTemplates)
 require(script.BridgeTab)
 require(script.TunnelTab)
 require(script.RailTab)

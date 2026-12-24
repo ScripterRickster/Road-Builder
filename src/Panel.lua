@@ -23,6 +23,7 @@ local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
 local TunnelTab = require(script.Parent.TunnelTab)
 local Tunnels = require(script.Parent.Tunnels)
+local OwnModels = require(script.Parent.OwnModels)
 local SamplePreview = require(script.Parent.SamplePreview)
 local BridgePreview = require(script.Parent.BridgePreview)
 local TunnelPreview = require(script.Parent.TunnelPreview)
@@ -1384,6 +1385,8 @@ local function buildPanel()
 		end
 		busy = coroutine.running()
 		working(true)
+		-- (models of your own as they now are; what's said of them, after what it did: see OwnModels.note)
+		OwnModels.fresh()
 		local said = tabs.said
 		local ok, err = xpcall(fn, function(e: any): any
 			return { e, debug.traceback(tostring(e), 2) }
@@ -1391,6 +1394,8 @@ local function buildPanel()
 		-- (said while still busy: an error goes to the Output as an error, not a log too)
 		if not ok then
 			setStatus("Error: " .. tostring(err[1]))
+		elseif #OwnModels.notes() > 0 then
+			setStatus(statusLabel.Text .. " " .. table.concat(OwnModels.notes(), " "))
 		end
 		busy = nil
 		working(false)
@@ -4480,7 +4485,7 @@ local function buildPanel()
 			status = function(): string
 				return statusLabel.Text
 			end,
-			track = tabs.trackAgain,
+			track = tabs.trackAgain, row = row, control = control, list = pickers.list,
 		}
 		tabs.open("Rails")
 		RailTab.railsTab(ui)

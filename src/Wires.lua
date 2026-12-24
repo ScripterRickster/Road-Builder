@@ -4,7 +4,8 @@
 	a contact wire Wire Height over the rails, and with Catenary a messenger wire over it that carries it by droppers. Masts
 	stand beside the tracks, each with an arm over one (Side), between two, an arm to either (Between Tracks), or either side
 	of them all under a beam (Portals, and along a station: behind its platforms); in a tunnel the contact wire alone hangs from
-	its roof. Where no mast can stand (a road, another track) it's moved along, or left out.
+	its roof. Where no mast can stand (a road, another track) it's moved along, or left out. A mast can be a model of your own
+	(see OwnGear).
 
 	Wires.build(parent, J) hangs them along one path, J: { hp (see pathHelper), centers (each track's middle, out to its
 	right), top (how high the rails' tops lie over it), gauge, beside (how far out from the middle a mast stands), set (the
@@ -16,6 +17,8 @@
 
 local Config = require(script.Parent.Config)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local OwnGear = require(script.Parent.OwnGear)
+local OwnModels = require(script.Parent.OwnModels)
 local RoadData = require(script.Parent.RoadData)
 
 local DEFAULTS = Config.DEFAULTS
@@ -29,8 +32,8 @@ local Wires: any = {}
 -- stand Mast Spacing apart; how far apart droppers hang; how far the contact wire swings from side to side over straight
 -- track (so it wears a pantograph evenly), and the furthest off the track's middle it may be held; the shortest span.
 local SYSTEM, LEAST, DROPPER, STAGGER, OFF, SHORTEST = 4, 1.1, 9, 0.45, 1.1, 16
--- (how high over its rails a train leans out furthest where they're banked)
-local LEANS = 15
+-- (how high over its rails a train's top is, which leans out furthest where they're banked)
+local LEANS = 14.5
 local THICK, THIN = 0.12, 0.07
 local INSULATOR = { 96, 62, 48 }
 local METAL = Enum.Material.Metal
@@ -282,10 +285,17 @@ local function supportAt(J: any, s: number): any
 		return { posts = {}, arms = {}, roof = true }
 	end
 	local p, r, _, _, k = frameAt(J, s)
-	-- (how far a train leans out over a banked track, out to its right: a mast stands clear of that)
-	local lean = -k * LEANS
+	-- (how far a train leans out over a banked track, out to its right: a mast stands clear of that, there and a little way on
+	-- either side of it, where the bank may be steeper)
+	local lean = -k * (LEANS + J.top)
 	local function beside(side: number): number
-		return side * math.max(J.beside, J.centers[count] + 1.05 * J.gauge + math.max(side * lean, 0) + 0.45)
+		local out = 0
+		for d = -3, 3, 1.5 do
+			local at = if J.hp.closed then (s + d) % J.hp.total else math.clamp(s + d, 0, J.hp.total)
+			local _, _, _, _, there = frameAt(J, at)
+			out = math.max(out, -side * there * (LEANS + J.top))
+		end
+		return side * math.max(J.beside, J.centers[count] + 1.05 * J.gauge + out + 0.45)
 	end
 	local function post(x: number, behind: boolean?): any
 		local q = p + r * x
@@ -363,6 +373,7 @@ local function hangAll(parent: any, J: any): (number, { number })
 	local system = if catenary then SYSTEM else 0
 	local hp, closed = J.hp, J.hp.closed
 	local total = hp.total
+	local own = OwnModels.of("Mast", set)
 	local open = J.open or {}
 	local from, to = J.from or 0, J.to or total
 	-- (an end others go on from: half a span short of it, the next one's first mast as far past it)
@@ -436,14 +447,20 @@ local function hangAll(parent: any, J: any): (number, { number })
 		end
 		local lift = J.top + height + system + (if h.beam then 2.4 else 1)
 		for _, post in h.posts do
-			mast(K, post.q, r, post.foot, p.Y + k * post.x + lift, post.ground)
+			if own then
+				-- (its front to the tracks: to the one on its left, between two)
+				local first = #J.centers > 1 and post.x < J.centers[1] or #J.centers == 1 and post.x < 0
+				post.face = OwnGear.mast(K, own, post.q, r * (if first then 1 else -1), post.foot, p.Y + k * post.x + lift)
+			else
+				mast(K, post.q, r, post.foot, p.Y + k * post.x + lift, post.ground)
+			end
 			table.insert(stand, h.s)
 		end
 		for _, arms in h.arms do
 			local post, w = arms.post, h.at[arms.j]
 			local side = if post.x > J.centers[arms.j] then 1 else -1
 			arm(K, function(y: number): any
-				return Vector3.new(post.q.X, y, post.q.Z) - r * (side * 0.34)
+				return Vector3.new(post.q.X, y, post.q.Z) - r * (side * (post.face or 0.34))
 			end, w.C, w.M, r * side)
 		end
 		if h.beam then
@@ -538,8 +555,12 @@ end
 
 -- (for other wires: see Trams)
 Wires.kit, Wires.part, Wires.tube, Wires.wire, Wires.tieRopes, Wires.mast, Wires.stations, Wires.get = newKit, part, tube, wire, tieRopes, mast, stations, get
--- (a pole beside a street, from foot to top)
-function Wires.pole(K: any, q: any, foot: number, top: number, style: string)
+-- (a pole beside a street, from foot to top; own (optional): the model of your own it is, its front `toward`)
+function Wires.pole(K: any, q: any, foot: number, top: number, style: string, own: any?, toward: any?)
+	if own then
+		OwnGear.mast(K, own, q, toward or Vector3.xAxis, foot, top)
+		return
+	end
 	mast(K, q, Vector3.xAxis, foot, top, false, style, "TramPole")
 	part(K, "PoleBase", Vector3.new(0.5, 1.1, 1.1), CFrame.new(q.X, foot + 0.2, q.Z) * STANDING, "TramPole", nil, Enum.PartType.Cylinder)
 end

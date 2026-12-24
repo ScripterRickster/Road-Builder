@@ -2,13 +2,16 @@
 	RailTab: The panel's Rails, Level Crossings and Wires / Signals tabs (railsTab, crossingsTab, tracksideTab), built apart from
 	buildPanel (at the type checker's budget): what a railway track is made of (see Rails), what a level crossing where one
 	crosses a road on its level has (see Crossings, CrossingGear), and what stands beside a track (see Trackside); their
-	previews; and the buttons giving built tracks, or one crossing alone, the panel's settings.
+	previews, their templates (see SettingTemplates) and models of your own for them (see ModelFields); and the buttons giving
+	built tracks, or one crossing alone, the panel's settings.
 ]]
 
 local Config = require(script.Parent.Config)
 local RoadData = require(script.Parent.RoadData)
 local RailPreview = require(script.Parent.RailPreview)
 local CrossingPreview = require(script.Parent.CrossingPreview)
+local ModelFields = require(script.Parent.ModelFields)
+local SettingTemplates = require(script.Parent.SettingTemplates)
 
 local S = Config.S
 local RAIL = Config.RAIL
@@ -75,6 +78,8 @@ function RailTab.railsTab(ui: any)
 			.. "Pointing at a choice in Track Bed shows that one instead. Drag in it to turn it, scroll to zoom.",
 		"A 3D preview of these settings; point at a Track Bed to see it."
 	)
+
+	SettingTemplates.section(ui, "Rail Templates", { "Rail" }, "Apply Rail Settings To Selected Tracks")
 
 	ui.section("Track Bed")
 	ui.choiceField("Track Bed", "TrackBed", RAIL.BEDS, function()
@@ -143,6 +148,8 @@ function RailTab.railsTab(ui: any)
 		"Bridges and tunnels for tracks: Build: Rail Bridge / Rail Tunnel, their type on the Bridges / Tunnels tab."
 	)
 
+	ModelFields.section(ui, "Rails")
+
 	ui.section("Built Tracks")
 	ui.button("Apply Rail Settings To Selected Tracks", function()
 		rebuildTracks(ui, function(set: any)
@@ -187,6 +194,8 @@ function RailTab.crossingsTab(ui: any)
 		"A 3D preview of these settings; point at a style or surface to see it."
 	)
 
+	SettingTemplates.section(ui, "Level Crossing Templates", { "Crossing" }, "Apply To Selected Tracks")
+
 	ui.section("Signs, Lights And Gates")
 	ui.choiceField("Style", "CrossingStyle", RAIL.STYLES)
 	ui.toggleField("Warning Signs", "CrossingSigns")
@@ -228,6 +237,8 @@ function RailTab.crossingsTab(ui: any)
 			.. "attribute to true or false. Studio asks once whether Road Builder may write scripts: allow it.",
 		"Adds a script: lights flash and gates close when something tagged as a train comes near. Off by default."
 	)
+
+	ModelFields.section(ui, "Crossings")
 
 	ui.section("Built Crossings")
 	ui.button("Apply To Selected Tracks (all their crossings)", function()
@@ -347,6 +358,8 @@ function RailTab.tracksideTab(ui: any)
 			.. "at both ends or one (Start is where the track's first point is). An end another track joins has none.",
 		"What stands where a track ends. None until you pick one; never where another track joins."
 	)
+
+	ModelFields.section(ui, "Trackside")
 end
 
 return RailTab

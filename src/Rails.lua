@@ -6,13 +6,16 @@
 	web and foot, or one block) swept along a line of its own, so a rail's joints meet however the track climbs and turns.
 	Its beds: Ballast (sleepers in a bank of stones with sloping shoulders), Concrete Slab (rails on a raised strip of a
 	slab), Street (rails flush in paving, as a tram's), Grass (flush in grass, on concrete beams) and None (sleepers on the
-	ground). Heights here are over its path, which lies at its points as a road's surface does (Height Offset over them).
+	ground). Or it's a model of your own (Track Model: see OwnTrack), which its layout is taken from. Heights here are over its
+	path, which lies at its points as a road's surface does (Height Offset over them).
 ]]
 
 local Config = require(script.Parent.Config)
 local Banking = require(script.Parent.Banking)
 local Barrier = require(script.Parent.Barrier)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local OwnModels = require(script.Parent.OwnModels)
+local OwnTrack = require(script.Parent.OwnTrack)
 local Path = require(script.Parent.Path)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
@@ -41,6 +44,10 @@ local SUNK, SLEEPER_UP, SLOPE, FLUSH, CLOSE, TRUE = 0.4, 0.12, 1.5, 0.02, 0.05, 
 -- track reaches out, a little room with it); and its bed's level top: flat (how far that reaches either side), lift (how high
 -- over the path it lies) and under (how far under the path the bed's bottom lies): what a bridge carries, see RailWorks.
 function Rails.layout(): any
+	local own = OwnModels.of("Track", S)
+	if own then
+		return OwnTrack.layout(own)
+	end
 	local count = math.clamp(math.round(S.TrackCount), 1, 8)
 	local gauge, rw, rh = math.max(S.TrackGauge, 0.5), math.max(S.TrackRailWidth, 0.05), math.max(S.TrackRailHeight, 0.1)
 	local spacing = math.max(S.TrackSpacing, gauge + 2 * rw + 1)
@@ -354,14 +361,18 @@ function Rails.strip(name: string, look: string, x0: number, x1: number, top: nu
 end
 
 -- Strips (see above) swept along `line` (closed: round to its start). anyDepth: laid as triangles where it climbs round a
--- bend or leans on along it, as a road is (see emitBarrier). Returns the part count.
+-- bend or leans on along it, as a road is (see emitBarrier). more (optional): what else emitBarrier is given (repeats, along it
+-- too). Returns the part count.
 function Rails.sweep(parent: any, line: { any }, closed: boolean, strips: { any }, anyDepth: boolean?, more: any?): number
-	if #strips == 0 or #line < 2 then
+	local repeats = more and more.repeats or {}
+	if (#strips == 0 and #repeats == 0) or #line < 2 then
 		return 0
 	end
 	local lo, hi = math.huge, -math.huge
-	for _, s in strips do
-		lo, hi = math.min(lo, s.lo), math.max(hi, s.hi)
+	for _, list in { strips, repeats } do
+		for _, s in list do
+			lo, hi = math.min(lo, s.lo), math.max(hi, s.hi)
+		end
 	end
 	local bt: any = {
 		strips = strips, repeats = {}, lo = lo, hi = hi, width = hi - lo, length = 1, pullBack = 0, fixed = true,
@@ -376,8 +387,10 @@ end
 -- One rail's strips, its middle on the line: a head, a web and a foot, or one block (always, flush in paving).
 function Rails.railStrips(L: any): { any }
 	local rw, h = L.rw, L.top - L.base
-	if L.flush or S.TrackRailShape ~= "I-Shaped" or h < 0.3 then
-		return { Rails.strip("Rail", "TrackRail", -rw / 2, rw / 2, L.top, L.base) }
+	if L.flush or L.own or S.TrackRailShape ~= "I-Shaped" or h < 0.3 then
+		local one = Rails.strip("Rail", "TrackRail", -rw / 2, rw / 2, L.top, L.base)
+		OwnTrack.paint(L, one.base)
+		return { one }
 	end
 	local foot, web = math.max(rw * 2.1, rw + 0.2), math.max(rw * 0.35, 0.05)
 	local head, sole = L.top - h * 0.28, L.base + h * 0.14
@@ -438,7 +451,7 @@ local function emitSleepers(parent: any, T: any, covered: ((any) -> boolean)?, j
 end
 
 -- A bed's sloping shoulders (see layout's slopes) as strips: wedges, their tall sides toward the track.
-local function slopeStrip(sl: any): any
+function Rails.slopeStrip(sl: any): any
 	local e = if sl.x1 > sl.x0 then 1 else -1
 	local run, h = math.abs(sl.x1 - sl.x0), sl.top - sl.bottom
 	local p = Rails.part("TrackBed", "TrackBed", "WedgePart")
@@ -462,6 +475,10 @@ function Rails.build(T: any, covered: ((any) -> boolean)?, held: { any }?, joins
 		local stats: any = { rail = 0, sleeper = 0, bed = 0, crossing = 0, total = 0 }
 		Banking.over(T.pd, function()
 			local L, pd = T.L, T.pd
+			if L.own then
+				OwnTrack.build(Rails, model, T, stats, covered, held, joins)
+				return
+			end
 			local strips = {}
 			for _, st in L.strips do
 				table.insert(strips, Rails.strip(st[1], st[2], st[3], st[4], st[5], st[6]))
@@ -469,7 +486,7 @@ function Rails.build(T: any, covered: ((any) -> boolean)?, held: { any }?, joins
 			stats.bed += Rails.sweep(model, pd.path, pd.closed, strips, true)
 			local slopes = {}
 			for _, sl in L.slopes do
-				table.insert(slopes, slopeStrip(sl))
+				table.insert(slopes, Rails.slopeStrip(sl))
 			end
 			if held and #held > 0 then
 				for _, r in Rails.outside(T.hp, held) do

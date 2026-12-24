@@ -13,12 +13,13 @@ local CollectionService = game:GetService("CollectionService")
 local Selection = game:GetService("Selection")
 local AssetService = game:GetService("AssetService")
 local InsertService = game:GetService("InsertService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.18.0"
+local VERSION = "1.19.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -202,6 +203,8 @@ local RAIL = {
 	BUS_MARKINGS = { "None", "Box", "Box And Words" },
 	SHELTER_STYLES = { "Glass", "Solid", "Open" },
 	STOP_SIGNS = { "Flag", "Round", "Square", "None" },
+	-- (which side of its track a station's building is on, where it has a model for one)
+	BUILDING_SIDES = { "Right Side", "Left Side", "Both Sides" },
 	SURFACES = { "Concrete Panels", "Rubber Panels", "Timber", "Asphalt" },
 	STYLES = { "United States", "United Kingdom", "Europe", "Japan" },
 	GATES = { "Half Gates", "Full Gates" },
@@ -223,6 +226,31 @@ local RAIL = {
 		Timber = { "WoodPlanks", { 105, 82, 62 } },
 		Asphalt = { "Asphalt", { 55, 55, 60 } },
 	},
+}
+-- Models of your own for what's built at stops, along tracks and at level crossings (see OwnModels): each piece's setting (the
+-- name of the model it uses; "": the built-in one), what it's called, the folder its models are kept in, and the tab they're
+-- picked on
+RAIL.MODELS = {
+	{ kind = "Station", key = "StationModel", label = "Whole Station", folder = "Stations", tab = "Stops" },
+	{ kind = "TramStop", key = "TramStopModel", label = "Whole Tram Stop", folder = "Tram Stops", tab = "Stops" },
+	{ kind = "BusStop", key = "BusStopModel", label = "Whole Bus Stop", folder = "Bus Stops", tab = "Stops" },
+	{ kind = "Platform", key = "StopPlatformModel", label = "Platform", folder = "Platforms", tab = "Stops" },
+	{ kind = "Roof", key = "StationRoofModel", label = "Station Roof", folder = "Station Roofs", tab = "Stops" },
+	{ kind = "Building", key = "StationBuildingModel", label = "Station Building", folder = "Station Buildings", tab = "Stops", none = "None" },
+	{ kind = "Shelter", key = "StopShelterModel", label = "Shelter", folder = "Shelters", tab = "Stops" },
+	{ kind = "Bench", key = "StopBenchModel", label = "Bench", folder = "Benches", tab = "Stops" },
+	{ kind = "Light", key = "StopLightModel", label = "Platform Light", folder = "Platform Lights", tab = "Stops" },
+	{ kind = "StopSign", key = "StopSignModel", label = "Stop Sign", folder = "Stop Signs", tab = "Stops" },
+	{ kind = "NameBoard", key = "StopBoardModel", label = "Name Board", folder = "Name Boards", tab = "Stops" },
+	{ kind = "Track", key = "TrackModel", label = "Track", folder = "Tracks", tab = "Rails" },
+	{ kind = "SwitchGear", key = "SwitchGearModel", label = "Switch Gear", folder = "Switch Gear", tab = "Rails" },
+	{ kind = "Mast", key = "WireMastModel", label = "Wire Mast", folder = "Wire Masts", tab = "Trackside" },
+	{ kind = "Signal", key = "SignalModel", label = "Signal", folder = "Signals", tab = "Trackside" },
+	{ kind = "BufferStop", key = "BufferStopModel", label = "Buffer Stop", folder = "Buffer Stops", tab = "Trackside" },
+	{ kind = "CrossingSign", key = "CrossingSignModel", label = "Crossing Sign", folder = "Crossing Signs", tab = "Crossings" },
+	{ kind = "Gate", key = "CrossingGateModel", label = "Gate", folder = "Gates", tab = "Crossings" },
+	{ kind = "AheadSign", key = "CrossingAheadModel", label = "Sign Ahead", folder = "Signs Ahead", tab = "Crossings" },
+	{ kind = "TramPole", key = "TramPoleModel", label = "Tram Pole", folder = "Tram Poles", tab = "Trams" },
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -820,6 +848,9 @@ local DEFAULTS = {
 	TrackSwitches = true,
 	TrackSwitchSet = "Straight On",
 	TrackSwitchGear = "None",
+	-- (models of your own for each piece: see RAIL.MODELS)
+	TrackModel = "",
+	SwitchGearModel = "",
 	TracksAs = "Part",
 	-- what stands beside a track, each off until asked for (Wires / Signals tab, see Trackside). Overhead wires: a contact
 	-- wire Wire Height over its rails, held by masts Mast Spacing apart (closer round curves), with a messenger wire and
@@ -847,6 +878,9 @@ local DEFAULTS = {
 	SignalTrainTag = "Train",
 	BufferStops = "None",
 	BufferEnds = "Both Ends",
+	WireMastModel = "",
+	SignalModel = "",
+	BufferStopModel = "",
 	-- tram lines along streets (Build: Tram Line; Trams tab, see Trams): two tracks, one each way, or one, in the lanes
 	-- nearest the middle or the curbs, or down the middle; rails Tram Gauge apart, flush in the road; turning from one street
 	-- into the next round a curve Turn Radius wide, or as wide as stays on the pavement; a strip of paving of their own
@@ -867,6 +901,7 @@ local DEFAULTS = {
 	TramPoleStyle = "Round Pole",
 	TramPoleMaterial = "Metal",
 	TramPoleColor = { 66, 74, 70 },
+	TramPoleModel = "",
 	-- stops, each placed by a click (Build: Station, Tram Stop, Bus Stop; Stations / Stops tab, see Stops) and kept a record
 	-- of its own with these. A station: platforms Platform Length by Platform Width beside its track (or between two), their
 	-- floor Platform Height over the rails, on walls down to the ground or on columns; ramps or stairs at their ends;
@@ -908,6 +943,18 @@ local DEFAULTS = {
 	StopWallColor = { 170, 196, 205 },
 	StopFloorMaterial = "Concrete",
 	StopFloorColor = { 172, 170, 164 },
+	StationModel = "",
+	TramStopModel = "",
+	BusStopModel = "",
+	StopPlatformModel = "",
+	StationRoofModel = "",
+	StationBuildingModel = "",
+	StationBuildingSide = "Right Side",
+	StopShelterModel = "",
+	StopBenchModel = "",
+	StopLightModel = "",
+	StopSignModel = "",
+	StopBoardModel = "",
 	-- level crossings (Level Crossings tab, see Crossings): on, a track crossing a Generated road on its level makes one: the
 	-- road eases up (or down) to the rails over Approach Length (0: as gently as a car needs) and is paved round them in
 	-- Crossing Surface. Everything else there is only where asked for: signs, flashing lights, gates (Half Gates or Full
@@ -933,6 +980,9 @@ local DEFAULTS = {
 	CrossingTrainTag = "Train",
 	CrossingWarning = 300,
 	CrossingBellId = "",
+	CrossingSignModel = "",
+	CrossingGateModel = "",
+	CrossingAheadModel = "",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -1012,18 +1062,19 @@ RAIL.TRACK_KEYS = {
 	"TrackBedColor", "TrackRailShape", "TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor",
 	"TrackSleeperSpacing", "TrackSleeperLength", "TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
 	"TrackBanked", "TrackBankAngle", "TrackDeckWalks", "TrackSwitches", "TrackSwitchSet", "TrackSwitchGear", "TracksAs",
+	"TrackModel", "SwitchGearModel",
 }
 -- (those a track takes from the one it branches off, whatever its own: see Switches.fit)
 RAIL.SWITCH_KEYS = {
 	"TrackGauge", "TrackBed", "TrackBedDepth", "TrackBedShoulder", "TrackBedMaterial", "TrackBedColor", "TrackRailShape",
 	"TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor", "TrackSleeperSpacing", "TrackSleeperLength",
-	"TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
+	"TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor", "TrackModel",
 }
 RAIL.CROSSING_KEYS = {
 	"LevelCrossings", "CrossingSurface", "CrossingMaterial", "CrossingColor", "CrossingApproach", "CrossingStyle",
 	"CrossingSigns", "CrossingLights", "CrossingGates", "CrossingGateType", "CrossingGatePose", "CrossingStopLines",
 	"CrossingMarkings", "CrossingBox", "CrossingTactile", "CrossingWorking", "CrossingTrainTag", "CrossingWarning",
-	"CrossingBellId",
+	"CrossingBellId", "CrossingSignModel", "CrossingGateModel", "CrossingAheadModel",
 }
 RAIL.PATH_KEYS = {
 	"HeightOffset", "Smooth", "CurveTolerance", "SlopeTolerance", "SmoothSlopes", "SmoothAngle", "Simplify", "SimplifyAngle",
@@ -1033,34 +1084,35 @@ RAIL.PATH_KEYS = {
 -- (the Wires / Signals tab's, by section)
 RAIL.WIRE_KEYS = {
 	"OverheadWires", "WireMasts", "WireMastStyle", "WireHeight", "WireSpacing", "WireCatenary", "WiresAs", "WireMastMaterial",
-	"WireMastColor", "WireColor",
+	"WireMastColor", "WireColor", "WireMastModel",
 }
 RAIL.SIGNAL_KEYS = {
 	"RailSignals", "SignalStyle", "SignalSide", "SignalWays", "SignalSpacing", "SignalHeight", "SignalAspect", "SignalWorking",
-	"SignalTrainTag",
+	"SignalTrainTag", "SignalModel",
 }
-RAIL.BUFFER_KEYS = { "BufferStops", "BufferEnds" }
+RAIL.BUFFER_KEYS = { "BufferStops", "BufferEnds", "BufferStopModel" }
 -- (a tram line's, the Trams tab's and what it shares with railway tracks)
 RAIL.TRAM_KEYS = {
 	"TramTracks", "TramPosition", "TramGauge", "TramRailWidth", "TramTurnRadius", "TramRailMaterial", "TramRailColor", "TramPaving",
 	"TramPavingMaterial", "TramPavingColor", "TramWires", "TramWireHeight", "TramPoleSpacing", "TramPoleStyle", "TramPoleMaterial",
-	"TramPoleColor", "TracksAs", "WiresAs", "WireColor",
+	"TramPoleColor", "TracksAs", "WiresAs", "WireColor", "TramPoleModel",
 }
 -- (each kind of stop's, the Stations / Stops tab's: its own, and those all share)
 local STOP_LOOK = {
 	"StopSign", "StopSignColor", "StopShelterStyle", "StopShelterLength", "StopFrameColor", "StopRoofColor", "StopWallColor",
-	"StopFloorMaterial", "StopFloorColor",
+	"StopFloorMaterial", "StopFloorColor", "StopShelterModel", "StopBenchModel", "StopSignModel",
 }
 RAIL.STATION_KEYS = {
 	"StationSides", "StationName", "StationLength", "StationWidth", "StationHeight", "StationEnds", "StationEdge", "StationRailing",
-	"StationRoof", "StationShelters", "StationBenches", "StationLights", "StationSigns", table.unpack(STOP_LOOK),
+	"StationRoof", "StationShelters", "StationBenches", "StationLights", "StationSigns", "StationModel", "StopPlatformModel",
+	"StationRoofModel", "StationBuildingModel", "StationBuildingSide", "StopLightModel", "StopBoardModel", table.unpack(STOP_LOOK),
 }
 RAIL.TRAM_STOP_KEYS = {
 	"TramStopSides", "TramStopName", "TramStopLength", "TramStopWidth", "TramStopHeight", "TramStopEdge", "TramStopShelter",
-	"TramStopBench", "TramStopRailing", table.unpack(STOP_LOOK),
+	"TramStopBench", "TramStopRailing", "TramStopModel", "StopPlatformModel", table.unpack(STOP_LOOK),
 }
 RAIL.BUS_STOP_KEYS = {
-	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", table.unpack(STOP_LOOK),
+	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
 -- (OWN[key]: whether a setting is a track's, a tram line's or a stop's alone: no road keeps it)
 RAIL.OWN = {}
@@ -1595,6 +1647,7 @@ return {
 	Selection = Selection,
 	AssetService = AssetService,
 	InsertService = InsertService,
+	ServerStorage = ServerStorage,
 	VERSION = VERSION,
 	VERSION_NAME = VERSION_NAME,
 	versionName = versionName,

@@ -17,6 +17,8 @@ local AddOns = require(script.Parent.AddOns)
 local Banking = require(script.Parent.Banking)
 local Mirror = require(script.Parent.Mirror)
 local Rails = require(script.Parent.Rails)
+local OwnModels = require(script.Parent.OwnModels)
+local OwnTrack = require(script.Parent.OwnTrack)
 local RailWorks = require(script.Parent.RailWorks)
 local RoadData = require(script.Parent.RoadData)
 
@@ -890,10 +892,13 @@ function Switches.new(tracks: any): any
 				local strips = if a.kind == "Rail"
 					then Rails.railStrips(L)
 					else { Rails.strip(a.kind, "TrackRail", -L.rw / 2, L.rw / 2, L.top, L.base) }
+				if a.kind ~= "Rail" then
+					OwnTrack.paint(L, strips[1].base)
+				end
 				made += Rails.sweep(model, Rails.lineBetween(a.hp, a.x, a.a, a.b), false, strips)
 			end
 			for _, g in gear do
-				made += Switches.gear(model, g.sw, g.kind)
+				made += Switches.gear(model, g.sw, g.kind, OwnModels.of("SwitchGear", T.rec.settings))
 			end
 			return made
 		end
@@ -903,8 +908,9 @@ function Switches.new(tracks: any): any
 end
 
 -- What works switch sw (see new), beside its blades: a Motor (a low box, its rods to the blades), or a Lever Stand (a lever
--- with a weight on it); a Model named SwitchGear in `parent`. Returns the part count.
-function Switches.gear(parent: any, sw: any, kind: string): number
+-- with a weight on it), or a model of your own (own: see OwnModels), its front to the track; a Model named SwitchGear in
+-- `parent`. Returns the part count.
+function Switches.gear(parent: any, sw: any, kind: string, own: any?): number
 	local H, w = sw.H, sw.w
 	local L = H.L
 	local model = Instance.new("Model")
@@ -944,13 +950,23 @@ function Switches.gear(parent: any, sw: any, kind: string): number
 	local far = math.max(reach + 1.15, if kind == "Lever Stand" then 1.05 * L.gauge + 0.35
 		elseif deck + 0.63 > L.top + 0.3 then 1.05 * L.gauge + 0.9
 		else 0)
+	if own then
+		-- (clear of the sleepers, and of the trains: its front as near as that leaves it)
+		local by = math.max(reach + 0.3, 1.05 * L.gauge + 0.35)
+		local q, away = at(by, deck, 0).Position, r * out
+		local _, parts = OwnModels.stand(model, own, CFrame.lookAt(q, q - Vector3.new(away.X, 0, away.Z)) * OwnModels.byFront(own))
+		made += parts
+		far = by + 0.6
+	end
 	-- (the rods, just under the rails, from beside the track to its far blade)
 	local rodY = L.base - 0.08
 	local from, to = -L.gauge / 2 + 0.2, far - 0.4
 	for _, z in { -0.18, 0.18 } do
 		part("SwitchRod", Vector3.new(to - from, 0.1, 0.1), at((from + to) / 2, rodY, z), dark, metal)
 	end
-	if kind == "Lever Stand" then
+	if own then
+		-- (its rods are all it has of the built-in one)
+	elseif kind == "Lever Stand" then
 		part("SwitchStand", Vector3.new(1.1, 0.35, 1.5), at(far, deck + 0.17, 0), dark, metal)
 		local lean = CFrame.Angles(0, 0, math.rad(-52))
 		local foot = at(far - 0.2, deck + 0.3, 0)

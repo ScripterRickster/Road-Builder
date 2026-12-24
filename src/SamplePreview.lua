@@ -17,6 +17,7 @@
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
+local OwnModels = require(script.Parent.OwnModels)
 local Templates = require(script.Parent.Templates)
 local Network = require(script.Parent.Network)
 
@@ -128,6 +129,7 @@ function SamplePreview.new(spec: any): any
 		for _, kind in spec.models do
 			table.insert(out, modelKey(kind))
 		end
+		table.insert(out, OwnModels.stamp(set))
 		return table.concat(out, "|")
 	end
 
@@ -231,6 +233,8 @@ function SamplePreview.new(spec: any): any
 			return
 		end
 		local set = settingsFor(want.changes)
+		-- (models of your own as they now are)
+		OwnModels.fresh()
 		local key = signature(set)
 		local entry
 		for i, e in kept do
