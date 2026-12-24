@@ -261,7 +261,8 @@ local function printOf(inst: any): { any }
 		if d:IsA("BasePart") then
 			list[n], list[n + 1], list[n + 2] = d.CFrame, d.Size, d.Color
 			list[n + 3], list[n + 4], list[n + 5] = d.Material, d.Transparency, d.Name
-			n += 6
+			list[n + 6], list[n + 7], list[n + 8] = d.MaterialVariant, d.Reflectance, d.CanCollide
+			n += 9
 		elseif d:IsA("TextLabel") then
 			list[n] = d.Text
 			n += 1

@@ -70,7 +70,7 @@ end
 
 -- The Bridges tab, laid out on the tab open (see tabs.open) with ui's field makers and actions (section, note, row,
 -- control, button, choiceField, numberField, toggleField, materialField, colorField, templateButton, list (a dropdown,
--- see pickers.list), refreshField, run, setStatus, status, build). Returns { show }: show() shows the settings of the
+-- see pickers.list), refreshField, run, setStatus, status, build, record). Returns { show }: show() shows the settings of the
 -- Bridge Type chosen (and hides the rest).
 local function bridgeTab(ui: any): any
 	local tab: any = {}
@@ -125,16 +125,13 @@ local function bridgeTab(ui: any): any
 	end
 	-- (the panel's bridge settings onto a road's)
 	local function panelBridge(set: any)
-		for _, k in Config.BRIDGE_KEYS do
-			set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
-		end
-		set.AutoBridges, set.BridgeClearance, set.BridgesAs = S.AutoBridges, S.BridgeClearance, S.BridgesAs
-		set.OverheadClearance, set.CablesAs = S.OverheadClearance, S.CablesAs
+		RoadData.give(set, Config.BRIDGE_KEYS)
+		RoadData.give(set, { "AutoBridges", "BridgeClearance", "BridgesAs", "OverheadClearance", "CablesAs" })
 	end
 	ui.button("Make Selected Roads Bridges", function()
 		rebuildSelected(function(set: any)
 			panelBridge(set)
-			set.BridgeWhole = true
+			set.BridgeWhole, set.TunnelWhole = true, false
 		end, "Made %d road(s) bridges all along, with the panel's bridge settings.")
 	end)
 	ui.button("Apply Bridge Settings To Selected Roads", function()
@@ -206,6 +203,7 @@ local function bridgeTab(ui: any): any
 				BridgePreview.close()
 			end
 			openedIt = false
+			BridgePreview.show()
 		end,
 	})
 	showPick()

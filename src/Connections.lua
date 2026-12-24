@@ -33,11 +33,11 @@ local Plan2 = PlanGeometry.Plan2
 
 -- The joining of roads end to end, as functions of one table (made in a function of its own: the script's main chunk
 -- has room for only so many locals): same, sameLook, symmetricLook, linkPath, pathEnd, endFree, endAt, key (linkKey),
--- resolve (resolveLinks), snap (roadSnap), plan (planConnections).
+-- resolve (resolveLinks), snap (roadSnap), plan (planConnections), takeOver, over.
 local Connect: any = (function(): any
 	-- Settings that don't change how a built road looks (where its points sit, how they show, a ramp's own).
 	local LOOK_FREE = {
-		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true,
+		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true, KeptPointsUse = true,
 		TemplateUnionParts = true, GeneratedMeshCollision = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
 		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, RoundaboutRadius = true, RingWidth = true,
@@ -59,6 +59,15 @@ local Connect: any = (function(): any
 	}
 	for _, k in Config.TUNNEL_KEYS do
 		TUNNEL_ONLY[k] = true
+	end
+	BRIDGE_ONLY[Config.OWN_KEYS.Bridge], TUNNEL_ONLY[Config.OWN_KEYS.Tunnel] = true, true
+	-- Which model of yours each is built from: the same where they say (see Templates; one that doesn't: whichever is in use).
+	local OWN: { [string]: boolean } = {}
+	for _, k in Config.OWN_KEYS do
+		OWN[k] = true
+	end
+	local function sameOwn(x: any, y: any): boolean
+		return x == y or (x or "") == "" or (y or "") == ""
 	end
 	for _, r in Config.TUNNEL_ROLES do
 		TUNNEL_ONLY[r.key] = true
@@ -106,7 +115,8 @@ local Connect: any = (function(): any
 				end
 			end
 			-- (built with the custom template: one of the same name, see TemplateRoad.named)
-			return a.Template ~= "Custom" or (a.TemplateName ~= nil and a.TemplateName == b.TemplateName)
+			return a.Template ~= "Custom"
+				or (a.TemplateName ~= nil and a.TemplateName == b.TemplateName and sameOwn(a.OwnTemplate, b.OwnTemplate))
 		end
 		-- (two-way roads have no left edge line of a one-way road's)
 		local twoWay = a.TwoWay ~= false and b.TwoWay ~= false
@@ -127,7 +137,9 @@ local Connect: any = (function(): any
 				end
 				-- (a kind of piece merged into unions or made into a mesh looks as it did in Parts: only MeshParts differ, see
 				-- RoadAs)
-				if not same(x, y) and not (Materials.KINDS[k] and x ~= "MeshPart" and y ~= "MeshPart") then
+				if not same(x, y) and not (Materials.KINDS[k] and x ~= "MeshPart" and y ~= "MeshPart")
+					and not (OWN[k] and sameOwn(x, y))
+				then
 					return false
 				end
 			end
@@ -626,6 +638,301 @@ local Connect: any = (function(): any
 		return settings
 	end
 
+	-- turn lanes `turns` keyed to the junctions of road X (see Plan2.junctionSlots) taken in by another: those with road
+	-- `with` (or, given no `with`, all) keyed apart from any of that road's own, found again where they lay
+	local function rekey(turns: any, X: any, with: string?, into: string?): any
+		if type(turns) ~= "table" then
+			return turns
+		end
+		local out: any = {}
+		for key, raw in turns do
+			local o, rest = string.match(tostring(key), "^(.*)#(.*)$")
+			if o and (with == nil or o == with) then
+				out[(into or o) .. "#" .. X.id .. "." .. rest] = raw
+			else
+				out[key] = raw
+			end
+		end
+		return out
+	end
+
+	local OTHER_END = { start = "finish", finish = "start" }
+	-- (a table's `at`, a place kept with a road, as a point; nil where it's none)
+	local function placeOf(kept: any): any
+		local at = if type(kept) == "table" then kept.at else nil
+		return if type(at) == "table" and type(at[1]) == "number" and type(at[3]) == "number"
+			then Vector3.new(at[1], tonumber(at[2]) or 0, at[3])
+			else nil
+	end
+
+	-- Road X goes, `into` (a record, id at the least) taking its place: what X keeps that `into` has none of (turn lanes at a way
+	-- in, what its ends join, a crossing's own settings) goes with it, and what's joined to X among recs - ramps, roads or tracks
+	-- on its ends, turn lanes at their junctions with it - is joined to `into`. ends[e]: which of into's ends X's end e is now
+	-- (nil: neither, what's joined there is let go of).
+	local function handOver(X: any, into: any, recs: any, ends: any)
+		for _, r in recs do
+			if r == X or r == into then
+				continue
+			end
+			if r.ramp then
+				for _, which in { "start", "finish" } do
+					if r.ramp[which] == X.id then
+						r.ramp = table.clone(r.ramp)
+						r.ramp[which] = into.id
+					end
+				end
+			end
+			for _, e in (if r.links then { "start", "finish" } else {}) do
+				local link = r.links[e]
+				if type(link) == "table" and link.id == X.id then
+					r.links = table.clone(r.links)
+					link = table.clone(link)
+					link.id = into.id
+					if link.at == "start" or link.at == "finish" then
+						local at = ends[link.at]
+						-- (on half of a two-way road's end, turned round: the other half)
+						link.half = if link.half and at ~= link.at then -link.half else link.half
+						link.at = at
+					end
+					r.links[e] = if link.at then link else nil
+				end
+			end
+			if X.id ~= into.id then
+				r.turns = rekey(r.turns, X, X.id, into.id)
+			end
+		end
+		if type(X.links) == "table" then
+			local links = table.clone(into.links or {})
+			for e, link in X.links do
+				local at = ends[e]
+				if at and links[at] == nil and not (type(link) == "table" and link.id == into.id) then
+					links[at] = link
+				end
+			end
+			into.links = if next(links) then links else nil
+		end
+		if X.id == into.id then
+			return
+		end
+		-- (whether one of `list` was kept for the same place, heading the same way)
+		local function kept(list: any, one: any): boolean
+			local p = placeOf(one)
+			for _, mine in if p then list else {} do
+				local q = placeOf(mine)
+				if q and (q - p).Magnitude < 10 then
+					local a, b = mine.way, one.way
+					if not (type(a) == "table" and type(b) == "table") or (tonumber(a[1]) or 0) * (tonumber(b[1]) or 0)
+						+ (tonumber(a[2]) or 0) * (tonumber(b[2]) or 0) > 0.7
+					then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		if type(X.turns) == "table" and next(X.turns) then
+			local turns = table.clone(into.turns or {})
+			for key, raw in rekey(X.turns, X) do
+				if string.match(tostring(key), "^(.*)#") ~= into.id and not kept(turns, raw) then
+					turns[key] = raw
+				end
+			end
+			into.turns = turns
+		end
+		if type(X.crossings) == "table" and #X.crossings > 0 then
+			local crossings = table.clone(into.crossings or {})
+			for _, own in X.crossings do
+				if not kept(crossings, own) then
+					table.insert(crossings, own)
+				end
+			end
+			into.crossings = crossings
+		end
+	end
+
+	-- Which end of road `into` each end of road X lies on (within a stud), for handOver.
+	local function endsOn(X: any, into: any): any
+		local ends = {}
+		for e, i in { start = 1, finish = #X.points } do
+			for at, j in { start = 1, finish = #into.points } do
+				if (X.points[i] - into.points[j]).Magnitude < 1 then
+					ends[e] = at
+				end
+			end
+		end
+		return ends
+	end
+
+	-- How high over its points the top of a Model Template road's deck is, built with settings `set` now; nil where that can't be
+	-- told (its template's gone), or it's no such road.
+	local function deckOf(set: any): number?
+		if set.Style ~= "Model Template" then
+			return nil
+		end
+		local ok, tpl = pcall(withSettings, set, TemplateRoad.analyze)
+		return if ok and tpl and tpl.profile then tonumber(tpl.profile.top) or 0 else nil
+	end
+
+	-- How high over its points a road with settings `set` lies (its surface, a template road's deck: as high as that was built,
+	-- where that's kept with it); nil: that can't be told.
+	local function lift(set: any, deck: number?): number?
+		local up = tonumber(set.HeightOffset) or DEFAULTS.HeightOffset
+		if set.Style == "Model Template" then
+			local top = deck or deckOf(set)
+			return if top then up + top else nil
+		end
+		return up
+	end
+
+	-- Built again in the same place: the road among recs (stored roads, or tracks) that a new one through `points`, for settings
+	-- `wanted`, is over again (nil: none), and any others stacked there. That's one through the very same points (to within half a
+	-- stud, which a point snapped onto something moves; in order, the other way round, or, both loops, from another of them on),
+	-- their surfaces on one level, under 4 studs apart, or what Separate Levels Beyond says where that's less (further, one passes
+	-- over the other); a ramp's (ramp) only by another ramp. With
+	-- some there on levels of their own, the new one between them, only those right at its own level are. The new
+	-- one takes its place, keeping its id and all it keeps: of several, one that has turn lanes or is joined to others, and what
+	-- the rest have besides (see handOver). Those go from recs.
+	local function takeOver(points: { any }, wanted: any, recs: any, ramp: boolean?): (any, { any })
+		-- (a loop's, its first point put in again as its last: once)
+		local function round(list: { any }, set: any): { any }
+			if set.Closed == true and #list > 3 and (list[1] - list[#list]).Magnitude < 0.5 then
+				list = table.clone(list)
+				table.remove(list)
+			end
+			return list
+		end
+		points = round(points, wanted)
+		local n = #points
+		local gap = math.clamp(tonumber(wanted.LevelGap) or DEFAULTS.LevelGap, 0.5, 4)
+		local up: number? = nil
+		local found: { any } = {}
+		-- (whether points and mine, k on along it from the first, are the same: the least and the most mine lie under points; nil:
+		-- they aren't)
+		local function under(mine: { any }, back: boolean, k: number): (number?, number?)
+			local lo, hi = math.huge, -math.huge
+			for i, p in points do
+				local j = if back then n + 1 - i else i
+				local d = p - mine[(j - 1 + k) % n + 1]
+				if math.abs(d.Y) > 0.5 or Vector3.new(d.X, 0, d.Z).Magnitude > 0.5 then
+					return nil, nil
+				end
+				lo, hi = math.min(lo, d.Y), math.max(hi, d.Y)
+			end
+			return lo, hi
+		end
+		for _, rec in recs do
+			local theirs = round(rec.points, rec.settings)
+			if #theirs ~= n or (rec.ramp ~= nil) ~= (ramp == true) or rec.roundabout then
+				continue
+			end
+			local loops = wanted.Closed == true and rec.settings.Closed == true and n > 2
+			local lo: number?, hi: number?, back = nil, nil, false
+			for k = 0, if loops then n - 1 else 0 do
+				for _, turned in { false, true } do
+					if not lo then
+						lo, hi = under(theirs, turned, k)
+						back = lo ~= nil and turned
+					end
+				end
+			end
+			local own = if lo then lift(rec.settings, rec.deck) else nil
+			if own then
+				up = up or lift(wanted) or tonumber(wanted.HeightOffset) or DEFAULTS.HeightOffset
+				-- (how far its surface lies under the new one's, the least and the most)
+				local low, high = lo :: number + up :: number - own, hi :: number + up :: number - own
+				if math.max(math.abs(low), math.abs(high)) < gap then
+					table.insert(found, { rec = rec, back = back, low = low, high = high })
+				end
+			end
+		end
+		-- (some on levels of their own: that far or more from one to another of them)
+		local low, high = math.huge, -math.huge
+		for _, f in found do
+			low, high = math.min(low, f.low), math.max(high, f.high)
+		end
+		if high - low >= gap then
+			for i = #found, 1, -1 do
+				if math.max(math.abs(found[i].low), math.abs(found[i].high)) > 0.5 then
+					table.remove(found, i)
+				end
+			end
+		end
+		if #found == 0 then
+			return nil, {}
+		end
+		table.sort(found, function(a: any, b: any): boolean
+			local x = (if a.rec.turns then 2 else 0) + (if a.rec.links then 1 else 0)
+			local y = (if b.rec.turns then 2 else 0) + (if b.rec.links then 1 else 0)
+			if x ~= y then
+				return x > y
+			end
+			return a.rec.id < b.rec.id
+		end)
+		local kept = found[1].rec
+		local into: any = { id = kept.id, model = kept.model, turns = kept.turns, crossings = kept.crossings, pivot = kept.pivot }
+		local others = {}
+		for k, f in found do
+			-- (run the other way now, what was at its start is at its end)
+			handOver(f.rec, into, recs, if f.back then OTHER_END else { start = "start", finish = "finish" })
+			if k > 1 then
+				table.insert(others, f.rec)
+				recs[f.rec.id] = nil
+			end
+		end
+		return into, others
+	end
+
+	-- How much of road rec lies right on top of another of the stored roads recs, running the same way within 15 degrees, not
+	-- one it's joined to end to end: the most any one of them has of it over it, in studs. ctxOf(id): their contexts (see
+	-- roadContext; asked for only of those near it).
+	local function over(rec: any, recs: any, ctxOf: any): number
+		local function box(r: any): (number, number, number, number)
+			local pad = (tonumber(r.settings.Width) or DEFAULTS.Width) / 2 + 30
+			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+			for _, p in r.points do
+				x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+			end
+			return x0 - pad, z0 - pad, x1 + pad, z1 + pad
+		end
+		local STEP = 6
+		local x0, z0, x1, z1 = box(rec)
+		local linked = rec.linked or {}
+		local ctx: any, most = nil, 0
+		for id, r in recs do
+			if id == rec.id or id == linked.start or id == linked.finish or r.ramp or r.roundabout then
+				continue
+			end
+			local a0, b0, a1, b1 = box(r)
+			local o = if a1 >= x0 and x1 >= a0 and b1 >= z0 and z1 >= b0 then ctxOf(id) else nil
+			ctx = ctx or (if o then ctxOf(rec.id) else nil)
+			if not (o and ctx) then
+				continue
+			end
+			local on = 0
+			for s = STEP / 2, ctx.hp.total, STEP do
+				local p, sg = ctx.hp.point(s)
+				local pr = o.hp.project(p)
+				if pr.seg and math.abs(pr.lateral) < (ctx.W + o.W) / 2 - 1 and pr.dist < math.abs(pr.lateral) + 0.5 then
+					local q, og = o.hp.point(pr.s)
+					local a, b = Vector3.new(sg.d.X, 0, sg.d.Z), Vector3.new(og.d.X, 0, og.d.Z)
+					if math.abs(p.Y - q.Y) < 2 and math.abs(a.Unit:Dot(b.Unit)) > 0.966 then
+						on += STEP
+					end
+				end
+			end
+			most = math.max(most, on)
+		end
+		return most
+	end
+
+	-- What a road is built with that road `was` (its settings) is carried on into, wanted looking the same (see sameLook): wanted's,
+	-- but where its points lie to its surface, and that it's no loop.
+	local function carriedOn(was: any, wanted: any): any
+		local out = table.clone(wanted)
+		out.HeightOffset, out.Closed = was.HeightOffset, was.Closed
+		return out
+	end
+
 	-- How a road placed through points (raw waypoints, for settings `wanted`) joins the stored roads recs where its first / last
 	-- point was snapped onto a free end of one (ends.start / ends.finish = { id, at }, see roadSnap). The road it starts
 	-- from, if it looks the same, takes it in: its waypoints carry on along the new ones (one road: seamless, the fewest
@@ -695,23 +1002,6 @@ local Connect: any = (function(): any
 				end
 			end
 		end
-		-- turn lanes `turns` keyed to the junctions of road X (see Plan2.junctionSlots) taken in by another: those with road
-		-- `with` (or, given no `with`, all) keyed apart from any of that road's own, found again where they lay
-		local function rekey(turns: any, X: any, with: string?, into: string?): any
-			if type(turns) ~= "table" then
-				return turns
-			end
-			local out: any = {}
-			for key, raw in turns do
-				local o, rest = string.match(tostring(key), "^(.*)#(.*)$")
-				if o and (with == nil or o == with) then
-					out[(into or o) .. "#" .. X.id .. "." .. rest] = raw
-				else
-					out[key] = raw
-				end
-			end
-			return out
-		end
 		-- raw waypoints for settings `from`, moved for settings `to` (their surfaces stay where they are)
 		local function moved(list: { any }, from: any, to: any): { any }
 			local dy = (tonumber(from.HeightOffset) or DEFAULTS.HeightOffset) - (tonumber(to.HeightOffset) or DEFAULTS.HeightOffset)
@@ -762,7 +1052,10 @@ local Connect: any = (function(): any
 						local link = r.links[e]
 						if type(link) == "table" and link.id == X.id then
 							r.links = table.clone(r.links)
-							r.links[e] = if link.at == other[xAt] then { id = id, at = far } else nil
+							-- (on half of a two-way road's end, that end the other one's now: turned round, the other half)
+							r.links[e] = if link.at == other[xAt]
+								then { id = id, at = far, half = if link.half and far ~= link.at then -link.half else link.half }
+								else nil
 						end
 					end
 				end
@@ -825,8 +1118,8 @@ local Connect: any = (function(): any
 			local section = moved(points, wanted, A.settings)
 			local merged, far = extend(A.points, ends.start.at, section)
 			rec = {
-				id = A.id, points = merged, settings = A.settings, model = A.model, links = A.links and table.clone(A.links),
-				turns = A.turns,
+				id = A.id, points = merged, settings = carriedOn(A.settings, wanted), model = A.model, pivot = A.pivot,
+				links = A.links and table.clone(A.links), turns = A.turns,
 			}
 			finishAt(rec, far, A.settings)
 		elseif C and sameLook(C.settings, wanted) then
@@ -834,8 +1127,8 @@ local Connect: any = (function(): any
 			local section = moved(reversed(points), wanted, C.settings)
 			local merged, far = extend(C.points, ends.finish.at, section)
 			rec = {
-				id = C.id, points = merged, settings = C.settings, model = C.model, links = C.links and table.clone(C.links),
-				turns = C.turns,
+				id = C.id, points = merged, settings = carriedOn(C.settings, wanted), model = C.model, pivot = C.pivot,
+				links = C.links and table.clone(C.links), turns = C.turns,
 			}
 			if A and links then
 				rec.links = rec.links or {}
@@ -861,7 +1154,8 @@ local Connect: any = (function(): any
 	return {
 		same = same, sameLook = sameLook, symmetricLook = symmetricLook, linkPath = linkPath, pathEnd = pathEnd,
 		endFree = endFree, endAt = endAt, key = linkKey, resolve = resolveLinks, snap = roadSnap, plan = planConnections,
-		halves = halves, halfSpan = halfSpan, fit = fitHalves, joinable = joinable,
+		halves = halves, halfSpan = halfSpan, fit = fitHalves, joinable = joinable, takeOver = takeOver, handOver = handOver, endsOn = endsOn,
+		over = over, deckOf = deckOf,
 	}
 end)()
 

@@ -103,7 +103,7 @@ local APPLY = {
 }
 
 -- The section for tab `tab` (see Config.RAIL.MODELS), laid out on the tab open with ui's field makers and actions (section, row,
--- control, list, button, note, refreshField, run, setStatus).
+-- control, list, button, note, refreshField, run, setStatus, shows).
 function ModelFields.section(ui: any, tab: string)
 	local pieces = {}
 	for _, info in Config.RAIL.MODELS do
@@ -138,6 +138,8 @@ function ModelFields.section(ui: any, tab: string)
 		end
 		used.Text = if #list > 0 then "Yours in use on this tab: " .. table.concat(list, "; ") .. "." else "None of yours in use on this tab yet."
 	end
+	-- (as the place has them now: undone, say)
+	table.insert(ui.shows, show)
 	for _, one in pieces do
 		local before = ui.refreshField[one.key]
 		ui.refreshField[one.key] = function()
@@ -188,6 +190,7 @@ function ModelFields.section(ui: any, tab: string)
 			PIECES[info.kind].preview.close()
 		end
 		openedIt = false
+		PIECES[info.kind].preview.show()
 	end
 
 	if pieceButton then

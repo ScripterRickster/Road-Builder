@@ -63,13 +63,14 @@ function RailTab.railsTab(ui: any)
 	ui.numberField("Gauge (between the rails)", "TrackGauge", 0.5, 40)
 	ui.toggleField("Banked Track", "TrackBanked")
 	ui.numberField("Max Track Bank (degrees)", "TrackBankAngle", 0.5, 15)
+	ui.numberField("Track Design Speed (studs / second)", "TrackBankSpeed", 1, 2000)
 	ui.note(
 		"To build one: on the Build tab set Build to Railway and place its points like a road's, straight on over any road it "
 			.. "crosses. Tracks: how many run side by side, Track Spacing apart from middle to middle. Gauge: how far apart a "
 			.. "track's two rails are, from inside to inside (5 studs suits trains built to a character's size). Smooth Curves, Max "
-			.. "Bend and Smooth Slopes (Advanced tab) shape its path as they do a road's. Banked Track: its curves lean in, each as "
-			.. "steeply as a train at Design Speed (Road tab, Banked Curves) needs, up to Max Track Bank; it runs level over roads "
-			.. "it crosses.",
+			.. "Bend and Smooth Slopes (Advanced tab) shape its path as they do a road's. Tracks and rails closer than two trains "
+			.. "could stand side by side are built just clear of one another. Banked Track: its curves lean in, each as "
+			.. "steeply as a train at Track Design Speed needs, up to Max Track Bank; it runs level over roads it crosses.",
 		"Set Build (Build tab) to Railway to build one; here, how many tracks, how wide and whether curves lean."
 	)
 	ui.previewButton("Rail Preview", RailPreview)
@@ -154,14 +155,16 @@ function RailTab.railsTab(ui: any)
 	ui.button("Apply Rail Settings To Selected Tracks", function()
 		rebuildTracks(ui, function(set: any)
 			for _, k in RAIL.TRACK_KEYS do
-				set[k] = copy(S[k])
+				if not RAIL.ELSEWHERE[k] then
+					set[k] = copy(S[k])
+				end
 			end
 		end, "Rebuilt %d railway track(s) with the panel's Rails settings.")
 	end)
 	ui.note(
 		"Gives the selected tracks (any part of each) the settings on this tab, their level crossings and all else staying as "
 			.. "built, and rebuilds them with the roads they cross. What their parts are built from (Parts, Unions, MeshParts) is on "
-			.. "the Unions / MeshParts tab: Railway Tracks.",
+			.. "the Unions / MeshParts tab: Railway Tracks, with an Apply button of its own there.",
 		"Give the selected tracks these settings, rebuilding them."
 	)
 end
@@ -278,8 +281,10 @@ function RailTab.crossingsTab(ui: any)
 			end
 			ui.record("Apply Settings To Selected Crossings", function()
 				for _, t in byTrack do
-					ui.build(t.rec.points, {
-						id = t.rec.id, model = t.rec.model, settings = t.rec.settings, panel = RoadData.settingsSnapshot(), crossings = t.own,
+					-- (as it now is: one built before may have built it again)
+					local rec = RoadData.again(t.rec) or t.rec
+					ui.build(rec.points, {
+						id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, crossings = t.own,
 					}, nil, nil, nil, nil, nil, nil, nil, true)
 				end
 			end)

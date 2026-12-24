@@ -14,7 +14,6 @@ local S = Config.S
 local computePath = Path.computePath
 local TemplateRoad = TemplateRoads.TemplateRoad
 local HttpService = RoadData.HttpService
-local DATA_ATTR = RoadData.DATA_ATTR
 local settingsSnapshot = RoadData.settingsSnapshot
 local readRoad = RoadData.readRoad
 local Connect = Connections.Connect
@@ -66,28 +65,102 @@ function SavedPoints.label(p: any, k: number)
 	gui.Parent = p
 end
 
+-- What's kept with a saved points folder (see SavedPoints.save), as a table: {} where it can't be read.
+local function dataOf(folder: any): any
+	local raw = folder:GetAttribute("RoadPointsData")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok and type(decoded) == "table" then
+			return decoded
+		end
+	end
+	return {}
+end
+-- (its points as they were saved)
+local function savedAt(data: any): { any }
+	local list = {}
+	for _, p in if type(data.points) == "table" then data.points else {} do
+		if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
+			table.insert(list, Vector3.new(p[1], p[2], p[3]))
+		end
+	end
+	return list
+end
+
+-- Whether a saved points folder's points lie right where `list` has them.
+local function liesAt(folder: any, list: { any }?): boolean
+	local parts = sortedParts(folder)
+	if not list or #list ~= #parts then
+		return false
+	end
+	for i, p in parts do
+		if (p.CFrame.Position - list[i]).Magnitude > 0.05 then
+			return false
+		end
+	end
+	return true
+end
+
+-- Whether a saved points folder's points have been moved, added to or taken from since they were saved. at (optional): where its
+-- road's points were till now. (One saved by a version before 1.19.1 has a road's as it was built, not where it had been moved to
+-- by then: it's by that road alone that they're known not to have been.)
+function SavedPoints.edited(folder: any, at: { any }?): boolean
+	return not (liesAt(folder, savedAt(dataOf(folder))) or liesAt(folder, at))
+end
+
 -- Saves the waypoints of road models `models` under parent, each road's in a Folder named for it ("Road 3", "Ramp 1", a
 -- railway track's "Railway 1": numbered as first saved), replacing the points a road already had saved there. Roundabouts are left out (one is
--- placed again rather than moved point by point). Returns the folders saved and how many roads were left out.
-function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
+-- placed again rather than moved point by point). build (optional): it's a build that saves them: { from (the folder they were built
+-- from), read (its points, as read for that), at ({ [road id] = where its points were till now }) }; then points changed since they
+-- were saved, or read, stay as they are. Returns the folders saved, how many roads were left out, and how many
+-- folders were left as they are.
+function SavedPoints.save(models: { any }, parent: any, build: any?): ({ any }, number, number)
 	local existing, counts = {}, { Road = 0, Ramp = 0, Railway = 0 }
+	-- (a road's: of several, its folder copied, the one it was built from, else one as it was saved)
+	local function better(f: any, than: any, of: string): boolean
+		local at = build and build.at and build.at[of]
+		return not than or (build ~= nil and f == build.from)
+			or (not (build and than == build.from) and SavedPoints.edited(than, at) and not SavedPoints.edited(f, at))
+	end
 	for _, f in parent:GetChildren() do
 		local of = f:GetAttribute("RoadPointsOf")
 		if type(of) == "string" then
-			existing[of] = f
+			existing[of] = if better(f, existing[of], of) then f else existing[of]
 			local kind, k = f.Name:match("^(%a+) (%d+)$")
 			if kind and counts[kind] then
 				counts[kind] = math.max(counts[kind], tonumber(k) or 0)
 			end
 		end
 	end
-	local saved, skipped = {}, 0
+	-- (a copied road under an id of its own, which it keeps from now on, and so do the other copies there, what each is joined to
+	-- with them: see RoadData's stored)
+	local byModel = {}
+	for _, recs in { RoadData.storedRoads(), RoadData.storedTracks() } do
+		local copied = false
+		for id, rec in recs do
+			byModel[rec.model] = rec
+			copied = copied or (rec.model:GetAttribute(RoadData.ID_ATTR) ~= id and table.find(models, rec.model) ~= nil)
+		end
+		for id, rec in if copied then recs else {} do
+			if rec.told or rec.model:GetAttribute(RoadData.ID_ATTR) ~= id then
+				RoadData.writeRoad(rec.model, rec)
+			end
+		end
+	end
+	local saved, skipped, left = {}, 0, 0
 	for _, m in models do
-		local rec = readRoad(m)
+		local rec = byModel[m] or readRoad(m)
 		if rec and rec.roundabout then
 			skipped += 1
 		elseif rec and #rec.points >= 2 then
 			local folder = existing[rec.id]
+			if folder and build and (if folder == build.from
+				then not liesAt(folder, build.read)
+				else SavedPoints.edited(folder, build.at and build.at[rec.id]))
+			then
+				left += 1
+				continue
+			end
 			if folder then
 				for _, c in folder:GetChildren() do
 					c.Parent = nil
@@ -100,7 +173,9 @@ function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
 				folder:SetAttribute("RoadPointsOf", rec.id)
 				existing[rec.id] = folder
 			end
-			folder:SetAttribute("RoadPointsData", m:GetAttribute(DATA_ATTR))
+			-- (as it is where it is now)
+			folder:SetAttribute("RoadPointsData", RoadData.encode(rec, CFrame.new(rec.points[1])))
+			folder:SetAttribute("RoadPointsPlace", true)
 			for k, at in rec.points do
 				local p = Instance.new("Part")
 				p.Name = tostring(k)
@@ -120,7 +195,7 @@ function SavedPoints.save(models: { any }, parent: any): ({ any }, number)
 			table.insert(saved, folder)
 		end
 	end
-	return saved, skipped
+	return saved, skipped, left
 end
 
 -- The saved points folder inst is (or the one a point part inst lies in), or nil.
@@ -129,30 +204,126 @@ function SavedPoints.folderOf(inst: any): any
 	return if f and type(f:GetAttribute("RoadPointsOf")) == "string" then f else nil
 end
 
--- What a saved points folder's road is built again from: { id, points (its parts' positions, in order), settings, ramp,
--- turns (as saved: nil where it kept none); track (a railway track's), crossings (its crossings' own settings) }.
+-- What a saved points folder's road is built again from: { id, points (its parts' positions, in order), saved (those as they
+-- were saved), settings, ramp, turns, links (as saved: nil where it kept none); track (a railway track's), crossings (its
+-- crossings' own settings) }.
 function SavedPoints.read(folder: any): any
 	local points = {}
 	for _, p in sortedParts(folder) do
 		table.insert(points, p.CFrame.Position)
 	end
-	local data: any = {}
-	local raw = folder:GetAttribute("RoadPointsData")
-	if type(raw) == "string" then
-		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
-		if ok and type(decoded) == "table" then
-			data = decoded
-		end
+	local data = dataOf(folder)
+	if type(data.settings) == "table" and data.track ~= true then
+		RoadData.migrate(data.settings)
 	end
 	return {
 		id = folder:GetAttribute("RoadPointsOf"),
 		points = points,
+		saved = savedAt(data),
+		links = if type(data.links) == "table" then data.links else nil,
 		settings = if type(data.settings) == "table" then data.settings else nil,
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		turns = if type(data.turns) == "table" then data.turns else nil,
+		given = tonumber(data.given),
+		givenJoin = tonumber(data.givenJoin),
 		track = if data.track == true then true else nil,
 		crossings = if type(data.crossings) == "table" then data.crossings else nil,
 	}
+end
+
+-- How much of the line through points a runs along the one through b: 0 to 1, less the further off it lies (over or under it too),
+-- up to `most` studs to either side of it and 4 over or under it.
+local function along(a: { any }, b: { any }, most: number): number
+	local on, total = 0, 0
+	for i = 2, #a do
+		local v = a[i] - a[i - 1]
+		local n = math.max(math.ceil(v.Magnitude / 6), 1)
+		for k = 1, n do
+			local q = a[i - 1] + v * ((k - 0.5) / n)
+			total += v.Magnitude / n
+			local least = math.huge
+			for j = 2, #b do
+				local p, w = b[j - 1], b[j] - b[j - 1]
+				local flat = Vector3.new(w.X, 0, w.Z)
+				local f = math.clamp((q - p):Dot(flat) / math.max(flat:Dot(flat), 1e-6), 0, 1)
+				local d = p + w * f - q
+				local off = Vector3.new(d.X, 0, d.Z).Magnitude
+				if math.abs(d.Y) <= 4 and off <= most then
+					least = math.min(least, off + math.abs(d.Y), most)
+				end
+			end
+			on += if least <= most then v.Magnitude / n * (1 - 0.4 * least / most) else 0
+		end
+	end
+	return if total > 0 then on / total else 0
+end
+
+-- The points of copies just given ids of their own (see RoadData.settle), copied with them: from now on theirs. That's those that
+-- lie by the copy and not by what it was copied from.
+function SavedPoints.rekey(settled: { any })
+	local all = workspace:FindFirstChild(SavedPoints.FOLDER)
+	for _, s in if all then settled else {} do
+		for _, f in all:GetChildren() do
+			if f:GetAttribute("RoadPointsOf") == s.was then
+				local pts, off = SavedPoints.read(f).points, 0
+				if #pts == #s.rec.points then
+					for i, p in pts do
+						off = math.max(off, (p - s.rec.points[i]).Magnitude)
+					end
+					if off < 0.5 and not liesAt(f, savedAt(dataOf(f))) then
+						f:SetAttribute("RoadPointsOf", s.rec.id)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The road points saved as `info` (see read) in `folder` were saved from, among the stored roads (or tracks) recs, where it's still
+-- there: the one with its id running along them, or else along where they were when saved (half of either's way, or more: either may
+-- have been carried on, or cut short, since). nil where it's gone, or is somewhere else by now - moved clear of there, only a copy
+-- of it left, or these are a copy, its own points nearer it: that isn't to go for being built again here. (elsewhere: there's
+-- one so.)
+function SavedPoints.road(info: any, recs: any, folder: any): (any, boolean)
+	local best: any, most, elsewhere = nil, 0, false
+	-- (any other points of its there are)
+	local rest: { any } = {}
+	for _, f in if folder.Parent then folder.Parent:GetChildren() else {} do
+		if f ~= folder and f:GetAttribute("RoadPointsOf") == info.id then
+			table.insert(rest, SavedPoints.read(f).points)
+		end
+	end
+	for id, rec in recs do
+		if id == info.id or rec.model:GetAttribute(RoadData.ID_ATTR) == info.id then
+			local most2 = (tonumber(rec.settings.Width) or Config.DEFAULTS.Width) / 2 + 4
+			local function by(pts: { any }): number
+				return math.max(along(rec.points, pts, most2), along(pts, rec.points, most2))
+			end
+			-- (along them as they are now counts for more than along them as saved)
+			local now, other = by(info.points), 0
+			for _, pts in rest do
+				other = math.max(other, by(pts))
+			end
+			local score = if now >= 0.5 and now > other - 0.01 then 2 + now else 0
+			if score == 0 and by(info.saved) >= 0.5 then
+				score = if other < 0.5 then by(info.saved) else 0
+			elseif score == 0 and folder:GetAttribute("RoadPointsPlace") ~= true then
+				-- (saved by a version before 1.19.1, from a road moved by then: where that was isn't known, so by its points, half
+				-- of them or more where these are)
+				local same = 0
+				for i, p in info.points do
+					same += if rec.points[i] and (rec.points[i] - p).Magnitude <= 1 then 1 else 0
+				end
+				score = if same * 2 >= math.max(#info.points, #rec.points) then 0.5 else 0
+			end
+			if score == 0 then
+				elsewhere = true
+			elseif score > most + 1e-3 or (score > most - 1e-3 and id == info.id) then
+				best, most = rec, math.max(score, most)
+			end
+		end
+	end
+	return best, elsewhere
 end
 
 -- The way a road through points pts runs at each (unit, in plan): along the bisector of its turn there, along the

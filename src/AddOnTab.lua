@@ -37,7 +37,8 @@ function AddOnTab.tramsTab(ui: any)
 			local said = {}
 			ui.record("Lay Tram Tracks", function()
 				for _, rec in roads do
-					AddOnBuild.tram(ui, { rec.points[1], rec.points[#rec.points] }, rec.id, nil)
+					-- (Rebuild Last Road builds the last of them)
+					ui.built(AddOnBuild.tram(ui, { rec.points[1], rec.points[#rec.points] }, rec.id, nil))
 					table.insert(said, ui.status())
 				end
 			end)
@@ -94,19 +95,24 @@ function AddOnTab.tramsTab(ui: any)
 			if #list == 0 then
 				error("Select a built tram line (any part of one) first.", 0)
 			end
-			ui.record("Apply Settings To Selected Tram Lines", function()
-				for _, rec in list do
-					AddOnBuild.tram(ui, rec.points, rec.whole, {
-						id = rec.id, model = rec.model, settings = Config.S, at = rec.at, moved = rec.moved,
-					})
+			-- (this tab's: what their rails and wires are made of is set elsewhere)
+			AddOnBuild.again(ui, list, function(rec: any): any
+				local set = table.clone(rec.settings)
+				for _, k in RAIL.TRAM_KEYS do
+					if not RAIL.ELSEWHERE[k] then
+						set[k] = Config.S[k]
+					end
 				end
+				return set
 			end)
 			ui.setStatus(string.format("Rebuilt %d tram line(s) with the panel's Trams settings. %s", #list, ui.status()))
 		end)
 	end)
 	ui.note(
 		"Gives the selected tram lines (any part of each) the settings on this tab, laying them again where they run. What their "
-			.. "rails are built from (Parts, Unions, MeshParts) is on the Unions / MeshParts tab: Railway Tracks.",
+			.. "rails are built from (Parts, Unions, MeshParts" .. (if Config.CLOUD_PLUGIN then "" else ": Generated Mesh leaves a "
+				.. "tram line's as Parts") .. ") is on the Unions / MeshParts tab: Railway Tracks; Rebuild Selected Roads (current "
+			.. "settings), Build tab, gives them that too.",
 		"Give the selected tram lines these settings, laying them again."
 	)
 end
@@ -145,7 +151,7 @@ function AddOnTab.stopsTab(ui: any)
 	ui.choiceField("Tram Platforms", "TramStopSides", RAIL.TRAM_STOP_SIDES)
 	ui.numberField("Tram Platform Length", "TramStopLength", 8, 600)
 	ui.numberField("Tram Platform Width", "TramStopWidth", 3, 40)
-	ui.numberField("Tram Platform Height (over the road)", "TramStopHeight", 0.1, 8)
+	ui.numberField("Tram Platform Height (over the road)", "TramStopHeight", 0.1, 2.9)
 	ui.choiceField("Tram Platform Edge", "TramStopEdge", RAIL.STOP_EDGES)
 	ui.toggleField("Tram Stop Shelter", "TramStopShelter")
 	ui.toggleField("Tram Stop Bench", "TramStopBench")

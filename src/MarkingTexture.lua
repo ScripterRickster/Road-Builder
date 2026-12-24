@@ -9,6 +9,7 @@ local Mirror = require(script.Parent.Mirror)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
 local PieceTemplates = require(script.Parent.PieceTemplates)
+local RoadData = require(script.Parent.RoadData)
 
 local plugin = PluginRef.plugin
 local AssetService = Config.AssetService
@@ -263,20 +264,9 @@ local function asBuilt(fn: () -> any): any
 	if Mirror.active or not Mirror.left(S) then
 		return fn()
 	end
-	local saved = table.clone(S)
-	for k, v in Mirror.swapped(saved) do
-		S[k] = v
-	end
-	Mirror.active = true
-	local ok, result = pcall(fn)
-	Mirror.active = false
-	for k, v in saved do
-		S[k] = v
-	end
-	if not ok then
-		error(result, 0)
-	end
-	return result
+	return RoadData.withSettings(Mirror.swapped(S), function(): any
+		return Mirror.building(true, fn)
+	end)
 end
 
 -- Uploads a baked image (job.img) as an Image asset, as a Generated Mesh is uploaded: while Roblox's upload limit holds,

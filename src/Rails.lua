@@ -115,8 +115,26 @@ function Rails.layout(): any
 	return L
 end
 
+-- How high over its path the bed of a track laid out so (L: see layout) is x studs out to its right; nil: past it.
+function Rails.bedAt(L: any, x: number): number?
+	local up: number? = if #L.strips == 0 and math.abs(x) <= L.flat then L.lift else nil
+	for _, st in L.strips do
+		if x >= st[3] and x <= st[4] then
+			up = math.max(up or st[5], st[5])
+		end
+	end
+	for _, sl in L.slopes do
+		local f = (x - sl.x0) / (sl.x1 - sl.x0)
+		if f >= 0 and f <= 1 then
+			local at = sl.top + (sl.bottom - sl.top) * f
+			up = math.max(up or at, at)
+		end
+	end
+	return up
+end
+
 -- The settings a track with settings `set` is laid along its points by, as a road as wide as all of it: its curves held
--- closer, and leaning in with Banked Track (see Banking: as steeply as Design Speed takes, up to Max Track Bank).
+-- closer, and leaning in with Banked Track (see Banking: as steeply as Track Design Speed takes, up to Max Track Bank).
 function Rails.settings(set: any): any
 	local out = table.clone(set)
 	out.Style, out.MarkingStyle, out.RoadMesh = "Generated", "Parts", false
@@ -126,6 +144,7 @@ function Rails.settings(set: any): any
 	out.BankedCurves = set.TrackBanked == true
 	out.BankBy, out.BankPivot, out.BankFill, out.BankTransition = "Design Speed", "Inside Edge", false, 0
 	out.BankAngle = math.clamp(tonumber(set.TrackBankAngle) or 6, 0.5, 15)
+	out.BankSpeed = math.clamp(tonumber(set.TrackBankSpeed) or 60, 1, 2000)
 	out.Width = withSettings(set, function(): number
 		return 2 * Rails.layout().half
 	end)

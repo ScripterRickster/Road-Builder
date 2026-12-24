@@ -22,7 +22,7 @@ local Materials: any = (function(): any
 		local ok, mat = pcall(function()
 			return (Enum.Material :: any)[name]
 		end)
-		return if ok then mat else nil
+		return if ok and typeof(mat) == "EnumItem" then mat else nil
 	end
 	local function custom(): { any }
 		local found = {}

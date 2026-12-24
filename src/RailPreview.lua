@@ -6,6 +6,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local OwnModels = require(script.Parent.OwnModels)
 local SamplePreview = require(script.Parent.SamplePreview)
 
 local RailPreview = SamplePreview.new({
@@ -44,8 +45,9 @@ local RailPreview = SamplePreview.new({
 		local tracks = math.clamp(math.round(tonumber(set.TrackCount) or 1), 1, 8)
 		return string.format("%d track%s, %s: %d parts for 95 studs. Drag to turn it, scroll to "
 			.. "zoom.", tracks, if tracks == 1 then "" else "s side by side",
-			if set.TrackModel ~= "" then "'" .. set.TrackModel .. "'"
-				else string.format("%s, %.4g studs between the rails", tostring(set.TrackBed), tonumber(set.TrackGauge) or 5), parts)
+			if set.TrackModel ~= "" and OwnModels.get("Track", set.TrackModel) then "'" .. set.TrackModel .. "'"
+				else string.format("%s, %.4g studs between the rails%s", tostring(set.TrackBed), tonumber(set.TrackGauge) or 5,
+					if set.TrackModel ~= "" then " ('" .. set.TrackModel .. "' isn't in this place)" else ""), parts)
 	end,
 	yaw = 0.5,
 	pitch = 0.5,

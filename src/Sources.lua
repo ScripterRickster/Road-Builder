@@ -45,7 +45,8 @@ local function loadMesh(id)
 		return meshCache[key]
 	end
 	local fidelity = Enum.CollisionFidelity[S.MeshCollision]
-	local ok, result = pcall(function()
+	-- (it waits for Roblox: the panel's own settings in force meanwhile, see Config.outside)
+	local ok, result = pcall(Config.outside, function()
 		return AssetService:CreateMeshPartAsync(Content.fromUri(uri), {
 			CollisionFidelity = fidelity,
 			RenderFidelity = Enum.RenderFidelity.Automatic,
@@ -53,7 +54,7 @@ local function loadMesh(id)
 	end)
 	if not ok then
 		-- older Studio builds only have the InsertService variant
-		ok, result = pcall(function()
+		ok, result = pcall(Config.outside, function()
 			return InsertService:CreateMeshPartAsync(uri, fidelity, Enum.RenderFidelity.Automatic)
 		end)
 	end
@@ -111,6 +112,7 @@ local function makeSource(
 		if not base then
 			error("Template '" .. template.Name .. "' has Archivable turned off.", 0)
 		end
+		Templates.plain(base)
 		if marking then
 			base.Color = color
 		end

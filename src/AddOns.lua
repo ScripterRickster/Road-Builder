@@ -77,24 +77,46 @@ function AddOns.write(model: any, rec: any)
 	model:SetAttribute(ATTR, HttpService:JSONEncode(data))
 end
 
+-- What `model`'s record says it lies on, `ids` ({ [id] = the id of what that's part of now }) for what's gone: it's on that, wherever
+-- along it (it couldn't be laid there again, and stays as it is).
+function AddOns.rehost(model: any, ids: any)
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, model:GetAttribute(ATTR))
+	if not ok or type(data) ~= "table" then
+		return
+	end
+	local changed = false
+	local function now(id: any): any
+		local to = if type(id) == "string" then ids[id] else nil
+		changed = changed or type(to) == "string"
+		return if type(to) == "string" then to else id
+	end
+	data.host, data.whole = now(data.host), now(data.whole)
+	for i, id in if type(data.on) == "table" then data.on else {} do
+		data.on[i] = now(id)
+	end
+	if changed then
+		data.at = nil
+		model:SetAttribute(ATTR, HttpService:JSONEncode(data))
+	end
+end
+
 -- Every one built, by id (kind: of that kind alone); a duplicated one under an id of its own (the same each time it's asked
 -- for, till it's built again and keeps it).
 local copies: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
 function AddOns.stored(kind: string?): any
-	local recs = {}
+	local recs, list = {}, {}
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
 	for _, m in (if folder then folder:GetDescendants() else {}) do
 		if m:IsA("Model") and m:GetAttribute(ATTR) then
 			local rec = AddOns.read(m)
 			if rec and (kind == nil or rec.kind == kind) then
-				if recs[rec.id] then
-					rec.id = copies[m] or HttpService:GenerateGUID(false)
-					copies[m] = rec.id
-				end
-				recs[rec.id] = rec
+				table.insert(list, rec)
 			end
 		end
 	end
+	RoadData.apart(list, recs, copies, function(rec: any): boolean
+		return rec.moved == true
+	end)
 	return recs
 end
 

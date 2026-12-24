@@ -88,24 +88,34 @@ function Trams.ground(): any
 		end
 		return kinds[m]
 	end
+	local gap = Config.deckGap()
 	function G.at(q: any, y: number, up: number?): (number?, any, boolean)
 		local from = Vector3.new(q.X, y + (up or 6), q.Z)
 		local low = y - 5
+		-- (what lies over it by a deck's height is another level's, where there's anything under that)
+		local over: any = nil
 		for _ = 1, 12 do
 			local hit = workspace:Raycast(from, Vector3.new(0, low - from.Y, 0), params)
 			if not hit then
-				return nil, nil, false
+				break
 			end
 			local inst: any = hit.Instance
 			local kind = if inst.CanCollide and not NEVER[inst.Name] then of(inst) else "add-on"
 			if kind ~= "add-on" then
-				return hit.Position.Y, inst, PAVEMENT[inst.Name] == true or (kind == "template" and hit.Position.Y - y < 1.2)
+				local paved = PAVEMENT[inst.Name] == true or (kind == "template" and hit.Position.Y - y < 1.2)
+				if hit.Position.Y - y <= gap then
+					return hit.Position.Y, inst, paved
+				end
+				over = over or { hit.Position.Y, inst, paved }
 			end
 			-- (on from inside it: a raycast never finds what it starts in)
 			from = Vector3.new(q.X, hit.Position.Y - 0.01, q.Z)
 			if from.Y <= low then
-				return nil, nil, false
+				break
 			end
+		end
+		if over then
+			return over[1], over[2], over[3]
 		end
 		return nil, nil, false
 	end

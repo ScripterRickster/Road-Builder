@@ -16,6 +16,23 @@ local Mirror = {
 	active = false,
 }
 
+-- Runs fn(...) mirrored (or, not on, as traffic keeps right); returns its results. (What else runs in a frame a build gives
+-- Studio isn't: see Config.aside.)
+function Mirror.building(on: boolean, fn: any, ...: any): ...any
+	local before = Mirror.active
+	Mirror.active = on
+	return Config.during(function()
+		Mirror.active = before
+	end, fn, ...)
+end
+table.insert(Config.aside, function(): () -> ()
+	local before = Mirror.active
+	Mirror.active = false
+	return function()
+		Mirror.active = before
+	end
+end)
+
 -- The settings that say which side of a road something is on, swapped in its mirror image. (Turn lanes are kept per
 -- junction, see Network's mirrorTurns.)
 Mirror.SIDES = {

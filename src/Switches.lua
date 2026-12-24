@@ -331,7 +331,7 @@ function Switches.new(tracks: any): any
 					best, x = d, c
 				end
 			end
-			if not x or (reach < math.huge and math.abs(p.Y + up - q.Y) > math.max(reach, 3)) then
+			if not x or (reach < math.huge and math.abs(p.Y + up - q.Y) > math.max(reach, Config.deckGap())) then
 				return nil
 			end
 			return {
@@ -351,7 +351,7 @@ function Switches.new(tracks: any): any
 			end
 		end
 		local off = math.sqrt(math.max(at.off * at.off - at.x * at.x, 0) + (at.x - centers[k]) ^ 2)
-		if off > reach or (reach < math.huge and math.abs(at.foot.Y + up - q.Y) > math.max(reach, 3)) then
+		if off > reach or (reach < math.huge and math.abs(at.foot.Y + up - q.Y) > math.max(reach, Config.deckGap())) then
 			return nil
 		end
 		-- (the way it leaves, and the side it turns to: by the first of its points clear of that track)
@@ -983,7 +983,9 @@ end
 
 -- Finds what `target` (a track to be built among tracks, one of them built again or a new one) joins: what it did, while its
 -- ends still lie within HOLD studs of it, else a track one lies on now (its end, or the middle of one of its tracks), and fits
--- it to a track it branches off (target.links, target.settings). Returns the ids of the tracks that join it and so move with
+-- it to a track it branches off (target.links, target.settings); and those joining nothing yet that an end of lies on the middle
+-- of it so, now joined to it (theirs), where that changes nothing of theirs: one track, as this one is but for how many it has,
+-- both with Track Switches on. Returns the ids of the tracks that join it and so move with
 -- it (their links kept wherever it has gone to, theirs fitted too), and of those it (or they) join, or did, to be built again
 -- as they are.
 function Switches.settle(target: any, tracks: any): ({ string }, { string })
@@ -994,17 +996,17 @@ function Switches.settle(target: any, tracks: any): ({ string }, { string })
 	target.links = nil
 	local links: any = {}
 	local switching = target.settings.TrackSwitches ~= false
-	if #target.points >= 2 and not looped(target) then
+	if #target.points >= 2 then
 		local X = Switches.new(now)
-		-- (whether another already goes on from end `at` of track id, or that end itself from another)
-		local function taken(id: string, at: string): boolean
+		-- (whether another than track `by` already goes on from end `at` of track id, or that end itself from another)
+		local function taken(by: string, id: string, at: string): boolean
 			local host = now[id]
 			if host and host.links and host.links[at] then
 				return true
 			end
 			for bid, rec in now do
 				for _, e in ENDS do
-					local link = if bid ~= target.id and rec.links then rec.links[e] else nil
+					local link = if bid ~= by and rec.links then rec.links[e] else nil
 					if type(link) == "table" and link.id == id and link.at == at then
 						return true
 					end
@@ -1012,11 +1014,12 @@ function Switches.settle(target: any, tracks: any): ({ string }, { string })
 			end
 			return false
 		end
-		local function find(e: string): any
-			local q = endOf(target, e)
+		-- (what end e of track `of` lies on: of all of them, or of track `only`)
+		local function find(of: any, e: string, only: string?): any
+			local q = endOf(of, e)
 			local best: any, least = nil, math.huge
 			local function try(id: string, at: string, reach: number, cost: number)
-				local ok, w = pcall(X.place, target, e, { id = id, at = at }, reach)
+				local ok, w = pcall(X.place, of, e, { id = id, at = at }, reach)
 				if ok and w then
 					local off = cost + flat(w.p - q).Magnitude
 					if off < least then
@@ -1024,22 +1027,22 @@ function Switches.settle(target: any, tracks: any): ({ string }, { string })
 					end
 				end
 			end
-			for id in X.trams() do
+			for id in if only then {} else X.trams() do
 				for _, at in ENDS do
-					if not taken(id, at) then
+					if not taken(of.id, id, at) then
 						try(id, at, NEAR, 0)
 					end
 				end
 			end
-			for id, host in now do
-				if id == target.id or #host.points < 2 then
+			for id, host in if only then { [only] = now[only] } else now do
+				if id == of.id or #host.points < 2 then
 					continue
 				end
 				-- (one joined to this one there itself follows it)
 				local mine = false
 				for _, b in ENDS do
 					local link = host.links and host.links[b]
-					if type(link) == "table" and link.id == target.id and flat(endOf(host, b) - q).Magnitude < 2 then
+					if type(link) == "table" and link.id == of.id and flat(endOf(host, b) - q).Magnitude < 2 then
 						mine = true
 					end
 				end
@@ -1052,24 +1055,46 @@ function Switches.settle(target: any, tracks: any): ({ string }, { string })
 					continue
 				end
 				for _, at in ENDS do
-					if not taken(id, at) then
+					if not taken(of.id, id, at) then
 						try(id, at, NEAR, 0)
 					end
 				end
-				if switching then
+				if of.settings.TrackSwitches ~= false then
 					try(id, "side", NEAR, 1000)
 				end
 			end
 			return best
 		end
-		for _, e in ENDS do
+		for _, e in if looped(target) then {} else ENDS do
 			local link = if type(kept) == "table" then kept[e] else nil
 			if type(link) == "table" and (now[link.id] or X.trams()[link.id]) and (switching or link.at ~= "side")
 				and X.place(target, e, link, HOLD)
 			then
 				links[e] = { id = link.id, at = link.at }
 			else
-				links[e] = find(e)
+				links[e] = find(target, e)
+			end
+		end
+		target.links = if next(links) then links else nil
+		-- (built before it, or while it was otherwise)
+		for id, rec in if switching then tracks else {} do
+			if id == target.id or #rec.points < 2 or looped(rec) then
+				continue
+			end
+			local alike = math.round(tonumber(rec.settings.TrackCount) or 1) <= 1
+			local fits = if alike then Switches.fit(rec.settings, target.settings) else nil
+			for _, k in if alike then RAIL.SWITCH_KEYS else {} do
+				local a, b = rec.settings[k], fits[k]
+				alike = alike and (if type(a) == "table" and type(b) == "table" then table.concat(a, ",") == table.concat(b, ",") else a == b)
+			end
+			for _, e in if alike then ENDS else {} do
+				local link = if rec.links then rec.links[e] else nil
+				local gone = type(link) ~= "table" or not (now[link.id] or X.trams()[link.id])
+				local on = if gone then find(rec, e, target.id) else nil
+				if on and on.at == "side" then
+					rec.links = table.clone(rec.links or {})
+					rec.links[e] = on
+				end
 			end
 		end
 	end

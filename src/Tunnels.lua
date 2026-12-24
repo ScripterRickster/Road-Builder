@@ -51,8 +51,8 @@ local emitBarrier = Barrier.emitBarrier
 local getTemplate = Templates.getTemplate
 local analyzeTemplate = TemplateAnalysis.analyzeTemplate
 local withSettings = RoadData.withSettings
--- (a frame for Studio now and then all through a long tunnel: see RoadData.breathe)
-local breathe = RoadData.breathe
+-- (a frame for Studio now and then all through a long tunnel)
+local breathe = Config.breathe
 local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
 
@@ -1139,6 +1139,9 @@ local function placeCustom(t: any, child: any, frame0: any, s: number, turned: b
 	local c: any, pivot: any
 	if child:IsA("BasePart") or child:IsA("Model") then
 		c = child:Clone()
+		if c then
+			Templates.plain(c)
+		end
 		pivot = if child:IsA("BasePart") then child.CFrame else child:GetPivot()
 	else
 		c = Instance.new("Model")

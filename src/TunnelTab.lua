@@ -129,15 +129,11 @@ local function tunnelTab(ui: any): any
 	end
 	-- (the panel's tunnel settings onto a road's)
 	local function panelTunnel(set: any)
-		for _, k in Config.TUNNEL_KEYS do
-			set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
-		end
-		for _, k in {
+		RoadData.give(set, Config.TUNNEL_KEYS)
+		RoadData.give(set, {
 			"AutoTunnels", "TunnelDetect", "TunnelMinCover", "TunnelMinLength", "ClearTerrain", "TunnelParts", "TunnelClearance",
 			"TunnelsAs",
-		} do
-			set[k] = S[k]
-		end
+		})
 		for _, r in Config.TUNNEL_ROLES do
 			set[r.key] = S[r.key]
 		end
@@ -218,6 +214,7 @@ local function tunnelTab(ui: any): any
 				TunnelPreview.close()
 			end
 			openedIt = false
+			TunnelPreview.show()
 		end,
 	})
 	showPick()
