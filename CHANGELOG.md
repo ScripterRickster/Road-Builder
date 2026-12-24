@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.19.1
+
+- Fixed: builds always use what the menu says. Rebuild Last Road, kept points and interrupted builds could bring back a road's old settings.
+- Building again in the same place replaces what's there, instead of stacking a second one on it.
+- New: Rebuild Selected Roads (current settings).
+- New: an Apply button at the bottom of every tab about roads.
+- Corners are as the road built last has them.
+- Copied or moved roads, tracks and stops stay their own.
+- Generated Mesh waits for its warning to be accepted.
+- Many smaller menu fixes, and an up to date tutorial.
+
 ## V 1.19
 
 - Your own models for stations, stops, tracks, crossings and trams (Your Own Models, on each rail tab).

@@ -8,6 +8,7 @@
 	show(changes, title, open, fresh) and changed(): see SamplePreview.
 ]]
 
+local Config = require(script.Parent.Config)
 local SamplePreview = require(script.Parent.SamplePreview)
 
 -- the sample: a straight road this long, its surface this high over the ground; the street crossing its middle, this
@@ -39,8 +40,13 @@ local MedianPreview = SamplePreview.new({
 	end,
 	ground = Vector3.new(SAMPLE_LENGTH * 1.3, 1, SAMPLE_LENGTH * 1.1),
 	models = {},
-	adjust = function(set: any)
+	adjust = function(set: any, changes: any?)
 		set.BridgeWhole, set.TwoWay, set.AutoIntersections, set.Crosswalks = false, true, true, "Always"
+		-- (a type pointed at in the look it would take)
+		local look = changes and changes.MedianType and Config.medianLook(set, changes.MedianType)
+		if look then
+			set.MedianMaterial, set.MedianColor = look[1], table.clone(look[2])
+		end
 		set.LeftBarrier, set.RightBarrier, set.MedianBarrier = false, false, false
 		set.LeftSidewalk, set.RightSidewalk, set.LeftBikeLane, set.RightBikeLane = false, false, false, false
 		set.LeftShoulder, set.RightShoulder, set.Platform = false, false, false

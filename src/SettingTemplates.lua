@@ -337,6 +337,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 				how.preview.close()
 			end
 			openedIt = false
+			how.preview.show()
 		end,
 	})
 	ui.button("Apply Template", function()

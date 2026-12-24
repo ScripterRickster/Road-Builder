@@ -112,6 +112,9 @@ end
 -- and 4 studs more (none overlapping, and none as wide as the circle).
 function Ring.fit(center: any, set: any, recs: any, ctxOf: any): number
 	local own = Ring.radius(set)
+	-- (the ring's own Corner Radius, the one its corners are rounded with till a road there is given another: see
+	-- TemplateRoad.shaper)
+	local turn = math.max(tonumber(set.CornerRadius) or DEFAULTS.CornerRadius, 0.5)
 	local level = center.Y + (tonumber(set.HeightOffset) or DEFAULTS.HeightOffset)
 	local near: { any } = {}
 	for id, rec in recs do
@@ -158,7 +161,7 @@ function Ring.fit(center: any, set: any, recs: any, ctxOf: any): number
 									local off = (math.atan2(q.Z, q.X) - at + math.pi) % (2 * math.pi) - math.pi
 									lo, hi = math.min(lo, off), math.max(hi, off)
 								end
-								table.insert(out, { at = at, lo = at + lo, hi = at + hi, room = ctx.corner.radius })
+								table.insert(out, { at = at, lo = at + lo, hi = at + hi, room = math.max(ctx.corner.radius, turn) })
 							end
 						end
 					end

@@ -68,7 +68,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	end
 	-- A road's turn lanes entry (raw, as kept: see Plan2.junctionSlots) as they're laid: { left, right, added (style "Added
 	-- Lanes", else "Existing Lanes"), arrows, length, bike (its bike lane design there), slip (a slip lane at its right
-	-- corner), slipRadius (its curb return's, 0: automatic), fit (where the added lanes and the slip lane don't both fit,
+	-- corner), slipRadius (its curb return's, 0: automatic), island (its island's kind, see Slip Lane Island; nil: as the
+	-- road it's built with has it, see Plan2.slipIsland), fit (where the added lanes and the slip lane don't both fit,
 	-- which gives way, as chosen: "lanes", the slip lane; "slip", the added lanes; nil, not chosen, as "slip": see
 	-- junctionApproaches' majorBays) }; nil for none. A Pocket or Mixing Zone design has a right
 	-- turn lane added at least (the bike lane between it and the lanes going on, or merging into it); where the bike lane
@@ -94,6 +95,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			arrows = type(raw) == "table" and raw.arrows == true,
 			length = math.clamp((if type(raw) == "table" then tonumber(raw.length) else nil) or 60, 5, 2000), bike = bike,
 			slip = slip, slipRadius = if slip and type(raw) == "table" then math.max(tonumber(raw.slipRadius) or 0, 0) else 0,
+			island = if slip and type(raw) == "table" and (raw.island == "Painted" or raw.island == "Raised Curb") then raw.island else nil,
 			fit = if slip and type(raw) == "table" and (raw.fit == "lanes" or raw.fit == "slip") then raw.fit else nil,
 		}
 	end
@@ -173,7 +175,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 							local function meets(x: any): boolean
 								for _, ap in pairAps(zId, x.rec.id) do
 									if ap.major == z and ap.minor == x
-										and Vector3.new(ap.e.X - p.X, 0, ap.e.Z - p.Z).Magnitude <= (z.W + x.W) / Tuning.MIN_JOIN_SIN
+										and Vector3.new(ap.e.X - p.X, 0, ap.e.Z - p.Z).Magnitude <= (z.W + x.W) / math.min(z.joinSin, x.joinSin)
 									then
 										return true
 									end
@@ -632,7 +634,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 									radius = math.min(radius, math.max(room, 0.05) * math.tan(beta / 2))
 								end
 							end
-							local segments = math.min(P.minor.corner.segments, Q.minor.corner.segments)
+							local segments = math.min(TemplateRoad.shaper(P.minor, P.major).corner.segments,
+								TemplateRoad.shaper(Q.minor, Q.major).corner.segments)
 							plans[P][1] = {
 								M = M, out = outQ, Q = foot, radius = radius, segments = segments, own = true, other = Q.minor,
 								walk = Q.minor.sidewalk[cQ.mSide * Q.dirIn] == true, walkSide = cQ.mSide * Q.dirIn,

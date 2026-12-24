@@ -63,6 +63,16 @@ local function sizes(set: any): (number, number, any)
 	return number(set, "StationLength", 12, 2000), if own then own.wide else number(set, "StationWidth", 3, 100), nil
 end
 
+-- Where a stop put at q really stands, to keep it by (moved, it's by that): s along hp (a road's or a track's path), x out to its
+-- right. pr: where q lies along that (see its project).
+local function standing(hp: any, q: any, pr: any, s: number, x: number): any
+	if math.abs(s - pr.s) < 0.05 and math.abs(x - pr.lateral) < 0.05 then
+		return q
+	end
+	local at, sg = hp.point(if hp.closed then s % hp.total else s)
+	return at + flat(sg.r).Unit * x + Vector3.new(0, math.clamp(q.Y - pr.foot.Y, -3, 3), 0)
+end
+
 -- Where something straight, `long` along, stands beside a line with its middle by s: at(s) gives that line's points, out(d) the
 -- way out from it toward the thing, square to the way d it runs. Returns the middle (on the line), that way out, how far out from
 -- there it has to be for none of the line to come past it, and how far the line falls back from it at the most.
@@ -203,6 +213,12 @@ end
 function StopSites.world(): any
 	local recs = RoadData.storedRoads()
 	local W: any = { recs = recs, R = TramRoutes.now(recs), lines = AddOns.stored("tram"), G = Trams.ground() }
+	-- (one laid all along a road, and moved since: along the one it's on now)
+	for _, line in W.lines do
+		if line.moved and line.whole then
+			line.whole = W.R.whole(line.points)
+		end
+	end
 	local X: any, tracks: any, switches: any = nil, nil, nil
 	function W.tracks(): any
 		tracks = tracks or RoadData.storedTracks()
@@ -293,32 +309,35 @@ end
 -- What the click at q is on, or right by, to put stop `what` by: the id of a railway track, a tram line or a road; nil and why
 -- not.
 function StopSites.host(W: any, what: string, q: any): (string?, string?)
-	local best: string?, least = nil, math.huge
+	-- (on a deck, what's on it, not what passes under it: see TramRoutes.levels)
+	local found: { any } = {}
+	local function add(id: string, p: any, most: number)
+		local off = flat(q - p).Magnitude
+		if off < most and math.abs(p.Y - q.Y) < 8 then
+			table.insert(found, { id = id, off = off, up = math.abs(p.Y - q.Y) })
+		end
+	end
+	local function best(): string?
+		local first = TramRoutes.levels(found)[1]
+		return if first then first.id else nil
+	end
 	if what == "Station" then
 		for id in W.tracks() do
 			local T = W.track(id)
-			local pr = if T then T.hp.project(q) else nil
-			if pr and math.abs(pr.foot.Y - q.Y) < 8 then
-				local off = flat(q - pr.foot).Magnitude
-				if off < T.L.half + NEAR and off < least then
-					best, least = id, off
-				end
+			if T then
+				add(id, T.hp.project(q).foot, T.L.half + NEAR)
 			end
 		end
-		return best, "that isn't on a railway track (Build: Railway lays one)"
+		return best(), "that isn't on a railway track (Build: Railway lays one)"
 	elseif what == "Tram Stop" then
 		for id, line in W.lines do
 			local way = W.way(line)
 			for _, t in if way then way.tracks else {} do
 				local L = lineOf(t.pts)
-				local p = lineAlong(L, nearestOn(L, q))
-				local off = flat(q - p).Magnitude
-				if off < 30 and math.abs(p.Y - q.Y) < 8 and off < least then
-					best, least = id, off
-				end
+				add(id, (lineAlong(L, nearestOn(L, q))), 30)
 			end
 		end
-		return best, "no tram line runs there (Build: Tram Line lays one along a street)"
+		return best(), "no tram line runs there (Build: Tram Line lays one along a street)"
 	end
 	for _, f in W.R.locate(q) do
 		local rec = W.recs[f.id]
@@ -327,6 +346,82 @@ function StopSites.host(W: any, what: string, q: any): (string?, string?)
 		end
 	end
 	return nil, "that isn't on a road, or beside one"
+end
+
+-- The stops of kind `what` standing by `host` where one with settings `set`, put at q, would: that one's middle within their
+-- length, on a side they have too; the nearest first. Where each stands: as it was laid last, along what it's by (at), unless it's
+-- been moved by hand since: by what it's by now. All of them clear of an open end, as they're built.
+function StopSites.there(W: any, what: string, host: string, q: any, set: any): { any }
+	local found: { any } = {}
+	local T = if what == "Station" then W.track(host) else nil
+	local c = if what == "Bus Stop" then W.R.ctx(host) else nil
+	local way = if what == "Tram Stop" and W.lines[host] then W.way(W.lines[host]) else nil
+	-- (a tram line's tracks, and the one nearest to p)
+	local lines: { any } = {}
+	for i, t in if way then way.tracks else {} do
+		lines[i] = lineOf(t.pts)
+	end
+	local function trackBy(p: any): number
+		local best, least = 1, math.huge
+		for i, L in lines do
+			local off = flat(p - (lineAlong(L, nearestOn(L, p)))).Magnitude
+			if off < least then
+				best, least = i, off
+			end
+		end
+		return best
+	end
+	-- (the middle of one `long` long put s along something `total` long)
+	local function clear(s: number, long: number, total: number): number
+		return if total < long + 4 then total / 2 else math.clamp(s, long / 2 + 2, total - long / 2 - 2)
+	end
+	local function busLength(of: any): number
+		local whole = OwnStops.whole("Bus Stop", of)
+		return math.max(number(of, "BusStopLength", 6, 400), if whole then whole.long + 1 else 0)
+	end
+	local function tramLength(of: any): number
+		local whole = OwnStops.whole("Tram Stop", of)
+		return if whole then whole.long else number(of, "TramStopLength", 8, 600)
+	end
+	for _, rec in AddOns.stored("stop") do
+		local p = rec.points[1]
+		if rec.name ~= what or not p or (if rec.moved then StopSites.host(W, what, p) else rec.host) ~= host then
+			continue
+		end
+		local on = false
+		local was: any = if not rec.moved and type(rec.at) == "table" then rec.at[1] else nil
+		if T then
+			local s0, s1 = range(T, rec)
+			local n0, n1 = range(T, { points = { q }, settings = set, host = host })
+			local s, total = if n0 and n1 then (n0 + n1) / 2 else T.hp.project(q).s, T.hp.total
+			local a, b = get(rec.settings, "StationSides"), get(set, "StationSides")
+			local sides = a == b or ((a == "Both Sides" or b == "Both Sides") and a ~= "Between Tracks" and b ~= "Between Tracks")
+			on = sides and s0 ~= nil and s1 ~= nil
+				and ((s >= s0 and s <= s1) or (T.hp.closed and ((s + total >= s0 and s + total <= s1) or (s - total >= s0 and s - total <= s1))))
+		elseif c then
+			local long = busLength(rec.settings)
+			local a, b = c.hp.project(q), c.hp.project(p)
+			local s, x = tonumber(was and was.s) or b.s, tonumber(was and was.x) or b.lateral
+			local mid = if c.hp.closed then a.s else clear(a.s, busLength(set), c.hp.total)
+			local d = math.abs(mid - s)
+			on = (if c.hp.closed then math.min(d, c.hp.total - d) else d) <= long / 2 and (a.lateral >= 0) == (x >= 0)
+		elseif #lines > 0 then
+			local long = tramLength(rec.settings)
+			local one = get(rec.settings, "TramStopSides") == "Clicked Side" and get(set, "TramStopSides") == "Clicked Side"
+			local k = math.clamp(tonumber(was and was.k) or trackBy(p), 1, #lines)
+			local total = lines[k].total
+			local s = clear(tonumber(was and was.s) or nearestOn(lines[k], p), long, total)
+			on = math.abs(clear(nearestOn(lines[k], q), tramLength(set), total) - s) <= long / 2 and (not one or k == trackBy(q))
+		end
+		if on then
+			table.insert(found, rec)
+		end
+	end
+	table.sort(found, function(a: any, b: any): boolean
+		local x, y = (a.points[1] - q).Magnitude, (b.points[1] - q).Magnitude
+		return if x ~= y then x < y else a.id < b.id
+	end)
+	return found
 end
 
 --------------------------------------------------------------------------------
@@ -662,6 +757,11 @@ function StopSites.station(W: any, rec: any): (any, string?)
 		first, last = math.max(first, p.ends.start.run or 0), math.max(last, p.ends.finish.run or 0)
 	end
 	rec.at = { { id = rec.host, s = (s0 + s1) / 2, before = first, after = last } }
+	do
+		local q = rec.points[1]
+		local pr, most = hp.project(q), T.L.half + NEAR
+		rec.points = { standing(hp, q, pr, (s0 + s1) / 2, math.clamp(pr.lateral, -most, most)) }
+	end
 	return {
 		T = T, s0 = s0, s1 = s1, platforms = platforms, whole = whole, note = if #notes > 0 then table.concat(notes, "; ") else nil,
 	}, nil
@@ -684,7 +784,7 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 	local own = if whole then nil else OwnStops.floor(set)
 	local long = if whole then whole.long else number(set, "TramStopLength", 8, 600)
 	local wide = if whole then whole.behind elseif own then own.wide else number(set, "TramStopWidth", 3, 40)
-	local high = number(set, "TramStopHeight", 0.1, 8)
+	local high = number(set, "TramStopHeight", 0.1, 2.9)
 	-- (where it is on each track: beside where it was put; along with a line moved from under it)
 	local lines, near = {}, {}
 	local q = rec.points[1]
@@ -700,12 +800,20 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 	local was = type(rec.at) == "table" and rec.at[1]
 	if not rec.moved and least > 30 and was then
 		first = math.clamp(tonumber(was.k) or first, 1, #lines)
-		q = (lineAlong(lines[first], math.clamp(tonumber(was.s) or 0, 0, lines[first].total)))
+		local p, d = lineAlong(lines[first], math.clamp(tonumber(was.s) or 0, 0, lines[first].total))
+		q = p + flat(d).Unit:Cross(Vector3.yAxis) * (tonumber(was.x) or 0)
 		for i, L in lines do
 			near[i] = nearestOn(L, q)
 		end
 	end
-	rec.at = { { id = rec.host, s = near[first], k = first } }
+	do
+		local L = lines[first]
+		local p, d = lineAlong(L, near[first])
+		rec.at = { { id = rec.host, s = near[first], k = first, x = flat(q - p):Dot(flat(d).Unit:Cross(Vector3.yAxis)) } }
+		-- (kept by where it stands: clear of its line's ends)
+		local u = if L.total < long + 4 then near[first] else math.clamp(near[first], 2 + long / 2, L.total - 2 - long / 2)
+		rec.points = { if math.abs(u - near[first]) > 0.05 then q + (lineAlong(L, u)) - p else q }
+	end
 	local both = get(set, "TramStopSides") ~= "Clicked Side"
 	local platforms, why = {}, nil
 	for i, L in lines do
@@ -909,6 +1017,7 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 		end
 	end
 	rec.at = { { id = rec.host, s = s, x = side * c.W / 2 } }
+	rec.points = { standing(c.hp, q, pr, s, x) }
 	local walk = if walks[side] then tonumber(c.sidewalkW) or 0 else 0
 	local shelter = get(set, "BusStopShelter") == true
 	local P: any = { c = c, s = s, side = side, dir = dir, walk = walk, long = long }

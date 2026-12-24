@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.19.0"
+local VERSION = "1.19.1"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -77,6 +77,10 @@ local MATERIALS = {
 	"Granite", "Limestone", "Ground", "Sand", "Rock", "SmoothPlastic", "Plastic",
 }
 local MARK_MATERIALS = { "SmoothPlastic", "Plastic", "Neon", "Concrete", "Pavement" }
+-- (a median's or a roundabout's island: its top)
+local ISLAND_MATERIALS = {
+	"Concrete", "Grass", "LeafyGrass", "Pavement", "Brick", "Slate", "Cobblestone", "Ground", "Sand", "Rock", "SmoothPlastic", "Plastic",
+}
 -- a two-way road's center line: one dashed or solid line, or two lines side by side: Double (both solid), Solid | Dashed
 -- and Dashed | Solid (left | right as the road runs from its first point; traffic may pass on the dashed one's side), or
 -- Double Double (two double solid lines a narrow painted median apart)
@@ -94,6 +98,16 @@ local TEMPLATE_TAGS = {
 	Barrier = "RoadBuilder_Barrier",
 	Bridge = "RoadBuilder_Bridge",
 	Tunnel = "RoadBuilder_Tunnel",
+}
+-- The setting a road keeps the id of the model of yours in, that it's built from, by kind (see Templates: OWN_ID; "": none, or
+-- whichever is in use), and the settings that say one is wanted ({ [setting] = kind }).
+local OWN_KEYS = {
+	Road = "OwnRoadMesh", Marking = "OwnLineMesh", Model = "OwnTemplate", Barrier = "OwnBarrier", Bridge = "OwnBridge",
+	Tunnel = "OwnTunnel",
+}
+local OWN_WANTED = {
+	RoadMesh = "Road", MarkingMesh = "Marking", Template = "Model", BarrierType = "Barrier", MedianBarrierType = "Barrier",
+	BridgeType = "Bridge", TunnelType = "Tunnel",
 }
 local BARRIER_TYPES = { "Concrete", "Guardrail", "Custom" }
 -- a guardrail's rails (see barrierTemplate): one W-beam, a deeper thrie-beam, two beams one over the other, three
@@ -318,16 +332,21 @@ local TUNNEL_ROLES = {
 	{ role = "Fan", key = "TunnelFanName", default = "TunnelFan" },
 }
 
+-- (told of the settings of a road put in force to build it, in place of the panel's: what isn't in the place any more of what
+-- it was built from has something stand in for it there, see Templates)
+local standIns: { (any) -> () } = {}
 -- (a store copy: whatever in the settings needs an upload, as a local copy saves them, is off: kinds set to Generated
 -- Mesh are Part, and Bike Lanes In Texture, whose symbols need an image made, is off)
 local function noUploads(set: any)
 	if CLOUD_PLUGIN then
-		for k, v in set do
-			if v == "Generated Mesh" then
+		for _, k in { "TracksAs", table.unpack(PIECE_KEYS) } do
+			if set[k] == "Generated Mesh" then
 				set[k] = "Part"
 			end
 		end
-		set.BikeLanesInTexture = false
+		if set.BikeLanesInTexture ~= nil then
+			set.BikeLanesInTexture = false
+		end
 	end
 end
 local STOP_LINE_MODES = { "All Approaches", "Minor Road", "None" }
@@ -342,6 +361,7 @@ local STRIPE_DIRECTIONS = { "Square To Crosswalk", "Along Traffic" }
 local DRIVE_SIDES = { "Right", "Left" }
 -- how placed points show: a bar across the road as wide as it (its footprint before it's built), or a sphere
 local POINT_MARKERS = { "Road Width", "Sphere" }
+local KEPT_POINTS = { "Panel's Settings", "Road's Own Settings" }
 
 local DEFAULTS = {
 	Style = "Generated",
@@ -565,9 +585,17 @@ local DEFAULTS = {
 	HOVColor = { 60, 95, 170 },
 	PointMarker = "Road Width",
 	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
-	-- Road From Selection rebuilds that road through them; off, points are only kept with Save Road Points, and any
-	-- selected points build a new road
+	-- Road From Selection rebuilds that road through them, with the settings Kept Points Use says; off, points are only kept
+	-- with Save Road Points, and any selected points build a new road
 	KeepRoadPoints = false,
+	KeptPointsUse = "Panel's Settings",
+	-- (a built road's: which models of yours it's built from, see OWN_KEYS; the panel's always "", whichever is in use)
+	OwnRoadMesh = "",
+	OwnLineMesh = "",
+	OwnTemplate = "",
+	OwnBarrier = "",
+	OwnBridge = "",
+	OwnTunnel = "",
 	-- a Model Template road's plain parts of one look merged into a few unions after it's built (see Materials.unionModel;
 	-- a Generated road's go by what each kind of piece is set to, see RoadAs: every kind Union merges them all)
 	TemplateUnionParts = false,
@@ -840,6 +868,7 @@ local DEFAULTS = {
 	TrackSleeperColor = { 90, 70, 54 },
 	TrackBanked = false,
 	TrackBankAngle = 6,
+	TrackBankSpeed = 60,
 	-- (on a railway bridge: a walkway and railing outside each kerb; its bridges and tunnels are otherwise as the Bridges
 	-- and Tunnels tabs have them, see RailWorks)
 	TrackDeckWalks = false,
@@ -1061,7 +1090,7 @@ RAIL.TRACK_KEYS = {
 	"TrackCount", "TrackSpacing", "TrackGauge", "TrackBed", "TrackBedDepth", "TrackBedShoulder", "TrackBedMaterial",
 	"TrackBedColor", "TrackRailShape", "TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor",
 	"TrackSleeperSpacing", "TrackSleeperLength", "TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
-	"TrackBanked", "TrackBankAngle", "TrackDeckWalks", "TrackSwitches", "TrackSwitchSet", "TrackSwitchGear", "TracksAs",
+	"TrackBanked", "TrackBankAngle", "TrackBankSpeed", "TrackDeckWalks", "TrackSwitches", "TrackSwitchSet", "TrackSwitchGear", "TracksAs",
 	"TrackModel", "SwitchGearModel",
 }
 -- (those a track takes from the one it branches off, whatever its own: see Switches.fit)
@@ -1124,6 +1153,15 @@ for _, list in {
 		RAIL.OWN[k] = true
 	end
 end
+-- (TRACKS[key]: whether it's one a railway track keeps)
+RAIL.TRACKS = {}
+for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS } do
+	for _, k in list do
+		RAIL.TRACKS[k] = true
+	end
+end
+-- (kept by tracks and tram lines alike, but set on other tabs than theirs: what Apply on theirs leaves alone)
+RAIL.ELSEWHERE = { TracksAs = true, WiresAs = true, WireColor = true }
 -- Settings `set` as a road keeps them, and as a track does: copies.
 function RAIL.forRoad(set: any): any
 	local out = {}
@@ -1145,6 +1183,19 @@ function RAIL.forTrack(set: any): any
 		end
 	end
 	return out
+end
+
+-- The look { material, color } an island takes as settings `set` get Median Type `kind`: a raised median's and a grass one's
+-- stock looks change places with them; nil where they have one of your own, or already have it.
+local MEDIAN_LOOKS = { Raised = { "Concrete", { 170, 170, 165 } }, Grass = { "Grass", { 86, 125, 70 } } }
+local function medianLook(set: any, kind: string): any
+	local mine = MEDIAN_LOOKS[kind]
+	for _, look in if mine then MEDIAN_LOOKS else {} do
+		if set.MedianMaterial == look[1] and table.concat(set.MedianColor, ",") == table.concat(look[2], ",") then
+			return if look ~= mine then mine else nil
+		end
+	end
+	return nil
 end
 
 -- What a bridge template (Bridges tab) holds: the bridge's own settings, not where it goes (Auto Bridges, its clearances)
@@ -1352,6 +1403,7 @@ local TUNNEL_KEYS = {
 RAIL.WORKS_KEYS = {
 	"AutoBridges", "BridgeWhole", "BridgeClearance", "OverheadClearance", "BridgesAs", "CablesAs", "AutoTunnels", "TunnelWhole",
 	"TunnelDetect", "TunnelMinCover", "TunnelMinLength", "ClearTerrain", "TunnelParts", "TunnelClearance", "TunnelsAs",
+	OWN_KEYS.Bridge, OWN_KEYS.Tunnel,
 }
 for _, list in { BRIDGE_KEYS, TUNNEL_KEYS } do
 	table.move(list, 1, #list, #RAIL.WORKS_KEYS + 1, RAIL.WORKS_KEYS)
@@ -1436,13 +1488,30 @@ local TUNNEL_PRESETS: { { name: string, values: { [string]: any } } } = {
 	},
 }
 
+-- Whether v can be setting k's value: of its kind, a number that is one, a color of three.
+local function fits(k: string, v: any): boolean
+	local default = DEFAULTS[k]
+	if default == nil or type(v) ~= type(default) then
+		return false
+	end
+	local function number(n: any): boolean
+		return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+	end
+	if type(v) == "number" then
+		return number(v)
+	elseif type(v) == "table" then
+		return number(v[1]) and number(v[2]) and number(v[3])
+	end
+	return true
+end
+
 -- (any: a table this size, read everywhere, would cost the type checker more than it allows for the whole script)
 local S: any = table.clone(DEFAULTS)
 do
 	local saved = plugin:GetSetting(SETTINGS_KEY)
 	if type(saved) == "table" then
 		for k, v in saved do
-			if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
+			if fits(k, v) then
 				S[k] = v
 			end
 		end
@@ -1504,6 +1573,9 @@ do
 	-- Build: Tunnel)
 	S.BridgeWhole = false
 	S.TunnelWhole = false
+	for _, k in OWN_KEYS do
+		S[k] = ""
+	end
 end
 
 -- Puts the Advanced Settings in force: the constants above take them (a road builds with its own, see withSettings).
@@ -1527,6 +1599,12 @@ local function applyTuning()
 	Tuning.POINT_BAR_LENGTH = math.max(S.PointBarLength, 0.05)
 end
 applyTuning()
+
+-- How much further off one road (or track) lies than another, up or down, for something to be on the nearer: another level, by
+-- a deck's height at the most (less where Separate Levels Beyond says so).
+local function deckGap(): number
+	return math.clamp(tonumber(S.LevelGap) or DEFAULTS.LevelGap, 0.5, 3)
+end
 
 -- (told after every save: a window following the settings, see BridgePreview)
 local onSave: { () -> () } = {}
@@ -1594,33 +1672,88 @@ local function toColor(t: any): any
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
+-- What's changed only while something runs (the settings swapped for a road's, see RoadData.withSettings; the lean of the
+-- road being built, see Banking; the side traffic keeps to, see Mirror; no frame given, see hold; an undo step left open, see
+-- Templates.record) is changed by during(putBack, fn, ...): runs fn(...), then putBack(), however fn ended; returns fn's
+-- results, or passes on its error. putBack may run twice.
+-- Studio can also stop a script part way (one running too long without a frame: Script Timeout Length, Studio's settings):
+-- its thread ends there, and nothing after it runs. Each frame (and before anything else is done: recover), whatever such a
+-- thread left changed is put back (the latest change first: putBack(true)), so the panel never goes on with settings it
+-- doesn't show.
+local during: (putBack: (stopped: boolean?) -> (), fn: any, ...any) -> ...any
+local recover: () -> ()
+do
+	local open: { any } = {}
+	function during(putBack: (stopped: boolean?) -> (), fn: any, ...: any): ...any
+		local mine = { thread = coroutine.running(), putBack = putBack }
+		table.insert(open, mine)
+		local results = table.pack(pcall(fn, ...))
+		putBack()
+		-- (let go of once it's all back: stopped in the middle of that, it's put back again)
+		local at = table.find(open, mine)
+		if at then
+			table.remove(open, at)
+		end
+		if not results[1] then
+			error(results[2], 0)
+		end
+		return table.unpack(results, 2, results.n)
+	end
+	function recover()
+		for i = #open, 1, -1 do
+			local mine = open[i]
+			if coroutine.status(mine.thread) == "dead" then
+				table.remove(open, i)
+				pcall(mine.putBack, true)
+			end
+		end
+	end
+	game:GetService("RunService").Heartbeat:Connect(recover)
+end
+
 -- Long work gives Studio a frame now and then (a build rebuilding many roads can take seconds), so Studio never stops
--- it as a script running too long: between roads, every setting as the panel has it, and between generated meshes
--- (and in the middle of building a road, its settings swapped out for the panel's meanwhile: see RoadData.breathe).
+-- it as a script running too long: between roads, between generated meshes, and in the middle of building a road.
+-- Anything may run in it (a setting changed on the panel, say), so what the build has changed meanwhile is put aside for it
+-- (aside: functions, each putting something aside and returning how it's taken up again: the settings, see
+-- RoadData.withSettings, ...). outside(fn, ...) runs fn(...) so, for anything else that waits; returns its results.
 -- breathDue() says whether breathe would give one now (a second gone by since the last). hold(fn) runs fn with none (a
--- build that must not let anything else run meanwhile: see BridgePreview).
+-- build that must not let anything else run meanwhile: see SamplePreview).
+local aside: { () -> (() -> ()) } = {}
+local outside: (fn: any, ...any) -> ...any
 local breathe: () -> ()
 local breathDue: () -> boolean
 local hold: (fn: () -> any) -> any
 do
 	local last, held = os.clock(), 0
+	function outside(fn: any, ...: any): ...any
+		local back = {}
+		for i, put in aside do
+			back[i] = put()
+		end
+		local results = table.pack(pcall(fn, ...))
+		for i = #back, 1, -1 do
+			back[i]()
+		end
+		if not results[1] then
+			error(results[2], 0)
+		end
+		return table.unpack(results, 2, results.n)
+	end
 	function breathDue(): boolean
 		return held == 0 and task ~= nil and os.clock() - last > 1
 	end
 	function breathe()
 		if breathDue() then
-			task.wait()
+			outside(task.wait)
 			last = os.clock()
 		end
 	end
 	function hold(fn: () -> any): any
+		local before = held
 		held += 1
-		local results = table.pack(pcall(fn))
-		held -= 1
-		if not results[1] then
-			error(results[2], 0)
-		end
-		return table.unpack(results, 2, results.n)
+		return during(function()
+			held = before
+		end, fn)
 	end
 end
 
@@ -1659,6 +1792,7 @@ return {
 	ROT_X = ROT_X,
 	MATERIALS = MATERIALS,
 	MARK_MATERIALS = MARK_MATERIALS,
+	ISLAND_MATERIALS = ISLAND_MATERIALS,
 	CENTER_STYLES = CENTER_STYLES,
 	LANE_STYLES = LANE_STYLES,
 	MARKING_STYLES = MARKING_STYLES,
@@ -1667,6 +1801,10 @@ return {
 	STYLES = STYLES,
 	TEMPLATES_FOLDER = TEMPLATES_FOLDER,
 	TEMPLATE_TAGS = TEMPLATE_TAGS,
+	deckGap = deckGap,
+	OWN_KEYS = OWN_KEYS,
+	OWN_WANTED = OWN_WANTED,
+	standIns = standIns,
 	BARRIER_TYPES = BARRIER_TYPES,
 	GUARDRAIL_STYLES = GUARDRAIL_STYLES,
 	GUARDRAIL_ENDS = GUARDRAIL_ENDS,
@@ -1728,6 +1866,7 @@ return {
 	CROSSWALK_PATHS = CROSSWALK_PATHS,
 	STRIPE_DIRECTIONS = STRIPE_DIRECTIONS,
 	POINT_MARKERS = POINT_MARKERS,
+	KEPT_POINTS = KEPT_POINTS,
 	DEFAULTS = DEFAULTS,
 	DETAIL_PRESETS = DETAIL_PRESETS,
 	BIKE_KEYS = BIKE_KEYS,
@@ -1741,10 +1880,16 @@ return {
 	S = S,
 	applyTuning = applyTuning,
 	save = save,
+	fits = fits,
+	medianLook = medianLook,
 	onSave = onSave,
 	Previews = Previews,
 	Output = Output,
 	toColor = toColor,
+	during = during,
+	recover = recover,
+	aside = aside,
+	outside = outside,
 	breathe = breathe,
 	breathDue = breathDue,
 	hold = hold,

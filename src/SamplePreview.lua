@@ -91,7 +91,8 @@ end
 	settings giving it); track: it's a railway track, not a road; others(set), optional, the
 	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target), optional, what's laid
 	along it once it's built (target: its record): a list of Models, or an error saying why not; ground, the size of the ground
-	under it (its top at 0); adjust(set), the settings made the sample's (over the panel's, with changes); models, the
+	under it (its top at 0); adjust(set, changes), the settings made the sample's (over the panel's, with changes; set.shownOff:
+	for the caption, that what's shown is off on the panel); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
 	says of a sample built (parts: how many it has); focus(model), optional, the box the view aims at (a CFrame and size,
 	as GetBoundingBox gives; nil: all of it); yaw, pitch and zoom, the view's to begin with.
@@ -130,6 +131,7 @@ function SamplePreview.new(spec: any): any
 			table.insert(out, modelKey(kind))
 		end
 		table.insert(out, OwnModels.stamp(set))
+		table.insert(out, tostring(set.shownOff))
 		return table.concat(out, "|")
 	end
 
@@ -270,7 +272,7 @@ function SamplePreview.new(spec: any): any
 			win.info.Text = entry.caption
 			aim()
 		else
-			win.info.Text = "Can't build it: " .. tostring(entry.result)
+			win.info.Text = "Can't show it: " .. tostring(entry.result)
 		end
 	end
 

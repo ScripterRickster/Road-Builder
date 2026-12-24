@@ -18,7 +18,6 @@ local joinWindow = RampGeometry.joinWindow
 local rampSide = RampGeometry.rampSide
 local meetRoad = RampGeometry.meetRoad
 local rampPlan = Ramps.rampPlan
-local Tuning = Config.Tuning
 
 -- The roads ramp points meet at their start (exit) and end (entrance): road ids, from the stored roads recs.
 -- ctxOf(id) (optional) = that road's context, for reusing ones already worked out.
@@ -89,8 +88,8 @@ local function rampSnap(q: any, lanes: number, recs: any, ctxOf: any, waypoint: 
 			local lo, hi = joinWindow(ctx, side, lanes)
 			-- a click lands on the road's surface, or on the ground where its waypoints lie
 			local level = pr.seg ~= nil
-				and (math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= Tuning.LEVEL_GAP
-					or (not waypoint and math.abs(q.Y - pr.foot.Y) <= Tuning.LEVEL_GAP))
+				and (math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= ctx.gap
+					or (not waypoint and math.abs(q.Y - pr.foot.Y) <= ctx.gap))
 			if level and edge >= lo and edge <= hi and math.abs(edge) < bestEdge then
 				local laneW = ctx.layout.laneW
 				local base, sg = ctx.hp.point(pr.s)
@@ -153,7 +152,7 @@ local function explainRampMiss(points: any, lanes: number, recs: any, ctxOf: any
 				local lo, hi = joinWindow(ctx, side, lanes)
 				local dy = lq.Y - pr.foot.Y
 				-- roughly how far it is from joining that road
-				local off = math.max(edge - hi, lo - edge, 0) + math.max(math.abs(dy) - Tuning.LEVEL_GAP, 0)
+				local off = math.max(edge - hi, lo - edge, 0) + math.max(math.abs(dy) - ctx.gap, 0)
 				if off < bestOff then
 					best, bestOff = { ctx = ctx, pr = pr, edge = edge, dy = dy, lo = lo, hi = hi }, off
 				end
@@ -167,9 +166,9 @@ local function explainRampMiss(points: any, lanes: number, recs: any, ctxOf: any
 				table.insert(notes, string.format(
 					"point %d is %.1f studs in from the nearest highway's edge, over its inner lanes (at most %.1f)",
 					k, -best.edge, -best.lo))
-			elseif math.abs(best.dy) > Tuning.LEVEL_GAP then
-				table.insert(notes, string.format("point %d is %.1f studs %s the highway (at most %d)", k,
-					math.abs(best.dy), if best.dy > 0 then "above" else "below", Tuning.LEVEL_GAP))
+			elseif math.abs(best.dy) > best.ctx.gap then
+				table.insert(notes, string.format("point %d is %.1f studs %s the highway (at most %g)", k,
+					math.abs(best.dy), if best.dy > 0 then "above" else "below", best.ctx.gap))
 			else
 				local sg = best.ctx.pd.segs[best.pr.seg]
 				local d = if leaves then points[other] - q else q - points[other]

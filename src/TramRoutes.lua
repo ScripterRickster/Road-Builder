@@ -32,6 +32,8 @@ local TramRoutes: any = {}
 -- (or finish) to run right to it
 local TURN, BESIDE, APART, OUT = 14, 5, 2.1, 8
 TramRoutes.APART = APART
+-- how much further round a way by a road on another level than a point's counts (see levels)
+local OTHER = 400
 -- how far either side of its track's middle a tram reaches, in gauges
 local TRAM = 0.92
 TramRoutes.TRAM = TRAM
@@ -42,6 +44,27 @@ end
 local function get(set: any, key: string): any
 	local v = set[key]
 	return if v == nil then DEFAULTS[key] else v
+end
+
+-- What a point lies on, `found` ({ id, off (how far past its edge), up (how far over or under it), ... }), the nearest first, those on
+-- another level (level: another's nearer its height, by a deck's) last.
+function TramRoutes.levels(found: { any }): { any }
+	local least = math.huge
+	for _, f in found do
+		least = math.min(least, f.up)
+	end
+	for _, f in found do
+		f.level = f.up > least + Config.deckGap()
+	end
+	table.sort(found, function(a: any, b: any): boolean
+		if a.level ~= b.level then
+			return b.level
+		elseif math.abs(a.off - b.off) > 0.01 then
+			return a.off < b.off
+		end
+		return a.id < b.id
+	end)
+	return found
 end
 
 -- A line of points, to look along: { pts, cum (how far along each lies), total }.
@@ -244,8 +267,9 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		return list
 	end
 
-	-- The roads point q lies on (or just beside): { id, s, x (how far out to its right), off (how far past its edge) }, the nearest
-	-- first.
+	-- The roads point q lies on (or just beside): { id, s, x (how far out to its right), off (how far past its edge), level (whether
+	-- another there lies nearer q's own height, by a deck's: this one passes over or under it) }, the nearest first, those on
+	-- another level last.
 	function R.locate(q: any): { any }
 		local found = {}
 		for id, rec in recs do
@@ -267,14 +291,37 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 					gone = gone or (pr.s > z[1] + c.W / 2 and pr.s < z[2] - c.W / 2)
 				end
 				if off <= walk + BESIDE and math.abs(pr.foot.Y - q.Y) < 8 + (tonumber(c.slack) or 0) and not gone then
-					table.insert(found, { id = id, s = pr.s, x = pr.lateral, off = math.max(off, 0) })
+					table.insert(found, { id = id, s = pr.s, x = pr.lateral, off = math.max(off, 0), up = math.abs(pr.foot.Y - q.Y) })
 				end
 			end
 		end
-		table.sort(found, function(a: any, b: any): boolean
-			return if math.abs(a.off - b.off) > 0.01 then a.off < b.off else a.id < b.id
-		end)
-		return found
+		return TramRoutes.levels(found)
+	end
+
+	-- The road a line laid all along one (its points: that one's) lies all along now that it's been moved: its ends by that road's
+	-- own, and all of it on it; nil: none.
+	function R.whole(points: { any }): string?
+		local best: string?, least = nil, math.huge
+		for id, rec in recs do
+			local n = #rec.points
+			if rec.ramp or n < 2 or #points < 2 then
+				continue
+			end
+			local a, b, p, q = rec.points[1], rec.points[n], points[1], points[#points]
+			local off = math.min((p - a).Magnitude + (q - b).Magnitude, (p - b).Magnitude + (q - a).Magnitude)
+			local c = if off < 60 and off < least then R.ctx(id) else nil
+			local on = c ~= nil
+			for _, v in if c then points else {} do
+				local pr = c.hp.project(v)
+				-- (its points are that one's, which lie under it by its Height Offset)
+				local up = pr.foot.Y - v.Y
+				on = on and pr.dist < c.W / 2 + BESIDE and math.min(math.abs(up), math.abs(up - (tonumber(rec.settings.HeightOffset) or 0))) < 8
+			end
+			if on then
+				best, least = id, off
+			end
+		end
+		return best
 	end
 
 	-- The way from a to b (each { id, s }): its length, and its legs { id, s0, s1 }; math.huge where there's none. (A
@@ -392,7 +439,7 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		end
 		local sums: any, back = {}, {}
 		for j, p in places[1] do
-			sums[j] = p.off
+			sums[j] = p.off + (if p.level then OTHER else 0)
 		end
 		for i = 2, #places do
 			local nextSums = {}
@@ -402,8 +449,9 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 				for k, o in places[i - 1] do
 					if sums[k] < math.huge then
 						local cost, legs = way(o, p)
-						if sums[k] + cost + 3 * p.off < nextSums[j] then
-							nextSums[j] = sums[k] + cost + 3 * p.off
+						cost += 3 * p.off + (if p.level then OTHER else 0)
+						if sums[k] + cost < nextSums[j] then
+							nextSums[j] = sums[k] + cost
 							back[i][j] = { k = k, legs = legs }
 						end
 					end

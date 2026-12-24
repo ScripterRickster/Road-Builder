@@ -14,6 +14,7 @@ local CrossingGear = require(script.Parent.CrossingGear)
 local Mirror = require(script.Parent.Mirror)
 local OwnGear = require(script.Parent.OwnGear)
 local OwnModels = require(script.Parent.OwnModels)
+local Rails = require(script.Parent.Rails)
 local RailWorks = require(script.Parent.RailWorks)
 local SignalScript = require(script.Parent.SignalScript)
 local Wires = require(script.Parent.Wires)
@@ -67,6 +68,8 @@ function Trackside.site(id: string, T: any, info: any): any
 	end
 	-- what's in the way: { hp, lo, hi } (a path, and how far out to its left and right it takes up)
 	local blocks = {}
+	-- (the other tracks near it: { hp, L })
+	local beds = {}
 	for rid, rec in info.recs do
 		if #rec.points >= 2 and near(rec.points) then
 			local c = info.ctxOf(rid)
@@ -85,6 +88,7 @@ function Trackside.site(id: string, T: any, info: any): any
 			local banked = rec.settings.TrackBanked == true
 			local O = if banked then info.switches.trackOf(tid) else info.switches.flat(tid)
 			if O then
+				table.insert(beds, O)
 				local reach = 1.05 * O.L.gauge
 				for _, c in O.L.centers do
 					table.insert(blocks, { hp = O.hp, lo = c - reach, hi = c + reach, leans = if banked then O.L.top + 14.5 else nil })
@@ -160,7 +164,19 @@ function Trackside.site(id: string, T: any, info: any): any
 			return math.min(low, T.rec.previewGround), true
 		end
 		local hit = Mirror.raycast(Vector3.new(q.X, top + 0.5, q.Z), Vector3.new(0, -60, 0), params)
-		return if hit then math.min(hit.Position.Y, top) else low, true
+		local y: number? = if hit then hit.Position.Y else nil
+		-- (or on another track's bed beside it, built yet or not: the same whichever of them is built first)
+		for _, O in beds do
+			local pr = O.hp.project(Vector3.new(q.X, top, q.Z))
+			local up = if pr.seg and pr.dist < math.abs(pr.lateral) + 0.3 then Rails.bedAt(O.L, pr.lateral) else nil
+			if up then
+				local f, fs, _, ft = O.hp.point(pr.s)
+				local lean = if fs.k0 then fs.k0 + (fs.k1 - fs.k0) * ft / math.max(fs.len, 1e-9) else 0
+				local over = f.Y + lean * pr.lateral + up
+				y = if over < top + 0.5 then math.max(y or over, over) else y
+			end
+		end
+		return if y then math.min(y, top) else low, true
 	end
 	return site
 end

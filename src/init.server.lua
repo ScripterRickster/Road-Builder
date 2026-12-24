@@ -448,10 +448,20 @@ concern, contact:
 	    (Auto Intersections). Start on one road's end and finish on another's to link the two. Drag a placed point off
 	    the end to let go of it. A Model Template road carries on only one built with the same template (as one road),
 	    and meets any road (either style) at an intersection.
-	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the settings changed since. "Rebuild
-	    Selected Roads" builds the selected roads and railway tracks again where they are, each with its own settings:
-	    after you've moved one by hand, or deleted one it met (its intersection closes up; a road a track crossed lies
-	    level again); a tram line or a stop selected alone is laid again where it now is.
+	  * A road keeps the settings it was built with: changing one on the panel changes no road till it's built again. Ctrl+Z
+	    undoes a build. "Rebuild Last Road (current settings)" builds the last one again where it is, with the panel's
+	    settings as they are now, and "Rebuild Selected Roads (current settings)" whatever is selected (roads, ramps,
+	    roundabouts, tracks, tram lines, stops). "Rebuild Selected Roads (their own settings)" builds them again as each was
+	    built: after you've moved one by hand, or deleted one it met (its intersection closes up; a road a track crossed
+	    lies level again). At the bottom of the tabs about roads, "Apply ... Settings To Selected Roads" gives the selected
+	    roads that tab's settings alone.
+	  * Built again through the very same points (still placed, or selected again), the other way round too, a road takes the
+	    place of the one there, and of any more stacked on it, with their turn lanes and what's joined to them; so do a ramp and
+	    a railway track, a tram line laid along another's tracks, a roundabout on another's island, and a station or stop where
+	    one of its kind stands. One along another through other points stays, and the status says they overlap; so does whatever
+	    is on a deck of its own over it.
+	  * Everything in a road's model is made anew whenever it's built again, so keep things of your own (lamps, signs) beside
+	    it, not grouped into it. Only other roads, tracks, tram lines and stops grouped in there are moved out, and stay.
 	  * "Insert Example Roads" (Build tab) builds a set of real roads round the camera's focus (past any roads already
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane, a
@@ -463,8 +473,10 @@ concern, contact:
 	  * "Save Road Points" keeps the waypoints of the selected roads (or every road) as parts numbered in order, a folder
 	    for each road in Workspace > Saved Road Points. With "Keep Road Points" on (off by default), every road you build
 	    keeps them too, and after moving some (or adding some: one named 3.5 goes between 3 and 4, or deleting some),
-	    selecting a road's folder and pressing "Build Road From Selection" rebuilds that road through them with its own
-	    settings (or builds it again, if it was deleted); off, any selected points build a new road, as always.
+	    selecting a road's folder and pressing "Build Road From Selection" rebuilds that road through them (or builds it
+	    again, if it was deleted), with the panel's settings, or its own ("Kept Points Use"); one that's somewhere else by now (or
+	    only a copy of it) stays, a new one built. Points you've changed there stay as you left them till you build from them, or
+	    save them again. Off, any selected points build a road like any other's (in place of one through the very same ones).
 	  * "Union Parts" (Unions / MeshParts tab, Model Template roads, off by default) merges a template road's plain parts
 	    into unions after it's built: those of one look (material, transparency, collision; each keeps its colors) about
 	    40 to a union, near one another, so a road is a handful of instances. Building takes longer, and a union can't be
@@ -493,7 +505,8 @@ concern, contact:
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
 	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
 	    Wires / Signals, Trams, Stations / Stops, Unions / MeshParts, Advanced): the buttons along its top
-	    show one at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab
+	    show one at a time (a few rows of them, that scroll, where the panel is short), and the status along its bottom shows
+	    whichever is open. The build buttons are on the Build tab
 	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail Tunnel, Tram Line,
 	    Station, Tram Stop or Bus Stop) and Road
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
@@ -692,8 +705,9 @@ concern, contact:
 	them; where the major road climbs across its end, it twists into that slope over a few short pieces, each within the
 	Max Bend). Center and lane lines stop at the
 	junction; edge lines, barriers, emergency lanes and sidewalks open over its mouth; the corners round off (Corner
-	Radius, in Corner Segments wedge pairs; with a sidewalk round it, at least 2 studs rounder than the sidewalk is wide,
-	so the sidewalk can follow it) with the sidewalks following them, and an edge barrier too where both roads
+	Radius, in Corner Segments wedge pairs, of the road given its settings last; with a sidewalk round it, at least 2 studs
+	rounder than the sidewalk is wide, so the sidewalk can follow it) with the sidewalks following them, and an edge barrier
+	too where both roads
 	have one there (round the sidewalk's back, or along the curb; round a corner too tight for that, the two roads'
 	barriers run on to where their lines cross and meet there, mitred, and the sidewalks likewise meet at a sharp corner,
 	flat between them, where a curb return is made smaller than that to fit); stop lines and crosswalks (Zebra or two
@@ -929,7 +943,7 @@ concern, contact:
 	a Track Bed: Ballast (sleepers every Sleeper Spacing in a bank of stones, Bed Depth deep, sloping down past Bed
 	Shoulder), Concrete Slab (rails fixed to a raised slab), Street (rails flush in paving, as a tram's), Grass (flush in
 	grass) or None (sleepers on the ground), each in a look of its own till you pick another. Smooth Curves and the rest of
-	Path (Advanced tab) shape it as a road; Banked Track leans its curves in as Design Speed takes (Road tab), up to Max
+	Path (Advanced tab) shape it as a road; Banked Track leans its curves in as its Track Design Speed takes, up to Max
 	Track Bank. A track is a Model named Track in the Roads folder, its parts named Rail, Sleeper, TrackBed and TrackBeam,
 	built of what Railway Tracks (Unions / MeshParts tab) sets. It keeps the settings of the Rails and Level Crossings tabs,
 	and no road does. "Show Rail Preview" opens a window with a piece of track as set; "Apply Rail Settings To Selected
@@ -979,7 +993,7 @@ concern, contact:
 	platform for each direction (or the side clicked), out to the curb, or an island with a lane left behind it. A bus stop, on
 	the side of a road: a sign, a shelter and a bench on the sidewalk, or on a pad where there's none; Bus Stop Marking (None by
 	default) paints a box on the road. Each keeps its own settings and name and follows what it's by. Where one can't go, the
-	status says why. To move one, move its Model along and press "Rebuild Selected Roads".
+	status says why. To move one, move its Model along and press "Rebuild Selected Roads (their own settings)".
 
 	Level crossings (Level Crossings tab, see Crossings): where a track crosses a road at its height (within Join Distance,
 	Intersections tab: further over or under it, it passes by), the road eases up (or down) to the rails over Approach

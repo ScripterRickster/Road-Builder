@@ -186,9 +186,17 @@ local function roadContext(rec: any, level: { any }?, humps: { any }?): any
 			-- intersections with other roads (see roadJunctions)
 			join = S.AutoIntersections,
 			reach = S.JoinDistance,
+			-- (the Advanced Settings where it meets others, in force only while it's built: the shallowest angle roads join at, how far
+			-- apart in height are separate levels; and which of two was given the panel's settings last, see TemplateRoad.shaper)
+			joinSin = Tuning.MIN_JOIN_SIN,
+			gap = Tuning.LEVEL_GAP,
+			given = tonumber(rec.given) or 0,
+			givenJoin = tonumber(rec.givenJoin) or tonumber(rec.given) or 0,
 			-- (how far its surface, banked, may stand off where it lies level where others meet it: see Banking.most)
 			slack = Banking.most(rec.settings),
-			corner = { radius = math.max(S.CornerRadius, 0.5), segments = math.clamp(math.round(S.CornerSegments), 1, 12) },
+			corner = {
+				radius = math.max(S.CornerRadius, 0.5), segments = math.clamp(math.round(S.CornerSegments), 1, 12), cap = Tuning.CURB_CAP,
+			},
 			-- emergency lanes with their own surface (parts that ramps have to open)
 			shoulderParts = { [1] = S.RightShoulder and shoulderSurface, [-1] = S.LeftShoulder and shoulderSurface },
 			-- a roundabout's ring: { center (at its surface), radius (its outer edge's reach), inner (its inner edge's,
@@ -250,11 +258,13 @@ function TemplateRoad.context(rec: any): any
 			sidewalk = { [1] = prof.verge[1] ~= nil, [-1] = prof.verge[-1] ~= nil },
 			sidewalkW = math.max(prof.vergeW[1], prof.vergeW[-1]), verge = prof.verge,
 			join = S.AutoIntersections, reach = S.JoinDistance,
+			joinSin = Tuning.MIN_JOIN_SIN, gap = Tuning.LEVEL_GAP, given = tonumber(rec.given) or 0,
+			givenJoin = tonumber(rec.givenJoin) or tonumber(rec.given) or 0,
 			-- (round enough that its verges swept round a corner never fold: see emitCorner)
 			corner = {
 				radius = math.max(S.CornerRadius, 0.5, if prof.verge[1] then prof.vergeW[1] + 2 else 0,
 					if prof.verge[-1] then prof.vergeW[-1] + 2 else 0),
-				segments = math.clamp(math.round(S.CornerSegments), 1, 12),
+				segments = math.clamp(math.round(S.CornerSegments), 1, 12), cap = Tuning.CURB_CAP,
 			},
 		}
 	end)
@@ -276,10 +286,23 @@ function TemplateRoad.walkWidth(ctx: any, side: number): number
 	return tonumber(ctx.rec.settings.SidewalkWidth) or 0
 end
 
+-- Which of roads m and J (contexts), m stopping at J, shapes the corners where they meet, with its Corner Radius and Corner
+-- Segments (joins: with its Max Curb Return and Min Intersection Angle): the one given the panel's later (built with its settings,
+-- or given those by the tab they're on, see Panel's build), so those are what the panel said then, and stay so however either is
+-- built again since; m, where neither's known to be.
+function TemplateRoad.shaper(m: any, J: any, joins: boolean?): any
+	local a, b = m.given or 0, J.given or 0
+	if joins then
+		a, b = m.givenJoin or a, J.givenJoin or b
+	end
+	return if b > a then J else m
+end
+
 -- The curb return's radius at a junction's corner where road m stops at road J (on J's side `side`), m's side
--- walkSide there: m's Corner Radius, or more, round enough not to fold the sidewalk swept round it - a template road's
+-- walkSide there: the Corner Radius (see shaper), or more, round enough not to fold the sidewalk swept round it - a template road's
 -- verge, or a Generated road's sidewalk (m's own, or J's where m has no sidewalk there: see emitCorner).
 function TemplateRoad.cornerRadius(m: any, J: any, walkSide: number, side: number): number
+	local corner = TemplateRoad.shaper(m, J).corner
 	local road, s = nil, nil
 	if m.sidewalk[walkSide] then
 		road, s = m, walkSide
@@ -287,13 +310,13 @@ function TemplateRoad.cornerRadius(m: any, J: any, walkSide: number, side: numbe
 		road, s = J, side
 	end
 	if not road then
-		return m.corner.radius
+		return corner.radius
 	end
 	if road.verge then
 		local bt = road.verge[s]
-		return if bt then math.max(m.corner.radius, bt.hi + 2) else m.corner.radius
+		return if bt then math.max(corner.radius, bt.hi + 2) else corner.radius
 	end
-	return math.max(m.corner.radius, TemplateRoad.walkWidth(road, s) + 2)
+	return math.max(corner.radius, TemplateRoad.walkWidth(road, s) + 2)
 end
 
 -- How far a road with stored settings `set` reaches either side of its centerline, roughly, for telling which roads

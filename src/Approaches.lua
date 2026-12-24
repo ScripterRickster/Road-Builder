@@ -19,7 +19,6 @@ local flatUnit = RoadContext.flatUnit
 local roadPoint = RoadContext.roadPoint
 local surfaceHeight = RoadContext.surfaceHeight
 local Plan2 = PlanGeometry.Plan2
-local Tuning = Config.Tuning
 
 -- The ways junction j's minor road comes in: an X has two (going forward along the minor, dirIn = 1, and back), a T
 -- one. Each { j, minor, major, dirIn, side (of the major it comes in on), cut (distance along the minor where its
@@ -32,7 +31,10 @@ local Tuning = Config.Tuning
 local function junctionApproaches(j: any): { any }
 	local m, J = j.minor, j.major
 	local cross2, lineMeet, triangulate = Plan2.cross, Plan2.meet, Plan2.triangulate
-	local ahead = J.W / 2 / Tuning.MIN_JOIN_SIN + J.reach + 2
+	-- (as the road that shapes this junction has them, not the panel: see TemplateRoad.shaper)
+	local shaped, joiner = TemplateRoad.shaper(m, J).corner, TemplateRoad.shaper(m, J, true)
+	local joinSin, curbCap = joiner.joinSin, joiner.corner.cap
+	local ahead = J.W / 2 / joinSin + J.reach + 2
 	-- Whether road ctx bends by more than `limit` (radians) at one of its points between s0 and s1 (either way round, and
 	-- on round a loop); or, with `out`, too sharply there for what widens out to that far from its centerline (turn lanes
 	-- added, see majorBays) to go on round it: the bend's mitre across it reaching further along than 0.45 of the piece
@@ -125,7 +127,7 @@ local function junctionApproaches(j: any): { any }
 	-- reaches the line its end lies along), meet (where it reaches the major's edge), mSide (1: right of the minor going
 	-- in), dirM / dirJ (along each road's edge, away from the junction), t (the curb return's tangent length: tM, tJ =
 	-- where it leaves each edge), o (its centre), arc (plan points round it from tM to tJ), fill (plan triangles of the
-	-- pavement inside it) }, the minor's Corner Radius and Corner Segments shaping them. ap.bay (optional) = { [mSide] =
+	-- pavement inside it) }, one road's Corner Radius and Corner Segments shaping them (see shaper). ap.bay (optional) = { [mSide] =
 	-- studs } that side of the minor widens by into an added turn bay. Round a curving major road (ap.edge) the return
 	-- meets its edge where that runs, the corner it rounds off moved to where the line the edge runs along there meets the
 	-- minor's. ap.jBay (optional) = { [sgn] = studs } the major's edge stands further out by on that side of the corner
@@ -195,7 +197,7 @@ local function junctionApproaches(j: any): { any }
 			local beta0 = math.acos(math.clamp(dirM:Dot(ap.along * sgn), -1, 1))
 			local function fits(r: number): boolean
 				local tan2 = math.tan(beta0 / 2)
-				local rho = math.min(r / tan2, Tuning.CURB_CAP * r) * tan2
+				local rho = math.min(r / tan2, curbCap * r) * tan2
 				local bis = dirM + ap.along * sgn
 				if bis.Magnitude < 1e-6 then
 					return true
@@ -284,7 +286,7 @@ local function junctionApproaches(j: any): { any }
 			local edge: any = ap.edge
 			if edge and #edge >= 2 then
 				local lo, hi = edge[1].s, edge[#edge].s
-				local far = ap.sJ + sgn * (half + 2 * wJ + Tuning.CURB_CAP * radius + 12)
+				local far = ap.sJ + sgn * (half + 2 * wJ + curbCap * radius + 12)
 				if (far < lo or far > hi) and (not J.hp.closed or math.max(hi, far) - math.min(lo, far) < J.hp.total - 1) then
 					edge = Plan2.edge(J, ap.side, math.min(lo, far), math.max(hi, far)) or edge
 				end
@@ -312,7 +314,7 @@ local function junctionApproaches(j: any): { any }
 			local x0, dirJ0 = x, dirJ
 			for pass = 1, 4 do
 				beta = math.acos(math.clamp(dirM:Dot(dirJ), -1, 1))
-				t = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(radius / math.tan(beta / 2), Tuning.CURB_CAP * radius) else 0
+				t = if beta > 1e-3 and beta < math.pi - 1e-3 then math.min(radius / math.tan(beta / 2), curbCap * radius) else 0
 				local along = wEdge or (if back == 0 then edge else nil)
 				local near = if along and pass < 4 and t > 0.05 then nearEdge(along, x + dirJ * t) else nil
 				if not near then
@@ -334,6 +336,7 @@ local function junctionApproaches(j: any): { any }
 				c = c, x = x, mSide = mSide, sgn = sgn, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
 				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, radius = radius,
 				slip = slip, slipCap = if slip then capR else nil,
+				island = if slip == "minor" then ap.slipIslandM elseif slip then ap.slipIslandJ else nil,
 			}
 			-- (its edge passing the major's by - coming in at a slant round a curving edge, a ring's say, with no road beside it
 			-- to meet, see roadJoins' adjust: passes - its curb runs straight from where that edge stops, at its end, to the point
@@ -374,7 +377,7 @@ local function junctionApproaches(j: any): { any }
 				if xBay and back <= 0 then
 					mx, mJ, mBeta = x0, dirJ0, math.acos(math.clamp(dirM:Dot(dirJ0), -1, 1))
 				end
-				local tPlain = if mBeta > 1e-3 and mBeta < math.pi - 1e-3 then math.min(plain / math.tan(mBeta / 2), Tuning.CURB_CAP * plain) else 0
+				local tPlain = if mBeta > 1e-3 and mBeta < math.pi - 1e-3 then math.min(plain / math.tan(mBeta / 2), curbCap * plain) else 0
 				corner.markM, corner.markJ = mx + dirM * math.min(tPlain, t), mx + mJ * math.min(tPlain, t)
 				corner.turnW = turnW
 				-- (at a crossroads, the other side's corner on this leg, which the crosswalk across the major road there lies
@@ -383,7 +386,7 @@ local function junctionApproaches(j: any): { any }
 			end
 			if t > 0.05 then
 				-- (a slip lane's wide one in more pieces, about one every 8 studs of curb)
-				local segments = if slip then math.max(m.corner.segments, math.ceil(radius * (math.pi - beta) / 8)) else m.corner.segments
+				local segments = if slip then math.max(shaped.segments, math.ceil(radius * (math.pi - beta) / 8)) else shaped.segments
 				local o, arc = roundOff(x, dirM, dirJ, t, beta, segments)
 				-- (ending right on the major's edge, or the widened one: where that bends right by the return, the fit to it
 				-- can settle a little off it)
@@ -545,7 +548,7 @@ local function junctionApproaches(j: any): { any }
 			if L > 1e-3 then
 				local d = out / L
 				local r = Vector3.new(-d.Z, 0, d.X)
-				local need = mm.W / 2 * math.abs(a.along:Dot(d)) / math.max(math.abs(a.along:Dot(r)), Tuning.MIN_JOIN_SIN) + 1
+				local need = mm.W / 2 * math.abs(a.along:Dot(d)) / math.max(math.abs(a.along:Dot(r)), joinSin) + 1
 				for _, c in a.corners do
 					local back = if c.between then nil else Plan2.walkBack(a, c)
 					if back then
@@ -576,7 +579,7 @@ local function junctionApproaches(j: any): { any }
 							(q - flat(last.b)):Dot(flatUnit(last.d)) + 0.25)
 					end
 					if over > 1e-3 then
-						local radius = (a.radius and a.radius[c.sgn]) or c.radius or mm.corner.radius
+						local radius = (a.radius and a.radius[c.sgn]) or c.radius or shaped.radius
 						a.radius = a.radius or {}
 						a.radius[c.sgn] = radius * math.clamp((c.t - over) / c.t, 0.02, 1)
 						shrunk = true
@@ -728,7 +731,7 @@ local function junctionApproaches(j: any): { any }
 				local x, dirM, dirJ = pl.M, -ap.dIn, pl.out
 				local beta = math.acos(math.clamp(dirM:Dot(dirJ), -1, 1))
 				local t = if beta > 1e-3 and beta < math.pi - 1e-3
-					then math.min(pl.radius / math.tan(beta / 2), Tuning.CURB_CAP * pl.radius)
+					then math.min(pl.radius / math.tan(beta / 2), curbCap * pl.radius)
 					else 0
 				local corner: any = {
 					c = x, x = x, mSide = c.mSide, sgn = c.sgn, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
@@ -982,12 +985,12 @@ local function junctionApproaches(j: any): { any }
 				local sinA = math.abs(dIn:Cross(along).Y)
 				-- (room for it on the major: running on past the minor's mouth both sides, or as far as the minor is wide;
 				-- its curb returns made to fit, see fitCorners)
-				local mouthHalf = m.W / 2 / math.max(sinA, Tuning.MIN_JOIN_SIN)
+				local mouthHalf = m.W / 2 / math.max(sinA, joinSin)
 				local function clear(d: number): boolean
 					return d > math.min(m.W, mouthHalf + 0.5)
 				end
 				local roomy = J.hp.closed or (clear(pr.s) and clear(J.hp.total - pr.s))
-				if sinA >= Tuning.MIN_JOIN_SIN and roomy then
+				if sinA >= joinSin and roomy then
 					local ap: any = {
 						j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut,
 						e = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along = along, dIn = dIn, sinA = sinA, sJ = pr.s,
@@ -1023,10 +1026,10 @@ local function junctionApproaches(j: any): { any }
 					end
 					-- slip lanes (see Plan2.slipIsland): round the minor's right corner for its own traffic turning right, and
 					-- round the corner the major's traffic reaches first where it turns right into the minor (sgn: see
-					-- approachCorners); each with its curb return's radius (0: automatic) and, where the road's own lanes
-					-- turn (Existing Lanes), how many go on round the island
+					-- approachCorners); each with its curb return's radius (0: automatic), its island's kind and, where the
+					-- road's own lanes turn (Existing Lanes), how many go on round the island
 					if turn and turn.slip and not (m.rec.settings.TwoWay == false and dirIn < 0) then
-						ap.slipM, ap.slipRadiusM = true, turn.slipRadius
+						ap.slipM, ap.slipRadiusM, ap.slipIslandM = true, turn.slipRadius, turn.island
 						-- (no more of its own lanes than are left beside those turning left, see turnSpans)
 						local nM = math.max(math.floor(tonumber(m.rec.settings.LanesPerDirection) or DEFAULTS.LanesPerDirection), 1)
 						ap.slipLanesM = if turn.added then nil else math.min(turn.right, math.max(nM - turn.left, 0))
@@ -1038,7 +1041,7 @@ local function junctionApproaches(j: any): { any }
 					if jTurns and jTurns[jDir] and jTurns[jDir].slip and (J.rec.settings.TwoWay ~= false or side == 1) then
 						local jt = jTurns[jDir]
 						local nJ = math.max(math.floor(tonumber(J.rec.settings.LanesPerDirection) or DEFAULTS.LanesPerDirection), 1)
-						ap.slipJ, ap.slipRadiusJ = -jDir, jt.slipRadius
+						ap.slipJ, ap.slipRadiusJ, ap.slipIslandJ = -jDir, jt.slipRadius, jt.island
 						ap.slipLanesJ = if jt.added or jt.swap then nil else math.min(jt.right, math.max(nJ - jt.left, 0))
 					end
 					local widest = m.W / 2
@@ -1155,7 +1158,7 @@ local function junctionApproaches(j: any): { any }
 						ap.e, ap.along, ap.dIn, ap.sinA = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along, dIn, sinA
 						ap.radius, ap.noSlip, ap.slipBase = nil, nil, nil
 						widest = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
-						ap.edge = edgeNear(side, pr.s, widest / Tuning.MIN_JOIN_SIN + Tuning.CURB_CAP * m.corner.radius * 2 + 12)
+						ap.edge = edgeNear(side, pr.s, widest / joinSin + curbCap * shaped.radius * 2 + 12)
 						settle()
 						ap.corners = approachCorners(ap)
 						fitCorners(ap)
@@ -1523,7 +1526,7 @@ local function junctionApproaches(j: any): { any }
 						end
 					end
 					ap.mouth = mouthOf(ap)
-					if ap.sinA >= Tuning.MIN_JOIN_SIN then
+					if ap.sinA >= joinSin then
 						table.insert(out, ap)
 					end
 				end

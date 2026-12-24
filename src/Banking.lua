@@ -940,7 +940,7 @@ local field: any = nil
 local CELL = 32
 
 -- Runs fn(...) with road pd's lean in force (none where it isn't banked), then what was; returns fn's results. Nothing
--- else runs meanwhile but where a build gives Studio a frame (see RoadData.breathe), which puts it aside (pause).
+-- else runs meanwhile but where a build gives Studio a frame, which puts it aside (see Config.aside).
 function Banking.over(pd: any, fn: any, ...: any): ...any
 	local own = if pd and pd.banked then pd else nil
 	if not own and not field then
@@ -965,22 +965,17 @@ function Banking.over(pd: any, fn: any, ...: any): ...any
 		end
 		field = own.field
 	end
-	local results = table.pack(pcall(fn, ...))
-	field = before
-	if not results[1] then
-		error(results[2], 0)
-	end
-	return table.unpack(results, 2, results.n)
+	return Config.during(function()
+		field = before
+	end, fn, ...)
 end
-
--- Puts the lean in force aside, for what else may run meanwhile; returns a function putting it back.
-function Banking.pause(): () -> ()
+table.insert(Config.aside, function(): () -> ()
 	local before = field
 	field = nil
 	return function()
 		field = before
 	end
-end
+end)
 
 -- Whether the road being built is banked anywhere.
 function Banking.active(): boolean

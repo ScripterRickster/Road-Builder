@@ -8,6 +8,7 @@ local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
 local RingPaving = require(script.Parent.RingPaving)
 local Templates = require(script.Parent.Templates)
+local Stops = require(script.Parent.Stops)
 local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 local MarkingTexture = require(script.Parent.MarkingTexture)
@@ -129,12 +130,17 @@ local function buildPanel()
 		DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, false, false, 320, 640, 260, 300)
 	)
 	widget.Title = "Road Builder " .. Config.VERSION_NAME
+	local tabs: any = {}
 	openButton:SetActive(widget.Enabled)
 	openButton.Click:Connect(function()
 		widget.Enabled = not widget.Enabled
 	end)
 	widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 		openButton:SetActive(widget.Enabled)
+		-- (closed: clicks in the viewport place nothing more)
+		if not widget.Enabled and tabs.stopPlacing then
+			tabs.stopPlacing()
+		end
 	end)
 
 	local C = Enum.StudioStyleGuideColor
@@ -151,6 +157,7 @@ local function buildPanel()
 	end)
 
 	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "Pages"
 	scroll.Size = UDim2.fromScale(1, 1)
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 6
@@ -183,19 +190,25 @@ local function buildPanel()
 
 	-- The settings come in tabs: the buttons along the top (in as many rows as the panel's width needs) each show one
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
-	local tabs: any = {
+	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
 			"Wires / Signals", "Trams", "Stations / Stops", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
-		bar = Instance.new("Frame"),
+		bar = Instance.new("ScrollingFrame"),
 		footer = Instance.new("Frame"),
 	}
 	do
 		local bar, footer = tabs.bar, tabs.footer
-		local PAD, GAP, HEIGHT = 6, 4, 24
+		local PAD, GAP, HEIGHT, BAR = 6, 4, 24, 6
+		-- (what a page has left at least, where the panel is short: see tabs.lay)
+		local PAGE = 150
+		bar.Name = "Tabs"
+		bar.ScrollBarThickness = BAR
+		bar.ScrollingDirection = Enum.ScrollingDirection.Y
+		bar.CanvasSize = UDim2.new()
 		-- (each with a border, drawn outside it, so only the line toward the page shows)
 		bar.BorderSizePixel = 1
 		bar.Size = UDim2.new(1, 0, 0, HEIGHT + 2 * PAD)
@@ -244,12 +257,9 @@ local function buildPanel()
 			page.Parent = scroll
 			tabs.pages[name] = page
 		end
-		-- The shown buttons (each as wide as its name) in as few rows as fit them, in order, shared out as evenly as
-		-- can be (no lone button on a row of its own), each row's spare width shared among its buttons; the page fills
-		-- what's left between the bar and the status.
-		function tabs.lay()
-			-- (whole pixels, so the buttons' edges stay sharp)
-			local width = math.floor(bar.AbsoluteSize.X) - 2 * PAD
+		-- The shown buttons (each as wide as its name) in rows `width` wide, as few as fit them, in order, shared out as evenly
+		-- as can be (no lone button on a row of its own).
+		local function rowsFor(width: number): { any }
 			local list, rows = {}, {}
 			for _, name in tabs.names do
 				if tabs.buttons[name].Visible then
@@ -290,6 +300,28 @@ local function buildPanel()
 					i = from[r][i]
 				end
 			end
+			return rows
+		end
+		-- Lays them out, each row's spare width shared among its buttons; the page fills what's left between the bar and the
+		-- status. In a panel too short for them all and a page worth the name, the bar is a few rows high (the last half
+		-- showing, so it's plain there are more) and scrolls.
+		function tabs.lay()
+			-- (whole pixels, so the buttons' edges stay sharp)
+			local width = math.floor(bar.AbsoluteSize.X) - 2 * PAD
+			local rows = rowsFor(width)
+			local function high(): number
+				return 2 * PAD + math.max(#rows, 1) * (HEIGHT + GAP) - GAP
+			end
+			local tall = widget.AbsoluteSize.Y
+			local room = tall - math.ceil(footer.AbsoluteSize.Y) - PAGE
+			local seen = high()
+			if tall > 0 and seen > room then
+				local cut = PAD + math.max(math.floor((room - PAD - HEIGHT / 2) / (HEIGHT + GAP)), 1) * (HEIGHT + GAP) + HEIGHT / 2
+				if cut < seen then
+					width -= BAR
+					rows, seen = rowsFor(width), cut
+				end
+			end
 			for r, row in rows do
 				local spare = width - GAP * (#row - 1)
 				for _, name in row do
@@ -303,13 +335,25 @@ local function buildPanel()
 					x += w + GAP
 				end
 			end
-			local h = 2 * PAD + math.max(#rows, 1) * (HEIGHT + GAP) - GAP
-			bar.Size = UDim2.new(1, 0, 0, h)
+			bar.CanvasSize = UDim2.fromOffset(0, high())
+			bar.Size = UDim2.new(1, 0, 0, seen)
+			if tabs.current then
+				tabs.reveal(tabs.current)
+			end
 			-- (clear of the bar's border and the status's)
-			scroll.Position = UDim2.fromOffset(0, h + 1)
-			scroll.Size = UDim2.new(1, 0, 1, -h - 2 - math.ceil(footer.AbsoluteSize.Y))
+			scroll.Position = UDim2.fromOffset(0, seen + 1)
+			scroll.Size = UDim2.new(1, 0, 1, -seen - 2 - math.ceil(footer.AbsoluteSize.Y))
+		end
+		-- (a tab's button brought in sight, all of it, where the bar scrolls: under the row before it, where there's room)
+		function tabs.reveal(name: string)
+			local top, seen, at = tabs.buttons[name].Position.Y.Offset, bar.Size.Y.Offset, bar.CanvasPosition.Y
+			if top < at or top + HEIGHT > at + seen then
+				local least = math.min(top + HEIGHT + PAD - seen, top - PAD)
+				bar.CanvasPosition = Vector2.new(0, math.max(top - PAD - HEIGHT - GAP, least, 0))
+			end
 		end
 		bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(tabs.lay)
+		widget:GetPropertyChangedSignal("AbsoluteSize"):Connect(tabs.lay)
 		footer:GetPropertyChangedSignal("AbsoluteSize"):Connect(tabs.lay)
 		-- the open tab's button stands out, in the theme's colors (again when it changes)
 		function tabs.paint()
@@ -337,7 +381,11 @@ local function buildPanel()
 			for n, page in tabs.pages do
 				page.Visible = n == name
 			end
+			if tabs.fresh then
+				tabs.fresh()
+			end
 			scroll.CanvasPosition = Vector2.new(0, 0)
+			tabs.reveal(name)
 			tabs.paint()
 			plugin:SetSetting("RoadBuilder_PanelTab", name)
 			-- (its summary follows other tabs' settings too: the road's lanes give its ring's width)
@@ -485,6 +533,39 @@ local function buildPanel()
 	end
 
 	local refreshField = {}
+	-- (what fields and buttons show of the place itself, which materials and models of yours it has: each a function showing it
+	-- as it now is, all called as that may have changed: undone, a tab opened, a material added or taken away)
+	tabs.shows = {}
+	function tabs.fresh()
+		for _, show in tabs.shows do
+			show()
+		end
+	end
+	for _, signal in { Config.ChangeHistoryService.OnUndo, Config.ChangeHistoryService.OnRedo } do
+		signal:Connect(tabs.fresh)
+	end
+	do
+		local MaterialService = game:GetService("MaterialService")
+		local waiting = false
+		local function later()
+			if not waiting then
+				waiting = true
+				task.defer(function()
+					waiting = false
+					tabs.fresh()
+				end)
+			end
+		end
+		MaterialService.DescendantAdded:Connect(later)
+		MaterialService.DescendantRemoving:Connect(later)
+	end
+	-- (the settings with a field on each tab, by its name: see applyTab)
+	tabs.fields = {}
+	local function fielded(key: string)
+		local name = tabs.at.Name
+		tabs.fields[name] = tabs.fields[name] or {}
+		table.insert(tabs.fields[name], key)
+	end
 
 	-- The material fields' lists, with the Material Preview window showing each material in them, and the Color Picker
 	-- window opened by the color fields' swatches (each window made the first time it's wanted): see materialField and
@@ -617,8 +698,8 @@ local function buildPanel()
 	-- control in its row (22 tall), shows the value and, clicked, drops a list of how.names() down under the row (the row
 	-- growing round it, so the rows below move down), the value (how.get()) highlighted and in sight; clicked again,
 	-- another list opened (pickers.close), one picked or another tab shown, it closes. Clicking one picks it:
-	-- how.set(name) (not for the value itself). Each entry is named its name; optional: how.entry(name), the entry's text
-	-- (else the name); how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list;
+	-- how.set(name) (not for the value itself: how.again(), if given). Each entry is named its name; optional: how.entry(name),
+	-- the entry's text (else the name); how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list;
 	-- how.opened(), once it's open; how.closed(), once it's closed again.
 	function pickers.list(b: any, how: any)
 		local f = b.Parent
@@ -702,9 +783,12 @@ local function buildPanel()
 					end)
 				end
 				e.MouseButton1Click:Connect(function()
+					Config.recover()
 					close()
 					if name ~= how.get() then
 						how.set(name)
+					elseif how.again then
+						how.again()
 					end
 				end)
 				e.Parent = drop
@@ -725,6 +809,7 @@ local function buildPanel()
 			end
 		end
 		b.MouseButton1Click:Connect(function()
+			Config.recover()
 			if drop then
 				close()
 			else
@@ -781,6 +866,7 @@ local function buildPanel()
 		end
 		-- the setting takes the color and its field shows it (saved, with commit)
 		local function apply(commit: boolean?)
+			Config.recover()
 			S[cp.key] = table.clone(cp.rgb)
 			if commit then
 				save()
@@ -818,6 +904,21 @@ local function buildPanel()
 				return nil
 			end
 			return { tonumber(digits:sub(1, 2), 16), tonumber(digits:sub(3, 4), 16), tonumber(digits:sub(5, 6), 16) }
+		end
+		-- a color typed in a field: "R, G, B" (three numbers with commas or spaces between), or "#RRGGBB"; nil if it's neither
+		function cp.read(text: string): any
+			if text:find("#") then
+				return hexColor(text)
+			end
+			local out = {}
+			for word in text:gmatch("[^%s,;]+") do
+				local n = tonumber(word)
+				if not n or n ~= n or #out == 3 then
+					return nil
+				end
+				table.insert(out, n)
+			end
+			return if #out == 3 then whole(out) else nil
 		end
 		local function make()
 			local window = plugin:CreateDockWidgetPluginGui(
@@ -938,6 +1039,11 @@ local function buildPanel()
 				end)
 			end
 			root.MouseLeave:Connect(stop)
+			window:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if not window.Enabled then
+					stop()
+				end
+			end)
 
 			-- down the right: the swatches, the boxes and the buttons
 			local function caption(text: string, y: number)
@@ -1049,7 +1155,10 @@ local function buildPanel()
 		end
 	end
 
+	-- (each field below first puts back whatever a build Studio stopped has left in force, so it never reads or saves a road's
+	-- settings for the panel's: see Config.during)
 	local function numberField(text, key, min, max, integer, onChange)
+		fielded(key)
 		local box = control(row(text), "TextBox")
 		box.Text = tostring(S[key])
 		-- a setting can have a field in two places: each shows what is set in the other
@@ -1061,6 +1170,7 @@ local function buildPanel()
 			end
 		end
 		box.FocusLost:Connect(function()
+			Config.recover()
 			local v = tonumber(box.Text)
 			-- (a number only: not "nan" or "inf", which tonumber takes and nothing can use or save)
 			if v and v == v and v ~= math.huge and v ~= -math.huge then
@@ -1076,6 +1186,7 @@ local function buildPanel()
 	end
 
 	local function textField(text, key, placeholder)
+		fielded(key)
 		local box = control(row(text), "TextBox")
 		box.PlaceholderText = placeholder
 		-- (a setting can have a field in two places: each shows what is set in the other)
@@ -1088,6 +1199,7 @@ local function buildPanel()
 		end
 		refreshField[key]()
 		box.FocusLost:Connect(function()
+			Config.recover()
 			S[key] = box.Text:match("^%s*(.-)%s*$")
 			box.Text = S[key]
 			save()
@@ -1095,13 +1207,21 @@ local function buildPanel()
 	end
 
 	local function toggleField(text, key, onChange)
+		fielded(key)
 		local b = control(row(text), "TextButton")
+		-- (a setting can have a field in two places: each shows what is set in the other)
+		local others = refreshField[key]
 		refreshField[key] = function()
 			b.Text = if S[key] then "On" else "Off"
+			if others then
+				others()
+			end
 		end
 		refreshField[key]()
 		b.MouseButton1Click:Connect(function()
-			S[key] = not S[key]
+			Config.recover()
+			-- (what it shows, turned over)
+			S[key] = b.Text ~= "On"
 			save()
 			refreshField[key]()
 			if onChange then
@@ -1116,7 +1236,9 @@ local function buildPanel()
 	-- guardrail's, a barrier type, a line's or a median's in its own preview window (opening the list opens it).
 	-- options: the list, or a function giving it (asked each time the list opens, for lists that change: always a
 	-- dropdown; a value missing from such a list is kept and shown as missing). onChange(before) is told what it was.
-	local function choiceField(text, key, options, onChange)
+	-- first(name, go): asked before `name` is taken, if given: true, and it isn't till go() is called.
+	local function choiceField(text, key, options, onChange, first)
+		fielded(key)
 		local live = type(options) == "function"
 		local function list()
 			return if live then options() else options
@@ -1136,7 +1258,13 @@ local function buildPanel()
 				others()
 			end
 		end
-		local function set(name)
+		local function set(name, sure: boolean?)
+			Config.recover()
+			if first and not sure and first(name, function()
+				set(name, true)
+			end) then
+				return
+			end
 			local before = S[key]
 			S[key] = name
 			save()
@@ -1148,6 +1276,7 @@ local function buildPanel()
 		if switch then
 			for step, clicked in { [1] = b.MouseButton1Click, [-1] = b.MouseButton2Click } do
 				clicked:Connect(function()
+					Config.recover()
 					local at = table.find(options, S[key]) or (if step > 0 then 0 else 1)
 					set(options[(at + step - 1) % #options + 1])
 				end)
@@ -1193,6 +1322,8 @@ local function buildPanel()
 					preview.close()
 				end
 				openedIt = false
+				-- (kept open: the settings again, not the choice last pointed at)
+				preview.show()
 			end
 		end
 		pickers.list(b, how)
@@ -1203,13 +1334,16 @@ local function buildPanel()
 	-- (MaterialVariant) in MaterialService, each shown in the Material Preview window as the mouse passes over it, in the
 	-- matching color setting (see pickers.preview); the window closed with the list where opening the list opened it.
 	local function materialField(text, key, builtin)
+		fielded(key)
 		local b = control(row(text), "TextButton")
 		local field = { key = key, color = (key:gsub("Material$", "Color")), name = pickers.name(text) }
 		local openedIt = false
 		local function names()
 			local list = table.clone(builtin)
-			if Materials.builtin(S[key]) and not table.find(list, S[key]) then
-				table.insert(list, S[key])
+			for _, name in { DEFAULTS[key], S[key] } do
+				if Materials.builtin(name) and not table.find(list, name) then
+					table.insert(list, name)
+				end
 			end
 			local custom = {}
 			for _, v in Materials.custom() do
@@ -1227,8 +1361,16 @@ local function buildPanel()
 				return S[key]
 			end,
 			set = function(name)
+				-- (a custom one taken out of the place since the list opened)
+				if not table.find(names(), name) then
+					tabs.say("'" .. tostring(name) .. "' isn't in MaterialService any more: pick another material.")
+					return
+				end
 				S[key] = name
 				save()
+				refreshField[key]()
+			end,
+			again = function()
 				refreshField[key]()
 			end,
 			-- (the setting takes the plain name)
@@ -1250,17 +1392,24 @@ local function buildPanel()
 					pickers.preview.window.Enabled = false
 				end
 				openedIt = false
+				pickers.preview.show(field, S[key])
 			end,
 		})
+		local others = refreshField[key]
 		refreshField[key] = function()
 			b.Text = S[key] .. (if table.find(names(), S[key]) then "" else " (not found)")
 			pickers.preview.changed(key)
+			if others then
+				others()
+			end
 		end
 		refreshField[key]()
+		table.insert(tabs.shows, refreshField[key])
 	end
 
-	-- A color setting: typed as R, G, B, or picked in the Color Picker window its swatch opens (see pickers.color).
+	-- A color setting: typed as R, G, B (or #RRGGBB), or picked in the Color Picker window its swatch opens (see pickers.color).
 	local function colorField(text, key)
+		fielded(key)
 		local f = row(text)
 		local box = control(f, "TextBox")
 		box.Size = UDim2.new(0.45, -26, 1, 0)
@@ -1272,10 +1421,14 @@ local function buildPanel()
 		swatch.Position = UDim2.new(1, -20, 0, 1)
 		theme(swatch, "BorderColor3", C.Border)
 		swatch.Parent = f
+		local others = refreshField[key]
 		local function show()
 			local c = S[key]
 			box.Text = string.format("%d, %d, %d", math.floor(c[1]), math.floor(c[2]), math.floor(c[3]))
 			swatch.BackgroundColor3 = toColor(c)
+			if others then
+				others()
+			end
 			-- (the windows showing it follow)
 			pickers.color.changed(key)
 			pickers.preview.changed(key)
@@ -1287,9 +1440,10 @@ local function buildPanel()
 			pickers.color.open(key, name)
 		end)
 		box.FocusLost:Connect(function()
-			local r, g, b = box.Text:match("(%d+)%D+(%d+)%D+(%d+)")
-			if r then
-				S[key] = { math.min(tonumber(r), 255), math.min(tonumber(g), 255), math.min(tonumber(b), 255) }
+			Config.recover()
+			local rgb = pickers.color.read(box.Text)
+			if rgb then
+				S[key] = rgb
 				save()
 			end
 			show()
@@ -1306,7 +1460,12 @@ local function buildPanel()
 		theme(b, "TextColor3", C.ButtonText)
 		theme(b, "BackgroundColor3", C.Button)
 		theme(b, "BorderColor3", C.Border)
-		b.MouseButton1Click:Connect(onClick)
+		b.MouseButton1Click:Connect(function()
+			Config.recover()
+			-- (a list left open might no longer say what there is)
+			tabs.closeList()
+			onClick()
+		end)
 		return add(b)
 	end
 
@@ -1329,6 +1488,7 @@ local function buildPanel()
 			Config.Output.log(msg)
 		end
 	end
+	tabs.say = setStatus
 
 	-- (a ring turning to the left of the status while an action runs, so it's plain it's still going: making meshes,
 	-- waiting out Roblox's upload limit, ...: in the status, the text moved over for it)
@@ -1360,8 +1520,9 @@ local function buildPanel()
 	-- Actions
 	--------------------------------------------------------------------------------
 
-	-- the spinner shown (the status moved over for it) or hidden; it turns each frame while shown, and hides itself
-	-- should the action's thread have died without finishing
+	-- the spinner shown (the status moved over for it) or hidden; it turns each frame while shown. Should the action's
+	-- thread have died without finishing (Studio stopped it: what it had changed is put back by now, see Config.during), it
+	-- hides itself and says so.
 	local turning: any = nil
 	local function working(on: boolean)
 		spinner.Visible = on
@@ -1370,6 +1531,13 @@ local function buildPanel()
 			turning = game:GetService("RunService").Heartbeat:Connect(function(dt: number)
 				if not busy or coroutine.status(busy) == "dead" then
 					working(false)
+					if busy then
+						busy = nil
+						setStatus("Studio stopped that part way: it ran longer than Studio lets a script run without a break. Your settings are as "
+							.. "you set them, and nothing half built is left. Try fewer or shorter roads at a time, or give scripts longer "
+							.. "(Script Timeout Length, in Studio's settings).")
+						Config.Output.error(statusLabel.Text)
+					end
 					return
 				end
 				spinner.Rotation = (spinner.Rotation + 330 * dt) % 360
@@ -1379,11 +1547,16 @@ local function buildPanel()
 			turning = nil
 		end
 	end
-	local function run(fn)
+	-- (quiet: one that isn't a button's, let go of without a word while another runs)
+	local function run(fn, quiet: boolean?)
 		if busy and coroutine.status(busy) ~= "dead" then
+			if not quiet and busy ~= coroutine.running() then
+				statusLabel.Text = "Still working on the last thing you pressed: press it again once that's done."
+			end
 			return
 		end
 		busy = coroutine.running()
+		Config.recover()
 		working(true)
 		-- (models of your own as they now are; what's said of them, after what it did: see OwnModels.note)
 		OwnModels.fresh()
@@ -1404,15 +1577,61 @@ local function buildPanel()
 		elseif tabs.said ~= said then
 			Config.Output.log(statusLabel.Text)
 		end
+		-- (what a setting changed meanwhile asked for: see updatePoints)
+		if tabs.late then
+			tabs.late()
+		end
 	end
 	-- (the preview windows build nothing while an action runs: see SamplePreview.busy)
 	function SamplePreview.busy(): boolean
 		return busy ~= nil and coroutine.status(busy) ~= "dead"
 	end
 
-	-- lastBuild = { id, points, model, ramp = params or nil, settings = what it was built with, panel = the panel's
-	-- settings then }, for Rebuild Last Road
+	-- lastBuild = the last road built with the panel's settings (not one built again with its own: see build), for Rebuild
+	-- Last Road: { id, points, model, ramp = params or nil, settings = what it was built with, roundabout, track, carried };
+	-- or { addOn } (see AddOnBuild). carried: what the panel had for each setting that was the road's own even so (where its
+	-- points lie, one that carried another road on: see Connect.plan).
 	local lastBuild: any
+
+	-- (the panel's settings as they were when an action building several began: what each of them goes by, see build)
+	local frozen: any = nil
+
+	-- Several builds as one undo step (see Templates.record), by the panel as it is now: failing (or stopped part way by Studio),
+	-- the last road built, and what's selected, are what they were too.
+	local function batch(name: string, fn: () -> ())
+		local last, picked, done, before = lastBuild, Selection:Get(), false, frozen
+		Config.during(function()
+			frozen = before
+			if not done then
+				lastBuild = last
+				Selection:Set(picked)
+			end
+		end, function()
+			frozen = frozen or settingsSnapshot()
+			record(name, fn)
+			done = true
+		end)
+	end
+	-- (rec, read when a batch began, as it now is: see RoadData.again)
+	local function still(rec: any): any
+		return RoadData.again(rec) or error(string.format("'%s' was deleted while this was running, so nothing was changed.",
+			rec.model.Name), 0)
+	end
+
+	-- The panel's settings as they are now, for road rec (its settings, track, carried) built again: all but what isn't on the
+	-- panel, whether it's a bridge or a tunnel all along (see Build), and, for one that carried another road on, where its
+	-- points lie while the panel's is as it was then.
+	local function panelFor(rec: any): any
+		local was, set = rec.settings or {}, settingsSnapshot()
+		local roomy = rec.track == true or set.Style == "Generated"
+		set.BridgeWhole, set.TunnelWhole = roomy and was.BridgeWhole == true, roomy and was.TunnelWhole == true
+		for k, v in rec.carried or {} do
+			if Connect.same(set[k], v) then
+				set[k] = if was[k] == nil then DEFAULTS[k] else was[k]
+			end
+		end
+		return set
+	end
 
 	-- Road contexts (see roadContext) of the stored roads recs, by id, for snapping and checking ramps: each is kept
 	-- while its road's data and position stay the same, so clicking along a ramp doesn't lay the highway out each time.
@@ -1496,8 +1715,14 @@ local function buildPanel()
 	local decided: { [string]: string } = {}
 
 	-- Builds a road from waypoints, or a ramp with rampParams = { lanes, taper, laneLength, start?, finish? } (start /
-	-- finish = ids of the roads its first / last point joins; found from the points when missing). rebuild = lastBuild
-	-- to replace. Everything is built first, so the undo step only swaps the new models in (and runs onBuilt, if given).
+	-- finish = ids of the roads its first / last point joins; found from the points when missing), with the panel's settings.
+	-- One already there through the same points is replaced (see Connect.takeOver). rebuild: one to build again, or that has
+	-- an id already: { id (nil: a new one, whatever else is given), model (what it replaces; pivot: as that lay when points were
+	-- read from it), settings (to build it with, not the
+	-- panel's; last: they are the panel's, see panelFor), turns, crossings, links, shaping (which of its settings that shape its
+	-- corners are the panel's, see RoadData.SHAPING), folder (the kept points it's built from, see SavedPoints) }.
+	-- Returns its model. Everything is built first, so the undo step
+	-- only swaps the new models in (and runs onBuilt(its id), if given).
 	-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
 	-- each time they're read). ends (optional, a road) = the built roads' ends its first / last point was snapped onto
 	-- ({ start, finish } = { id, at }, see Connect.plan).
@@ -1505,27 +1730,16 @@ local function buildPanel()
 	-- ring's, a table of them). bridge: a bridge all along (Build: Bridge, see Bridges); tunnel: a tunnel all along
 	-- (Build: Tunnel, see Tunnels). track: a railway track (Build: Railway, see Rails), the roads it crosses with it; a road
 	-- keeps none of a track's settings, nor a track a road's (see Config.RAIL).
-	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?, bridge: boolean?, tunnel: boolean?, track: boolean?)
+	local function build(points: any, rebuild: any, rampParams: any, onBuilt: any?, recs: any?, ends: any?, ring: any?, bridge: boolean?, tunnel: boolean?, track: boolean?): any
+		-- (the panel as it is now, before it can be changed in a frame this gives Studio; or as it was when a batch of them began)
+		local panel = frozen or settingsSnapshot()
+		-- (whether what it's to replace is there now, before it can be deleted in one)
+		local present = rebuild ~= nil and rebuild.model ~= nil and rebuild.model.Parent ~= nil
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
 		breathe()
-		local id = if rebuild then rebuild.id else HttpService:GenerateGUID(false)
-		local panel = settingsSnapshot()
-		local using = panel
-		if rebuild and rebuild.settings and rebuild.panel then
-			-- (only what has changed on the panel since it was built: the rest as built, which may be the look of a road
-			-- it carried on and took in, at that road's Height Offset; a setting it has no record of was the default)
-			using = table.clone(panel)
-			for k, default in DEFAULTS do
-				if Connect.same(panel[k], rebuild.panel[k]) then
-					local v = rebuild.settings[k]
-					if v == nil then
-						v = default
-					end
-					using[k] = if type(v) == "table" then table.clone(v) else v
-				end
-			end
-		end
+		local own = rebuild ~= nil and rebuild.settings ~= nil and not rebuild.last
+		local using = if rebuild and rebuild.settings then RoadData.wholeSettings(rebuild.settings) else panel
 		if ring then
 			-- (as the panel has them, or ring: a table of them as Ring.settings gives, sized to fit, see buildRing)
 			using = if type(ring) == "table" then ring else Ring.settings(panel)
@@ -1537,33 +1751,82 @@ local function buildPanel()
 				error("Bridges are built under Generated roads: set Road Style (Road tab) to Generated first.", 0)
 			end
 			using = table.clone(using)
-			using.BridgeWhole = true
+			using.BridgeWhole, using.TunnelWhole = true, false
 		end
 		if tunnel then
 			if not track and using.Style ~= "Generated" then
 				error("Tunnels are built round Generated roads: set Road Style (Road tab) to Generated first.", 0)
 			end
 			using = table.clone(using)
-			using.TunnelWhole = true
+			using.TunnelWhole, using.BridgeWhole = true, false
 		end
-		local model = rebuild and rebuild.model
-		if rebuild and not (model and model.Parent) then
-			-- (undone since: the road back in its place under that id is the one replaced)
-			local back = (if track then RoadData.storedTracks() else recs)[id]
-			if back then
-				model = back.model
+		-- (with which models of yours it's built from: see Templates.keepOwn)
+		local giveIds: () -> ()
+		local goneModels: { string }
+		using, giveIds, goneModels = Templates.keepOwn(using)
+		-- (built again right where one is: in its place, and that of any more stacked there)
+		local tracks: any = nil
+		local instead: any, stacked: { any } = nil, {}
+		local afresh = not (rebuild and rebuild.id)
+		if afresh and not ring then
+			tracks = if track then RoadData.storedTracks() else nil
+			instead, stacked = Connect.takeOver(points, using, tracks or recs, rampParams ~= nil)
+			for k, v in if instead then rebuild or {} else {} do
+				instead[k] = if instead[k] == nil then v else instead[k]
+			end
+			rebuild = instead or rebuild
+			-- (snapped onto an end of one of those: they're gone)
+			for _, rec in if instead and ends then { instead, table.unpack(stacked) } else {} do
+				for _, e in { "start", "finish" } do
+					ends[e] = if ends[e] and ends[e].id ~= rec.id then ends[e] else nil
+				end
 			end
 		end
+		local id = if rebuild and rebuild.id then rebuild.id else HttpService:GenerateGUID(false)
+		local model = rebuild and rebuild.model
+		-- (as it lay when these points were read from it)
+		local lay = rebuild and rebuild.pivot
+		if present and not model.Parent then
+			error(string.format("'%s' was deleted while this was being built, so nothing was changed: press it again.", model.Name), 0)
+		elseif rebuild and not (model and model.Parent) then
+			tracks = tracks or (if track then RoadData.storedTracks() else nil)
+			local all = tracks or recs
+			local back = all[id]
+			if back and (RoadData.mine(back.model) or RoadData.samePoints(back.points, points)) then
+				-- (undone since, or built again: the road back in its place under that id is the one replaced)
+				model, lay = back.model, nil
+			elseif back then
+				-- (only a copy of it left, elsewhere: that one goes on as a road of its own)
+				back.id = HttpService:GenerateGUID(false)
+				all[id], all[back.id] = nil, back
+			end
+		end
+		-- (whether there's one to replace, and where its points were till now: its kept points, unless they've been moved since, are there)
+		local there: any, wasAt: { [string]: any } = nil, {}
 		local target: any = {
 			id = id, points = points, settings = using, model = model, roundabout = if ring then true else nil,
 			track = if track then true else nil,
 		}
 		if model and model.Parent then
-			-- (still joined end to end where it was, with its turn lanes; a track's crossings still with their own settings)
-			local stored = readRoad(model)
+			-- (still joined end to end where it was, with its turn lanes; a track's crossings still with their own settings: as
+			-- it's stored, a copy's to what lies by it, see RoadData)
+			tracks = tracks or (if track then RoadData.storedTracks() else nil)
+			local stored = (tracks or recs)[id]
+			stored = if stored and stored.model == model then stored else readRoad(model)
+			there = model
+			wasAt[id] = stored and stored.points
+			target.pivot = lay or (stored and stored.pivot)
 			target.links = stored and stored.links
 			target.turns = stored and stored.turns
 			target.crossings = stored and stored.crossings
+			target.given = stored and stored.given
+			target.givenJoin = stored and stored.givenJoin
+		end
+		if instead then
+			target.links = instead.links
+		end
+		if rebuild and rebuild.links then
+			target.links = target.links or rebuild.links
 		end
 		if rebuild and rebuild.crossings then
 			target.crossings = rebuild.crossings
@@ -1571,10 +1834,45 @@ local function buildPanel()
 		if rebuild and rebuild.turns then
 			target.turns = if next(rebuild.turns) then rebuild.turns else nil
 		end
+		if rebuild and rebuild.given then
+			target.given, target.givenJoin = rebuild.given, rebuild.givenJoin
+		end
 		local taken: { any } = {}
 		if ends and not rampParams and (ends.start or ends.finish) then
+			-- (one there in its place aside meanwhile: the ends it's joined to are free for this one)
+			local old, was = recs[id], target
+			recs[id] = nil
 			target, taken = Connect.plan(points, ends, target.settings, recs, id)
+			if target.id == id then
+				recs[id] = old
+				target.model, target.turns, target.crossings = was.model, was.turns, was.crossings
+				target.given, target.givenJoin, target.pivot = was.given, was.givenJoin, was.pivot
+				for e, link in was.links or {} do
+					local at = if target.turned then (if e == "start" then "finish" else "start") else e
+					target.links = target.links or {}
+					target.links[at] = target.links[at] or link
+				end
+			elseif old then
+				-- (the one there, with what it had from any stacked on it, goes with it into the road it carries on, what's joined to
+				-- it to that)
+				Connect.handOver(was, target, recs, Connect.endsOn(was, target))
+				table.insert(stacked, old)
+			end
+			there = there or target.model
 		end
+		-- (the last given the panel's settings: its corners are as the panel says where it meets others, see TemplateRoad.shaper)
+		-- (given some of them, the corners' or how it joins: those as the panel says, the others as they were)
+		local shaping = if own then rebuild.shaping else { given = true, givenJoin = true }
+		if shaping and not track then
+			local latest = 0
+			for _, rec in recs do
+				latest = math.max(latest, tonumber(rec.given) or 0, tonumber(rec.givenJoin) or 0)
+			end
+			local given, join = target.given or 0, target.givenJoin or target.given or 0
+			given, join = if shaping.given then latest + 1 else given, if shaping.givenJoin then latest + 1 else join
+			target.given, target.givenJoin = given, if join ~= given then join else nil
+		end
+		table.move(stacked, 1, #stacked, #taken + 1, taken)
 		-- (the roads it takes in go with this build: no bridge stands on them, see Bridges)
 		if #taken > 0 then
 			target.retired = {}
@@ -1603,7 +1901,7 @@ local function buildPanel()
 			end
 			target.ramp = rampParams
 		end
-		local built: any, overlaps: number, converted: number = buildNetwork(target, recs)
+		local built: any, overlaps: number, converted: number = buildNetwork(target, recs, tracks)
 		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
 		-- see GeneratedMeshes)
 		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
@@ -1620,6 +1918,8 @@ local function buildPanel()
 		-- stops laid again, and why any weren't)
 		local unitedParts, unions = 0, 0
 		local relaid, unlaid: string? = 0, nil
+		-- (Keep Road Points: whether its points were left as they are, changed since they were saved)
+		local edited = false
 		record(if rampParams
 				then "Build Ramp"
 				elseif track then BuildKinds.track(bridge, tunnel).record
@@ -1633,22 +1933,63 @@ local function buildPanel()
 				folder.Name = ROADS_FOLDER
 				folder.Parent = workspace
 			end
-			local ids: { [string]: boolean } = {}
+			-- (none that goes has been moved since it was read - it would go from where it is now - or deleted: it would be back)
+			local goes: { [Instance]: boolean } = {}
+			for _, one in { built, taken } do
+				for _, b in one do
+					local rec = b.rec or b
+					local m = rec.model
+					if m then
+						goes[m] = true
+					end
+					local how = if not m or (rec == target and not there) then nil
+						elseif not m.Parent then "deleted"
+						elseif rec.pivot and m:GetPivot() ~= rec.pivot then "moved"
+						else nil
+					if how then
+						error(string.format("'%s' was %s while this was being built, so nothing was changed: press it again.", m.Name, how), 0)
+					end
+				end
+			end
+			giveIds()
+			-- (copies of roads and tracks keep the ids they have here, all together, and so do points copied with them: see
+			-- RoadData.settle)
+			local copies = RoadData.settle(recs, goes)
+			for _, copy in RoadData.settle(tracks or RoadData.storedTracks(), goes) do
+				table.insert(copies, copy)
+			end
+			for _, b in built do
+				local was = b.rec.model and b.rec.model:GetAttribute(ID_ATTR)
+				if was and was ~= b.rec.id then
+					table.insert(copies, { was = was, rec = { id = b.rec.id, points = wasAt[b.rec.id] or b.rec.points } })
+				end
+			end
+			SavedPoints.rekey(copies)
+			-- (what lies along a road taken into this one, along this one from now on)
+			local ids: { [string]: any } = {}
 			for _, b in built do
 				local old = b.rec.model
 				local parent = if old and old.Parent then old.Parent else folder
 				if old then
+					RoadData.rescue(old, parent)
 					old.Parent = nil
+					-- (back in its place by an undo, it's this one again)
+					RoadData.mine(old, true)
 				end
 				b.model.Parent = parent
+				RoadData.mine(b.model, true)
 				ids[b.rec.id] = true
 			end
 			-- roads taken into the one built (see Connect.plan)
 			for _, rec in taken do
 				if rec.model then
+					if rec.model.Parent then
+						RoadData.rescue(rec.model, rec.model.Parent)
+					end
 					rec.model.Parent = nil
+					RoadData.mine(rec.model, true)
 				end
-				ids[rec.id] = true
+				ids[rec.id] = target.id
 			end
 			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns)
 			relaid, unlaid = AddOnBuild.follow(ids)
@@ -1664,6 +2005,9 @@ local function buildPanel()
 			if clearing then
 				cleared = Tunnels.apply(clearing)
 			end
+			if onBuilt then
+				onBuilt(target.id)
+			end
 			-- (Keep Road Points: its points kept as numbered parts, those of roads it took in let go, see SavedPoints)
 			if panel.KeepRoadPoints and not ring and built[1] then
 				local kept = workspace:FindFirstChild(SavedPoints.FOLDER)
@@ -1674,23 +2018,30 @@ local function buildPanel()
 				end
 				for _, rec in taken do
 					for _, f in kept:GetChildren() do
-						if f:GetAttribute("RoadPointsOf") == rec.id then
+						if f:GetAttribute("RoadPointsOf") == rec.id and not SavedPoints.edited(f, rec.points) then
 							f.Parent = nil
 						end
 					end
 				end
-				SavedPoints.save({ built[1].model }, kept)
-			end
-			if onBuilt then
-				onBuilt()
+				local _, _, left = SavedPoints.save({ built[1].model }, kept, {
+					from = rebuild and rebuild.folder, read = points, at = wasAt,
+				})
+				edited = left > 0
 			end
 		end)
 		local main = built[1]
-		lastBuild = {
-			id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings, panel = panel,
-			roundabout = if ring then true else nil,
-			track = if track then true else nil,
-		}
+		if not own or (lastBuild and lastBuild.id == target.id) then
+			local carried: any = if own then lastBuild.carried else {}
+			for _, k in if own or ring then {} else { "HeightOffset", "Closed" } do
+				if not Connect.same(target.settings[k], panel[k]) then
+					carried[k] = panel[k]
+				end
+			end
+			lastBuild = {
+				id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings,
+				carried = carried, roundabout = if ring then true else nil, track = if track then true else nil,
+			}
+		end
 		Selection:Set({ main.model })
 		local st: any = main.stats
 		local what = if st.describe
@@ -1739,12 +2090,19 @@ local function buildPanel()
 			end
 		end
 		local joined = ""
+		local took = #taken - #stacked
 		if target.id ~= id then
-			joined = " It carries on the road it starts (or ends) on: one road now" .. (if #taken > 0
-				then string.format(", taking in %d more at its other end.", #taken)
+			joined = " It carries on the road it starts (or ends) on: one road now" .. (if took > 0
+				then string.format(", taking in %d more at its other end.", took)
 				else ".")
-		elseif #taken > 0 then
-			joined = string.format(" It took in %d road(s) it runs into: one road now.", #taken)
+		elseif took > 0 then
+			joined = string.format(" It took in %d road(s) it runs into: one road now.", took)
+		end
+		if instead then
+			local noun = if track then "railway" elseif rampParams then "ramp" else "road"
+			joined = (if #stacked > (if target.id ~= id then 1 else 0)
+				then string.format(" It took the place of the %ss stacked there, built through the same points before.", noun)
+				else string.format(" It took the place of the %s built there before, through the same points.", noun)) .. joined
 		end
 		if track and target.links then
 			for _, link in target.links do
@@ -1764,6 +2122,10 @@ local function buildPanel()
 					.. (if narrowed then string.format(", narrowed to %.4g studs (that half's width)", target.settings.Width) else "")
 					.. ": its lines bend over to meet that road's, whose center line parts in two."
 				else " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
+		end
+		if rampParams then
+			joined ..= " A ramp looks as the road it joins does (its lines, sidewalks, barriers and banking), not as the panel has them: "
+				.. "change that road to change it."
 		end
 		-- (Banked Curves on, and none of its curves banked: see Banking)
 		if target.settings.BankedCurves == true and not ring and not rampParams and st.banked == false
@@ -1809,6 +2171,15 @@ local function buildPanel()
 				.. "through one another: turn Auto Intersections (Intersections tab) on for both (a Generated road needs part "
 				.. "markings), or move them apart.", overlaps)
 		end
+		-- (right on top of another road for a good way: that one shows through it)
+		if not track and not rampParams and not ring and afresh and not instead and unjoined == 0 then
+			-- (it's built by now: whatever's the matter with one of those by it - one whose model of yours is gone, say)
+			local ok, on = pcall(Connect.over, target, recs, contextsFor(recs, true))
+			if ok and on >= 24 then
+				joined ..= string.format(" About %d studs of it lie right on top of another road, so both show there: delete the one "
+					.. "you don't want.", math.round(on / 5) * 5)
+			end
+		end
 		if (converted or 0) > 0 then
 			local side = if target.settings.DriveOn == "Left" then "left" else "right"
 			joined ..= string.format(" %d road(s) it meets, built for traffic on the %s, now drive on the %s too (Drive On, "
@@ -1847,6 +2218,32 @@ local function buildPanel()
 		if unlaid then
 			joined ..= " A tram line or stop there stayed as it was: " .. unlaid .. "."
 		end
+		local MODELS = { Road = "road mesh", Marking = "line mesh", Model = "template", Barrier = "barrier", Bridge = "bridge", Tunnel = "tunnel" }
+		local function standing(kind: string, set: any): string
+			local id = if kind == "Road" then set.RoadMeshId elseif kind == "Marking" then set.MarkingMeshId else nil
+			return if getTemplate(kind) then "the one in use now"
+				elseif type(id) == "string" and string.match(id, "%S") then "the mesh whose ID it has"
+				else "the built-in one"
+		end
+		for _, kind in goneModels do
+			joined ..= string.format(" The %s of yours it was built from isn't in the place any more, so it's built from %s.",
+				MODELS[kind] or "model", standing(kind, target.settings))
+		end
+		local without: { [string]: number } = {}
+		for _, b in built do
+			for _, kind in if b.rec ~= target and not b.rec.track then Templates.missing(b.rec.settings) else {} do
+				local what = string.format("a %s of yours that isn't in the place any more: %s", MODELS[kind] or "model",
+					standing(kind, b.rec.settings))
+				without[what] = (without[what] or 0) + 1
+			end
+		end
+		for what, n in without do
+			joined ..= string.format(" %d road(s) it meets had %s stands in for it there.", n, what)
+		end
+		if edited then
+			joined ..= " Its kept points have been changed since they were saved, so they stay as they are: build from them to use them, "
+				.. "or press Save Road Points to save them as the road is now."
+		end
 		if meshed then
 			joined ..= GeneratedMeshes.describe(meshed)
 		end
@@ -1859,11 +2256,12 @@ local function buildPanel()
 				else "",
 			st.total, what, others, joined))
 		askTurns(built)
+		return main.model
 	end
 	-- (a railway track again, as it is: for a station by it, see AddOnBuild)
 	function tabs.trackAgain(rec: any)
 		build(rec.points, {
-			id = rec.id, model = rec.model, settings = rec.settings, panel = settingsSnapshot(), crossings = rec.crossings,
+			id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, crossings = rec.crossings,
 		}, nil, nil, nil, nil, nil, nil, nil, true)
 	end
 
@@ -1887,7 +2285,7 @@ local function buildPanel()
 			local entry = table.clone(raw)
 			entry.fit = choice
 			turns[c.key] = entry
-			build(rec.points, { id = rec.id, model = rec.model, settings = rec.settings, panel = settingsSnapshot(), turns = turns })
+			build(rec.points, { id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, turns = turns })
 			setStatus((if choice == "lanes"
 					then "A plain corner there (the slip lane gave way) and the turn lanes added, as chosen. "
 					else "The slip lane kept there, its own lanes turning (none added), as chosen. ")
@@ -1932,40 +2330,38 @@ local function buildPanel()
 		end
 	end
 
-	local function currentRampParams(): any
-		return { lanes = S.RampLanes, taper = S.TaperLength, laneLength = S.RampLaneLength }
+	-- (set: the panel's settings as they were, where given)
+	local function currentRampParams(set: any?): any
+		local now = set or S
+		return { lanes = now.RampLanes, taper = now.TaperLength, laneLength = now.RampLaneLength }
 	end
 
 	-- Rebuilds the selected ramps (or the ramps the selected parts belong to) with the panel's Taper Length and Merge /
 	-- Exit Lane Length, everything else as they were built: their lanes beside the highway lengthen or shorten.
 	local function applyRampLengths()
 		run(function()
-			local models, seen = {}, {}
-			for _, o in Selection:Get() do
-				local m: any = if o:IsA("Model") then o else o:FindFirstAncestorWhichIsA("Model")
-				while m and not m:GetAttribute(ID_ATTR) do
-					m = m:FindFirstAncestorWhichIsA("Model")
-				end
-				if m and not seen[m] then
-					seen[m] = true
-					table.insert(models, m)
+			-- (as they are now: the panel can be changed in a frame a build gives Studio)
+			local taper, laneLength = S.TaperLength, S.RampLaneLength
+			local ramps = {}
+			for _, rec in RoadData.selected(Selection:Get()) do
+				if rec.ramp then
+					table.insert(ramps, rec)
 				end
 			end
-			local done = 0
-			for _, m in models do
-				local rec = readRoad(m)
-				if rec and rec.ramp and #rec.points >= 2 then
-					local params = table.clone(rec.ramp)
-					params.taper, params.laneLength = S.TaperLength, S.RampLaneLength
-					build(rec.points, { id = rec.id, model = m, settings = rec.settings, panel = settingsSnapshot() }, params)
-					done += 1
-				end
-			end
-			if done == 0 then
+			if #ramps == 0 then
 				error("Select a built ramp (or any part of one) first.", 0)
 			end
-			setStatus(string.format("Rebuilt %d ramp(s) with Taper Length %g and Merge / Exit Lane Length %g (per lane).", done,
-				S.TaperLength, S.RampLaneLength))
+			batch("Apply Lengths To Selected Ramps", function()
+				for _, was in ramps do
+					local rec = still(was)
+					local params, set = table.clone(rec.ramp), table.clone(rec.settings)
+					params.taper, params.laneLength = taper, laneLength
+					set.TaperLength, set.RampLaneLength = taper, laneLength
+					build(rec.points, { id = rec.id, model = rec.model, pivot = rec.pivot, settings = set }, params)
+				end
+			end)
+			setStatus(string.format("Rebuilt %d ramp(s) with Taper Length %g and Merge / Exit Lane Length %g (per lane).", #ramps, taper,
+				laneLength))
 		end)
 	end
 
@@ -2027,12 +2423,25 @@ local function buildPanel()
 		end
 
 		function updatePoints()
-			run(function()
+			if not workspace:FindFirstChild(POINTS_FOLDER) then
+				return
+			end
+			local function line()
+				tabs.late = nil
 				if #changesNeeded() > 0 then
 					record("Update Road Points", linePointsUp)
 				end
-			end)
+			end
+			if busy == coroutine.running() then
+				-- (part of what's running: settings put on the panel all at once)
+				line()
+			else
+				-- (or once that's done)
+				tabs.late = if busy and coroutine.status(busy) ~= "dead" then updatePoints else nil
+				run(line, true)
+			end
 		end
+		table.insert(Config.onSave, updatePoints)
 	end
 
 	-- Adds a numbered point part to the placed points (attrs = attributes to give it), lying across the camera's view
@@ -2079,7 +2488,7 @@ local function buildPanel()
 	local placing: string? = nil
 	-- what the panel's build and place buttons make: one of BuildKinds'
 	local buildKind = "Road"
-	-- shows the panel's sections for the road style (and the ramp settings while building a ramp), once laid out
+	-- shows the panel's tabs and sections for the road style and what's to be built, once laid out
 	local updateStyle: any
 	local placeButton: any
 	-- (picking the approach to an intersection that the turn-lane fields edit: mode "approach", see Intersections)
@@ -2102,11 +2511,76 @@ local function buildPanel()
 		end
 	end
 
-	plugin.Deactivation:Connect(function()
+	function tabs.stopPlacing()
 		if placing then
 			setPlacing(nil)
 		end
-	end)
+	end
+	plugin.Deactivation:Connect(tabs.stopPlacing)
+
+	local generatedSections = {}
+	-- A button opening a preview window (see SamplePreview), unless the preview windows are off: kept open as a dropdown
+	-- that opened it closes (pin).
+	local function previewButton(name, preview)
+		button("Show " .. name, function()
+			if not Config.Previews.on then
+				setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the " .. name .. ".")
+				return
+			end
+			preview.show(nil, nil, true)
+			preview.pin()
+		end)
+	end
+
+	-- (a tab's settings onto each selected road's, see RoadData.rebuildSelected: keys, then what the status says; why a Model
+	-- Template road can't take them (nil: it can); tracks: railway tracks too)
+	local function applyKeys(keys: { string }, done: string, why: string?, tracks: boolean?)
+		local shaping: any = nil
+		for of, list in RoadData.SHAPING do
+			for _, k in list do
+				if table.find(keys, k) then
+					shaping = shaping or {}
+					shaping[of] = true
+				end
+			end
+		end
+		RoadData.rebuildSelected({
+			run = run, build = build, setStatus = setStatus, record = batch,
+			status = function(): string
+				return statusLabel.Text
+			end,
+		}, function(set: any)
+			RoadData.give(set, keys)
+		end, done, why, if tracks then "Both" else nil, nil, shaping)
+	end
+	-- "Apply <what> Settings To Selected Roads", in a section of its own on the tab being laid out: `keys`, or every setting with
+	-- a field on it but those `apart` ({ said = what they are, each true }: kept some other way than with a road). generated:
+	-- only Generated roads have them (and see it); tracks: railway tracks have them too.
+	local function applyTab(what: string, said: string, keys: { string }?, generated: boolean?, apart: any?, tracks: boolean?)
+		local name = tabs.at.Name
+		local at = section("Built Roads")
+		if generated then
+			table.insert(generatedSections, at)
+		end
+		button("Apply " .. what .. " Settings To Selected Roads", function()
+			local list = keys or {}
+			for _, k in if keys then {} else tabs.fields[name] do
+				if not (apart and apart[k]) then
+					table.insert(list, k)
+				end
+			end
+			applyKeys(list, "Rebuilt %d road(s)" .. (if tracks then " or track(s)" else "") .. " with the panel's " .. said .. " settings.",
+				if generated then "only Generated roads have " .. said .. " settings." else nil, tracks)
+		end)
+		note(
+			"Gives roads you've built the settings " .. (if keys then "above" else "on this tab")
+				.. (if apart then " (but " .. apart.said .. ")" else "") .. (if tracks then ", railway tracks too" else "")
+				.. ": select them (any part of each; not ramps or roundabouts) and "
+				.. "press it. Everything else stays as each was built; the roads joining them are rebuilt with them. To give what's "
+				.. "selected all of the panel's settings at once: Rebuild Selected Roads (current settings), Build tab.",
+			"Gives the roads you've selected these settings, rebuilding them."
+		)
+	end
 
 	-- placing points by clicking, and the Build tab: what to build, how, and the buttons for it
 	do
@@ -2392,20 +2866,63 @@ local function buildPanel()
 		end
 
 		-- Builds a roundabout centered at center (on the ground under it) with the panel's settings, made as big as the
-		-- roads that would come in to it there need (see Ring.fit), or (rebuild: lastBuild) rebuilds that one so; the
-		-- status says when that's bigger than its settings alone make it.
-		local function buildRing(center: any, rebuild: any?)
+		-- roads that would come in to it there need (see Ring.fit), or (rebuild: { id, model }) rebuilds that one so; the
+		-- status says when that's bigger than its settings alone make it. One placed on the island of another takes its place.
+		-- (panel: its settings, where they were taken before)
+		local function buildRing(center: any, rebuild: any?, panel: any?)
 			local recs = storedRoads()
 			Connect.resolve(recs)
-			local set = Ring.settings(settingsSnapshot())
+			local instead: any = nil
+			local gap, lowest, highest = math.clamp((panel or S).LevelGap, 0.5, 4), math.huge, -math.huge
+			for _, rec in (if rebuild then {} else recs) do
+				if rec.roundabout then
+					local at = Ring.shape(rec)
+					-- (from its surface to this one's)
+					local up = (panel or S).HeightOffset - (tonumber(rec.settings.HeightOffset) or DEFAULTS.HeightOffset)
+					local d = center - at.center + Vector3.new(0, up, 0)
+					if math.abs(d.Y) < gap and Vector3.new(d.X, 0, d.Z).Magnitude < at.rc - rec.settings.Width / 2 then
+						lowest, highest = math.min(lowest, d.Y), math.max(highest, d.Y)
+						if not instead or math.abs(d.Y) < instead.off then
+							instead = { id = rec.id, model = rec.model, pivot = rec.pivot, off = math.abs(d.Y) }
+						end
+					end
+				end
+			end
+			-- (between two on levels of their own: neither, but for one right at its own)
+			if instead and highest - lowest >= gap and instead.off > 0.5 then
+				instead = nil
+			end
+			rebuild = rebuild or instead
+			local set = Ring.settings(panel or settingsSnapshot())
 			local own = Ring.radius(set)
 			local radius = Ring.fit(center, set, recs, contextsFor(recs, true))
 			set.RoundaboutRadius = radius
 			build(Ring.points(center, set), rebuild, nil, nil, recs, nil, set)
+			if instead then
+				statusLabel.Text ..= " It took the place of the roundabout there."
+			end
 			if radius > own + 0.5 then
 				statusLabel.Text ..= string.format(" Made bigger than its settings make it (its outer edge %d studs from the "
 					.. "center, not %d) so the roads meeting it there fit.", math.round(radius), math.round(own))
 			end
+		end
+
+		-- Builds rec (a stored road, ramp, roundabout or railway track, or lastBuild) again where it is, with the panel's settings
+		-- as they are now (or set: as they were).
+		local function againWithPanel(rec: any, set: any?)
+			if rec.roundabout then
+				-- (round its center, where it now is)
+				buildRing(Ring.shape(rec).center, { id = rec.id, model = rec.model, pivot = rec.pivot }, set)
+				return
+			end
+			local params = nil
+			if rec.ramp then
+				params = currentRampParams(set)
+				params.start, params.finish = rec.ramp.start, rec.ramp.finish
+			end
+			build(rec.points, {
+				id = rec.id, model = rec.model, pivot = rec.pivot, settings = set or panelFor(rec), last = true, crossings = rec.crossings,
+			}, params, nil, nil, nil, nil, nil, nil, rec.track)
 		end
 
 		-- Builds a roundabout centered where the viewport was clicked (on a road: at that road's level, under its surface by
@@ -2590,6 +3107,10 @@ local function buildPanel()
 		-- Puts values (setting -> value) on the panel at once: each field showing it, kept, and what follows from them
 		-- (the placed points' bars, which tabs show, the roundabout summary) brought up to date.
 		local function setMany(values: any)
+			-- (a Generated Mesh picked before, its warning still open: not any more)
+			if tabs.meshWarning then
+				tabs.meshWarning.drop()
+			end
 			for k, v in values do
 				if DEFAULTS[k] ~= nil then
 					S[k] = if type(v) == "table" then table.clone(v) else v
@@ -2739,7 +3260,8 @@ local function buildPanel()
 		numberField("Emergency Lane Surface Lift", "ShoulderLift", 0.005, 1)
 		numberField("Line Fold Gap", "FoldGap", 0.005, 1)
 		note(
-			"Markings are boxes this thick whose tops sit this far above the road (the rest reaches into it). An "
+			"Markings are boxes this thick whose tops sit this far above the road, no further than they're thick (the rest "
+				.. "reaches into it). An "
 				.. "emergency lane's own surface sits its lift above the road. Line Fold Gap: a line crossing the fold "
 				.. "of a piece laid as triangles, or a dash across a crest or dip, bends with the road where it would "
 				.. "sit further off than this.",
@@ -2776,6 +3298,7 @@ local function buildPanel()
 			updatePoints()
 			setStatus("Advanced settings back to their defaults.")
 		end)
+		applyTab("Path And Fine Tuning", "path and fine tuning")
 
 		tabs.open("Build")
 		local kindButton = control(row("Build"), "TextButton")
@@ -2834,29 +3357,58 @@ local function buildPanel()
 		end
 		local selectionButton = button("", function()
 			run(function()
-				-- (Keep Road Points: a road's saved points, see SavedPoints, build that road again through them, with its own
-				-- settings, back again if it's been deleted since, whatever is being built; else any points build a new road)
+				-- (Keep Road Points: a road's saved points, see SavedPoints, build that road again through them, back again if it's
+				-- been deleted since, with the panel's settings or its own (Kept Points Use), with Build: Road whatever it was,
+				-- else if it's of that kind; else any points build a new one)
 				local chosen: { any } = Selection:Get()
+				local now = BuildKinds.of(buildKind)
 				local saved = if S.KeepRoadPoints and #chosen == 1 then SavedPoints.folderOf(chosen[1]) else nil
-				if saved then
-					local info = SavedPoints.read(saved)
+				local info = if saved then SavedPoints.read(saved) else nil
+				if info and (now.stopAt or now.tram or buildKind == "Roundabout" or (buildKind ~= "Road"
+					and ((info.track == true) ~= (now.track == true) or (info.ramp ~= nil) ~= (buildKind == "Ramp"))))
+				then
+					info = nil
+				end
+				if saved and info then
 					if #info.points < 2 then
 						error(string.format("%s has %d point(s): a road needs at least 2.", saved.Name, #info.points), 0)
 					end
 					local recs = storedRoads()
 					Connect.resolve(recs)
-					local rec = (if info.track then RoadData.storedTracks() else recs)[info.id]
+					-- (still there, gone, or - moved clear of there, or only a copy of it left - somewhere else: a new one then)
+					local rec, elsewhere = SavedPoints.road(info, if info.track then RoadData.storedTracks() else recs, saved)
 					local ramp = (rec and rec.ramp) or info.ramp
+					local was = (rec and rec.settings) or info.settings or {}
+					local own = S.KeptPointsUse == "Road's Own Settings"
+					local params = if ramp then table.clone(ramp) else nil
+					for k, v in if params and not own then currentRampParams() else {} do
+						params[k] = v
+					end
+					local set, made = if own then was else panelFor({ settings = was, track = info.track }), nil :: string?
+					-- (its own, but built as a bridge or a tunnel it wasn't: that as the panel has it)
+					if own and ((now.bridge and was.BridgeWhole ~= true) or (now.tunnel and was.TunnelWhole ~= true)) then
+						set = table.clone(was)
+						RoadData.give(set, if now.bridge then Config.BRIDGE_KEYS else Config.TUNNEL_KEYS)
+						made = if now.bridge then "the bridge as the Bridges tab has it" else "the tunnel as the Tunnels tab has it"
+					end
 					build(info.points, {
-						id = info.id, model = rec and rec.model, settings = (rec and rec.settings) or info.settings,
-						panel = settingsSnapshot(), turns = if rec then nil else info.turns,
-						crossings = if rec then nil else info.crossings,
-					}, if ramp then table.clone(ramp) else nil, nil, recs, nil, nil, nil, nil, info.track)
-					statusLabel.Text ..= string.format(" (%s through the %d points saved in %s.)",
-						if rec then "Rebuilt" else "Built again", #info.points, saved.Name)
+						id = if rec then rec.id elseif elsewhere then nil else info.id, model = rec and rec.model,
+						pivot = rec and rec.pivot, folder = saved,
+						settings = set, last = not own,
+						turns = if rec then nil else info.turns, crossings = if rec then nil else info.crossings,
+						links = if rec or elsewhere then nil else info.links, given = if rec then nil else info.given,
+						givenJoin = if rec then nil else info.givenJoin,
+					}, params, function(id: string)
+						saved:SetAttribute("RoadPointsOf", id)
+					end, recs, nil, nil, now.bridge, now.tunnel, info.track)
+					statusLabel.Text ..= string.format(" (%s through the %d points saved in %s, with %s: see Kept Points Use.)%s",
+						if rec then "Rebuilt" else "Built again", #info.points, saved.Name,
+						if own then "its own settings, not the panel's" .. (if made then ", " .. made else "") else "the panel's settings",
+						if elsewhere and not rec
+							then " The road they were saved from (or a copy of it) is somewhere else now: that one stays as it is."
+							else "")
 					return
 				end
-				local now = BuildKinds.of(buildKind)
 				if buildKind == "Roundabout" or now.stopAt then
 					-- (centered on the selected part, on the ground under it, or a model's pivot; or on the first of a folder of them)
 					local sel: any = Selection:Get()[1]
@@ -2997,59 +3549,108 @@ local function buildPanel()
 					if skipped > 0 then string.format(" (%d roundabout(s) left out)", skipped) else "",
 					if S.KeepRoadPoints
 						then "To build a road through them again (moved, added to or taken from: name a new one 3.5 to go "
-							.. "between 3 and 4), select its folder and press Build Road From Selection."
+							.. "between 3 and 4), select its folder and press Build Road From Selection (with the settings Kept "
+							.. "Points Use says)."
 						else "With Keep Road Points on, selecting a road's folder and pressing Build Road From Selection "
-							.. "rebuilds that road through them; off, they build a new road like any selected points."))
+							.. "rebuilds that road through them; off, they build a road like any selected points (in place of one "
+							.. "through the very same ones)."))
 			end)
 		end)
 		toggleField("Keep Road Points", "KeepRoadPoints")
+		choiceField("Kept Points Use", "KeptPointsUse", Config.KEPT_POINTS)
 
 		choiceField("Show Placed Points As", "PointMarker", POINT_MARKERS, updatePoints)
 
 		button("Rebuild Last Road (current settings)", function()
 			run(function()
 				if not lastBuild then
-					error("Nothing has been built this session.", 0)
+					error("Nothing has been built this session: select a road and press Rebuild Selected Roads (current settings) "
+						.. "instead.", 0)
 				end
 				if lastBuild.addOn then
 					lastBuild = { addOn = AddOnBuild.again(addOnUi, { lastBuild.addOn }, S)[1] }
 					return
 				end
-				-- from the road's stored waypoints when it is still there, so a moved road is rebuilt where it now is
-				local stored = lastBuild.model and lastBuild.model.Parent and readRoad(lastBuild.model)
-				local points = if stored and #stored.points >= 2 then stored.points else lastBuild.points
-				if lastBuild.roundabout then
-					-- (round its center, where it now is, as the panel has it)
-					local center = Ring.shape({ points = points }).center
-					buildRing(center, lastBuild)
-				elseif lastBuild.ramp then
-					local params = currentRampParams()
-					params.start, params.finish = lastBuild.ramp.start, lastBuild.ramp.finish
-					build(points, lastBuild, params)
-				else
-					build(points, lastBuild, nil, nil, nil, nil, nil, nil, nil, lastBuild.track)
+				-- (as it is now, where it's still there: moved since, or built again; else as it was built)
+				local now = RoadData.again(lastBuild)
+				local last = table.clone(lastBuild)
+				if now and #now.points >= 2 then
+					last.model, last.points, last.settings, last.crossings = now.model, now.points, now.settings, now.crossings
+					last.pivot = now.pivot
+					last.ramp = now.ramp or last.ramp
 				end
+				againWithPanel(last)
 			end)
 		end)
 
-		-- each selected road or railway track built again where it is, with its own settings: moved by hand, say, or with one it
+		-- everything selected this plugin built (any part of each), built again where it is with the panel's settings as they are
+		-- now: how a road built before gets what's been changed on the panel since
+		button("Rebuild Selected Roads (current settings)", function()
+			run(function()
+				local picked = Selection:Get()
+				local list, lines = RoadData.selected(picked), AddOns.selected(picked)
+				if #list + #lines == 0 then
+					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line or stop) first.", 0)
+				end
+				-- (all as the panel is now: it can be changed in the frames a build gives Studio)
+				local sets = {}
+				for i, rec in list do
+					sets[i] = panelFor(rec)
+				end
+				local laid = settingsSnapshot()
+				batch("Rebuild Selected Roads", function()
+					for i, rec in list do
+						againWithPanel(still(rec), sets[i])
+					end
+					if #lines > 0 then
+						local again = AddOnBuild.again(addOnUi, lines, laid)
+						if #list == 0 then
+							lastBuild = { addOn = again[#again] }
+						end
+					end
+				end)
+				setStatus(string.format("Rebuilt %d selected with the panel's settings as they are now. ", #list + #lines) .. statusLabel.Text)
+			end)
+		end)
+
+		-- everything selected this plugin built, built again where it is, with its own settings: moved by hand, say, or with one it
 		-- met deleted since (an intersection there closes up, a road a track crossed lies level again)
 		button("Rebuild Selected Roads (their own settings)", function()
-			-- (what's laid along roads alone: a road's follow it)
-			local picked = Selection:Get()
-			local lines = AddOns.selected(picked)
-			if #lines > 0 and #RoadData.selectedRoads(picked) == 0 and #RoadData.selectedRoads(picked, true) == 0 then
-				run(function()
-					AddOnBuild.again(addOnUi, lines)
+			run(function()
+				local picked = Selection:Get()
+				local list, lines = RoadData.selected(picked), AddOns.selected(picked)
+				if #list + #lines == 0 then
+					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line or stop) first.", 0)
+				end
+				local count = #list + #lines
+				batch("Rebuild Selected Roads", function()
+					local ids = {}
+					for _, was in list do
+						local rec = still(was)
+						ids[rec.id] = true
+						build(rec.points, {
+							id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, crossings = rec.crossings,
+						}, if rec.ramp then table.clone(rec.ramp) else nil, nil, nil, nil, if rec.roundabout then rec.settings else nil, nil, nil,
+							rec.track)
+					end
+					-- (what's laid along those has followed them)
+					local followed = {}
+					for _, rec in if #list > 0 then AddOns.dependents(ids) else {} do
+						followed[rec.id] = true
+					end
+					local rest = {}
+					for _, rec in lines do
+						if not followed[rec.id] then
+							table.insert(rest, rec)
+						end
+					end
+					if #rest > 0 then
+						AddOnBuild.again(addOnUi, rest)
+					end
 				end)
-				return
-			end
-			RoadData.rebuildSelected({
-				run = run, build = build, setStatus = setStatus, record = record,
-				status = function(): string
-					return statusLabel.Text
-				end,
-			}, function() end, "Rebuilt %d road(s) or track(s), each with its own settings.", nil, "Both")
+				setStatus(string.format("Rebuilt %d %s, each with its own settings. %s (To give them the panel's settings: Rebuild "
+					.. "Selected Roads (current settings).)", count, if #lines == 0 then "road(s) or track(s)" else "selected", statusLabel.Text))
+			end)
 		end)
 
 		-- the settings a road was built with onto the panel (any part of it selected), to build roads like it (a railway
@@ -3059,17 +3660,54 @@ local function buildPanel()
 				local model = roadModelOf(Selection:Get()[1])
 				local rec = model and readRoad(model)
 				local laid = if model and not rec then AddOns.read(model) else nil
-				if laid then
-					for k, v in laid.settings do
-						if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
-							S[k] = if type(v) == "table" then table.clone(v) else v
+				-- (what's read is checked before any of it is put on the panel; what's to be a Generated Mesh, and isn't on it,
+				-- once its warning is accepted: see tabs.meshWarning)
+				local meshed: { string } = {}
+				if (rec or laid) and tabs.meshWarning then
+					tabs.meshWarning.drop()
+				end
+				local function take(set: any, takes: (string) -> boolean)
+					for k, v in RoadData.wholeSettings(set) do
+						if takes(k) and v == "Generated Mesh" and S[k] ~= v and not CLOUD_PLUGIN
+							and (k == "TracksAs" or table.find(Config.PIECE_KEYS, k)) then
+							table.insert(meshed, k)
+						elseif takes(k) then
+							S[k] = v
+						end
+					end
+				end
+				local function askMeshed()
+					if #meshed == 0 or not tabs.meshWarning then
+						return
+					end
+					tabs.meshWarning.ask(function(yes: boolean)
+						for _, k in if yes then meshed else {} do
+							S[k] = "Generated Mesh"
 							if refreshField[k] then
 								refreshField[k]()
 							end
 						end
+						if yes then
+							save()
+						end
+						setStatus(string.format("%d kind(s) of piece it has as Generated Meshes: %s.", #meshed, if yes
+							then "the panel's too now" else "the panel's stay as they were (cancelled)"))
+					end)
+				end
+				if laid then
+					local keys = if laid.kind == "tram" then Config.RAIL.TRAM_KEYS else Stops.KINDS[laid.name].keys
+					take(laid.settings, function(k: string): boolean
+						return table.find(keys, k) ~= nil
+					end)
+					Config.noUploads(S)
+					for _, k in keys do
+						if refreshField[k] then
+							refreshField[k]()
+						end
 					end
 					save()
 					setStatus("The panel has the settings that " .. AddOnBuild.noun(laid) .. " was built with now.")
+					askMeshed()
 					return
 				end
 				if not rec then
@@ -3077,18 +3715,38 @@ local function buildPanel()
 				elseif rec.roundabout then
 					error("That's a roundabout: its own settings are on the Roundabouts tab. Select a road or a ramp instead.", 0)
 				end
-				for k, default in DEFAULTS do
+				-- (a ramp looks as the road it joins does: that one's, and its own lanes)
+				local joins = rec.ramp and storedRoads()[rec.ramp.start or rec.ramp.finish or ""]
+				local from = if joins then joins.settings else rec.settings
+				take(from, function(k: string): boolean
 					-- (a track's: its own, and the Bridges and Tunnels tabs' it was built with; a road's: all but a track's)
-					local v = rec.settings[k]
-					if (Config.RAIL.OWN[k] == true) ~= (rec.track == true)
-						and not (rec.track and Config.RAIL.WORKS[k] and v ~= nil)
-					then
-						continue
+					if rec.track then
+						return Config.RAIL.TRACKS[k] == true or (Config.RAIL.WORKS[k] == true and rec.settings[k] ~= nil)
 					end
-					if v == nil or type(v) ~= type(default) then
-						v = default
+					return not Config.RAIL.OWN[k]
+				end)
+				-- (and the models of yours it's built from in use again, where they're still in the place; none in use where it's built
+				-- from a mesh's ID instead, which one would go before)
+				local chosen, let = {}, ""
+				for kind, key in Config.OWN_KEYS do
+					local id = from[key]
+					local own = if type(id) == "string" and id ~= "" and id ~= Templates.NO_OWN then Templates.ownOf(id) else nil
+					S[key] = ""
+					if own and own ~= getTemplate(kind) then
+						table.insert(chosen, { kind, own })
+					elseif id == Templates.NO_OWN and getTemplate(kind) then
+						table.insert(chosen, { kind })
+						let ..= string.format(" The %s Mesh Template in use was cleared: that road is made from its mesh ID.",
+							if kind == "Road" then "Road" else "Line")
 					end
-					S[k] = if type(v) == "table" then table.clone(v) else v
+				end
+				if #chosen > 0 then
+					record("Use Road's Own Models", function()
+						for _, c in chosen do
+							setTemplate(c[1], c[2])
+						end
+					end)
+					tabs.fresh()
 				end
 				-- (read as this version reads them, see readRoad: an older road's Tuning Version kept, the panel's saved
 				-- settings would be brought up to date again the next time it opens, its Bike Crossings Through turned on)
@@ -3115,15 +3773,20 @@ local function buildPanel()
 				if tabs.ringSummary then
 					tabs.ringSummary()
 				end
+				askMeshed()
 				if rec.track then
 					setStatus("The panel has the settings that railway track was built with now (Rails, Level Crossings, Bridges and "
-						.. "Tunnels tabs): set Build to " .. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it.")
+						.. "Tunnels tabs; the Height Offset and the rest of Advanced stay as they were): set Build to "
+						.. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it.")
 					return
 				end
-				setStatus("The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now: the "
-					.. "next road you build (or Rebuild Last Road) uses them."
+				setStatus((if joins
+						then "The panel has the settings of the road that ramp joins, which it takes its look from, and the ramp's own lanes "
+							.. "and lengths now"
+						else "The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now")
+					.. ": the next road you build (or Rebuild Last Road) uses them."
 					.. (if wasBridge then " It's a bridge all along: set Build to Bridge to build more like it." else "")
-					.. (if wasTunnel then " It's a tunnel all along: set Build to Tunnel to build more like it." else ""))
+					.. (if wasTunnel then " It's a tunnel all along: set Build to Tunnel to build more like it." else "") .. let)
 			end)
 		end)
 
@@ -3140,7 +3803,7 @@ local function buildPanel()
 		end)
 
 		-- (what Build makes, picked from a list: see BuildKinds)
-		local function refreshKind()
+		local function refreshKind(first: boolean?)
 			local now = BuildKinds.of(buildKind)
 			tabs.kind = buildKind
 			kindButton.Text = BuildKinds.shown(buildKind)
@@ -3150,6 +3813,11 @@ local function buildPanel()
 			placedButton.Visible = now.placed ~= nil
 			rampFields.Visible = buildKind == "Ramp"
 			setPlacing(nil)
+			-- (the tabs what's built uses; the placed points as wide as that will be)
+			if not first then
+				updateStyle()
+				updatePoints()
+			end
 		end
 		pickers.list(kindButton, {
 			names = function()
@@ -3169,7 +3837,7 @@ local function buildPanel()
 				setStatus(BuildKinds.of(kind).says)
 			end,
 		})
-		refreshKind()
+		refreshKind(true)
 	end
 	statusLabel.Parent = tabs.footer
 
@@ -3177,7 +3845,9 @@ local function buildPanel()
 		setStatus(analyzeTemplate(currentTemplate()).info)
 	end
 
-	-- afterRun (optional): called once the button's work is done (outside run, so it may run work of its own)
+	-- "Use Selected As <label>", or "Clear <label>" while one is set. accepts(inst): whether it can be one; onSet(): once it is
+	-- (an error in it: it isn't); afterRun (optional): called once the button's work is done (outside run, so it may run work of
+	-- its own).
 	local function templateButton(kind, label, accepts, onSet, afterRun)
 		local b
 		local function refresh()
@@ -3185,8 +3855,16 @@ local function buildPanel()
 			b.Text = if t then "Clear " .. label .. " (" .. t.Name .. ")" else "Use Selected As " .. label
 		end
 		b = button("", function()
+			-- (another set or cleared since, by an undo say: shown first, so it never does the opposite of what it says)
+			local said = b.Text
+			refresh()
+			if b.Text ~= said then
+				setStatus("That has changed since: the button says what it does now.")
+				return
+			end
 			run(function()
-				if getTemplate(kind) then
+				local before = getTemplate(kind)
+				if before then
 					setTemplate(kind, nil)
 					setStatus(label .. " cleared.")
 				else
@@ -3200,9 +3878,19 @@ local function buildPanel()
 							else "MeshPart (or any part)"
 						error("Select a " .. want .. " first.", 0)
 					end
-					setTemplate(kind, sel)
-					setStatus(label .. " set to " .. sel:GetFullName() .. ".")
-					onSet()
+					local ok, err = pcall(function()
+						record("Use " .. label, function()
+							setTemplate(kind, sel)
+							setStatus(label .. " set to " .. sel:GetFullName() .. ".")
+							onSet()
+						end)
+					end)
+					if not ok then
+						-- (undone: none is set)
+						Templates.forget()
+						refresh()
+						error(err, 0)
+					end
 				end
 				refresh()
 			end)
@@ -3216,6 +3904,7 @@ local function buildPanel()
 			end
 		end)
 		refresh()
+		table.insert(tabs.shows, refresh)
 	end
 
 	local function isPart(inst)
@@ -3272,12 +3961,14 @@ local function buildPanel()
 	end
 	local templateSection = section("Model Template")
 	choiceField("Template", "Template", TEMPLATE_CHOICES, function()
-		run(describeTemplate)
+		run(describeTemplate, true)
 		updatePoints()
 	end)
 	templateButton("Model", "Custom Template", function(inst)
 		return inst:IsA("Model")
 	end, function()
+		-- (one that can't be a template isn't taken)
+		analyzeTemplate(Selection:Get()[1], S.TemplateAxis)
 		S.Template, S.Style = "Custom", "Model Template"
 		save()
 		refreshField.Template()
@@ -3285,8 +3976,9 @@ local function buildPanel()
 		updateStyle()
 		describeTemplate()
 	end, updatePoints)
+	toggleField("Markings Can Collide", "MarkingsCollide")
 	choiceField("Custom Length Axis", "TemplateAxis", AXES, function()
-		run(describeTemplate)
+		run(describeTemplate, true)
 		updatePoints()
 	end)
 	button("Insert Template Copy Into Workspace", function()
@@ -3318,8 +4010,6 @@ local function buildPanel()
 		"The template runs along its pivot's -Z axis (or X): long parts stretch, short ones repeat."
 	)
 
-	local generatedSections = {}
-
 	table.insert(generatedSections, section("Road"))
 	numberField("Width", "Width", 1, 2048, nil, updatePoints)
 	numberField("Thickness", "Thickness", 0.05, 100)
@@ -3349,32 +4039,8 @@ local function buildPanel()
 		"How gently a narrower road widens to meet a wider one it's joined to (0: a step)."
 	)
 
-	-- A button opening a preview window (see SamplePreview), unless the preview windows are off: kept open as a dropdown
-	-- that opened it closes (pin).
-	local function previewButton(name, preview)
-		button("Show " .. name, function()
-			if not Config.Previews.on then
-				setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the " .. name .. ".")
-				return
-			end
-			preview.show(nil, nil, true)
-			preview.pin()
-		end)
-	end
-
-	-- (a tab's settings onto each selected road's, see RoadData.rebuildSelected: keys, then what the status says)
-	local function applyKeys(keys: { string }, done: string, why: string)
-		RoadData.rebuildSelected({
-			run = run, build = build, setStatus = setStatus, record = record,
-			status = function(): string
-				return statusLabel.Text
-			end,
-		}, function(set: any)
-			for _, k in keys do
-				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
-			end
-		end, done, why)
-	end
+	applyTab("Road", "road", { "Width", "Thickness", "RoadMaterial", "RoadColor", "MiterLimit", "CornerFill", "RoadShadows",
+		"MergeTaper" }, true, { said = "not Road Style, its Template or Drive On" })
 
 	table.insert(generatedSections, section("Banked Curves"))
 	toggleField("Banked Curves", "BankedCurves", function()
@@ -3511,25 +4177,22 @@ local function buildPanel()
 		"Off: markings never collide, so nothing bumps over them. On: they collide like the road."
 	)
 
+	applyTab("Marking", "marking", nil, true)
+
 	tabs.open("Median")
 	table.insert(generatedSections, section("Median"))
 	choiceField("Median Type (two-way)", "MedianType", MEDIAN_TYPES, function()
 		-- (switching between a raised median and a grass one swaps their stock look, never one you picked)
-		local looks = { Raised = { "Concrete", { 170, 170, 165 } }, Grass = { "Grass", { 86, 125, 70 } } }
-		local mine = looks[S.MedianType]
-		for _, look in looks do
-			if mine and S.MedianMaterial == look[1] and table.concat(S.MedianColor, ",") == table.concat(look[2], ",") then
-				S.MedianMaterial, S.MedianColor = mine[1], table.clone(mine[2])
-				save()
-				refreshField.MedianMaterial()
-				refreshField.MedianColor()
-				break
-			end
+		local look = Config.medianLook(S, S.MedianType)
+		if look then
+			S.MedianMaterial, S.MedianColor = look[1], table.clone(look[2])
+			save()
+			refreshField.MedianMaterial()
+			refreshField.MedianColor()
 		end
 	end)
 	numberField("Median Width (between its lines)", "MedianWidth", 0, 1000)
-	materialField("Median Material (raised, grass)", "MedianMaterial", { "Concrete", "Grass", "Pavement", "Brick", "Slate",
-		"Cobblestone", "Ground", "Sand", "Rock", "LeafyGrass", "SmoothPlastic", "Plastic" })
+	materialField("Median Material (raised, grass)", "MedianMaterial", Config.ISLAND_MATERIALS)
 	colorField("Median Color", "MedianColor")
 	note(
 		"What separates the two directions of a two-way road, Median Width apart between the middles of its lines (the "
@@ -3566,6 +4229,8 @@ local function buildPanel()
 			.. "scroll to zoom. Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it.",
 		"A 3D preview of the median where a street crosses; point at a Median Type or End to see it."
 	)
+
+	applyTab("Median", "median", nil, true)
 
 	tabs.open("Barriers")
 	table.insert(generatedSections, section("Barriers"))
@@ -3661,6 +4326,8 @@ local function buildPanel()
 		"Concrete barriers, guardrails (many styles, blockouts, end treatments) or your own model, at the edges and median."
 	)
 
+	applyTab("Barrier", "barrier", nil, true)
+
 	tabs.open("Sidewalks")
 	table.insert(generatedSections, section("Sidewalks"))
 	toggleField("Left Sidewalk", "LeftSidewalk")
@@ -3684,6 +4351,8 @@ local function buildPanel()
 		choiceField = choiceField, numberField = numberField, toggleField = toggleField, colorField = colorField, note = note,
 	})
 
+	applyTab("Sidewalk", "sidewalk", nil, true)
+
 	tabs.open("Intersections")
 	-- (for both styles: template roads meet roads too)
 	section("Intersections")
@@ -3698,7 +4367,8 @@ local function buildPanel()
 			.. "further apart in height just pass over one another. The wider road (at a T, the one running through) "
 			.. "carries on; the other stops at its edge, flush with it. Lines stop at the junction, edge lines, barriers, "
 			.. "sidewalks and emergency lanes open over its mouth, and the corners round off (Corner Radius, in Corner "
-			.. "Segments pieces) with the sidewalks following them (and an edge barrier, where both roads have one there): "
+			.. "Segments pieces: of the two, those of the one built with the panel's settings last) with the sidewalks "
+			.. "following them (and an edge barrier, where both roads have one there): "
 			.. "with a sidewalk round it, a corner is at least 2 studs rounder than the sidewalk is wide, so the sidewalk "
 			.. "can follow it (where one has to be made smaller to fit, the two roads' sidewalks meet at a sharp corner "
 			.. "instead). "
@@ -3769,8 +4439,11 @@ local function buildPanel()
 	-- before it (stored with the road: rec.turns[junction key .. "+" / "-"], see roadJoins).
 	table.insert(generatedSections, section("Turn Lanes"))
 	do
+		local SLIP_ISLANDS = { "Raised Curb", "Painted" }
 		local picked: any = nil
 		function pickApproach(hit: any)
+			-- (none, should this one fail)
+			picked = nil
 			local m: any = hit.Instance and hit.Instance:FindFirstAncestorWhichIsA("Model")
 			while m and not m:GetAttribute(ID_ATTR) do
 				m = m:FindFirstAncestorWhichIsA("Model")
@@ -3818,6 +4491,10 @@ local function buildPanel()
 				end
 				turn = used
 			end
+			-- (a one-way road, turned round since it had turn lanes the other way there: they go too when these are set)
+			if recs[id].settings.TwoWay == false then
+				table.insert(others, string.sub(key, 1, -2) .. (if string.sub(key, -1) == "+" then "-" else "+"))
+			end
 			if type(turn) == "table" then
 				S.TurnLeft, S.TurnRight = tonumber(turn.left) or 0, tonumber(turn.right) or 0
 				S.TurnArrows, S.TurnLength = turn.arrows == true, tonumber(turn.length) or DEFAULTS.TurnLength
@@ -3825,7 +4502,12 @@ local function buildPanel()
 				S.TurnBikeDesign = if table.find(Plan2.BIKE_DESIGNS, turn.bike) then turn.bike else "Conventional"
 				S.TurnSlip = turn.slip == true
 				S.TurnSlipRadius = math.max(tonumber(turn.slipRadius) or 0, 0)
-				for _, k in { "TurnLeft", "TurnRight", "TurnArrows", "TurnLength", "TurnStyle", "TurnBikeDesign", "TurnSlip", "TurnSlipRadius" } do
+				if S.TurnSlip then
+					local island = turn.island or recs[id].settings.SlipIsland
+					S.SlipIsland = if table.find(SLIP_ISLANDS, island) then island else DEFAULTS.SlipIsland
+				end
+				for _, k in { "TurnLeft", "TurnRight", "TurnArrows", "TurnLength", "TurnStyle", "TurnBikeDesign", "TurnSlip", "TurnSlipRadius",
+					"SlipIsland" } do
 					if refreshField[k] then
 						refreshField[k]()
 					end
@@ -3852,7 +4534,7 @@ local function buildPanel()
 		choiceField("Bike Lane Design", "TurnBikeDesign", Plan2.BIKE_DESIGNS)
 		toggleField("Slip Lane", "TurnSlip")
 		numberField("Slip Lane Radius (0 = auto)", "TurnSlipRadius", 0, 2000)
-		choiceField("Slip Lane Island", "SlipIsland", { "Raised Curb", "Painted" })
+		choiceField("Slip Lane Island", "SlipIsland", SLIP_ISLANDS)
 		button("Apply Turn Lanes To Picked Approach", function()
 			run(function()
 				if not (picked and picked.model and picked.model.Parent) then
@@ -3873,12 +4555,14 @@ local function buildPanel()
 						bike = if S.TurnBikeDesign ~= "Conventional" then S.TurnBikeDesign else nil,
 						slip = if S.TurnSlip then true else nil,
 						slipRadius = if S.TurnSlip and S.TurnSlipRadius > 0 then S.TurnSlipRadius else nil,
+						island = if S.TurnSlip then S.SlipIsland else nil,
 					}
 				else
 					turns[picked.key] = nil
 				end
-				build(rec.points, { id = rec.id, model = picked.model, settings = rec.settings, panel = settingsSnapshot(), turns = turns })
-				picked.model = lastBuild and lastBuild.model or picked.model
+				picked.model = build(rec.points, {
+					id = rec.id, model = picked.model, pivot = rec.pivot, settings = rec.settings, turns = turns,
+				})
 				local msg = if S.TurnLeft + S.TurnRight > 0
 					then string.format("Turn lanes set: %d left, %d right (%s) over %g studs before the stop line.", S.TurnLeft,
 						S.TurnRight, string.lower(S.TurnStyle), S.TurnLength)
@@ -3886,7 +4570,7 @@ local function buildPanel()
 					else "Turn lanes removed from that approach."
 				if design then
 					msg ..= string.format(" Bike lane: %s%s.", S.TurnBikeDesign,
-						if S.TurnSlip then "; a slip lane at its " .. (if S.DriveOn == "Left" then "left" else "right") .. " corner"
+						if S.TurnSlip then "; a slip lane at its " .. (if rec.settings.DriveOn == "Left" then "left" else "right") .. " corner"
 							else "")
 				end
 				-- (the approach as built, and the road running through's there: see roadJoins; and its turn lanes as laid,
@@ -4030,6 +4714,11 @@ local function buildPanel()
 		)
 	end
 
+	applyTab("Intersection", "intersection", nil, nil, {
+		said = "each approach's turn lanes, see Turn Lanes", TurnLeft = true, TurnRight = true, TurnLength = true, TurnStyle = true,
+		TurnArrows = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, SlipIsland = true,
+	})
+
 	tabs.open("Emergency")
 	table.insert(generatedSections, section("Emergency Lanes"))
 	toggleField("Left Emergency Lane", "LeftShoulder")
@@ -4049,6 +4738,8 @@ local function buildPanel()
 			.. "joins, and beside the ramp the road's emergency lane gives way to the ramp's lanes.",
 		"An empty lane (hard shoulder) between the edge line and the road edge, plain or surfaced."
 	)
+
+	applyTab("Emergency Lane", "emergency lane", nil, true)
 
 	tabs.open("Bike Lanes")
 	table.insert(generatedSections, section("Bike Lanes"))
@@ -4151,14 +4842,12 @@ local function buildPanel()
 	-- (the panel's bike lane settings onto each selected road's, see RoadData.rebuildSelected)
 	button("Apply Bike Lane Settings To Selected Roads", function()
 		RoadData.rebuildSelected({
-			run = run, build = build, setStatus = setStatus, record = record,
+			run = run, build = build, setStatus = setStatus, record = batch,
 			status = function(): string
 				return statusLabel.Text
 			end,
 		}, function(set: any)
-			for _, k in Config.BIKE_KEYS do
-				set[k] = if type(S[k]) == "table" then table.clone(S[k]) else S[k]
-			end
+			RoadData.give(set, Config.BIKE_KEYS)
 		end, "Rebuilt %d road(s) with the panel's bike lane settings.", "bike lanes are built on Generated roads.")
 	end)
 	note(
@@ -4328,12 +5017,14 @@ local function buildPanel()
 		"A slab under the road, for bridges and raised roads (leave it off on the ground)."
 	)
 
+	applyTab("Platform", "platform", nil, true)
+
 	tabs.open("Bridges")
 	tabs.bridges = BridgeTab.bridgeTab({
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, materialField = materialField, colorField = colorField,
 		templateButton = templateButton, refreshField = refreshField, run = run, setStatus = setStatus, build = build,
-		list = pickers.list,
+		list = pickers.list, record = batch,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -4344,7 +5035,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
 		colorField = colorField, templateButton = templateButton, refreshField = refreshField, run = run,
-		setStatus = setStatus, build = build, list = pickers.list,
+		setStatus = setStatus, build = build, list = pickers.list, record = batch,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -4423,7 +5114,8 @@ local function buildPanel()
 			.. "Bike Lanes tab). A wider ring leaves less island.",
 			"The ring's width. Auto: each lane as wide as the road's, plus 6.")
 		numberField("Ring Sides (0 = auto)", "RingSides", 0, 120, true, describe)
-		note("Straight pieces round it, about 1.5 parts each: more look rounder. Auto: enough to look round at its size.")
+		note("Straight pieces round it, about 1.5 parts each: more look rounder (an even number, 6 or more). Auto: enough to look "
+			.. "round at its size.")
 		header("Island")
 		choiceField("Island", "IslandStyle", { "Raised", "Flat" }, describe)
 		note("Raised: an island in the middle, standing over the road with a curb round it. Flat: none, the road paved all "
@@ -4432,7 +5124,7 @@ local function buildPanel()
 		note("How far a raised island stands above the road.")
 		numberField("Island Curb Width", "IslandCurbWidth", 0, 20)
 		note("The curb round the island's edge, in the Curb Material and Color (Sidewalks tab). 0 = none.")
-		materialField("Island Material", "IslandMaterial", MATERIALS)
+		materialField("Island Material", "IslandMaterial", Config.ISLAND_MATERIALS)
 		colorField("Island Color", "IslandColor")
 		note("The island's top (grass by default).")
 		numberField("Apron Width (0 = none)", "ApronWidth", 0, 60)
@@ -4481,11 +5173,15 @@ local function buildPanel()
 		local ui = {
 			section = section, note = note, button = button, previewButton = previewButton, choiceField = choiceField,
 			numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
-			colorField = colorField, refreshField = refreshField, run = run, build = build, record = record, setStatus = setStatus,
+			colorField = colorField, refreshField = refreshField, run = run, build = build, record = batch, setStatus = setStatus,
 			status = function(): string
 				return statusLabel.Text
 			end,
-			track = tabs.trackAgain, row = row, control = control, list = pickers.list,
+			track = tabs.trackAgain, row = row, control = control, list = pickers.list, shows = tabs.shows,
+			-- (a tram line laid from there: the last thing built)
+			built = function(rec: any)
+				lastBuild = { addOn = rec }
+			end,
 		}
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
@@ -4521,13 +5217,22 @@ local function buildPanel()
 		-- answer(true) once it's accepted, answer(false) once it's cancelled or closed (every answer waiting, when asked again
 		-- while it's open); at once answer(true) after it was accepted with "Don't show this again" ticked. show() shows it
 		-- to read (accepted unticked, it shows again from then on).
+		-- drop() lets go of those waiting, something else picked meanwhile.
 		local warning: any = { answers = {}, dont = false }
-		local MESH_WARNING_OFF = "RoadBuilder_MeshWarningOff"
+		tabs.meshWarning = warning
+		function warning.drop()
+			warning.answers = {}
+			if warning.window then
+				warning.window.Enabled = false
+			end
+		end
+		local MESH_WARNING_OFF = GeneratedMeshes.WARNING_OFF
 		local function settle(yes: boolean)
 			local answers = warning.answers
 			warning.answers = {}
 			if yes then
 				plugin:SetSetting(MESH_WARNING_OFF, warning.dont)
+				GeneratedMeshes.agree()
 			end
 			warning.window.Enabled = false
 			for _, answer in answers do
@@ -4665,21 +5370,28 @@ local function buildPanel()
 			{ "Platform", "PlatformAs" },
 			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" }, { "Railway Tracks", "TracksAs" },
 		}
-		for _, piece in PIECES do
+		local function pieceField(piece: any)
 			local key = piece[2]
-			-- (set to Generated Mesh, the warning first: cancelled, it goes back to what it was)
-			choiceField(piece[1], key, PIECE_CLASSES, function(before)
-				if S[key] == "Generated Mesh" and before ~= "Generated Mesh" then
-					warning.ask(function(yes)
-						if not yes and S[key] == "Generated Mesh" then
-							S[key] = before
-							save()
-							refreshField[key]()
-							setStatus(string.format("%s stays built from %s (Generated Mesh cancelled).", piece[1], tostring(before)))
-						end
-					end)
+			-- (set to Generated Mesh once the warning is accepted: nothing is built so, or kept, before)
+			choiceField(piece[1], key, PIECE_CLASSES, nil, function(name, go)
+				if name ~= "Generated Mesh" then
+					warning.drop()
+					return false
 				end
+				warning.ask(function(yes)
+					if yes then
+						go()
+					else
+						setStatus(string.format("%s stays built from %s (Generated Mesh cancelled).", piece[1], tostring(S[key])))
+					end
+				end)
+				return true
 			end)
+		end
+		for _, piece in PIECES do
+			if piece[2] ~= "TracksAs" then
+				pieceField(piece)
+			end
 		end
 		for _, class in { "Generated Mesh", "MeshPart", "Union", "Part" } do
 			if not table.find(PIECE_CLASSES, class) then
@@ -4700,6 +5412,7 @@ local function buildPanel()
 							else "Parts"))
 				end
 				if class ~= "Generated Mesh" then
+					warning.drop()
 					apply()
 					return
 				end
@@ -4728,8 +5441,13 @@ local function buildPanel()
 				warning.show()
 			end)
 		end
+		-- (tracks and tram lines, whatever Road Style says)
+		section("Railway Tracks And Tram Lines")
+		pieceField(PIECES[#PIECES])
+		note("What railway tracks and tram lines are built from."
+			.. (if CLOUD_PLUGIN then "" else " (A tram line's stay Parts with Generated Mesh.)"))
 	end
-	header("Custom Meshes")
+	table.insert(generatedSections, section("Custom Meshes"))
 	toggleField("Road Uses Custom Mesh", "RoadMesh")
 	textField("Road Mesh ID", "RoadMeshId", "rbxassetid://...")
 	templateButton("Road", "Road Mesh Template", isPart, function()
@@ -4750,23 +5468,25 @@ local function buildPanel()
 	note(
 		"A custom mesh (from a mesh ID, or a selected MeshPart as a template) for the road or its lines, in place of "
 			.. (if CLOUD_PLUGIN then "the Part, Union or MeshPart above" else "the Part, Union, MeshPart or Generated Mesh above")
-			.. ". A template wins over a Mesh ID and keeps its own look. "
+			.. ". A template wins over a Mesh ID and keeps its own look (a line's in the lines' own colors). "
 			.. "Meshes are stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a "
 			.. "road mesh texture and setting lines to None gives one part per road piece.",
 		"A mesh of your own (by ID, or a selected MeshPart) for the road or its lines."
 	)
+	applyTab("Piece", "piece", nil, nil, nil, true)
 
 	updateStyle = function()
-		local generated = S.Style == "Generated"
-		templateSection.Visible = not generated
-		tabs.unions.Visible = not generated
+		-- (a roundabout is built as Generated roads are, whatever the Road Style)
+		local generated = S.Style == "Generated" or buildKind == "Roundabout"
+		templateSection.Visible = S.Style ~= "Generated"
+		tabs.unions.Visible = S.Style ~= "Generated"
 		for _, f in generatedSections do
 			f.Visible = generated
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
-		-- Union Parts, too; see their sections)
+		-- Union Parts, too; see their sections; Bridges and Tunnels: railways take those too)
 		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV", "Emergency",
-			"Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts" } do
+			"Platform", "Ramps", "Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end
 		if tabs.current and not tabs.buttons[tabs.current].Visible then

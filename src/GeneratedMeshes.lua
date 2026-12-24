@@ -1103,13 +1103,34 @@ end
 -- Roads into meshes
 --------------------------------------------------------------------------------
 
+-- Whether what can go wrong (WARNING) has been accepted on this computer, before anything's uploaded from it: as kept once it is
+-- (agree); or, from before that was kept, as meshes have been uploaded from here, or as the panel has a kind of piece set so.
+local AGREED_KEY = "RoadBuilder_MeshesAgreed"
+-- (kept once it's accepted with "Don't show this again" ticked)
+GeneratedMeshes.WARNING_OFF = "RoadBuilder_MeshWarningOff"
+function GeneratedMeshes.agree()
+	plugin:SetSetting(AGREED_KEY, true)
+end
+function GeneratedMeshes.agreed(): boolean
+	if plugin:GetSetting(AGREED_KEY) == true or plugin:GetSetting(GeneratedMeshes.WARNING_OFF) == true
+		or next(readCache().ids) ~= nil then
+		return true
+	end
+	for _, k in { "TracksAs", table.unpack(Config.PIECE_KEYS) } do
+		if Config.S[k] == "Generated Mesh" then
+			return true
+		end
+	end
+	return false
+end
+
 -- A build's uploading, shared by every road it makes meshes of: stop (once set, nothing more is uploaded; see upload)
 -- and why, and the totals so far (fewer: parts left underneath to collide taken out, see Colliders); cloud: how many
--- roads a copy from the Creator Store left as parts (see convertBuilt).
+-- roads a copy from the Creator Store left as parts, asked: how many wait for its warning to be accepted (see convertBuilt).
 local function newSession(): any
 	return {
 		stop = nil, why = nil, parts = 0, meshes = 0, uploaded = 0, reused = 0, kept = 0, waited = 0, unloaded = 0, cloud = 0,
-		fewer = 0,
+		fewer = 0, asked = 0,
 	}
 end
 GeneratedMeshes.newSession = newSession
@@ -1434,7 +1455,8 @@ end
 
 -- Makes the meshes of every road just built (built: as buildNetwork gives them) whose settings set kinds of piece to
 -- Generated Mesh. Returns the session (see newSession), or nil where no road has any. A copy of the plugin from the
--- Creator Store can't upload (see Config.CLOUD_PLUGIN): it only counts those roads (session.cloud), left as parts.
+-- Creator Store can't upload (see Config.CLOUD_PLUGIN): it only counts those roads (session.cloud), left as parts; and so are
+-- they (session.asked) till the warning's been accepted on this computer (see agreed): a place can come with such roads.
 function GeneratedMeshes.convertBuilt(built: { any }, progress: (string) -> ()): any?
 	local session: any = nil
 	for _, b in built do
@@ -1444,6 +1466,8 @@ function GeneratedMeshes.convertBuilt(built: { any }, progress: (string) -> ()):
 			session = session or newSession()
 			if Config.CLOUD_PLUGIN then
 				session.cloud += 1
+			elseif not GeneratedMeshes.agreed() then
+				session.asked += 1
 			else
 				GeneratedMeshes.convert(b.model, keep, set.GeneratedMeshCollision or DEFAULTS.GeneratedMeshCollision, session,
 					progress)
@@ -1459,6 +1483,10 @@ function GeneratedMeshes.describe(session: any): string
 		return string.format(" %d road(s) set to Generated Mesh were left as parts: only a copy of the plugin installed "
 			.. "locally (a file in your Plugins folder) can upload meshes, not one installed from the Creator Store.",
 			session.cloud)
+	elseif session.asked > 0 then
+		return string.format(" %d road(s) set to Generated Mesh were left as parts: nothing is uploaded from this computer until "
+			.. "you've accepted its warning. Press Read The Generated Mesh Warning (Unions / MeshParts tab), accept it, then rebuild "
+			.. "them.", session.asked)
 	end
 	local text = string.format(" Generated meshes: %d part(s) made into %d mesh(es) (%d uploaded, %d reused).", session.parts,
 		session.meshes, session.uploaded, session.reused)

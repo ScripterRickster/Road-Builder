@@ -24,6 +24,8 @@ local CrossingPreview = SamplePreview.new({
 	ground = Vector3.new(700, 1, 700),
 	models = {},
 	adjust = function(set: any, changes: any?)
+		-- (with Level Crossings off: as it would be)
+		set.shownOff = set.LevelCrossings == false
 		set.LevelCrossings, set.CrossingWorking = true, false
 		set.BankedCurves, set.Closed, set.BridgeWhole, set.TunnelWhole = false, false, false, false
 		-- (a gate's choice pointed at shows the gates, a style's all it has)
@@ -52,7 +54,8 @@ local CrossingPreview = SamplePreview.new({
 				table.insert(what, k[2])
 			end
 		end
-		return string.format("%s across the rails%s. Drag to turn it, scroll to zoom.", tostring(set.CrossingSurface),
+		return string.format("%s%s across the rails%s. Drag to turn it, scroll to zoom.",
+			if set.shownOff then "Level Crossings is off now: as one would be. " else "", tostring(set.CrossingSurface),
 			if #what > 0
 				then string.format("; %s, %s style", table.concat(what, ", "), tostring(set.CrossingStyle))
 				else "; no signs, lights, gates or markings (turn them on below)")

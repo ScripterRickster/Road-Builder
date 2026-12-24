@@ -250,12 +250,24 @@ function PanelParts.tutorial(ui: any): any
 		end
 		local ok, list = pcall(step.targets)
 		T.mark(if ok and list then list else {})
+		-- (the first tab's button among them in sight)
+		for _, g in T.marked do
+			if tabs.buttons[g.Name] == g then
+				tabs.reveal(g.Name)
+				break
+			end
+		end
 		T.check(true)
 	end
 	-- Every quarter second while it runs: the outlines pulse, the open page scrolls to the step's first outlined
 	-- control on it (once each time it's opened, laid out by then), and the step is checked.
 	function T.tick()
 		T.ticks += 1
+		-- (what it's about hidden since: on to the next that isn't)
+		if T.steps[T.at] and not T.applies(T.steps[T.at]) then
+			T.go(T.at, 1)
+			return
+		end
 		for _, s in T.strokes do
 			s.Transparency = if T.ticks % 4 < 2 then 0 else 0.5
 		end
@@ -365,9 +377,9 @@ function PanelParts.tutorial(ui: any): any
 	T.steps = {
 		{
 			title = "The Panel",
-			text = "Road Builder builds roads, highway ramps and roundabouts from points you place, out of as few parts "
-				.. "as it can. Its settings are in tabs: each button along the top (outlined) shows one page. A grey note "
-				.. "under the settings says what they do in a line: More under it shows the rest. Messages "
+			text = "Road Builder builds roads, ramps, roundabouts, bridges, tunnels, railways, tram lines and stops, from points you "
+				.. "place. Its settings are in tabs: each button along the top (outlined) shows one page (in a short panel they "
+				.. "scroll). A grey note under the settings says what they do in a line: More under it shows the rest. Messages "
 				.. "show along the bottom. Next goes on; Quit Tutorial ends the tutorial at any step.",
 			targets = function()
 				return { tabs.bar }
@@ -377,8 +389,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "What To Build",
 			tab = "Build",
 			text = "This is the Build tab. Its Build row (outlined) sets what the buttons under it make: a Road, a "
-				.. "Highway Ramp, a Roundabout, a Bridge, a Tunnel or a Railway. Click it for the list and pick another, then "
-				.. "set it back to Road.",
+				.. "Highway Ramp, a Roundabout, a Bridge, a Tunnel, a Railway, a Tram Line, a Station, stops and more. Click it for "
+				.. "the list and pick another, then set it back to Road.",
 			targets = function()
 				return { T.row("Build", "Build") }
 			end,
@@ -421,7 +433,8 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Build It",
 			tab = "Build",
-			text = "Press Build Road From Placed Points (outlined). Your road is built through the points, and selected.",
+			text = "Press Build Road From Placed Points (outlined). Your road is built through the points, with every setting as "
+				.. "the panel has it now, and selected. (Pressed again with the points where they are, it takes that road's place.)",
 			targets = function()
 				return { T.button("Build", "From Placed Points$") }
 			end,
@@ -435,12 +448,13 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Undo And Rebuild",
 			tab = "Build",
-			text = "Ctrl+Z undoes a build, like any change in Studio. Every road keeps its points and the settings it "
-				.. "was built with. Rebuild Last Road (outlined) builds the last road again with the panel's settings as "
-				.. "they are now: change a setting, press it, and see. Rebuild Selected Roads, under it, keeps each one's own: for "
-				.. "after you've moved a road by hand, or deleted one it met.",
+			text = "Ctrl+Z undoes a build, like any change in Studio. A road keeps the settings it was built with: changing one on the "
+				.. "panel changes no road till it's built again. Rebuild Last Road (outlined) builds the last one again with the "
+				.. "panel's settings as they are now: change a setting, press it, and see. Rebuild Selected Roads (current settings) "
+				.. "does that for any you select. The one with (their own settings) keeps each as it was built: for after you've "
+				.. "moved a road by hand, or deleted one it met.",
 			targets = function()
-				return { T.button("Build", "^Rebuild Last Road") }
+				return { T.button("Build", "^Rebuild Last Road"), T.button("Build", "^Rebuild Selected Roads %(current") }
 			end,
 		},
 		{
@@ -501,8 +515,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Add A Sidewalk",
 			tab = "Sidewalks",
 			generated = true,
-			text = "Turn on Left Sidewalk or Right Sidewalk (outlined), then go back to the Build tab (outlined) and press "
-				.. "Rebuild Last Road.",
+			text = "Turn on Left Sidewalk or Right Sidewalk (outlined), and pick a Sidewalk Material if you like, then go back to "
+				.. "the Build tab (outlined) and press Rebuild Last Road.",
 			targets = function()
 				return { T.row("Sidewalks", "Left Sidewalk"), T.row("Sidewalks", "Right Sidewalk"), tabs.buttons.Build }
 			end,
@@ -609,9 +623,10 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Build",
 			text = "Press Save Road Points (outlined): each road's points are saved as numbered parts in Workspace > "
 				.. "Saved Road Points, a folder per road. With Keep Road Points on (outlined), every road keeps its own: "
-				.. "move some, select the road's folder and press Build Road From Selection to rebuild it through them.",
+				.. "move some, select the road's folder and press Build Road From Selection to rebuild it through them, with the "
+				.. "panel's settings, or its own if Kept Points Use (outlined) says so.",
 			targets = function()
-				return { T.button("Build", "^Save Road Points"), T.row("Build", "Keep Road Points") }
+				return { T.button("Build", "^Save Road Points"), T.row("Build", "Keep Road Points"), T.row("Build", "Kept Points Use") }
 			end,
 			start = function(st)
 				st.had = {}
@@ -699,9 +714,10 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "Placed Points",
 			tab = "Build",
-			text = "Clear Placed Points (outlined) takes away points placed and not built yet. Show Placed Points As sets how "
-				.. "each shows: a bar as wide as the road (Road Width) or a Sphere. To join a road that's built already, start "
-				.. "or finish on it: on its end the new road carries it on, on its side it branches off at an intersection.",
+			text = "The points stay once built from: move one and build again, or start new ones and they go by themselves. Clear "
+				.. "Placed Points (outlined) takes them away. Show Placed Points As sets how each shows: a bar as wide as what's to be "
+				.. "built (Road Width) or a Sphere. To join a road that's built already, start or finish on it: on its end the new "
+				.. "road carries it on, on its side it branches off at an intersection.",
 			targets = function()
 				return T.each(T.button("Build", "^Clear Placed Points"), T.row("Build", "Show Placed Points As"))
 			end,
@@ -720,7 +736,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Use A Road's Settings",
 			tab = "Build",
 			text = "Every road keeps the settings it was built with. Select any part of one and press Use Selected Road's "
-				.. "Settings (outlined): the panel takes them on, to build more roads like it.",
+				.. "Settings (outlined): the panel takes them on, to build more roads like it. Railway tracks, tram lines and stops "
+				.. "too: each gives its own settings, the rest of the panel staying as it is.",
 			targets = function()
 				return T.each(T.button("Build", "^Use Selected Road's Settings"))
 			end,
@@ -867,6 +884,18 @@ function PanelParts.tutorial(ui: any): any
 		quick["Open The Sidewalks Tab"],
 		quick["Add A Sidewalk"],
 		{
+			title = "Roads You've Built",
+			tab = "Sidewalks",
+			generated = true,
+			text = "To change just this on roads you've built, select them (any part of each) and press Apply Sidewalk Settings To "
+				.. "Selected Roads (outlined): they take this tab's settings, everything else staying as each was built. Every tab "
+				.. "about roads has a button like it at the bottom, under Built Roads. For all of the panel's settings at once: "
+				.. "Rebuild Selected Roads (current settings), Build tab.",
+			targets = function()
+				return T.each(T.button("Sidewalks", "^Apply Sidewalk Settings"))
+			end,
+		},
+		{
 			title = "Detailed Sidewalks",
 			tab = "Sidewalks",
 			generated = true,
@@ -937,7 +966,7 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Intersections",
 			text = "With Auto Intersections on (outlined), roads join where they cross, or where one ends on another, with "
 				.. "their surfaces within Join Within studs in height (further apart, one passes over the other). Corner "
-				.. "Radius and Corner Segments round off the corners.",
+				.. "Radius and Corner Segments round off the corners: as the one of the two built last has them.",
 			targets = function()
 				return T.rows("Intersections", { "Auto Intersections", "Join Within (studs)", "Corner Radius", "Corner Segments" })
 			end,
@@ -965,8 +994,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "road just before an intersection, on the side traffic comes in from; set Left Turn Lanes, Right Turn Lanes "
 				.. "and Turn Lane Style (Existing Lanes marks the road's own lanes, Added Lanes widens the road for them), its "
 				.. "Bike Lane Design (Separated, Pocket, Mixing Zone or Protected Corner) and a Slip Lane (a right turn round an "
-				.. "island at its corner; Slip Lane Radius makes the island bigger), then press Apply Turn Lanes To Picked "
-				.. "Approach.",
+				.. "island at its corner, a raised one or Painted: Slip Lane Island; Slip Lane Radius makes it bigger), then press "
+				.. "Apply Turn Lanes To Picked Approach.",
 			targets = function()
 				return T.each(T.button("Intersections", "^Pick Approach"), T.row("Intersections", "Left Turn Lanes"),
 					T.row("Intersections", "Right Turn Lanes"), T.row("Intersections", "Turn Lane Style"),
@@ -1049,7 +1078,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "highway near its edge where the ramp leaves it, then along the ramp in driving order (an entrance finishes "
 				.. "on the highway instead), and press Build Ramp From Placed Points. Ramp Lanes, Taper Length and Merge / Exit "
 				.. "Lane Length (outlined) set the lanes it adds beside the highway; Apply Lengths To Selected Ramps changes "
-				.. "built ones.",
+				.. "built ones. A ramp looks as the highway it joins does (its material, sidewalks, barriers): change that one, and its "
+				.. "ramps follow.",
 			targets = function()
 				return T.each(T.row("Ramps", "Ramp Lanes"), T.row("Ramps", "Taper Length (per lane)"),
 					T.row("Ramps", "Merge / Exit Lane Length (per lane)"), T.button("Ramps", "^Apply Lengths To Selected Ramps"))
@@ -1073,11 +1103,12 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Rails",
 			text = "Set Build (Build tab) to Railway to build a track through points you place. Here: how many Tracks run side "
 				.. "by side, how far apart, and their Gauge; the Track Bed (outlined): ballast and sleepers, a concrete slab, "
-				.. "street paving as a tram's, grass, or the bare ground; then the rails' and sleepers' shapes and looks. Show "
+				.. "street paving as a tram's, grass, or the bare ground; then the rails' and sleepers' shapes and looks. Banked "
+				.. "Track leans it into its curves, as steeply as Track Design Speed needs. Show "
 				.. "Rail Preview opens a window with a piece of it. Apply Rail Settings To Selected Tracks changes built ones.",
 			targets = function()
 				return T.each(T.row("Rails", "Tracks (side by side)"), T.row("Rails", "Gauge (between the rails)"),
-					T.row("Rails", "Track Bed"), T.button("Rails", "^Show Rail Preview"),
+					T.row("Rails", "Banked Track"), T.row("Rails", "Track Bed"), T.button("Rails", "^Show Rail Preview"),
 					T.button("Rails", "^Apply Rail Settings To Selected Tracks"))
 			end,
 		},
@@ -1219,6 +1250,17 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Detail Presets",
+			tab = "Advanced",
+			text = "Detail Preset (outlined) sets how much detail roads are built with, several settings on several tabs at once: "
+				.. "Simple for the fewest parts, Detailed for the most detail, Standard as they come. The next road you build or "
+				.. "rebuild has it.",
+			targets = function()
+				return T.each(T.button("Advanced", "^Detail Preset: Simple"), T.button("Advanced", "^Detail Preset: Standard"),
+					T.button("Advanced", "^Detail Preset: Detailed"))
+			end,
+		},
+		{
 			title = "Path Settings",
 			tab = "Advanced",
 			text = "On Advanced, under Advanced Settings (Path): how the points become a path. Smooth Curves (outlined) "
@@ -1238,8 +1280,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
 				.. "Settings (outlined) puts them back. Changed too much to find your way back? Reset All Settings (outlined) puts "
 				.. "every setting on every tab back to its default. At the top of the tab: Descriptions (outlined) shows each note in a line "
-				.. "(Short) or in full (Full); Preview Windows (outlined) turns the preview windows (Material, Bridge, "
-				.. "Tunnel, Guardrail, Barrier, Markings, Median) off, for a computer whose graphics struggle with them; "
+				.. "(Short) or in full (Full); Preview Windows (outlined) turns all the preview windows off, for a computer whose "
+				.. "graphics struggle with them; "
 				-- (a copy from the Creator Store has no Check For Updates: see Updates)
 				.. (if Config.CLOUD_PLUGIN
 					then ""

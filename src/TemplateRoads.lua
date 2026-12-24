@@ -237,12 +237,9 @@ function TemplateRoad.batch(fn: any, ...): ...any
 		return fn(...)
 	end
 	TemplateRoad.kept = {}
-	local results = table.pack(pcall(fn, ...))
-	TemplateRoad.kept = nil
-	if not results[1] then
-		error(results[2], 0)
-	end
-	return table.unpack(results, 2, results.n)
+	return Config.during(function()
+		TemplateRoad.kept = nil
+	end, fn, ...)
 end
 
 -- Lays template strip s along polyline poly (from offsetPath), one piece per run (tiles of tileLen if tiled),

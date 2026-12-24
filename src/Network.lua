@@ -53,7 +53,6 @@ local roadJunctions = Junctions.roadJunctions
 local roadJoins = RoadJoins.roadJoins
 local buildRoadModel = TemplateJoined.buildRoadModel
 local Connect = Connections.Connect
-local Tuning = Config.Tuning
 
 -- (see Config.breathe)
 local breathe = Config.breathe
@@ -68,7 +67,7 @@ function Plan2.nearRing(q: any, recs: any, ctxOf: any): (any, any, any)
 		if ctx and ctx.join then
 			local pr = ctx.hp.project(q + Vector3.new(0, ctx.heightOffset, 0))
 			if pr.seg and math.abs(pr.lateral) <= ctx.W / 2 + Plan2.RING_REACH
-				and math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= math.max(ctx.reach, Tuning.LEVEL_GAP)
+				and math.abs(q.Y + ctx.heightOffset - pr.foot.Y) <= math.max(ctx.reach, ctx.gap)
 			then
 				return id, ctx, pr
 			end
@@ -109,7 +108,7 @@ function Plan2.steepEnd(rec: any, which: string, recs: any, rampCtx: any): (any,
 				if pr.seg then
 					local side, edge = rampSide(ctx, pr.lateral)
 					local lo, hi = joinWindow(ctx, side, lanes)
-					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= Tuning.LEVEL_GAP + ctx.slack then
+					if edge >= lo and edge <= hi and math.abs(lq.Y - pr.foot.Y) <= ctx.gap + ctx.slack then
 						if meetRoad(ctx, lq, dir, lanes) then
 							return nil, nil, nil
 						elseif math.abs(edge) < bestEdge then
@@ -942,6 +941,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			b.rec.joins = ids
 			-- (and its turn lanes as they now lie: see Plan2.settleTurns)
 			Plan2.settleTurns(b.rec)
+			-- (and how high its deck is, a template road's: its template may be changed since, or gone)
+			b.rec.deck = Connect.deckOf(b.rec.settings)
 		end
 		writeRoad(b.model, b.rec)
 	end
@@ -1138,9 +1139,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			end
 		end
 	end
-	Mirror.active = left
-	local ok, all, overlaps = pcall(buildCore, target, recs, tracks, pass)
-	Mirror.active = false
+	local ok, all, overlaps = pcall(Mirror.building, left, buildCore, target, recs, tracks, pass)
 	for _, rec in list do
 		rec.settings = settings[rec]
 		if left then

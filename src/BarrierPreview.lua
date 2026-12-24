@@ -3,7 +3,8 @@
 	barriers as the panel's settings build them (Edge Barrier Type, Median Barrier Type and Position, a concrete
 	barrier's size and look, a guardrail's, a custom barrier and how it fits), or with a choice the mouse is over in one
 	of KEYS' lists (Edge Barrier Type, Median Barrier Type): a straight two-way road SAMPLE_LENGTH studs long, its width,
-	lanes and median as set, a barrier along both its edges and a median barrier (whichever of them are on), nothing else
+	lanes and median as set, a barrier along each edge that has one and a median barrier if that's on (all three with none on,
+	or a choice pointed at), nothing else
 	beside it (no sidewalks, bike lanes, emergency lanes or platform). Seen from one end, along it. show(changes, title,
 	open, fresh) and changed(): see SamplePreview.
 ]]
@@ -27,9 +28,17 @@ local BarrierPreview = SamplePreview.new({
 	points = { Vector3.new(-SAMPLE_LENGTH / 2, SAMPLE_HEIGHT, 0), Vector3.new(SAMPLE_LENGTH / 2, SAMPLE_HEIGHT, 0) },
 	ground = Vector3.new(SAMPLE_LENGTH * 3, 1, SAMPLE_LENGTH * 2),
 	models = { "Barrier" },
-	adjust = function(set: any)
-		set.BridgeWhole, set.TwoWay = false, true
-		set.LeftBarrier, set.RightBarrier, set.MedianBarrier = true, true, true
+	adjust = function(set: any, changes: any?)
+		set.BridgeWhole = false
+		-- (none on: all of them, as they'd be; a type pointed at: where it goes)
+		if not (set.LeftBarrier or set.RightBarrier or (set.MedianBarrier and set.TwoWay)) then
+			set.shownOff = not changes
+			set.LeftBarrier, set.RightBarrier, set.MedianBarrier, set.TwoWay = true, true, true, true
+		elseif changes and changes.BarrierType then
+			set.LeftBarrier, set.RightBarrier = true, true
+		elseif changes and changes.MedianBarrierType then
+			set.MedianBarrier, set.TwoWay = true, true
+		end
 		set.LeftSidewalk, set.RightSidewalk, set.LeftBikeLane, set.RightBikeLane = false, false, false, false
 		set.LeftShoulder, set.RightShoulder, set.Platform = false, false, false
 		set.LeftParking, set.RightParking = false, false
@@ -42,12 +51,16 @@ local BarrierPreview = SamplePreview.new({
 				parts += 1
 			end
 		end
-		local median = if set.MedianType == "Turn Lane"
-			then "none in a turn lane"
+		local median = if not (set.MedianBarrier and set.TwoWay)
+			then "none"
+			elseif set.MedianType == "Turn Lane" then "none in a turn lane"
 			else named(set, set.MedianBarrierType)
 				.. (if set.MedianBarrierPosition == "Center" then ", down its middle" else ", both sides")
-		return string.format("Edge barriers: %s; median barrier: %s. %d barrier parts. Drag to turn it, scroll to zoom.",
-			named(set, set.BarrierType), median, parts)
+		local edges = if set.LeftBarrier or set.RightBarrier
+			then named(set, set.BarrierType) .. (if set.LeftBarrier and set.RightBarrier then "" elseif set.LeftBarrier then ", left" else ", right")
+			else "none"
+		return string.format("%sEdge barriers: %s; median barrier: %s. %d barrier parts. Drag to turn it, scroll to zoom.",
+			if set.shownOff then "All off now: as they'd be. " else "", edges, median, parts)
 	end,
 	yaw = 1.15,
 	pitch = 0.32,

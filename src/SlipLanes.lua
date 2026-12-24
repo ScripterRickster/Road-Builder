@@ -491,7 +491,7 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 	local made = 0
 	-- (lines only where markings are parts)
 	local paint = if src.textured then nil else src.white
-	local painted = S.SlipIsland == "Painted"
+	local painted = (c.island or S.SlipIsland) == "Painted"
 	-- (across the slip lane: f of the way along the island's curved side from its nose, r from the curb return's centre;
 	-- and the way along the lane there)
 	local o = Vector3.new(c.o.X, 0, c.o.Z)

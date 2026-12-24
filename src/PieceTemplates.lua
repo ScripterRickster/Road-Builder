@@ -27,7 +27,7 @@ local function analyzeBarrier(inst: any): any
 		end
 		model = Instance.new("Model")
 		model.Name = inst.Name
-		c.Parent = model
+		Templates.plain(c).Parent = model
 	else
 		model = inst:Clone()
 		if not model then

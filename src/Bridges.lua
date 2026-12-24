@@ -1829,6 +1829,7 @@ local function customBridge(b: any, s0: number, s1: number, end0: boolean, end1:
 			for _, ch in list do
 				local copy = ch:Clone()
 				if copy then
+					Templates.plain(copy)
 					copy.Parent = model
 				end
 			end

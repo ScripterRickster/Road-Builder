@@ -569,7 +569,7 @@ function PanelParts.exampleRoads(ui: any): string
 	record("Insert Example Roads", function()
 		local function road(name: string, points: { any }, set: any, ramp: any?)
 			ids[name] = HttpService:GenerateGUID(false)
-			ui.build(points, { id = ids[name], settings = set, panel = settingsSnapshot() }, ramp)
+			ui.build(points, { id = ids[name], settings = set }, ramp)
 		end
 		road("highway", { at(-600, 0), at(850, 0) }, highway)
 		road("frontage", { at(-600, 160), at(850, 160) }, frontage)
@@ -581,7 +581,7 @@ function PanelParts.exampleRoads(ui: any): string
 		Connect.resolve(recs)
 		local ring = Ring.settings(street)
 		ring.RoundaboutRadius = Ring.fit(at(220, 360), ring, recs, ui.contextsFor(recs))
-		ui.build(Ring.points(at(220, 360), ring), nil, nil, nil, recs, nil, ring)
+		ui.build(Ring.points(at(220, 360), ring), { id = HttpService:GenerateGUID(false), settings = ring }, nil, nil, recs, nil, ring)
 		-- an exit from the highway's edge to the frontage road's, and an entrance back on
 		-- (each end coming in nearly along the road it joins, as real ramps do)
 		road("exit", { at(-330, 39), at(-295, 41), at(-245, 55), at(-185, 104), at(-135, 135), at(-100, 140) }, highway,
@@ -596,7 +596,7 @@ function PanelParts.exampleRoads(ui: any): string
 		local west, ctx = recs[ids.west], ctxOf(ids.west)
 		local _, key = PanelParts.approach(ids.west, recs, ctxOf, ctx, ctx.hp.project(at(60, 320)).s)
 		if key then
-			ui.build(west.points, { id = ids.west, model = west.model, settings = west.settings, panel = settingsSnapshot(),
+			ui.build(west.points, { id = ids.west, model = west.model, settings = west.settings,
 				turns = { [key] = { left = if lhd then 0 else 1, right = if lhd then 1 else 0, arrows = true, length = 60,
 					style = "Added Lanes" } } })
 		end
@@ -606,7 +606,7 @@ function PanelParts.exampleRoads(ui: any): string
 		local function track(points: { any }, changes: any)
 			changes.CrossingStyle = if lhd then "United Kingdom" else "United States"
 			ui.build(points, {
-				id = HttpService:GenerateGUID(false), panel = settingsSnapshot(), settings = Config.RAIL.forTrack(look(changes)),
+				id = HttpService:GenerateGUID(false), settings = Config.RAIL.forTrack(look(changes)),
 			}, nil, nil, nil, nil, nil, nil, nil, true)
 		end
 		track({ at(-190, 590), at(480, 590) }, {
