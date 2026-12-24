@@ -81,8 +81,8 @@ end
 -- .finish = the next waypoint (lifted) of the road carrying on from that end: the heights run on into it as if the
 -- two were one road; lead.rise.start / .finish = studs the path is raised by at that end (to meet the other road's
 -- surface there), easing off to the other end; lead.straight.start / .finish = studs its first (last) piece runs
--- straight at least (where it widens to meet a wider road: see buildGenerated). A smooth road's free ends run so along
--- its own first and last spans.
+-- straight at least (where it widens to meet a wider road: see buildGenerated); lead.gentle: see sampleSpline. A smooth
+-- road's free ends run so along its own first and last spans.
 local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?, lead: any?): any
 	-- how far the road reaches out from its centerline (its sidewalks too): a bend tighter than that folds it over
 	local outer = halfWidth
@@ -287,7 +287,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 	local path = if smooth
 		then fitPath(
 			sampleSpline(pts, closed, if lead
-				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond }
+				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond, gentle = lead.gentle }
 				else nil, outer, true),
 			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
 		)

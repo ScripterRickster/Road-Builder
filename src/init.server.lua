@@ -17,12 +17,12 @@ Affiliated With:
 
 
 Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
-ramps, roundabouts and railways from points you place, out of as few parts as it
-can: lanes and markings, medians and barriers, sidewalks, bike lanes, emergency
-lanes, platforms and level crossings, all set up from its panel. The roads you
-build with it are yours to use, share or sell however you like, but the plugin
-itself can't be sold or claimed as your own (see Sections 3, 4 and 7 of the legal
-below).
+ramps, roundabouts, railways and tram lines from points you place, out of as few
+parts as it can: lanes and markings, medians and barriers, sidewalks, bike lanes,
+emergency lanes, bridges and tunnels, level crossings, stations and stops, all set
+up from its panel. The roads you build with it are yours to use, share or sell
+however you like, but the plugin itself can't be sold or claimed as your own (see
+Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
 APPLIES TO YOU WHEN YOU COME IN TO POSSESSION OF THIS PLUGIN AND ITS RELATED
 ASSETS.
@@ -451,11 +451,12 @@ concern, contact:
 	  * Ctrl+Z undoes a build. "Rebuild Last Road" re-runs the last build with the settings changed since. "Rebuild
 	    Selected Roads" builds the selected roads and railway tracks again where they are, each with its own settings:
 	    after you've moved one by hand, or deleted one it met (its intersection closes up; a road a track crossed lies
-	    level again).
+	    level again); a tram line or a stop selected alone is laid again where it now is.
 	  * "Insert Example Roads" (Build tab) builds a set of real roads round the camera's focus (past any roads already
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane, a
-	    roundabout and a railway over two level crossings, signs (Workspace > Example Road Signs) saying what made each
+	    roundabout, a tram line through it with a stop, a bus stop, and a railway over two level crossings with wires, a
+	    station and a switch, signs (Workspace > Example Road Signs) saying what made each
 	    (with Drive On: Left, all of it the mirror image, keeping left). Ctrl+Z takes them all away.
 	    "Use Selected Road's Settings" puts the settings any selected road (or ramp) was built with onto the panel, to
 	    build roads like it.
@@ -491,13 +492,14 @@ concern, contact:
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
 	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
-	    Unions / MeshParts, Advanced): the buttons along its top
+	    Wires / Signals, Trams, Stations / Stops, Unions / MeshParts, Advanced): the buttons along its top
 	    show one at a time, and the status along its bottom shows whichever is open. The build buttons are on the Build tab
-	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel or Railway) and Road
+	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail Tunnel, Tram Line,
+	    Station, Tram Stop or Bus Stop) and Road
 	    Style and Drive On (the side traffic keeps to) on the Road tab (with Model Template, the tabs only generated roads
-	    use are hidden); detail presets and Reset All Settings, then Advanced Settings (how the points become a path:
-	    Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed Loop; then the fine tuning), are on
-	    Advanced. Every field picking one of three or more (choices, materials,
+	    use are hidden); detail presets, then Advanced Settings (Reset All Settings, putting every tab back to its
+	    defaults; how the points become a path: Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed
+	    Loop; then the fine tuning), are on Advanced. Every field picking one of three or more (choices, materials,
 	    templates, what to build) is a dropdown: click it for the list, click one to pick it. One picking one of two (as
 	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Grey notes
 	    under the settings describe them: each in a line ("More" under it shows the rest, "Less" folds it again), or
@@ -510,9 +512,11 @@ concern, contact:
 	    Barrier Previews (Barriers tab), the Markings Preview (Markings tab: Center Line, Lane Lines), the Median
 	    Preview (Median tab: Median Type, and Median End, a street crossing its sample), the Parking Preview (Parking tab:
 	    Parking Style, Stall Markings) and the Transit / HOV Preview (Transit / HOV tab: their lines, separators and
-	    words), each with a street crossing its sample, the Rail Preview (Rails tab: Track Bed) and the Level Crossing
-	    Preview (Level Crossings tab: its surface, style and gates). (A setting with two choices switches between them when clicked,
-	    a list of neither: open its preview first, with its Show button, to see what the other builds.)
+	    words), each with a street crossing its sample, the Rail Preview (Rails tab: Track Bed; Wires / Signals tab: its
+	    masts, signals and buffer stops), the Level Crossing
+	    Preview (Level Crossings tab: its surface, style and gates), the Tram Preview (Trams tab: tracks, paving and wires)
+	    and the Station, Tram Stop and Bus Stop Previews (Stations / Stops tab). (A setting with two choices switches between
+	    them when clicked, a list of neither: open its preview first, with its Show button, to see what the other builds.)
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
@@ -920,7 +924,7 @@ concern, contact:
 	Generated Mesh), in their own looks (Tunnel Looks: lining, tiles, portals, walkways, railings, pillars, fixtures).
 
 	Railway tracks (Rails tab, see Rails): set "Build" to Railway and place a track's points as a road's (or select them),
-	straight on over any road it crosses; the first point placed by another track's end goes on from it. Tracks (1 to 8)
+	straight on over any road it crosses. Tracks (1 to 8)
 	side by side, Track Spacing apart, each two rails Gauge apart (I-Shaped: a head, web and foot; or Block: one part), on
 	a Track Bed: Ballast (sleepers every Sleeper Spacing in a bank of stones, Bed Depth deep, sloping down past Bed
 	Shoulder), Concrete Slab (rails fixed to a raised slab), Street (rails flush in paving, as a tram's), Grass (flush in
@@ -931,13 +935,61 @@ concern, contact:
 	and no road does. "Show Rail Preview" opens a window with a piece of track as set; "Apply Rail Settings To Selected
 	Tracks" rebuilds the selected ones with the tab's.
 
+	Tracks joined to one another (see Switches): a track whose first (or last) point is placed by another track's end goes on
+	from it, its rails meeting that one's; placed on another track, it branches off that one there by a switch (Track Switches,
+	on by default; off, tracks just meet): one track, its gauge, rails and bed the other's, leaving the way the next point lies,
+	its height the other's until they've parted: blades, a frog with its wing and check rails, longer sleepers under both.
+	Switches Set lays the blades for going straight on or to the branch; Switch Gear stands a motor or a lever by them (None by
+	default). Two tracks side by side are joined by a short track from one to the other. Each keeps what it joins: move one and
+	rebuild it, and those joined to it move with it.
+
+	Rail bridges and tunnels (see RailWorks): set "Build" to Rail Bridge or Rail Tunnel and place its points as a track's: the
+	track all along on a bridge of the Bridges tab's settings, or through a tunnel of the Tunnels tab's. The bed lies on the
+	deck between two kerbs (Walkways On Bridges, Rails tab, off by default: a walkway and railing outside each); a tunnel keeps
+	its clearance over the rails. With Auto Bridges or Auto Tunnels on, plain tracks get them where a road would. A track keeps
+	those tabs' settings it was built with. (A switch inside a tunnel: its walls aren't opened for the branch; join tracks
+	outside it.)
+
+	What stands beside a track (Wires / Signals tab, see Trackside), each off until turned on. Overhead Wires: a contact wire
+	Wire Height over the rails, with Catenary a second one carrying it by droppers, on masts (Side, Between Tracks or Portals;
+	H-Beam, Lattice, Round Pole or Concrete) Mast Spacing apart at most, closer round curves; ropes, or parts (Wires As). They
+	stand on a bridge's deck, behind a station's platforms under a beam, and off roads, crossings and other tracks; in a tunnel
+	the contact wire hangs from its roof. Bridges and tunnels leave room for them. Rail Signals: one every Signal Spacing for
+	the trains each way, in the look of the United States, the United Kingdom, Europe, Japan, or semaphores, on the side of the
+	track that country has them; Working Signals puts a script in each (Studio asks whether Road Builder may write scripts):
+	red while anything tagged Train Tag is between it and the next, yellow while one is in the stretch after that. Buffer
+	Stops: at a track's open ends. "Apply ... To Selected Tracks" gives built tracks each of these.
+
+	Tram lines (Trams tab, see Trams, TramRoutes): set "Build" to Tram Line and click along the streets it follows, in order (a
+	click on each street will do: from one to the next it takes the shortest way through the intersections, round roundabouts as
+	traffic goes), or select roads and press "Lay Tram Tracks Along Selected Roads". Two tracks, one each way, or one, Run
+	Along the inner lanes, the outer ones, or the middle (over a flat median), their rails flush in the road over its markings,
+	turning as wide as Turn Radius asks and the pavement leaves room for. They keep clear of what stands between lanes (a
+	barrier, posts, curbs), shifted over a little where that's needed; where there's no room, the status says so. Track Paving (None by default) lays a strip under
+	them; Tram Wires (None by default) hangs wires from spans across the street, side poles, or poles between the tracks. A line
+	is a Model named TramLine in the Roads folder, kept apart from the roads: deleting it leaves them whole, and building a road
+	it runs along again lays it again on that. To leave the street, start a railway on a line's end (Build: Railway; Track Bed:
+	Grass or Street, say): it goes on from there, its gauge and spacing the line's.
+
+	Stations, tram stops and bus stops (Stations / Stops tab, see Stops): set "Build" to one and click where each goes. A station,
+	on a railway track: platforms on both sides, one, or between two tracks (Track Spacing 20 or more), Platform Height over the
+	rails, following the track round bends and up slopes, on walls down to the ground or on columns over a drop; ramps or
+	stairs at their ends; shelters or a canopy, benches, lamps, name boards, railings, a line along the edge. The track lies
+	level along it, and its masts, signals and bridge railings make way. A tram stop, on a street with a tram line: a low
+	platform for each direction (or the side clicked), out to the curb, or an island with a lane left behind it. A bus stop, on
+	the side of a road: a sign, a shelter and a bench on the sidewalk, or on a pad where there's none; Bus Stop Marking (None by
+	default) paints a box on the road. Each keeps its own settings and name and follows what it's by. Where one can't go, the
+	status says why. To move one, move its Model along and press "Rebuild Selected Roads".
+
 	Level crossings (Level Crossings tab, see Crossings): where a track crosses a road at its height (within Join Distance,
 	Intersections tab: further over or under it, it passes by), the road eases up (or down) to the rails over Approach
 	Length (0: gently by itself; less where an intersection, a ramp or a bridge leaves less room), lies in their plane
 	across them and is paved round them in Crossing Surface (Concrete or Rubber Panels, Timber or Asphalt), walls under its
-	raised sides (Fill Under Raised Side, Road tab) and its sidewalks ramped down and carried over; its lines, bike,
-	parking, transit and HOV lanes, medians and barriers open for the rails. Whichever is built or moved, the other is built
-	again with it. That's all there is until more is turned on, each on its own: Warning Signs (a cross at the crossing, a
+	raised sides (Fill Under Raised Side, Road tab) and its sidewalks ramped down and carried over; its medians and barriers
+	open for the rails, and its lines and the paint of its bike, transit, HOV, emergency and parking lanes run right up to the
+	paving, cut along it however slanted the track lies (see LaneEnds). Whichever is built or moved, the other is built
+	again with it. Two crossings close together have what follows only before the first of them each way. That's all there is
+	until more is turned on, each on its own: Warning Signs (a cross at the crossing, a
 	sign on the way up to it), Flashing Lights, Gates (Half Gates across the lanes coming in, Full Gates across those leaving
 	too; standing Raised, or Lowered with the lamps lit), in the Style of the United States, the United Kingdom, Europe or
 	Japan; Crossing Stop Lines, Approach Markings (R X R, P X N or SLOW), a Yellow Box to keep clear, Tactile Paving On
@@ -952,8 +1004,8 @@ concern, contact:
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
-	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Rail and Level Crossing Preview windows (3D
-	views) stay closed and nothing is built for them,
+	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Rail, Level Crossing, Tram, Station and Stop
+	Preview windows (3D views) stay closed and nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
@@ -964,8 +1016,8 @@ concern, contact:
 	leaves them); then the
 	presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
-	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS), and "Reset All Settings"
-	(pressed twice) puts every setting on every tab back to its default - then Advanced Settings: Path (how the points
+	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS) - then Advanced Settings:
+	"Reset All Settings" (pressed twice) puts every setting on every tab back to its default; Path (how the points
 	become a path: Height Offset, Smooth
 	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then Fine Tuning, the
 	tuning behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing
@@ -1036,7 +1088,10 @@ concern, contact:
 	    arch. With Cables As: Rope Constraints (the default) its cables, lines, hangers and stays are no parts at all:
 	    ropes on one invisible part per bridge.
 	  * A railway track's bed is swept as one strip (its shoulders one more each side), its rails three parts each per straight
-	    run (I-Shaped; Block: one), its sleepers one part each: raise Sleeper Spacing for fewer.
+	    run (I-Shaped; Block: one), its sleepers one part each: raise Sleeper Spacing for fewer. Wires are ropes, no parts
+	    (Wires As).
+	  * A tram line's rails and the grooves beside them are one part each per straight run, laid as closely as the road under
+	    them bends.
 	  * A ramp's lane beside the highway is one strip per highway piece, and each tapering lane one flat wedge.
 	  * An intersection only splits the road that stops at it; it adds its corner wedges (plus a curb piece per
 	    segment with a sidewalk), stop lines and crosswalk stripes.
@@ -1070,6 +1125,7 @@ require(script.RoadSurface)
 require(script.Platform)
 require(script.BankFill)
 require(script.RingPaving)
+require(script.LaneEnds)
 require(script.BuildGenerated)
 require(script.Templates)
 require(script.TemplateAnalysis)
@@ -1101,10 +1157,22 @@ require(script.Bridges)
 require(script.Tunnels)
 require(script.BankLevels)
 require(script.Rails)
+require(script.Wires)
+require(script.RailWorks)
+require(script.AddOns)
+require(script.Switches)
 require(script.Crossings)
 require(script.CrossingScript)
 require(script.CrossingGear)
+require(script.SignalScript)
+require(script.Trackside)
+require(script.TramRoutes)
+require(script.Trams)
+require(script.StopSites)
 require(script.Network)
+require(script.StopParts)
+require(script.Stops)
+require(script.AddOnBuild)
 require(script.RampChecks)
 require(script.PlacedPoints)
 require(script.Examples)
@@ -1120,10 +1188,13 @@ require(script.LanePreview)
 require(script.BankPreview)
 require(script.RailPreview)
 require(script.CrossingPreview)
+require(script.StopPreview)
 require(script.BridgeTab)
 require(script.TunnelTab)
 require(script.RailTab)
+require(script.AddOnTab)
 require(script.Tutorial)
+require(script.BuildKinds)
 require(script.Updates)
 
 require(script.Panel).buildPanel()

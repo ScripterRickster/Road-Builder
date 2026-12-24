@@ -28,6 +28,7 @@ local edgeLineAt = Lanes.edgeLineAt
 local flatUnit = RoadContext.flatUnit
 local roadPoint = RoadContext.roadPoint
 local withSettings = RoadData.withSettings
+local alongNear = Rails.along
 
 local Crossings: any = {}
 
@@ -41,8 +42,9 @@ local PANEL, JOINT = 8, 0.06
 local LEAST_SIN = math.sin(math.rad(20))
 local GENTLE, SHORTEST, CRAMPED = 18, 6, 5
 -- how far before the paving, along the road, signs, lights and gates stand, and how much further before those a stop line
--- begins; how far out past the road's edge (or its sidewalk's) they stand
-local GEAR, STOP = 8, 2.5
+-- begins; how near another crossing's paving may lie before it for traffic to wait there for both; how far out past the road's
+-- edge (or its sidewalk's) they stand
+local GEAR, STOP, TOGETHER = 8, 2.5, 40
 Crossings.POST = 2.5
 
 -- The settings of track's crossing with `road` at p: the track's own, or those this one has of its own, and which of
@@ -96,32 +98,6 @@ function Crossings.kept(track: any, list: { any }): any
 		table.insert(out, own)
 	end
 	return if #out > 0 then out else nil
-end
-
--- Distance along path hp of the point on it nearest q in plan, looked for within 60 studs of `near` along it (a path may
--- pass over itself), and how far out to its right q lies there.
-local function alongNear(hp: any, q: any, near: number): (number, number)
-	local best, at, out = math.huge, near, 0
-	for i, sg in hp.segs do
-		local fx, fz = sg.d.X, sg.d.Z
-		local fl2 = fx * fx + fz * fz
-		if fl2 > 1e-12 then
-			local t = math.clamp(((q.X - sg.a.X) * fx + (q.Z - sg.a.Z) * fz) / fl2, 0, sg.len)
-			local s = hp.cum[i] + t
-			local apart = math.abs(s - near)
-			if hp.closed and hp.total > 0 then
-				apart = math.min(apart % hp.total, hp.total - apart % hp.total)
-			end
-			if apart <= 60 then
-				local dx, dz = q.X - sg.a.X - fx * t, q.Z - sg.a.Z - fz * t
-				local dist = dx * dx + dz * dz
-				if dist < best then
-					best, at, out = dist, s, dx * sg.r.X + dz * sg.r.Z
-				end
-			end
-		end
-	end
-	return at, out
 end
 
 -- Record rec's points as a path, straight from one to the next: to tell what crosses a road that can have no crossing.
@@ -233,8 +209,10 @@ end
 local near = Crossings.near
 
 -- The crossings among roads recs and tracks (both by id). zonesOf, flatOf: BankLevels.new's (where a road must keep its own
--- height, and a road's context as it lies unbanked). Everything is worked out as it's asked for.
-function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, flatOf: (string) -> any): any
+-- height, and a road's context as it lies unbanked); levelOf (optional): where a banked track lies level besides (its context
+-- as it lies unbanked: see RailWorks.level); switches (optional): how the tracks join one another (Switches.new's). Everything
+-- is worked out as it's asked for.
+function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, flatOf: (string) -> any, levelOf: ((any) -> { any })?, switches: any?): any
 	local X: any = { missed = {} }
 	-- (in the same order every time)
 	local trackIds: { string } = {}
@@ -247,7 +225,7 @@ function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, fl
 	local flats: { [string]: any } = {}
 	local function flatTrack(id: string): any
 		if flats[id] == nil then
-			flats[id] = Rails.trackContext(tracks[id]) or false
+			flats[id] = (if switches then switches.flat(id) else Rails.trackContext(tracks[id])) or false
 		end
 		return flats[id] or nil
 	end
@@ -360,10 +338,23 @@ function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, fl
 					end
 				end
 				c.along = c.deep / c.sin
+				-- (how far out its paving, or a Street track's own, reaches; how far past it plan point q lies, before it along the
+				-- road, way = -1, or on beyond it, 1; and whether the track runs straight on across the road)
+				local paved = if T.L.bed == "Street" then T.L.half else c.deep
+				local turned = if c.dR:Dot(c.rT) > 0 then 1 else -1
+				c.past = function(q: any, way: number): number
+					local _, x = alongNear(T.hp, q, c.sT + Vector3.new(q.X - c.p.X, 0, q.Z - c.p.Z):Dot(c.dT))
+					return way * turned * x - paved
+				end
+				local broad = math.max(reachOf(R, 1), reachOf(R, -1)) / c.sin + paved
+				local _, one = T.hp.point(math.clamp(c.sT - broad, 0, T.hp.total))
+				local _, two = T.hp.point(math.clamp(c.sT + broad, 0, T.hp.total))
+				c.straight = flatUnit(one.d):Dot(flatUnit(two.d)) > 0.99999
 				c.ramp = rampLength(R)
 				local wide = math.max(reachOf(R, 1), reachOf(R, -1))
-				-- (its sidewalks level for a little before it, their ramps before that: more with tactile paving to lie there)
-				c.flat = if c.set.CrossingTactile == true then 2.4 else 0.5
+				-- (its sidewalks level for a little before it, their ramps before that: more with tactile paving to lie there, or
+				-- where trains reach out further than its paving)
+				c.flat = math.max(if c.set.CrossingTactile == true then 2.4 else 0.5, 0.55 * T.L.gauge - T.L.rw - FIELD + 0.09)
 				local steep
 				c.edges, steep = edgesOf(R, T, c)
 				local first, last = span(c, -wide, wide)
@@ -441,6 +432,7 @@ function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, fl
 					miss("crowded")
 					continue
 				end
+				c.others = list
 				table.insert(list, c)
 			end
 		end
@@ -507,7 +499,12 @@ function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, fl
 					local at = plan(c.sT)
 					table.insert(level, { at - far, at + far })
 				end
-				flat = Rails.trackContext(track, level)
+				for _, list in { if levelOf then levelOf(flat) else {}, if switches then switches.level(id) else {} } do
+					for _, r in list do
+						table.insert(level, { plan(r[1]), plan(r[2]) })
+					end
+				end
+				flat = Rails.trackContext(track, level, flat.humps)
 			end
 			built[id] = flat or false
 		end
@@ -542,8 +539,17 @@ end
 -- The ways traffic comes up to crossing c on road ctx: { dir (1: on along the road, -1: back), l0, l1 (its lanes, across),
 -- side (the side of the road it keeps to, where its signs and gates stand), s (where the track crosses), gear (where those
 -- stand along the road), from, to (its stop line, nearer the track first) }, all square across the road, clear of the
--- track's slant beside those lanes: from and to nil where there's no room left for a stop line.
+-- track's slant beside those lanes: from and to nil where there's no room left for a stop line. None on a way that comes over
+-- another crossing right before it: that one's stop line, signs and gates are for both (where it has all this one does).
 function Crossings.ways(ctx: any, c: any): { any }
+	local function alike(o: any): boolean
+		for _, k in { "CrossingSigns", "CrossingLights", "CrossingGates", "CrossingStopLines", "CrossingMarkings" } do
+			if c.set[k] == true and o.set[k] ~= true then
+				return false
+			end
+		end
+		return true
+	end
 	local layout, s = ctx.layout, Crossings.at(ctx, c)
 	local out = {}
 	local wide = tonumber(ctx.rec.settings.StopLineWidth) or DEFAULTS.StopLineWidth
@@ -555,6 +561,21 @@ function Crossings.ways(ctx: any, c: any): { any }
 			l1 = if dir < 0 then layout.center - layout.median else l1
 		end
 		local post = dir * (reachOf(ctx, dir) + Crossings.POST)
+		local behind = false
+		for _, o in c.others or {} do
+			if o ~= c and alike(o) then
+				local by = Crossings.at(ctx, o) - s
+				if ctx.hp.closed then
+					by = (by + ctx.hp.total / 2) % ctx.hp.total - ctx.hp.total / 2
+				end
+				local first, last = span(c, math.min(l0, post), math.max(l1, post))
+				local a, b = span(o, math.min(l0, post), math.max(l1, post))
+				behind = behind or (by * dir < 0 and (if dir > 0 then first - by - b else by + a - last) < TOGETHER)
+			end
+		end
+		if behind then
+			continue
+		end
 		local gear = Crossings.gearAt(ctx, c, dir, math.min(l0, post), math.max(l1, post))
 		-- (the room there is, to where the road must keep its own height)
 		local room = (if dir > 0 then c.s - c.lo else c.hi - c.s) - 0.5
@@ -570,7 +591,8 @@ end
 
 -- What of road ctx opens for its crossings: added to `opts` (see buildGenerated's), by distance along it. Its lines stop
 -- either side of the paving, at the track's slant, those between lanes coming up to it at their stop line (Crossing Stop
--- Lines); its barriers, median and what stands on it a little before; its sidewalks where their ramps begin (see onRoad).
+-- Lines), and the paint of its lanes runs right up to it (see LaneEnds); its barriers, median and what stands on it stop a
+-- little before; its sidewalks where their ramps begin (see onRoad).
 function Crossings.openings(ctx: any, list: { any }, opts: any)
 	local function add(field: string, side: number?, range: any)
 		opts[field] = opts[field] or {}
@@ -585,11 +607,29 @@ function Crossings.openings(ctx: any, list: { any }, opts: any)
 	local layout = ctx.layout
 	for _, c in list do
 		local s = Crossings.at(ctx, c)
-		local near = 0.4
+		local near = 0.12
 		-- (all across from l0 to l1, `far` either side of its paving)
 		local function range(l0: number, l1: number, far: number): any
 			local a, b = span(c, l0, l1)
 			return { s + a - far, s + b + far, "Gap" }
+		end
+		-- (one whose own strip or line, wherever it lies across the road, is to stop at the paving's edge there: see LaneEnds, and
+		-- buildGenerated's atCrossing)
+		local function edged(r: any): any
+			r.s, r.edges, r.near, r.skew, r.sin, r.past, r.straight = s, c.edges, near, c.skew, c.sin, c.past, c.straight
+			-- (where a line running the way `way` ends that would at `to`: no speck of it left past a bend of the road)
+			function r.trim(to: number, way: number): number
+				for _, v in ctx.hp.cum do
+					for _, lap in if ctx.hp.closed then { -ctx.hp.total, 0, ctx.hp.total } else { 0 } do
+						local by = (to - v - lap) * way
+						if by > 0 and by < 0.4 then
+							return v + lap
+						end
+					end
+				end
+				return to
+			end
+			return r
 		end
 		-- (on back to the stop line of the lanes coming up to it on `side`)
 		local stops = {}
@@ -610,8 +650,7 @@ function Crossings.openings(ctx: any, list: { any }, opts: any)
 			return r
 		end
 		-- (each line's own, wherever it lies across the road: see buildGenerated)
-		local core: any = { s, s, "Gap" }
-		core.edges, core.near, core.skew = c.edges, near, c.skew
+		local core: any = edged({ s, s, "Gap" })
 		core.before, core.after = stops[1] and stops[1] - s, stops[-1] and stops[-1] - s
 		add("coreRanges", nil, core)
 		local median = layout.median + 0.5
@@ -619,13 +658,12 @@ function Crossings.openings(ctx: any, list: { any }, opts: any)
 		for _, side in { 1, -1 } do
 			local edge, out = side * edgeLineAt(layout, side), side * ctx.W / 2
 			local line = range(edge, edge, near)
-			line[1] -= math.abs(c.skew) * ctx.lw / 2
-			line[2] += math.abs(c.skew) * ctx.lw / 2
+			line[1] = core.trim(line[1] - math.abs(c.skew) * ctx.lw / 2, 1)
+			line[2] = core.trim(line[2] + math.abs(c.skew) * ctx.lw / 2, -1)
 			add("lineRanges", side, line)
-			for _, field in { "bikeRanges", "bikeOuter", "bikeLineGaps" } do
-				add(field, side, range(edge, out, near))
+			for _, field in { "bikeRanges", "bikeOuter", "bikeLineGaps", "shoulderGaps" } do
+				add(field, side, edged(range(edge, out, near)))
 			end
-			add("shoulderGaps", side, range(edge, out, near))
 			add("parkingGaps", side, toStop(range(edge, out, 8), side))
 			local far = side * reachOf(ctx, side)
 			add("barrierGaps", side, range(out, far, 2))

@@ -10,6 +10,7 @@ local Templates = require(script.Parent.Templates)
 local RoadData = require(script.Parent.RoadData)
 local RoadJoins = require(script.Parent.RoadJoins)
 local Connections = require(script.Parent.Connections)
+local AddOnBuild = require(script.Parent.AddOnBuild)
 
 local Selection = Config.Selection
 local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
@@ -502,8 +503,10 @@ end
 -- if any are, so none joins them): a divided highway with barriers and emergency lanes; a one-way frontage road beside
 -- it, with an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
--- a roundabout; and a railway over both side streets, a level crossing on each. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and
--- contextsFor. Returns what to say about it.
+-- a roundabout; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; and a
+-- railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a
+-- switch. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and
+-- addOns (AddOnBuild's). Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
 	-- (Drive On: Left: all of it the mirror image, see Mirror: laid out mirrored, the sides things are on swapped to
 	-- stay as mirrored, the turn lane a right turn)
@@ -600,12 +603,23 @@ function PanelParts.exampleRoads(ui: any): string
 
 		-- the railway over both streets, its crossings with signs, lights, gates and stop lines (the rest of their settings the
 		-- defaults, in the style of the side traffic keeps to)
-		ui.build({ at(-160, 590), at(440, 590) }, {
-			id = HttpService:GenerateGUID(false), panel = settingsSnapshot(), settings = Config.RAIL.forTrack(look({
-				TrackCount = 2, CrossingStyle = if lhd then "United Kingdom" else "United States", CrossingSigns = true,
-				CrossingLights = true, CrossingGates = true, CrossingStopLines = true, CrossingTactile = true,
-			})),
-		}, nil, nil, nil, nil, nil, nil, nil, true)
+		local function track(points: { any }, changes: any)
+			changes.CrossingStyle = if lhd then "United Kingdom" else "United States"
+			ui.build(points, {
+				id = HttpService:GenerateGUID(false), panel = settingsSnapshot(), settings = Config.RAIL.forTrack(look(changes)),
+			}, nil, nil, nil, nil, nil, nil, nil, true)
+		end
+		track({ at(-190, 590), at(480, 590) }, {
+			TrackCount = 2, CrossingSigns = true, CrossingLights = true, CrossingGates = true, CrossingStopLines = true,
+			CrossingTactile = true, OverheadWires = true,
+		})
+		-- (a siding off the nearer of its tracks, a buffer stop at its end)
+		track({ at(-5, 597), at(-80, 614), at(-160, 660) }, { BufferStops = "Steel Frame", BufferEnds = "Finish", TrackSwitchGear = "Lever Stand" })
+		AddOnBuild.stop(ui.addOns, "Station", at(355, 590), nil, look({ StationName = "Example Station", StationLength = 100 }))
+		-- the tram line, a stop on it, and a bus stop
+		AddOnBuild.tram(ui.addOns, { at(-98, 360), at(418, 360) }, nil, nil, nil, look({ TramWires = "Span Wires" }))
+		AddOnBuild.stop(ui.addOns, "Tram Stop", at(-42, 360), nil, look({ TramStopName = "Cross Street" }))
+		AddOnBuild.stop(ui.addOns, "Bus Stop", at(-350, 181), nil, look({ BusStopName = "Frontage Road", BusStopMarking = "Box And Words" }))
 
 		local signs = Instance.new("Folder")
 		signs.Name = "Example Road Signs"
@@ -633,16 +647,26 @@ function PanelParts.exampleRoads(ui: any): string
 			24)
 		sign("ROUNDABOUT: Build: Roundabout (Build tab), placed where the two streets cross: they join it, and it's made big "
 			.. "enough for them (Roundabouts tab)", 220, 360, 30)
-		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Sidewalks tab)", -40, 360, 10)
+		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Sidewalks tab)", 60, 470, 10)
 		sign("RAILWAY AND LEVEL CROSSINGS: Build: Railway (Build tab), Tracks 2 (Rails tab), straight over both streets: they "
 			.. "rise to the rails by themselves. Turned on there (Level Crossings tab): Warning Signs, Flashing Lights, Gates, "
-			.. "Crossing Stop Lines, Tactile Paving", 140, 590, 16)
+			.. "Crossing Stop Lines, Tactile Paving; and Overhead Wires (Wires / Signals tab)", 140, 590, 30)
+		sign("SWITCH: a railway started on another's side branches off it there (Rails tab: Track Switches); a Buffer Stop at its "
+			.. "end (Wires / Signals tab)", -90, 618, 12)
+		sign("STATION: Build: Station (Build tab), one click on the track. Its platforms, shelters and name are on the Stations / "
+			.. "Stops tab", 355, 590, 34)
+		sign("TRAM LINE: Build: Tram Line (Build tab), a click at each end of this street: two tracks in its lanes, round the "
+			.. "roundabout as traffic goes; Span Wires (Trams tab)", 340, 360, 26)
+		sign("TRAM STOP: Build: Tram Stop, one click on the street (Stations / Stops tab)", -42, 382, 18)
+		sign("BUS STOP: Build: Bus Stop, one click on this side of the road; Bus Stop Marking: Box And Words (Stations / Stops tab)",
+			-350, 190, 16)
 		signs.Parent = workspace
 	end)
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
-		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout and a railway over two level crossings" .. (if lhd
+		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a tram line and a railway over two level "
+		.. "crossings, with a station, a switch, and tram and bus stops" .. (if lhd
 			then ", traffic keeping left"
 			else "")
 		.. ". Signs (Workspace > Example Road Signs) say what made each; "

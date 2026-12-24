@@ -586,9 +586,21 @@ function PanelParts.tutorial(ui: any): any
 				.. "any road it crosses. There the road rises to the rails and is paved across them: a level crossing. The Rails "
 				.. "tab (outlined) has what the track's made of; on the Level Crossings tab, turn on signs, flashing lights, "
 				.. "gates and markings if you want them (in US, UK, European or Japanese style), and a script that works them "
-				.. "as trains come.",
+				.. "as trains come. Rail Bridge and Rail Tunnel (Build) put a track on a bridge or through a tunnel; start a track "
+				.. "on another one's side, and it branches off by a switch.",
 			targets = function()
 				return { tabs.buttons.Rails, tabs.buttons["Level Crossings"] }
+			end,
+		},
+		{
+			title = "Wires, Trams And Stops",
+			text = "Wires / Signals: overhead wires, signals and buffer stops for your tracks, each off until you turn it on. "
+				.. "Trams: set Build to Tram Line and click along your streets; its tracks run in their lanes, turning at "
+				.. "intersections. Stations / Stops: set Build to Station, Tram Stop or Bus Stop and click where each goes: on a "
+				.. "railway track, a tram line's street, or the side of a road. All of them follow what they're built on. (The "
+				.. "three tabs outlined.)",
+			targets = function()
+				return { tabs.buttons["Wires / Signals"], tabs.buttons.Trams, tabs.buttons["Stations / Stops"] }
 			end,
 		},
 		{
@@ -1084,6 +1096,69 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Rail Bridges, Tunnels And Switches",
+			tab = "Rails",
+			text = "Build: Rail Bridge or Rail Tunnel (Build tab) builds a track that's one all along, of the type on the Bridges or "
+				.. "Tunnels tab; with Auto Bridges and Auto Tunnels on, plain tracks get them where they run high, or under something. "
+				.. "Walkways On Bridges (outlined) adds a walkway and railing each side. To join tracks, start one on another's end, and "
+				.. "it goes on from it, or on its side: it branches off by a switch, set the way Switches Set says, with a motor or lever "
+				.. "by it if you pick one.",
+			targets = function()
+				return T.rows("Rails", { "Walkways On Bridges", "Track Switches", "Switches Set", "Switch Gear" })
+			end,
+		},
+		{
+			title = "Wires And Signals",
+			tab = "Wires / Signals",
+			text = "What stands beside your tracks, each off until you turn it on (outlined): Overhead Wires, on masts beside the "
+				.. "tracks, between them or as portals; Rail Signals in five looks, which can work by themselves in your game (Working "
+				.. "Signals); and Buffer Stops at the end of the line. They keep off roads, crossings and platforms. The Apply buttons "
+				.. "give them to tracks you've built.",
+			targets = function()
+				return T.each(T.row("Wires / Signals", "Overhead Wires"), T.row("Wires / Signals", "Masts"),
+					T.row("Wires / Signals", "Rail Signals"), T.row("Wires / Signals", "Signal Style"),
+					T.row("Wires / Signals", "Buffer Stops"), T.button("Wires / Signals", "^Apply Wires To Selected Tracks"))
+			end,
+		},
+		{
+			title = "Tram Lines",
+			tab = "Trams",
+			text = "Set Build (Build tab) to Tram Line and click along the streets it follows, or select roads and press Lay Tram "
+				.. "Tracks Along Selected Roads (outlined). Its rails lie flush in the lanes Run Along picks, turning at intersections; "
+				.. "Track Paving and Tram Wires are None until you pick one. Build a street again and its tracks follow. To leave the "
+				.. "street, start a railway on the line's end.",
+			targets = function()
+				return T.each(T.row("Trams", "Tracks"), T.row("Trams", "Run Along"), T.button("Trams", "^Lay Tram Tracks"),
+					T.row("Trams", "Track Paving"), T.row("Trams", "Tram Wires"), T.button("Trams", "^Show Tram Preview"))
+			end,
+		},
+		{
+			title = "Stations",
+			tab = "Stations / Stops",
+			text = "Set Build (Build tab) to Station, press Place Stations and click on a railway track where each goes. Here "
+				.. "(outlined): its name, which sides its Platforms are on, how long and high, ramps or stairs at their ends, and "
+				.. "Shelters or a Canopy over them; below, benches, lights and name boards. Each keeps its own; Show Station Preview "
+				.. "opens a window with one as set.",
+			targets = function()
+				return T.each(T.row("Stations / Stops", "Station Name"), T.row("Stations / Stops", "Platforms"),
+					T.row("Stations / Stops", "Platform Length"), T.row("Stations / Stops", "Platform Ends"),
+					T.row("Stations / Stops", "Platform Roof"), T.button("Stations / Stops", "^Show Station Preview"))
+			end,
+		},
+		{
+			title = "Tram And Bus Stops",
+			tab = "Stations / Stops",
+			text = "Build: Tram Stop, then click on a street with a tram line: a low platform for each direction, by the curb or as an "
+				.. "island. Build: Bus Stop, then click on the side of a road: a sign, shelter and bench on its sidewalk, or on a pad of "
+				.. "their own; Bus Stop Marking (outlined) paints a box on the road, None until you pick one. Shelter Walls and the "
+				.. "colors under it are for every stop. Apply Stop Settings To Selected Stops changes built ones.",
+			targets = function()
+				return T.each(T.row("Stations / Stops", "Tram Platforms"), T.row("Stations / Stops", "Bus Stop Shelter"),
+					T.row("Stations / Stops", "Bus Stop Marking"), T.row("Stations / Stops", "Shelter Walls"),
+					T.button("Stations / Stops", "^Apply Stop Settings"))
+			end,
+		},
+		{
 			title = "Union Parts",
 			tab = "Unions / MeshParts",
 			template = true,
@@ -1147,7 +1222,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Advanced",
 			text = "Fine tuning (under Path): levels, marking heights, barrier joints, intersection angles, placed point bars and "
 				.. "more, kept with each road like its other settings. The defaults suit nearly every road; Reset Advanced "
-				.. "Settings (outlined) puts them back. At the top of the tab: Descriptions (outlined) shows each note in a line "
+				.. "Settings (outlined) puts them back. Changed too much to find your way back? Reset All Settings (outlined) puts "
+				.. "every setting on every tab back to its default. At the top of the tab: Descriptions (outlined) shows each note in a line "
 				.. "(Short) or in full (Full); Preview Windows (outlined) turns the preview windows (Material, Bridge, "
 				.. "Tunnel, Guardrail, Barrier, Markings, Median) off, for a computer whose graphics struggle with them; "
 				-- (a copy from the Creator Store has no Check For Updates: see Updates)
@@ -1161,12 +1237,13 @@ function PanelParts.tutorial(ui: any): any
 				if Config.CLOUD_PLUGIN then
 					return T.each(T.row("Advanced", "Descriptions"), T.row("Advanced", "Preview Windows"),
 						T.row("Advanced", "Errors"), T.row("Advanced", "Warnings"), T.row("Advanced", "General Logs"),
-						T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"))
+						T.row("Advanced", "Level Flat Bends"), T.button("Advanced", "^Reset Advanced Settings"),
+						T.button("Advanced", "^Reset All Settings"))
 				end
 				return T.each(T.row("Advanced", "Descriptions"), T.row("Advanced", "Preview Windows"),
 					T.row("Advanced", "Check For Updates"), T.row("Advanced", "Errors"), T.row("Advanced", "Warnings"),
 					T.row("Advanced", "General Logs"), T.row("Advanced", "Level Flat Bends"),
-					T.button("Advanced", "^Reset Advanced Settings"))
+					T.button("Advanced", "^Reset Advanced Settings"), T.button("Advanced", "^Reset All Settings"))
 			end,
 		},
 		quick["Save Road Points"],
@@ -1174,8 +1251,9 @@ function PanelParts.tutorial(ui: any): any
 			title = "Example Roads",
 			tab = "Build",
 			text = "Insert Example Roads (outlined) builds a set of every kind of road round the camera's focus: a divided "
-				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout and a railway over two level "
-				.. "crossings, and signs saying what made each. Select any part of one and press Use Selected Road's Settings to build like it.",
+				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a tram line, bus and tram stops, "
+				.. "and a railway over two level crossings with a station, and signs saying what made each. Select any part of one and "
+				.. "press Use Selected Road's Settings to build like it.",
 			targets = function()
 				return T.each(T.button("Build", "^Insert Example Roads"))
 			end,

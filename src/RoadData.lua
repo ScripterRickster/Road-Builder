@@ -90,8 +90,8 @@ end
 -- Every built road keeps its waypoints and settings (a ramp: its lanes and the ids of the roads it joins) in
 -- attributes, so ramps can find and follow the road they join, and anything can be rebuilt exactly. The model's
 -- pivot is kept too, so a road that was moved or rotated since is read where it now is. A railway track (Build: Railway,
--- see Rails) is kept the same way (track), but found apart from the roads: see storedTracks. crosses: the tracks a road
--- crosses on the level, or the roads a track does (see Crossings).
+-- see Rails) is kept the same way (track), but found apart from the roads: see storedTracks; its links: what its ends join
+-- (see Switches). crosses: the tracks a road crosses on the level, or the roads a track does (see Crossings).
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -127,6 +127,7 @@ local function readRoad(model)
 		return {
 			id = id, model = model, points = points, settings = kept, track = true,
 			crosses = if type(data.crosses) == "table" then data.crosses else nil, crossings = crossings,
+			links = if type(data.links) == "table" then data.links else nil,
 		}
 	end
 	-- (built before Smooth Step's default changed: its old default, 0.02, left steps a climbing bend's edges show; and
@@ -405,10 +406,17 @@ local function rebuildSelected(ui: any, change: (any, any) -> (), done: string, 
 				}, nil, nil, nil, nil, nil, nil, nil, rec.track)
 			end
 		end
+		-- (settings for both, given to some of each)
+		for _, rec in (if tracks == "Both" and generatedOnly then list else {}) do
+			if rec.track then
+				done = string.gsub(done, "road%(s%)", "road(s) or track(s)")
+				break
+			end
+		end
 		if ui.record then
-			ui.record(if tracks == "Both"
+			ui.record(if tracks == "Both" and not generatedOnly
 				then "Rebuild Selected Roads"
-				elseif tracks then "Apply Settings To Selected Tracks"
+				elseif tracks == true then "Apply Settings To Selected Tracks"
 				else "Apply Settings To Selected Roads", all)
 		else
 			all()

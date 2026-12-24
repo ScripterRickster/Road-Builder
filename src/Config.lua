@@ -18,7 +18,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.17.0"
+local VERSION = "1.18.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -169,6 +169,39 @@ local PIECE_KEYS = {
 local RAIL = {
 	BEDS = { "Ballast", "Concrete Slab", "Street", "Grass", "None" },
 	SHAPES = { "I-Shaped", "Block" },
+	-- (which way a switch is set, and what stands by it to work it: see Switches)
+	SWITCH_SETS = { "Straight On", "To The Branch" },
+	SWITCH_GEARS = { "None", "Motor", "Lever Stand" },
+	-- (what stands beside a track, see Trackside: where the masts holding its overhead wires do, and what they are; its
+	-- signals' look, the side of the track they stand on, for the trains going which way, and what they show; its buffer
+	-- stops' look, and at which of its ends)
+	WIRE_MASTS = { "Side", "Between Tracks", "Portals" },
+	MAST_STYLES = { "H-Beam", "Lattice", "Round Pole", "Concrete" },
+	SIGNAL_STYLES = { "United States", "United Kingdom", "Europe", "Japan", "Semaphore" },
+	SIGNAL_SIDES = { "Automatic", "Right", "Left" },
+	SIGNAL_WAYS = { "Both Ways", "Forward Only", "Backward Only" },
+	SIGNAL_ASPECTS = { "Green", "Yellow", "Red" },
+	BUFFER_STYLES = { "None", "Steel Frame", "Timber", "Concrete Block", "Wheel Stops" },
+	BUFFER_ENDS = { "Both Ends", "Start", "Finish" },
+	WIRES_AS = { "Rope Constraints", "Parts" },
+	-- (tram lines, see Trams: how many tracks, where on the road they run, the paving they have of their own, how their wires
+	-- are hung, and on what)
+	TRAM_TRACKS = { "Two Tracks", "One Track" },
+	TRAM_PLACES = { "Inner Lanes", "Outer Lanes", "Middle" },
+	TRAM_PAVINGS = { "None", "Under Each Track", "Across Both Tracks" },
+	TRAM_WIRES = { "None", "Span Wires", "Side Poles", "Center Poles" },
+	POLE_STYLES = { "Round Pole", "Lattice", "H-Beam", "Concrete" },
+	-- (stops, see Stops: which sides of its track a station's platforms are on, what they end in and what's over them, and the
+	-- line along a platform's edge; whether a tram stop has one for each direction; what marks a bus stop on the road; what a
+	-- shelter's walls are, and the sign at a tram or bus stop)
+	STATION_SIDES = { "Both Sides", "Left Side", "Right Side", "Between Tracks" },
+	STATION_ENDS = { "Ramps", "Stairs", "None" },
+	STATION_ROOFS = { "Shelters", "Canopy", "None" },
+	STOP_EDGES = { "Yellow Line", "White Line", "Tactile Paving", "None" },
+	TRAM_STOP_SIDES = { "Both Directions", "Clicked Side" },
+	BUS_MARKINGS = { "None", "Box", "Box And Words" },
+	SHELTER_STYLES = { "Glass", "Solid", "Open" },
+	STOP_SIGNS = { "Flag", "Round", "Square", "None" },
 	SURFACES = { "Concrete Panels", "Rubber Panels", "Timber", "Asphalt" },
 	STYLES = { "United States", "United Kingdom", "Europe", "Japan" },
 	GATES = { "Half Gates", "Full Gates" },
@@ -779,7 +812,102 @@ local DEFAULTS = {
 	TrackSleeperColor = { 90, 70, 54 },
 	TrackBanked = false,
 	TrackBankAngle = 6,
+	-- (on a railway bridge: a walkway and railing outside each kerb; its bridges and tunnels are otherwise as the Bridges
+	-- and Tunnels tabs have them, see RailWorks)
+	TrackDeckWalks = false,
+	-- (a track starting or ending on another's side: it branches off it by a switch, its blades set for one way or the
+	-- other, with a motor or a lever by it: see Switches)
+	TrackSwitches = true,
+	TrackSwitchSet = "Straight On",
+	TrackSwitchGear = "None",
 	TracksAs = "Part",
+	-- what stands beside a track, each off until asked for (Wires / Signals tab, see Trackside). Overhead wires: a contact
+	-- wire Wire Height over its rails, held by masts Mast Spacing apart (closer round curves), with a messenger wire and
+	-- droppers over it (Catenary). Signals, every Signal Spacing, their heads Signal Height over the rails; Working Signals: a
+	-- script that sets them by where trains (anything tagged Signal Train Tag) are. Buffer stops at its open ends. Kept
+	-- with the track
+	OverheadWires = false,
+	WireMasts = "Side",
+	WireMastStyle = "H-Beam",
+	WireHeight = 18,
+	WireSpacing = 60,
+	WireCatenary = true,
+	WiresAs = "Rope Constraints",
+	WireMastMaterial = "Metal",
+	WireMastColor = { 138, 142, 145 },
+	WireColor = { 45, 45, 47 },
+	RailSignals = false,
+	SignalStyle = "United States",
+	SignalSide = "Automatic",
+	SignalWays = "Both Ways",
+	SignalSpacing = 400,
+	SignalHeight = 13,
+	SignalAspect = "Green",
+	SignalWorking = false,
+	SignalTrainTag = "Train",
+	BufferStops = "None",
+	BufferEnds = "Both Ends",
+	-- tram lines along streets (Build: Tram Line; Trams tab, see Trams): two tracks, one each way, or one, in the lanes
+	-- nearest the middle or the curbs, or down the middle; rails Tram Gauge apart, flush in the road; turning from one street
+	-- into the next round a curve Turn Radius wide, or as wide as stays on the pavement; a strip of paving of their own
+	-- (Track Paving); wires (Tram Wires) Tram Wire Height over the road. Kept with the line
+	TramTracks = "Two Tracks",
+	TramPosition = "Inner Lanes",
+	TramGauge = 5,
+	TramRailWidth = 0.3,
+	TramTurnRadius = 40,
+	TramRailMaterial = "Metal",
+	TramRailColor = { 150, 146, 140 },
+	TramPaving = "None",
+	TramPavingMaterial = "Concrete",
+	TramPavingColor = { 146, 144, 138 },
+	TramWires = "None",
+	TramWireHeight = 18,
+	TramPoleSpacing = 70,
+	TramPoleStyle = "Round Pole",
+	TramPoleMaterial = "Metal",
+	TramPoleColor = { 66, 74, 70 },
+	-- stops, each placed by a click (Build: Station, Tram Stop, Bus Stop; Stations / Stops tab, see Stops) and kept a record
+	-- of its own with these. A station: platforms Platform Length by Platform Width beside its track (or between two), their
+	-- floor Platform Height over the rails, on walls down to the ground or on columns; ramps or stairs at their ends;
+	-- shelters or a canopy, benches, lamps, name boards and railings. A tram stop: a low platform for each direction. A bus
+	-- stop: on the sidewalk, or a pad where there's none. The last ones: how all their furniture looks
+	StationSides = "Both Sides",
+	StationName = "Station",
+	StationLength = 120,
+	StationWidth = 14,
+	StationHeight = 3.5,
+	StationEnds = "Ramps",
+	StationEdge = "Yellow Line",
+	StationRailing = true,
+	StationRoof = "Shelters",
+	StationShelters = 2,
+	StationBenches = true,
+	StationLights = true,
+	StationSigns = true,
+	TramStopSides = "Both Directions",
+	TramStopName = "Tram Stop",
+	TramStopLength = 60,
+	TramStopWidth = 8,
+	TramStopHeight = 1,
+	TramStopEdge = "Tactile Paving",
+	TramStopShelter = true,
+	TramStopBench = true,
+	TramStopRailing = true,
+	BusStopName = "Bus Stop",
+	BusStopLength = 40,
+	BusStopShelter = true,
+	BusStopBench = true,
+	BusStopMarking = "None",
+	StopSign = "Flag",
+	StopSignColor = { 24, 92, 170 },
+	StopShelterStyle = "Glass",
+	StopShelterLength = 14,
+	StopFrameColor = { 62, 66, 70 },
+	StopRoofColor = { 84, 92, 98 },
+	StopWallColor = { 170, 196, 205 },
+	StopFloorMaterial = "Concrete",
+	StopFloorColor = { 172, 170, 164 },
 	-- level crossings (Level Crossings tab, see Crossings): on, a track crossing a Generated road on its level makes one: the
 	-- road eases up (or down) to the rails over Approach Length (0: as gently as a car needs) and is paved round them in
 	-- Crossing Surface. Everything else there is only where asked for: signs, flashing lights, gates (Half Gates or Full
@@ -883,7 +1011,13 @@ RAIL.TRACK_KEYS = {
 	"TrackCount", "TrackSpacing", "TrackGauge", "TrackBed", "TrackBedDepth", "TrackBedShoulder", "TrackBedMaterial",
 	"TrackBedColor", "TrackRailShape", "TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor",
 	"TrackSleeperSpacing", "TrackSleeperLength", "TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
-	"TrackBanked", "TrackBankAngle", "TracksAs",
+	"TrackBanked", "TrackBankAngle", "TrackDeckWalks", "TrackSwitches", "TrackSwitchSet", "TrackSwitchGear", "TracksAs",
+}
+-- (those a track takes from the one it branches off, whatever its own: see Switches.fit)
+RAIL.SWITCH_KEYS = {
+	"TrackGauge", "TrackBed", "TrackBedDepth", "TrackBedShoulder", "TrackBedMaterial", "TrackBedColor", "TrackRailShape",
+	"TrackRailHeight", "TrackRailWidth", "TrackRailMaterial", "TrackRailColor", "TrackSleeperSpacing", "TrackSleeperLength",
+	"TrackSleeperWidth", "TrackSleeperMaterial", "TrackSleeperColor",
 }
 RAIL.CROSSING_KEYS = {
 	"LevelCrossings", "CrossingSurface", "CrossingMaterial", "CrossingColor", "CrossingApproach", "CrossingStyle",
@@ -896,9 +1030,44 @@ RAIL.PATH_KEYS = {
 	"Closed", "MiterLimit", "JoinDistance", "GeneratedMeshCollision", "MarkThickness", "MarkLift", "LevelStep", "LevelGap",
 	"SmoothStep", "MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "TuningVersion",
 }
--- (OWN[key]: whether a setting is a track's alone)
+-- (the Wires / Signals tab's, by section)
+RAIL.WIRE_KEYS = {
+	"OverheadWires", "WireMasts", "WireMastStyle", "WireHeight", "WireSpacing", "WireCatenary", "WiresAs", "WireMastMaterial",
+	"WireMastColor", "WireColor",
+}
+RAIL.SIGNAL_KEYS = {
+	"RailSignals", "SignalStyle", "SignalSide", "SignalWays", "SignalSpacing", "SignalHeight", "SignalAspect", "SignalWorking",
+	"SignalTrainTag",
+}
+RAIL.BUFFER_KEYS = { "BufferStops", "BufferEnds" }
+-- (a tram line's, the Trams tab's and what it shares with railway tracks)
+RAIL.TRAM_KEYS = {
+	"TramTracks", "TramPosition", "TramGauge", "TramRailWidth", "TramTurnRadius", "TramRailMaterial", "TramRailColor", "TramPaving",
+	"TramPavingMaterial", "TramPavingColor", "TramWires", "TramWireHeight", "TramPoleSpacing", "TramPoleStyle", "TramPoleMaterial",
+	"TramPoleColor", "TracksAs", "WiresAs", "WireColor",
+}
+-- (each kind of stop's, the Stations / Stops tab's: its own, and those all share)
+local STOP_LOOK = {
+	"StopSign", "StopSignColor", "StopShelterStyle", "StopShelterLength", "StopFrameColor", "StopRoofColor", "StopWallColor",
+	"StopFloorMaterial", "StopFloorColor",
+}
+RAIL.STATION_KEYS = {
+	"StationSides", "StationName", "StationLength", "StationWidth", "StationHeight", "StationEnds", "StationEdge", "StationRailing",
+	"StationRoof", "StationShelters", "StationBenches", "StationLights", "StationSigns", table.unpack(STOP_LOOK),
+}
+RAIL.TRAM_STOP_KEYS = {
+	"TramStopSides", "TramStopName", "TramStopLength", "TramStopWidth", "TramStopHeight", "TramStopEdge", "TramStopShelter",
+	"TramStopBench", "TramStopRailing", table.unpack(STOP_LOOK),
+}
+RAIL.BUS_STOP_KEYS = {
+	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", table.unpack(STOP_LOOK),
+}
+-- (OWN[key]: whether a setting is a track's, a tram line's or a stop's alone: no road keeps it)
 RAIL.OWN = {}
-for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS } do
+for _, list in {
+	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
+	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS,
+} do
 	for _, k in list do
 		RAIL.OWN[k] = true
 	end
@@ -915,7 +1084,9 @@ function RAIL.forRoad(set: any): any
 end
 function RAIL.forTrack(set: any): any
 	local out = {}
-	for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.PATH_KEYS } do
+	for _, list in {
+		RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.PATH_KEYS, RAIL.WORKS_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS,
+	} do
 		for _, k in list do
 			local v = set[k]
 			out[k] = if type(v) == "table" then table.clone(v) else v
@@ -1124,6 +1295,22 @@ local TUNNEL_KEYS = {
 	"WalkwayMaterial", "WalkwayColor", "RailingMaterial", "RailingColor", "TunnelPillarMaterial", "TunnelPillarColor",
 	"FixtureMaterial", "FixtureColor",
 }
+-- The Bridges and Tunnels tabs' settings, which a railway track keeps as a road does (see RailWorks): every one of both.
+-- (WORKS[key]: whether a setting is one)
+RAIL.WORKS_KEYS = {
+	"AutoBridges", "BridgeWhole", "BridgeClearance", "OverheadClearance", "BridgesAs", "CablesAs", "AutoTunnels", "TunnelWhole",
+	"TunnelDetect", "TunnelMinCover", "TunnelMinLength", "ClearTerrain", "TunnelParts", "TunnelClearance", "TunnelsAs",
+}
+for _, list in { BRIDGE_KEYS, TUNNEL_KEYS } do
+	table.move(list, 1, #list, #RAIL.WORKS_KEYS + 1, RAIL.WORKS_KEYS)
+end
+for _, r in TUNNEL_ROLES do
+	table.insert(RAIL.WORKS_KEYS, r.key)
+end
+RAIL.WORKS = {}
+for _, k in RAIL.WORKS_KEYS do
+	RAIL.WORKS[k] = true
+end
 -- The built-in tunnel templates (Tunnels tab), in order: each sets the tunnel settings it names, the rest of
 -- TUNNEL_KEYS going back to their defaults.
 local TUNNEL_PRESETS: { { name: string, values: { [string]: any } } } = {

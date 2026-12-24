@@ -1,8 +1,8 @@
 --[[
-	RailTab: The panel's Rails and Level Crossings tabs (railsTab, crossingsTab), built apart from buildPanel (at the type
-	checker's budget): what a railway track is made of (see Rails), and what a level crossing where one crosses a road on its
-	level has (see Crossings, CrossingGear); their previews; and the buttons giving built tracks, or one crossing alone, the
-	panel's settings.
+	RailTab: The panel's Rails, Level Crossings and Wires / Signals tabs (railsTab, crossingsTab, tracksideTab), built apart from
+	buildPanel (at the type checker's budget): what a railway track is made of (see Rails), what a level crossing where one
+	crosses a road on its level has (see Crossings, CrossingGear), and what stands beside a track (see Trackside); their
+	previews; and the buttons giving built tracks, or one crossing alone, the panel's settings.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -116,6 +116,33 @@ function RailTab.railsTab(ui: any)
 		"The ties under the rails, one part each: wider spacing, fewer parts."
 	)
 
+	ui.section("Switches")
+	ui.toggleField("Track Switches", "TrackSwitches")
+	ui.choiceField("Switches Set", "TrackSwitchSet", RAIL.SWITCH_SETS)
+	ui.choiceField("Switch Gear", "TrackSwitchGear", RAIL.SWITCH_GEARS)
+	ui.note(
+		"To split a track in two, start a new one on its side: click the built track where it should leave, then on along the way "
+			.. "it goes. It branches off there by a switch, with blades, a frog, check rails and long sleepers, and is one track, "
+			.. "its gauge, rails, sleepers and bed those of the track it leaves. End one on a track's side to join it, or start and "
+			.. "end on two tracks beside one another for a crossover; on a track's end, or a tram line's, it goes on from it. Click "
+			.. "further along for a gentler curve. Switches Set: which way the blades stand open. Switch Gear: a motor or a lever "
+			.. "beside it (None: nothing). These go with the branch. Track Switches off: a track starting on another only lies over "
+			.. "it. A tunnel's walls don't open for a branch: split tracks outside it. Deleted a branch? Select the track it left "
+			.. "and press Rebuild Selected Roads (Build tab).",
+		"Start or end a track on another's side: it joins by a switch. Motors and levers only if picked."
+	)
+
+	ui.section("Rail Bridges And Tunnels")
+	ui.toggleField("Walkways On Bridges", "TrackDeckWalks")
+	ui.note(
+		"For a railway bridge or tunnel, set Build (Build tab) to Rail Bridge or Rail Tunnel and place its points as a track's: "
+			.. "its kind and look are the Bridges and Tunnels tabs' (every type a road can have), fitted to the tracks. Auto "
+			.. "Bridges and Auto Tunnels there cover plain tracks too. On a bridge the bed lies between two kerbs, on the deck; "
+			.. "Walkways On Bridges: a walkway and railing outside each. A tunnel keeps Tunnel Clearance over the rails; its "
+			.. "Middle Support stands between the two middle tracks, where there's room.",
+		"Bridges and tunnels for tracks: Build: Rail Bridge / Rail Tunnel, their type on the Bridges / Tunnels tab."
+	)
+
 	ui.section("Built Tracks")
 	ui.button("Apply Rail Settings To Selected Tracks", function()
 		rebuildTracks(ui, function(set: any)
@@ -144,8 +171,9 @@ function RailTab.crossingsTab(ui: any)
 	ui.numberField("Approach Length (studs, 0 = automatic)", "CrossingApproach", 0, 2000)
 	ui.note(
 		"Where a railway track crosses a road at its height (within Join Distance, Intersections tab), the road rises (or dips) "
-			.. "to the rails and is paved across them in Crossing Surface, its lines, sidewalks, barriers and lanes opening for "
-			.. "them: that's all a crossing has until you turn on more below. The road takes Approach Length to rise (0: as long as "
+			.. "to the rails and is paved across them in Crossing Surface. Its lines and painted lanes (bike, transit, HOV) run right "
+			.. "up to the paving at whatever slant, its sidewalks over it, its barriers and medians opening for it: that's all a "
+			.. "crossing has until you turn on more below. The road takes Approach Length to rise (0: as long as "
 			.. "it takes to climb gently), less where an intersection, a ramp or a bridge leaves less room. Roads need Road Style: "
 			.. "Generated and part markings, and to cross at 20 degrees or more; a ramp or a roundabout can't have one. Off: "
 			.. "the track passes through the road as it is. These settings are kept with the track.",
@@ -252,6 +280,72 @@ function RailTab.crossingsTab(ui: any)
 			.. "Crossing Only: just the crossings you've selected part of (their paving between the rails, a sign, a gate): a main "
 			.. "road's with gates, say, a farm track's with only a sign. Both rebuild the tracks and the roads they cross.",
 		"Give every crossing on the selected tracks these settings, or just the crossings you've selected."
+	)
+end
+
+-- The Wires / Signals tab, as railsTab.
+function RailTab.tracksideTab(ui: any)
+	local function apply(text: string, keys: { string }, done: string)
+		ui.button(text, function()
+			rebuildTracks(ui, function(set: any)
+				for _, k in keys do
+					set[k] = copy(S[k])
+				end
+			end, done)
+		end)
+	end
+	ui.section("Overhead Wires")
+	ui.previewButton("Rail Preview", RailPreview)
+	ui.toggleField("Overhead Wires", "OverheadWires")
+	ui.choiceField("Masts", "WireMasts", RAIL.WIRE_MASTS)
+	ui.choiceField("Mast Style", "WireMastStyle", RAIL.MAST_STYLES)
+	ui.numberField("Wire Height (over the rails)", "WireHeight", 6, 100)
+	ui.numberField("Mast Spacing (at most)", "WireSpacing", 16, 200)
+	ui.toggleField("Catenary (a second wire, with droppers)", "WireCatenary")
+	ui.choiceField("Wires As", "WiresAs", RAIL.WIRES_AS)
+	ui.materialField("Mast Material", "WireMastMaterial", RAIL.MATERIALS)
+	ui.colorField("Mast Color", "WireMastColor")
+	ui.colorField("Wire Color", "WireColor")
+	apply("Apply Wires To Selected Tracks", RAIL.WIRE_KEYS, "Rebuilt %d railway track(s) with the panel's overhead wires.")
+	ui.note(
+		"Off until you turn it on; then every track you build (or apply it to) has wires for electric trains. Masts: beside the "
+			.. "tracks (Side), one between every two with an arm to each (Between Tracks, where there's room for trains either side "
+			.. "of it), or on both sides under a beam (Portals; more than two tracks always have these). They stand Mast Spacing "
+			.. "apart, closer round curves so the wire stays over the track, and keep off roads, crossings, switches and other "
+			.. "tracks; on a bridge they stand on its deck. In a tunnel only the contact wire runs, hung from the roof; bridges and "
+			.. "tunnels built with wires leave room for them. Wires As: Rope Constraints take no parts; Parts are cylinders.",
+		"Off until you turn it on: masts and wires over the tracks, through bridges and tunnels too."
+	)
+
+	ui.section("Signals")
+	ui.toggleField("Rail Signals", "RailSignals")
+	ui.choiceField("Signal Style", "SignalStyle", RAIL.SIGNAL_STYLES)
+	ui.numberField("Signal Spacing", "SignalSpacing", 40, 5000)
+	ui.choiceField("Signals For Trains", "SignalWays", RAIL.SIGNAL_WAYS)
+	ui.choiceField("Side Of The Track", "SignalSide", RAIL.SIGNAL_SIDES)
+	ui.numberField("Signal Height (over the rails)", "SignalHeight", 7, 40)
+	ui.choiceField("Showing", "SignalAspect", RAIL.SIGNAL_ASPECTS)
+	ui.toggleField("Working Signals", "SignalWorking")
+	ui.textField("Train Tag", "SignalTrainTag", "Train")
+	apply("Apply Signals To Selected Tracks", RAIL.SIGNAL_KEYS, "Rebuilt %d railway track(s) with the panel's signals.")
+	ui.note(
+		"Off until you turn it on: a signal every Signal Spacing, facing the trains it's for, on the side Signal Style's country "
+			.. "puts it (Side Of The Track: Automatic). One track has them for trains both ways; side by side, each track its own "
+			.. "way. Signals For Trains: Forward is the way the track's points run. Showing: what they all show, unless they work by "
+			.. "themselves: Working Signals (off by default) puts a script in that turns each red while a train is between it and "
+			.. "the next one, and yellow while one is in the stretch after. A train is anything with the tag in Train Tag: tag every "
+			.. "car in Studio's Tag Editor. Studio asks once whether Road Builder may write scripts: allow it.",
+		"Off until you turn it on: signals along the track, which can work by themselves in your game."
+	)
+
+	ui.section("Buffer Stops")
+	ui.choiceField("Buffer Stops", "BufferStops", RAIL.BUFFER_STYLES)
+	ui.choiceField("At", "BufferEnds", RAIL.BUFFER_ENDS)
+	apply("Apply Buffer Stops To Selected Tracks", RAIL.BUFFER_KEYS, "Rebuilt %d railway track(s) with the panel's buffer stops.")
+	ui.note(
+		"What stands at the end of the line: nothing (None, the default), a steel frame, timber, a concrete block or wheel stops, "
+			.. "at both ends or one (Start is where the track's first point is). An end another track joins has none.",
+		"What stands where a track ends. None until you pick one; never where another track joins."
 	)
 end
 

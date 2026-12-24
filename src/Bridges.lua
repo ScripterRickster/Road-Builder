@@ -614,6 +614,53 @@ local function edgeStrips(b: any, list: { any }, name: string?, look: string?)
 	end
 end
 
+-- What stands along a railway bridge's deck from s0 to s1 (deck: { inner, kerb, walk, gaps }, see RailWorks): a kerb each side
+-- of the track's bed, `inner` out from the middle, holding its ballast in; and with walk, a walkway outside that out to the
+-- deck's edge, a railing along it. gaps[side]: the stretches { from, to } where that side has none (another track parts there).
+local function trackDeck(b: any, deck: any, s0: number, s1: number)
+	local floor, H = 0.15, 3.5
+	for _, side in { 1, -1 } do
+		local strips = {}
+		local function add(name: string, look: string, x0: number, x1: number, top: number, bottom: number)
+			table.insert(strips, { name, look, math.min(side * x0, side * x1), math.max(side * x0, side * x1), top, bottom })
+		end
+		add("BridgeDeck", "BridgeDeck", deck.inner, deck.inner + deck.kerb, 0.35, b.deckBottom - 0.1)
+		local edge = b.outer[side]
+		if deck.walk then
+			add("BridgeDeck", "BridgeDeck", deck.inner + deck.kerb, edge - 0.02, floor, b.deckBottom - 0.1)
+			add("BridgeRailing", "Steel", edge - 0.4, edge - 0.2, floor + H, floor + H - 0.2)
+			add("BridgeRailing", "Steel", edge - 0.38, edge - 0.22, floor + H * 0.52, floor + H * 0.52 - 0.15)
+		end
+		-- (what's left of it outside the gaps)
+		local runs, from = {}, s0
+		local gaps = table.clone((deck.gaps and deck.gaps[side]) or {})
+		table.sort(gaps, function(x: any, y: any): boolean
+			return x[1] < y[1]
+		end)
+		for _, g in gaps do
+			if g[1] > from + 0.5 and g[1] < s1 then
+				table.insert(runs, { from, g[1] })
+			end
+			from = math.max(from, g[2])
+		end
+		if s1 > from + 0.5 then
+			table.insert(runs, { from, s1 })
+		end
+		for _, run in runs do
+			sweep(b, run[1], run[2], strips)
+			if deck.walk then
+				local count = math.max(math.round((run[2] - run[1] - 0.6) / 6), 1)
+				for k = 0, count do
+					local s = run[1] + 0.3 + (run[2] - run[1] - 0.6) * k / count
+					local _, _, r = frameAt(b, s)
+					local lean, x = leanOf(b, s), side * (edge - 0.3)
+					block(b, "BridgeRailing", "Steel", at(b, s, x, floor + lean * x - 0.05), at(b, s, x, floor + H - 0.1 + lean * x), 0.25, 0.25, r)
+				end
+			end
+		end
+	end
+end
+
 -- Where a pier's columns can stand near s (its top topRel up from the road's surface): moved along the road by up to
 -- `room` either way (never past lo..hi) off any road under it. feet: each column's footing, { x = its middle across, ax,
 -- az = half its width across and along the road }, the ground looked for under its corners and middle. Returns where,
@@ -2090,6 +2137,12 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		elseif kind == "Arch" and S.ArchStyle == "Viaduct" then b.deckBottom - 0.4
 		else b.girderBottom
 	local pieces, zones = spansOf(b, opts, joins)
+	-- (a railway bridge another track's goes on from, or that goes on from one: no abutment between the two, see RailWorks)
+	local ends = ctx and ctx.deck and ctx.deck.ends
+	for _, pc in (if ends then pieces else {}) do
+		pc[3] = if pc[1] < 2 and ends.start then ends.start else pc[3]
+		pc[4] = if pc[2] > b.hp.total - 2 and ends.finish then ends.finish else pc[4]
+	end
 	for _, pc in pieces do
 		local s0, s1, e0, e1 = pc[1], pc[2], pc[3], pc[4]
 		local subs = if beside then sidesOf(s0, s1, zones) else { { s0, s1, true } }
@@ -2128,6 +2181,9 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 				pier(b, a, b.girderBottom, a - 6, a + 6, 6)
 			end
 		end
+		if ctx and ctx.deck then
+			trackDeck(b, ctx.deck, s0, s1)
+		end
 		local top0 = if subs[1][3] then b.endTop else b.girderBottom
 		local top1 = if subs[#subs][3] then b.endTop else b.girderBottom
 		if e0 == "end" then
@@ -2136,7 +2192,7 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 			end
 		elseif e0 == "joined" then
 			pier(b, s0, math.min(top0, top1), s0 - 6, s0 + 6, 6)
-		else
+		elseif e0 ~= "none" then
 			pier(b, s0, top0, s0, s0 + 6, 6)
 		end
 		if e1 == "end" then

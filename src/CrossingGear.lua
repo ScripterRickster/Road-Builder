@@ -116,6 +116,8 @@ local function kit(parent: any, frame: any): any
 	return K
 end
 
+CrossingGear.kit = kit
+
 -- Text across the front of block p.
 local function lettering(p: any, text: string, color: any)
 	local gui = Instance.new("SurfaceGui")
@@ -134,6 +136,8 @@ local function lettering(p: any, text: string, color: any)
 	label.Parent = gui
 	gui.Parent = p
 end
+
+CrossingGear.lettering = lettering
 
 -- The four looks. Each: cross(K, x, tracks): the sign at the crossing, on the post at x; lights(K, x, lit): its flashing
 -- lights there; ahead(K): the warning sign on the way up to it, on its own post; post: the post's color, how high it stands and
@@ -427,16 +431,20 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 end
 
 -- Paint on road ctx: strip(a, b, width, name, level) from a to b (each { s, l }: along the road, across it), its top a
--- marking's (level: so many hairs higher, for strokes crossing one another).
-local function painter(parent: any, ctx: any, color: any): any
+-- marking's (level: so many hairs higher, for strokes crossing one another; and clear of the paint of lanes it lies over, where
+-- the road has any), its color `color`. height (optional): how high the road lies at a plan point, as found on what's built.
+local function painter(parent: any, ctx: any, color: any, height: ((any) -> number)?): any
 	local mat, variant = Materials.forKey("MarkingMaterial")
 	local src = { base = partBase(toColor(color), mat, true, nil, variant, S.LinesAs == "MeshPart"), tile = 0 }
 	local P = { made = 0 }
 	local function on(s: number, l: number): any
 		local p, sg = ctx.hp.point(s)
 		local q = p + sg.r * l
-		return Vector3.new(q.X, surfaceHeight(ctx, q), q.Z)
+		return Vector3.new(q.X, if height then height(Vector3.new(q.X, p.Y, q.Z)) else surfaceHeight(ctx, q), q.Z)
 	end
+	local painted = (S.BikeLanePaint and ctx.bike and (ctx.bike[1] or ctx.bike[-1])) or (S.TransitPaint and (S.LeftTransitLane or S.RightTransitLane))
+		or (S.HOVPaint and (S.LeftHOVLane or S.RightHOVLane))
+	local over = Tuning.MARK_TOP + (if painted then 0.02 else 0)
 	P.on = on
 	local function normal(s: number, l: number): any
 		local n = (on(s, l + 0.5) - on(s, l - 0.5)):Cross(on(s + 0.5, l) - on(s - 0.5, l))
@@ -452,7 +460,7 @@ local function painter(parent: any, ctx: any, color: any): any
 		for i = 0, n - 1 do
 			local s0, l0 = a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n
 			local s1, l1 = a[1] + (b[1] - a[1]) * (i + 1) / n, a[2] + (b[2] - a[2]) * (i + 1) / n
-			P.made += emitStrip(parent, src, on(s0, l0), on(s1, l1), width, Tuning.MARK_H, Tuning.MARK_TOP + 0.0035 * (level or 0), name,
+			P.made += emitStrip(parent, src, on(s0, l0), on(s1, l1), width, Tuning.MARK_H, over + 0.0035 * (level or 0), name,
 				normal((s0 + s1) / 2, (l0 + l1) / 2))
 		end
 	end
@@ -489,6 +497,7 @@ local function painter(parent: any, ctx: any, color: any): any
 	end
 	return P
 end
+CrossingGear.painter = painter
 
 -- The lanes, across, traffic coming up the way w has, clear of the lines either side of them; and those with a bike lane beside
 -- them, for a stop line across both.
