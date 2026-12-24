@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.19
+
+- Your own models for stations, stops, tracks, crossings and trams (Your Own Models, on each rail tab).
+- Whole stations, tram stops and bus stops from one model.
+- Station buildings.
+- Working lamps, arms and gates in your own signals and crossings.
+- An example of each piece to edit.
+- Saved templates for rails, crossings, trams, stations and stops.
+- 31 built-in templates.
+- Fixed: masts too close to trains on banked track.
+
 ## V 1.18
 
 - Rail bridges and rail tunnels, in every type roads have.

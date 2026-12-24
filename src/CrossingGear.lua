@@ -8,7 +8,8 @@
 	What stands beside the road is built in a frame of its own: x in toward the road's middle, y up from its surface, z on the
 	way its traffic goes, so whatever that traffic reads faces -z. A gate (Gate) turns about its Hinge (its primary part):
 	its Arm, a Model pivoting there too, turned about the hinge's own z by nothing where it's lowered and by RAISED up where
-	it's raised, times Side (-1 where it was built mirrored: see Mirror).
+	it's raised, times Side (-1 where it was built mirrored: see Mirror). The sign and lights at the crossing, the sign on the way
+	up to it and the gates can be models of your own (see OwnGear).
 ]]
 
 local Config = require(script.Parent.Config)
@@ -19,6 +20,8 @@ local CustomMaterials = require(script.Parent.CustomMaterials)
 local Emit = require(script.Parent.Emit)
 local Lanes = require(script.Parent.Lanes)
 local Mirror = require(script.Parent.Mirror)
+local OwnGear = require(script.Parent.OwnGear)
+local OwnModels = require(script.Parent.OwnModels)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
 local Sources = require(script.Parent.Sources)
@@ -337,6 +340,7 @@ local function gate(parent: any, frame: any, style: any, length: number, lowered
 	model.Parent = parent
 	return K.made + A.made
 end
+CrossingGear.gate = gate
 
 -- What stands beside road ctx for its traffic coming up to crossing c the way `w` says (see Crossings.ways), into parent. room:
 -- how far back the road is its own, for a warning sign on the way up. Returns the part count.
@@ -367,7 +371,12 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 		K.block("Footing", x, 0.12 - (down + 1) / 2, 0, wide, down + 1.24, wide, CONCRETE, Enum.Material.Concrete)
 	end
 	local frame, down = placeAt(w.gear, w.side, w.dir)
-	if signs or lights then
+	local own = if signs or lights then OwnModels.of("CrossingSign", set) else nil
+	if own then
+		-- (clear of the gate)
+		local x = if gates then math.min((if Mirror.active then own.lo.X else -own.hi.X) - 0.6, -3) else 0
+		made += OwnGear.sign(parent, own, frame * CFrame.new(x, 0, 0), down, lights, lit, LAMPS)
+	elseif signs or lights then
 		local K = kit(parent, frame)
 		-- (clear of a gate's arm standing up by it)
 		local x = if gates then -3 else 0
@@ -391,6 +400,7 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 		-- (each arm in to where its half of the road ends: the center line, or the median; on a one-way road all the way
 		-- across, or from both sides where that's far)
 		local layout = ctx.layout
+		local barrier = OwnModels.of("Gate", set)
 		-- (each where the track's slant leaves its own arm clear of it)
 		local function stand(side: number, to: number)
 			local post = side * (Crossings.reach(ctx, side) + Crossings.POST)
@@ -398,6 +408,10 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 				then w.gear
 				else w.s - w.dir * Crossings.gearAt(ctx, c, w.dir, math.min(post, to), math.max(post, to))
 			local fr, deep = placeAt(at, side, w.dir)
+			if barrier then
+				made += OwnGear.gate(parent, barrier, fr, deep, math.max(math.abs(post - to), 3), lowered, RAISED, LAMPS)
+				return
+			end
 			local K = kit(parent, fr)
 			footing(K, 0, 2, deep)
 			made += K.made + gate(parent, fr, style, math.max(math.abs(post - to), 3), lowered)
@@ -420,11 +434,16 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 		local ahead = math.min(AHEAD, room)
 		if ahead >= LEAST_AHEAD then
 			local fr, deep = placeAt(w.gear - w.dir * ahead, w.side, w.dir)
-			local K = kit(parent, fr)
-			footing(K, 0, 1.2, deep)
-			K.rod("SignPost", 0, 4.45, 0, 0.32, 8.9, STEEL, METAL)
-			style.ahead(K)
-			made += K.made
+			local board = OwnModels.of("AheadSign", set)
+			if board then
+				made += OwnGear.sign(parent, board, fr, deep, false, false, LAMPS)
+			else
+				local K = kit(parent, fr)
+				footing(K, 0, 1.2, deep)
+				K.rod("SignPost", 0, 4.45, 0, 0.32, 8.9, STEEL, METAL)
+				style.ahead(K)
+				made += K.made
+			end
 		end
 	end
 	return made

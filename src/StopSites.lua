@@ -8,7 +8,9 @@
 	A platform: { line (points on its floor, along its track's middle), x0, x1 (where it reaches from and to, out to the line's
 	right; x0 the nearer to the track), between (a track along both its sides), down (how far its walls go below its floor),
 	columns (where it stands on those instead: { at (its floor there), low }), ends = { start, finish } (each { kind (Ramps,
-	Stairs, None), run (how long), low (the height it comes down to), line (a ramp's own) }) }.
+	Stairs, None), run (how long), low (the height it comes down to), line (a ramp's own) }), building (a station's, behind it: see
+	OwnStops) }. Where the whole stop is a model of your own (whole, see OwnStops), a platform is only where that stands: { x0, x1,
+	frame (the middle of its front, on the ground, its front -z), ground(q) (how high the ground lies at plan point q) }.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -16,6 +18,8 @@ local AddOns = require(script.Parent.AddOns)
 local BankLevels = require(script.Parent.BankLevels)
 local Crossings = require(script.Parent.Crossings)
 local Mirror = require(script.Parent.Mirror)
+local OwnModels = require(script.Parent.OwnModels)
+local OwnStops = require(script.Parent.OwnStops)
 local Rails = require(script.Parent.Rails)
 local RailWorks = require(script.Parent.RailWorks)
 local RoadData = require(script.Parent.RoadData)
@@ -49,6 +53,33 @@ local function number(set: any, key: string, least: number, most: number): numbe
 end
 StopSites.get, StopSites.number = get, number
 
+-- How long a station with settings `set` is, how wide its platforms are, and the model all of it is, if one is.
+local function sizes(set: any): (number, number, any)
+	local whole = OwnStops.whole("Station", set)
+	if whole then
+		return whole.long, whole.behind, whole
+	end
+	local own = OwnStops.floor(set)
+	return number(set, "StationLength", 12, 2000), if own then own.wide else number(set, "StationWidth", 3, 100), nil
+end
+
+-- Where something straight, `long` along, stands beside a line with its middle by s: at(s) gives that line's points, out(d) the
+-- way out from it toward the thing, square to the way d it runs. Returns the middle (on the line), that way out, how far out from
+-- there it has to be for none of the line to come past it, and how far the line falls back from it at the most.
+local function beside(at: (number) -> any, s: number, long: number, out: (any) -> any): (any, any, number, number)
+	local mid = at(s)
+	local d = flat(at(s + 1) - at(s - 1)).Unit
+	local r = out(d)
+	local most, least = 0, 0
+	for u = -long / 2 - 1, long / 2 + 1, math.max(long / 24, 1) do
+		local v = at(s + u) - mid
+		if math.abs(v:Dot(d)) <= long / 2 + 0.5 then
+			most, least = math.max(most, v:Dot(r)), math.min(least, v:Dot(r))
+		end
+	end
+	return mid, r, most, most - least
+end
+
 --------------------------------------------------------------------------------
 -- Stations along a track
 --------------------------------------------------------------------------------
@@ -78,9 +109,13 @@ local function range(T: any, rec: any): (number?, number?)
 	if not rec.moved and was and was.id == rec.host and flat(q - pr.foot).Magnitude > T.L.half + 4 then
 		s = math.clamp(tonumber(was.s) or s, 0, hp.total)
 	end
-	local long = number(rec.settings, "StationLength", 12, 2000)
-	long = math.min(long, if hp.closed then 0.8 * hp.total else hp.total - 2 * END)
-	if long < 12 then
+	local long, _, whole = sizes(rec.settings)
+	local room = if hp.closed then 0.8 * hp.total else hp.total - 2 * END
+	if whole and long > room then
+		return nil, nil
+	end
+	long = math.min(long, room)
+	if long < 12 and not whole then
 		return nil, nil
 	end
 	if not hp.closed then
@@ -113,7 +148,8 @@ function StopSites.along(stations: { any }, T: any): { any }
 			if s0 and s1 then
 				local which = get(rec.settings, "StationSides")
 				local hand = if Mirror.active then -1 else 1
-				local far = T.L.centers[#T.L.centers] + clearance(T, s0, s1) + number(rec.settings, "StationWidth", 3, 100)
+				local _, wide = sizes(rec.settings)
+				local far = T.L.centers[#T.L.centers] + clearance(T, s0, s1) + wide
 				-- (its ramps as they were built)
 				local was = type(rec.at) == "table" and rec.at[1] or {}
 				table.insert(out, {
@@ -401,8 +437,10 @@ function StopSites.station(W: any, rec: any): (any, string?)
 	end
 	local set, hp, L = rec.settings, T.hp, T.L
 	local s0, s1 = range(T, rec)
+	local long, wide, whole = sizes(set)
 	if not s0 or not s1 then
-		return nil, "the track's too short for a platform"
+		return nil, if whole then string.format("the track's too short for '%s' (%d studs long)", whole.name, math.ceil(long))
+			else "the track's too short for a platform"
 	end
 	-- (clear of the roads crossing it)
 	local before, after = if hp.closed then 120 else s0 - 0.5, if hp.closed then 120 else hp.total - s1 - 0.5
@@ -411,7 +449,7 @@ function StopSites.station(W: any, rec: any): (any, string?)
 		if ctx then
 			local s = Rails.along(hp, c.p, c.sT)
 			local half = (ctx.W / 2 + (if ctx.sidewalk and (ctx.sidewalk[1] or ctx.sidewalk[-1]) then ctx.sidewalkW else 0)) / c.sin
-				+ (L.half + number(set, "StationWidth", 3, 100)) * math.sqrt(math.max(1 - c.sin * c.sin, 0)) / c.sin + CLEAR
+				+ (L.half + wide) * math.sqrt(math.max(1 - c.sin * c.sin, 0)) / c.sin + CLEAR
 			for _, lap in if hp.closed then { -hp.total, 0, hp.total } else { 0 } do
 				local a, b = s + lap - half, s + lap + half
 				if a < s1 and b > s0 then
@@ -440,7 +478,6 @@ function StopSites.station(W: any, rec: any): (any, string?)
 	end
 	local floor = L.top + number(set, "StationHeight", 0, 30)
 	local clear = clearance(T, s0, s1)
-	local wide = number(set, "StationWidth", 3, 100)
 	local which = get(set, "StationSides")
 	local spans = {}
 	local n = #L.centers
@@ -458,6 +495,16 @@ function StopSites.station(W: any, rec: any): (any, string?)
 			return nil, if n < 2 then "a platform between tracks takes two of them side by side (Tracks, Rails tab)"
 				else string.format("its tracks lie too close for a platform between them: a Track Spacing of %d or more leaves room (Rails tab)",
 					math.ceil(2 * clear + 8))
+		end
+		local own = whole or OwnStops.floor(set)
+		if own then
+			-- (one of your own: in the middle between them, if it fits)
+			local spare = (best.x1 - best.x0 - wide) / 2
+			if spare < 0 then
+				return nil, string.format("'%s' is %.4g studs wide, and there's room for %.4g between the tracks: a Track Spacing of %d or more "
+					.. "leaves enough (Rails tab)", (whole or own.own).name, wide, best.x1 - best.x0, math.ceil(2 * clear + wide))
+			end
+			best.x0, best.x1 = best.x0 + spare, best.x1 - spare
 		end
 		spans = { best }
 	else
@@ -508,6 +555,37 @@ function StopSites.station(W: any, rec: any): (any, string?)
 	end
 	local platforms, why = {}, nil
 	local kind = get(set, "StationEnds")
+	local function line(x: number): (number) -> any
+		return function(s: number): any
+			return pointAt(if hp.closed then s else math.clamp(s, 0, hp.total), x)
+		end
+	end
+	local mid = (s0 + s1) / 2
+	if whole then
+		-- (one model each side, straight, as near as leaves the trains room all along it)
+		for _, sp in spans do
+			local e = if sp.x1 > sp.x0 then 1 else -1
+			local at, r, more = beside(line(sp.x0), mid, long, function(d: any): any
+				return d:Cross(Vector3.yAxis) * e
+			end)
+			local x0, x1 = sp.x0 + e * more, sp.x1 + e * more
+			local blocked = inWay(s0, s1, x0, x1, 0.6)
+			if blocked then
+				why = blocked
+			else
+				local q = at + r * more
+				local y = q.Y - 0.05
+				table.insert(platforms, {
+					x0 = x0, x1 = x1, between = sp.between, ends = { start = {}, finish = {} },
+					frame = CFrame.lookAt(Vector3.new(q.X, y, q.Z), Vector3.new(q.X, y, q.Z) - r),
+					ground = function(v: any): number?
+						return (Y.down(Vector3.new(v.X, y + 0.2, v.Z), 60))
+					end,
+				})
+			end
+		end
+		spans = {}
+	end
 	for _, sp in spans do
 		local blocked = inWay(s0, s1, sp.x0, sp.x1, floor)
 		if blocked then
@@ -536,18 +614,61 @@ function StopSites.station(W: any, rec: any): (any, string?)
 	if #platforms == 0 then
 		return nil, tostring(why)
 	end
+	local notes = {}
+	if why then
+		table.insert(notes, "one side was left out: " .. why)
+	end
+	local house = if whole then nil else OwnModels.of("Building", set)
+	if house then
+		-- (behind the platform on its side, or behind the only one there is; its floor on with that one's)
+		local want = get(set, "StationBuildingSide")
+		local put: string?, built = nil, false
+		for _, p in platforms do
+			local e = if p.x1 > p.x0 then 1 else -1
+			if p.between or not (#platforms == 1 or want == "Both Sides" or (want == "Right Side") == (e > 0)) then
+				continue
+			end
+			local back = p.x1 + e * OwnStops.GAP
+			local at, r, more, fall = beside(line(back), mid, house.long, function(d: any): any
+				return d:Cross(Vector3.yAxis) * e
+			end)
+			local blocked = inWay(mid - house.long / 2, mid + house.long / 2, back + e * more, back + e * (more + house.behind), floor)
+			local q = at + r * more + Vector3.new(0, floor, 0)
+			local frame = CFrame.lookAt(q, q - r)
+			local deepest = 0
+			for i = -1, 1 do
+				for f = 0, 1, 0.5 do
+					local v = frame * Vector3.new(i * house.long / 2, 0, f * house.behind)
+					local y = Y.down(v - Vector3.new(0, 0.2, 0), 60)
+					deepest = math.max(deepest, if y then v.Y - y else 60)
+				end
+			end
+			if blocked or deepest > SOLID then
+				put = put or blocked or "the ground lies too far below for it there"
+			else
+				built = true
+				p.building = {
+					own = house, frame = frame, long = house.long, deep = house.behind, back = fall + 0.5, down = deepest + 0.6,
+					from = mid - house.long / 2 - s0, to = mid + house.long / 2 - s0,
+				}
+			end
+		end
+		if not built then
+			table.insert(notes, "without its building: " .. (put or "a platform between tracks has no room for one behind it"))
+		end
+	end
 	local first, last = 0, 0
 	for _, p in platforms do
 		first, last = math.max(first, p.ends.start.run or 0), math.max(last, p.ends.finish.run or 0)
 	end
 	rec.at = { { id = rec.host, s = (s0 + s1) / 2, before = first, after = last } }
 	return {
-		T = T, s0 = s0, s1 = s1, platforms = platforms,
-		note = if why then "one side was left out: " .. why else nil,
+		T = T, s0 = s0, s1 = s1, platforms = platforms, whole = whole, note = if #notes > 0 then table.concat(notes, "; ") else nil,
 	}, nil
 end
 
--- Tram stop rec's plan: { platforms (each with stop: whether traffic passes behind it, on the road), notes }; nil and why not.
+-- Tram stop rec's plan: { platforms (each with stop: whether traffic passes behind it, on the road), whole, notes }; nil and why
+-- not.
 function StopSites.tram(W: any, rec: any): (any, string?)
 	local line = W.lines[rec.host]
 	if not line then
@@ -559,7 +680,10 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 	end
 	local set, G, R = rec.settings, W.G, W.R
 	local gauge = math.max(tonumber(line.settings.TramGauge) or 5, 1)
-	local long, wide = number(set, "TramStopLength", 8, 600), number(set, "TramStopWidth", 3, 40)
+	local whole = OwnStops.whole("Tram Stop", set)
+	local own = if whole then nil else OwnStops.floor(set)
+	local long = if whole then whole.long else number(set, "TramStopLength", 8, 600)
+	local wide = if whole then whole.behind elseif own then own.wide else number(set, "TramStopWidth", 3, 40)
 	local high = number(set, "TramStopHeight", 0.1, 8)
 	-- (where it is on each track: beside where it was put; along with a line moved from under it)
 	local lines, near = {}, {}
@@ -644,7 +768,10 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 		local walk = if c.sidewalk and c.sidewalk[side] then tonumber(c.sidewalkW) or 0 else 0
 		local lane = math.clamp(tonumber(c.layout.laneW) or 11, 8, 12)
 		local x1, island = 0, false
-		if room >= lane + 4 then
+		if whole or own then
+			-- (one of your own: as wide as it is)
+			x1, island = x0 + wide, room >= lane + wide
+		elseif room >= lane + 4 then
 			x1, island = x0 + math.min(wide, room - lane), true
 		else
 			-- (to the curb, over what's left of the road there, and a little of the sidewalk)
@@ -652,6 +779,43 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 			if walk > 0 then
 				x1 = math.min(x1, math.max(x0 + room + walk, x0 + 3))
 			end
+		end
+		if whole then
+			-- (straight, as near as leaves the trams room all along it; on the road)
+			local base, away, more = beside(function(v: number): any
+				local at0, d1 = lineAlong(L, math.clamp(v, 0, L.total))
+				return at0 + flat(d1).Unit:Cross(Vector3.yAxis) * (out * x0)
+			end, u, long, function(d1: any): any
+				return d1:Cross(Vector3.yAxis) * out
+			end)
+			-- (as high as the road is anywhere along its front: on a slope its feet reach down)
+			local v = base + away * more
+			local y = -math.huge
+			local flatly = CFrame.lookAt(Vector3.new(v.X, 0, v.Z), Vector3.new(v.X, 0, v.Z) - away)
+			for _, a in { -0.5, 0, 0.5 } do
+				local q1 = flatly * Vector3.new(a * long, 0, 0.3)
+				y = math.max(y, G.at(q1, p.Y) or -math.huge)
+			end
+			y = if y > -math.huge then y else p.Y
+			local frame = flatly + Vector3.new(0, y, 0)
+			local Y = (W.rays or rays)({ line.model, rec.model })
+			for _, a in { -0.45, 0, 0.45 } do
+				for _, b in { 0.3, wide / 2, wide - 0.2 } do
+					local top, inst = Y.down(frame * Vector3.new(a * long, 9, b), 7.9)
+					if top and inst then
+						why = why or string.format(if ownOf(inst) then "the road's %s stands there" else "%s stands there", inst.Name)
+					end
+				end
+			end
+			if not why then
+				table.insert(platforms, {
+					x0 = out * x0, x1 = out * x1, island = island, frame = frame,
+					ground = function(q1: any): number?
+						return (Y.down(Vector3.new(q1.X, y + 0.2, q1.Z), 20))
+					end,
+				})
+			end
+			continue
 		end
 		-- (its floor: over the road beside the track, and over the curb)
 		local function floorOf(a: number, b: number): { any }
@@ -699,12 +863,13 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 	if #platforms == 0 then
 		return nil, tostring(why)
 	end
-	return { platforms = platforms, note = if why then "one side was left out: " .. why else nil }, nil
+	return { platforms = platforms, whole = whole, long = long, note = if why then "one side was left out: " .. why else nil }, nil
 end
 
 -- Bus stop rec's plan: { c (its road's context), s, side, dir (which way its traffic goes along the road), walk (its sidewalk's
 -- width, 0: none), pad (a platform of its own, where there's no sidewalk, or not enough of one), front, deep (where its shelter
--- goes, out from the road's middle: its front, and how far back) }; nil and why not.
+-- goes, out from the road's middle: its front, and how far back), whole (the model that's all of it) and stand(d) (where that
+-- stands, d along the road from s: see a platform's frame), ground }; nil and why not.
 function StopSites.bus(W: any, rec: any): (any, string?)
 	local R, G, set = W.R, W.G, rec.settings
 	local c = R.ctx(rec.host)
@@ -724,7 +889,8 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 		side = Mirror.hand(c.rec.settings)
 	end
 	local dir = if c.twoWay == false then 1 else side * Mirror.hand(c.rec.settings)
-	local long = number(set, "BusStopLength", 6, 400)
+	local whole = OwnStops.whole("Bus Stop", set)
+	local long = math.max(number(set, "BusStopLength", 6, 400), if whole then whole.long + 1 else 0)
 	if not c.hp.closed then
 		if c.hp.total < long + 4 then
 			return nil, "the road's too short for one"
@@ -747,6 +913,46 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 	local shelter = get(set, "BusStopShelter") == true
 	local P: any = { c = c, s = s, side = side, dir = dir, walk = walk, long = long }
 	local edge = c.W / 2
+	if whole then
+		-- (by the curb, facing the road: on the sidewalk, what's too deep for it on the ground behind; or on the ground)
+		local Y = (W.rays or rays)({ rec.model })
+		local function curb(v: number): any
+			local at, sg = c.hp.point(if c.hp.closed then v % c.hp.total else math.clamp(v, 0, c.hp.total))
+			return at + flat(sg.r).Unit * (side * edge)
+		end
+		P.edge, P.whole = edge, whole
+		function P.stand(d: number): any
+			local at, away, more = beside(curb, s + d, whole.long, function(way: any): any
+				return way:Cross(Vector3.yAxis) * side
+			end)
+			local q = at + away * (more + 0.5)
+			local near = R.height(rec.host, q) or at.Y
+			local along = away:Cross(Vector3.yAxis)
+			-- (as high as what it's on is anywhere along it: on a slope its feet reach down)
+			local y = -math.huge
+			for _, a in { -0.45, 0, 0.45 } do
+				local v = at + along * (a * whole.long)
+				if walk > 0 then
+					local v1 = v + away * (more + math.min(walk / 2, 1.5))
+					y = math.max(y, G.at(v1, R.height(rec.host, v1) or near) or -math.huge)
+				else
+					-- (the ground there, no higher than a step over the road)
+					for _, f in { 0, 0.5, 1 } do
+						local v1 = v + away * (more + 0.5 + whole.behind * f)
+						local by = R.height(rec.host, v1) or near
+						y = math.max(y, Y.down(Vector3.new(v1.X, by + 1.2, v1.Z), 12) or -math.huge)
+					end
+				end
+			end
+			y = if y > -math.huge then y else near - 0.1
+			P.level = y
+			return CFrame.lookAt(Vector3.new(q.X, y, q.Z), Vector3.new(q.X, y, q.Z) - away)
+		end
+		function P.ground(v: any): number?
+			return (Y.down(Vector3.new(v.X, (P.level or v.Y) + 0.2, v.Z), 20))
+		end
+		return P, nil
+	end
 	-- (the road's edge, out to its right, as points at the floor's height: `up` over what G finds `at` studs out)
 	local function edgeLine(out: number, a: number, b: number, up: number, at: number): { any }
 		local pts = {}
@@ -763,20 +969,24 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 		return pts
 	end
 	local Y = (W.rays or rays)({ rec.model })
-	local sLong = number(set, "StopShelterLength", 5, 60)
+	local own = if shelter then OwnModels.of("Shelter", set) else nil
+	local sLong = if own then own.long else number(set, "StopShelterLength", 5, 60)
 	local pad: any = nil
 	if walk <= 0 then
-		pad = { x0 = 0, x1 = 9, line = edgeLine(edge, s - long / 2, s + long / 2, 0.5, edge - 0.4), curb = true }
-		P.front, P.deep = edge + 3.6, 4.6
+		local deep = if own then own.deep else 4.6
+		pad = { x0 = 0, x1 = math.max(9, 3.6 + deep + 0.8), line = edgeLine(edge, s - long / 2, s + long / 2, 0.5, edge - 0.4), curb = true }
+		P.front, P.deep = edge + 3.6, deep
 	elseif shelter then
-		local deep = math.min(walk - 3.2, 5)
-		if deep >= 2.4 then
+		-- (room to walk past in front of it)
+		local deep = if own then (if walk - 1.8 >= own.deep then own.deep else 0) else math.min(walk - 3.2, 5)
+		if deep >= 2.4 or (own and deep > 0) then
 			P.front, P.deep = edge + walk - 0.4 - deep, deep
 		else
 			-- (behind the sidewalk, on a floor of its own)
 			local half = math.min(sLong / 2 + 1, long / 2)
-			pad = { x0 = 0, x1 = 5.6, line = edgeLine(edge + walk - 0.02, s - half, s + half, 0, edge + walk / 2) }
-			P.front, P.deep = edge + walk + 0.5, 4.4
+			deep = if own then own.deep else 4.4
+			pad = { x0 = 0, x1 = deep + 1.2, line = edgeLine(edge + walk - 0.02, s - half, s + half, 0, edge + walk / 2) }
+			P.front, P.deep = edge + walk + 0.5, deep
 		end
 	end
 	if pad then

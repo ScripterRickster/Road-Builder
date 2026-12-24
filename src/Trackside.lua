@@ -6,12 +6,14 @@
 	deck where the track is on one, and leave tunnels be, but for the contact wire.
 
 	A signal is built in a frame of its own: x to the driver's left, y up from the ground, z on the way the train goes, so what
-	the driver reads faces -z.
+	the driver reads faces -z. A signal or a buffer stop can be a model of your own (see OwnGear).
 ]]
 
 local Config = require(script.Parent.Config)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Mirror = require(script.Parent.Mirror)
+local OwnGear = require(script.Parent.OwnGear)
+local OwnModels = require(script.Parent.OwnModels)
 local RailWorks = require(script.Parent.RailWorks)
 local SignalScript = require(script.Parent.SignalScript)
 local Wires = require(script.Parent.Wires)
@@ -79,11 +81,13 @@ function Trackside.site(id: string, T: any, info: any): any
 	end
 	for tid, rec in info.tracks do
 		if tid ~= id and #rec.points >= 2 and near(rec.points) then
-			local O = info.switches.flat(tid)
+			-- (one that's banked as it leans: its trains lean with it)
+			local banked = rec.settings.TrackBanked == true
+			local O = if banked then info.switches.trackOf(tid) else info.switches.flat(tid)
 			if O then
 				local reach = 1.05 * O.L.gauge
 				for _, c in O.L.centers do
-					table.insert(blocks, { hp = O.hp, lo = c - reach, hi = c + reach })
+					table.insert(blocks, { hp = O.hp, lo = c - reach, hi = c + reach, leans = if banked then O.L.top + 14.5 else nil })
 				end
 			end
 		end
@@ -122,7 +126,7 @@ function Trackside.site(id: string, T: any, info: any): any
 		end
 		local y = hp.point(s).Y
 		for _, b in blocks do
-			local best, x, off = math.huge, 0, math.huge
+			local best, x, off, lean = math.huge, 0, math.huge, 0
 			for _, sg in b.hp.segs do
 				local fl2 = sg.d.X * sg.d.X + sg.d.Z * sg.d.Z
 				if fl2 > 1e-12 then
@@ -131,11 +135,12 @@ function Trackside.site(id: string, T: any, info: any): any
 					local d = dx * dx + dz * dz
 					if d < best and math.abs(sg.a.Y + sg.d.Y * t - y) < 9 then
 						best, x, off = d, dx * sg.r.X + dz * sg.r.Z, math.sqrt(d)
+						lean = if b.leans and sg.k0 then -(sg.k0 + (sg.k1 - sg.k0) * t / math.max(sg.len, 1e-9)) * b.leans else 0
 					end
 				end
 			end
 			-- (off its end: not in its way)
-			if x > b.lo - wide and x < b.hi + wide and off < math.abs(x) + wide then
+			if x > b.lo + math.min(lean, 0) - wide and x < b.hi + math.max(lean, 0) + wide and off < math.abs(x) + wide then
 				return false
 			end
 		end
@@ -283,12 +288,15 @@ Trackside.STYLES = STYLES
 
 -- One signal into parent, showing `showing`: at q, its foot at y0, for trains going along `way` (level, unit); height: how
 -- far up its head's middle is; right: the track lies to its left, as the driver sees it (a semaphore's arm reaches away from
--- the track); plate: what's on its number plate. Returns its Model and part count.
-function Trackside.signal(parent: any, kind: string, q: any, y0: number, way: any, height: number, showing: string, right: boolean, plate: string?, onGround: boolean): (any, number)
+-- the track); plate: what's on its number plate; own (optional): the model of your own it is. Returns its Model and part count.
+function Trackside.signal(parent: any, kind: string, q: any, y0: number, way: any, height: number, showing: string, right: boolean, plate: string?, onGround: boolean, own: any?): (any, number)
+	local frame = CFrame.fromMatrix(Vector3.new(q.X, y0, q.Z), Vector3.yAxis:Cross(way), Vector3.yAxis, way)
+	if own then
+		return OwnGear.signal(parent, own, frame, showing, ARM[showing], LAMPS, plate or "")
+	end
 	local style = STYLES[kind] or STYLES["United States"]
 	local model = Instance.new("Model")
 	model.Name = "Signal"
-	local frame = CFrame.fromMatrix(Vector3.new(q.X, y0, q.Z), Vector3.yAxis:Cross(way), Vector3.yAxis, way)
 	local K = kit(model, frame)
 	local long = height + style.tall
 	if style.square then
@@ -333,7 +341,8 @@ local function signals(parent: any, T: any, site: any, masts: { number }): (numb
 	local function own(j: number, right: number): boolean
 		return count == 1 or (L.centers[j] ~= nil and (if right > 0 then j > count / 2 else j <= count / 2))
 	end
-	local style = STYLES[kind] or STYLES["United States"]
+	local mine = OwnModels.of("Signal", set)
+	local style = if mine then OwnGear.signalStyle(mine, Trackside.hand(set), height) else STYLES[kind] or STYLES["United States"]
 	-- (how far out from a track's middle its trains reach; beside its own track: between it and the next, where there's room for
 	-- a train either side; nil where there's none)
 	local reach = 1.05 * L.gauge
@@ -407,7 +416,7 @@ local function signals(parent: any, T: any, site: any, masts: { number }): (numb
 				local foot, onGround = site.foot(at.q, at.s, at.x)
 				local tall = hp.point(at.s).Y + L.top + height - foot
 				local one, parts = Trackside.signal(model, kind, at.q, foot, at.way, tall, showing, hand > 0,
-					tostring(math.max(math.round(at.s / 10), 1)), onGround)
+					tostring(math.max(math.round(at.s / 10), 1)), onGround, mine)
 				one.Name = "Signal" .. index
 				made += parts
 				-- (its block, for the script: from it to the next)
@@ -506,6 +515,7 @@ local function buffers(parent: any, T: any, open: any): number
 	if not make or hp.closed then
 		return 0
 	end
+	local own = OwnModels.of("BufferStop", set)
 	local model = Instance.new("Model")
 	model.Name = "BufferStops"
 	local made = 0
@@ -515,6 +525,11 @@ local function buffers(parent: any, T: any, open: any): number
 			local on = if e == "start" then -sg.d else sg.d
 			local x = Vector3.yAxis:Cross(on).Unit
 			for _, c in L.centers do
+				if own then
+					-- (on its bed)
+					made += OwnGear.buffer(model, own, CFrame.fromMatrix(p + sg.r * c + Vector3.new(0, L.lift, 0), x, on:Cross(x), on))
+					continue
+				end
 				local K = kit(model, CFrame.fromMatrix(p + sg.r * c + Vector3.new(0, L.top, 0), x, on:Cross(x), on))
 				make(K, (L.gauge + L.rw) / 2, L.top - L.lift)
 				made += K.made

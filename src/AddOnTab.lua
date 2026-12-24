@@ -1,13 +1,16 @@
 --[[
 	AddOnTab: The panel's Trams tab (tramsTab) and its Stations / Stops tab (stopsTab), built apart from buildPanel (at the type
 	checker's budget): what a tram line along streets is made of (see Trams), and stations, tram stops and bus stops (see
-	Stops); and the buttons laying a line along whole roads, and giving built lines and stops the panel's settings.
+	Stops); their templates (see SettingTemplates) and models of your own for them (see ModelFields); and the buttons laying a line
+	along whole roads, and giving built lines and stops the panel's settings.
 ]]
 
 local Config = require(script.Parent.Config)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOns = require(script.Parent.AddOns)
+local ModelFields = require(script.Parent.ModelFields)
 local RoadData = require(script.Parent.RoadData)
+local SettingTemplates = require(script.Parent.SettingTemplates)
 local StopPreview = require(script.Parent.StopPreview)
 
 local RAIL = Config.RAIL
@@ -54,6 +57,8 @@ function AddOnTab.tramsTab(ui: any)
 		"Tram tracks along streets: set Build to Tram Line and click along them, or use the button for whole roads."
 	)
 
+	SettingTemplates.section(ui, "Tram Templates", { "Tram" }, "Apply Tram Settings To Selected Tram Lines")
+
 	ui.section("Track Paving")
 	ui.choiceField("Track Paving", "TramPaving", RAIL.TRAM_PAVINGS)
 	ui.materialField("Track Paving Material", "TramPavingMaterial", RAIL.MATERIALS)
@@ -79,6 +84,8 @@ function AddOnTab.tramsTab(ui: any)
 			.. "clear of the streets it meets. Wires As and Wire Color are on the Wires / Signals tab.",
 		"Overhead wires for trams: across the street, on side arms, or on poles between the tracks. None until picked."
 	)
+
+	ModelFields.section(ui, "Trams")
 
 	ui.section("Built Tram Lines")
 	ui.button("Apply Tram Settings To Selected Tram Lines", function()
@@ -106,6 +113,8 @@ end
 
 -- The Stations / Stops tab, laid out on the tab open.
 function AddOnTab.stopsTab(ui: any)
+	SettingTemplates.section(ui, "Stop Templates", { "Station", "Tram Stop", "Bus Stop" }, "Apply Stop Settings To Selected Stops")
+
 	ui.section("Stations")
 	ui.previewButton("Station Preview", StopPreview.Station)
 	ui.textField("Station Name", "StationName", "Station")
@@ -179,6 +188,10 @@ function AddOnTab.stopsTab(ui: any)
 			.. "Shelter Roof Color.",
 		"The look of shelters, signs and platforms, for all three kinds of stop."
 	)
+
+	ModelFields.section(ui, "Stops")
+	ui.choiceField("Building Side", "StationBuildingSide", RAIL.BUILDING_SIDES)
+	ui.note("Building Side: which side of its track a station's building (Piece: Station Building) is on, where it has platforms on both.")
 
 	ui.section("Built Stops")
 	ui.button("Apply Stop Settings To Selected Stops", function()

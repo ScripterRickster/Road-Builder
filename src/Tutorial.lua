@@ -597,7 +597,8 @@ function PanelParts.tutorial(ui: any): any
 			text = "Wires / Signals: overhead wires, signals and buffer stops for your tracks, each off until you turn it on. "
 				.. "Trams: set Build to Tram Line and click along your streets; its tracks run in their lanes, turning at "
 				.. "intersections. Stations / Stops: set Build to Station, Tram Stop or Bus Stop and click where each goes: on a "
-				.. "railway track, a tram line's street, or the side of a road. All of them follow what they're built on. (The "
+				.. "railway track, a tram line's street, or the side of a road. All of them follow what they're built on. Each of "
+				.. "these tabs has templates to start from, and Your Own Models, for models of yours in place of any piece. (The "
 				.. "three tabs outlined.)",
 			targets = function()
 				return { tabs.buttons["Wires / Signals"], tabs.buttons.Trams, tabs.buttons["Stations / Stops"] }
@@ -1156,6 +1157,19 @@ function PanelParts.tutorial(ui: any): any
 				return T.each(T.row("Stations / Stops", "Tram Platforms"), T.row("Stations / Stops", "Bus Stop Shelter"),
 					T.row("Stations / Stops", "Bus Stop Marking"), T.row("Stations / Stops", "Shelter Walls"),
 					T.button("Stations / Stops", "^Apply Stop Settings"))
+			end,
+		},
+		{
+			title = "Templates And Your Own Models",
+			tab = "Stations / Stops",
+			text = "On this tab and each of the rail tabs: Template (outlined) fills in every setting at once, and Save As Template "
+				.. "keeps yours. Under Your Own Models, pick what you have a model for in Piece (a shelter, a whole bus stop, ...), select "
+				.. "it in the Workspace and press Use Selected Model: it's built from then on. Turn Model turns it if it faces the wrong "
+				.. "way; Insert Example Model gives you the built-in one to change, labelled with what matters.",
+			targets = function()
+				return T.each(T.row("Stations / Stops", "Template"), T.button("Stations / Stops", "^Save As Template"),
+					T.row("Stations / Stops", "Piece"), T.button("Stations / Stops", "^Use Selected Model"),
+					T.button("Stations / Stops", "^Turn Model"), T.button("Stations / Stops", "^Insert Example Model"))
 			end,
 		},
 		{

@@ -11,6 +11,7 @@ local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Mirror = require(script.Parent.Mirror)
+local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
@@ -307,8 +308,8 @@ local function wires(parent: any, W: any, G: any, set: any): number
 	local R = W.R
 	local gauge = math.max(tonumber(get(set, "TramGauge")) or 5, 1)
 	local poles: { any } = {}
-	-- (a pole at q, standing on what's there: its foot; one within `near` studs taken instead)
-	local function poleAt(q: any, y: number, near: number): any
+	-- (a pole at q, standing on what's there: its foot; one within `near` studs taken instead; toward: what it holds is that way)
+	local function poleAt(q: any, y: number, near: number, toward: any): any
 		for _, p in poles do
 			if flat(p.q - q).Magnitude < near then
 				return p
@@ -322,7 +323,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 			params.FilterDescendantsInstances = { parent }
 			hit = workspace:Raycast(Vector3.new(q.X, y + 1, q.Z), Vector3.new(0, -30, 0), params)
 		end
-		local p = { q = q, foot = foot or (if hit then hit.Position.Y else y - 1), top = 0 }
+		local p = { q = q, foot = foot or (if hit then hit.Position.Y else y - 1), top = 0, toward = toward }
 		table.insert(poles, p)
 		return p
 	end
@@ -425,7 +426,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 					if not clear(q, true) then
 						continue
 					end
-					local pole = poleAt(q, y, 2)
+					local pole = poleAt(q, y, 2, r)
 					pole.top = math.max(pole.top, y + height + 3)
 					for _, t in list do
 						local at = hold(t.k, p + r * t.x)
@@ -460,7 +461,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 					end
 					for _, g in groups do
 						local q = edge(g.side)
-						local pole = poleAt(q, y, 2)
+						local pole = poleAt(q, y, 2, r * -g.side)
 						pole.top = math.max(pole.top, y + height + 3.4)
 						local far = if g.side > 0 then g.list[1] else g.list[#g.list]
 						local root = Vector3.new(q.X, y + height + 1.1, q.Z)
@@ -477,7 +478,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 					if not (clear(a) and clear(b)) then
 						continue
 					end
-					local pa, pb = poleAt(a, y, 2), poleAt(b, y, 2)
+					local pa, pb = poleAt(a, y, 2, r), poleAt(b, y, 2, -r)
 					pa.top, pb.top = math.max(pa.top, y + height + 2.6), math.max(pb.top, y + height + 2.6)
 					local before = Vector3.new(pa.q.X, y + height + 2.2, pa.q.Z)
 					for _, t in list do
@@ -554,7 +555,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 						end
 					end
 					if new then
-						best = poleAt(new, p.Y, 3)
+						best = poleAt(new, p.Y, 3, -out)
 					end
 				end
 				if best then
@@ -573,9 +574,10 @@ local function wires(parent: any, W: any, G: any, set: any): number
 	end
 
 	-- the poles, and each track's wire from one place it's held to the next, out to its ends
+	local own = OwnModels.of("TramPole", set)
 	for _, p in poles do
 		if p.top > p.foot + 2 then
-			Wires.pole(K, p.q, p.foot, p.top, get(set, "TramPoleStyle"))
+			Wires.pole(K, p.q, p.foot, p.top, get(set, "TramPoleStyle"), own, p.toward)
 		end
 	end
 	for i, t in W.tracks do
