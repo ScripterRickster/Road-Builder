@@ -2332,6 +2332,24 @@ function Tunnels.plan(rec: any, ctx: any, opts: any, joins: any, exclude: { any 
 	end)
 end
 
+-- Where plan's tunnels run along road rec, portal to portal: { { from, to, "Gap" } }.
+function Tunnels.along(rec: any, plan: any): { any }
+	return withSettings(rec.settings, function(): { any }
+		local style = S.PortalStyle
+		local len = if style == "Hood" or style == "Bevelled"
+			then math.max(S.PortalLength, 0)
+			elseif style == "Headwall" then FACADE_T - 0.5
+			else 0
+		local total, out = plan.t.hp.total, {}
+		for _, pc in plan.pieces do
+			table.insert(out, if pc[3] == "joined" and pc[4] == "joined"
+				then { -1, total + 1, "Gap" }
+				else { pc[1] - (if pc[3] == "joined" then 0 else len), pc[2] + (if pc[4] == "joined" then 0 else len), "Gap" })
+		end
+		return out
+	end)
+end
+
 -- Opens road rec's sidewalks where plan's tunnels run, portal to portal (Walkways: Raised Walkways or None: the
 -- tunnel's own walkways, or nothing, stand there instead), and its edge barriers standing on them: ranges added to
 -- opts' sidewalk and barrier gaps (see buildGenerated).
@@ -2340,16 +2358,7 @@ function Tunnels.openSidewalks(rec: any, plan: any, opts: any)
 		if S.TunnelWalkways == "Road's Sidewalks" or S.TunnelType == "Custom" or #plan.pieces == 0 then
 			return
 		end
-		local style = S.PortalStyle
-		local len = if style == "Hood" or style == "Bevelled"
-			then math.max(S.PortalLength, 0)
-			elseif style == "Headwall" then FACADE_T - 0.5
-			else 0
-		local total = plan.t.hp.total
-		for _, pc in plan.pieces do
-			local range = if pc[3] == "joined" and pc[4] == "joined"
-				then { -1, total + 1, "Gap" }
-				else { pc[1] - (if pc[3] == "joined" then 0 else len), pc[2] + (if pc[4] == "joined" then 0 else len), "Gap" }
+		for _, range in Tunnels.along(rec, plan) do
 			for _, side in { 1, -1 } do
 				if (if side > 0 then S.RightSidewalk else S.LeftSidewalk) then
 					opts.sidewalkGaps[side] = opts.sidewalkGaps[side] or {}

@@ -110,7 +110,7 @@ Materials.KINDS = {
 		"LaneSymbol", "BoxLine",
 	},
 	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier" },
-	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving" },
+	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving", "Driveway" },
 	MedianAs = { "Median", "Refuge" },
 	ShouldersAs = { "Shoulder" },
 	BikeLanesAs = { "BikeLane" },

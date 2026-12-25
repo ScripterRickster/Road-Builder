@@ -14,6 +14,7 @@ local TemplateRoads = require(script.Parent.TemplateRoads)
 local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
 local PlanGeometry = require(script.Parent.PlanGeometry)
+local Driveways = require(script.Parent.Driveways)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -666,7 +667,7 @@ local Connect: any = (function(): any
 	end
 
 	-- Road X goes, `into` (a record, id at the least) taking its place: what X keeps that `into` has none of (turn lanes at a way
-	-- in, what its ends join, a crossing's own settings) goes with it, and what's joined to X among recs - ramps, roads or tracks
+	-- in, what its ends join, a crossing's own settings, driveways) goes with it, and what's joined to X among recs - ramps, roads or tracks
 	-- on its ends, turn lanes at their junctions with it - is joined to `into`. ends[e]: which of into's ends X's end e is now
 	-- (nil: neither, what's joined there is let go of).
 	local function handOver(X: any, into: any, recs: any, ends: any)
@@ -748,6 +749,7 @@ local Connect: any = (function(): any
 			end
 			into.crossings = crossings
 		end
+		into.driveways = Driveways.both(into.driveways, X.driveways)
 	end
 
 	-- Which end of road `into` each end of road X lies on (within a stud), for handOver.
@@ -869,7 +871,10 @@ local Connect: any = (function(): any
 			return a.rec.id < b.rec.id
 		end)
 		local kept = found[1].rec
-		local into: any = { id = kept.id, model = kept.model, turns = kept.turns, crossings = kept.crossings, pivot = kept.pivot }
+		local into: any = {
+			id = kept.id, model = kept.model, turns = kept.turns, crossings = kept.crossings, driveways = kept.driveways,
+			pivot = kept.pivot,
+		}
 		local others = {}
 		for k, f in found do
 			-- (run the other way now, what was at its start is at its end)
@@ -1107,6 +1112,7 @@ local Connect: any = (function(): any
 					end
 				end
 				rec.turns = if next(kept) then kept else nil
+				rec.driveways = Driveways.both(rec.driveways, C.driveways)
 				takeIn(C, cAt, rec.id, far)
 			elseif links then
 				rec.links = rec.links or {}
@@ -1119,7 +1125,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(A.points, ends.start.at, section)
 			rec = {
 				id = A.id, points = merged, settings = carriedOn(A.settings, wanted), model = A.model, pivot = A.pivot,
-				links = A.links and table.clone(A.links), turns = A.turns,
+				links = A.links and table.clone(A.links), turns = A.turns, driveways = A.driveways,
 			}
 			finishAt(rec, far, A.settings)
 		elseif C and sameLook(C.settings, wanted) then
@@ -1128,7 +1134,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(C.points, ends.finish.at, section)
 			rec = {
 				id = C.id, points = merged, settings = carriedOn(C.settings, wanted), model = C.model, pivot = C.pivot,
-				links = C.links and table.clone(C.links), turns = C.turns,
+				links = C.links and table.clone(C.links), turns = C.turns, driveways = C.driveways,
 			}
 			if A and links then
 				rec.links = rec.links or {}

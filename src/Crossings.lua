@@ -589,6 +589,25 @@ function Crossings.ways(ctx: any, c: any): { any }
 	return out
 end
 
+-- Where along road ctx, by side of it, the signs, lights and gates of its crossings `list` stand, on to the track: { [1], [-1] }, each
+-- a list of { from, to } (no driveway goes there: see Driveways.open). The sign on the way up to one stands clear of those itself.
+function Crossings.standing(ctx: any, list: { any }): any
+	local out: any = { [1] = {}, [-1] = {} }
+	for _, c in list do
+		local set = c.set
+		local gates = set.CrossingGates == true
+		if gates or set.CrossingSigns == true or set.CrossingLights == true then
+			local both = gates and (set.CrossingGateType == "Full Gates" or (not ctx.twoWay and ctx.W > 30))
+			for _, w in Crossings.ways(ctx, c) do
+				for _, side in if both then { w.side, -w.side } else { w.side } do
+					table.insert(out[side], { math.min(w.gear, w.s) - 1.5, math.max(w.gear, w.s) + 1.5 })
+				end
+			end
+		end
+	end
+	return out
+end
+
 -- What of road ctx opens for its crossings: added to `opts` (see buildGenerated's), by distance along it. Its lines stop
 -- either side of the paving, at the track's slant, those between lanes coming up to it at their stop line (Crossing Stop
 -- Lines), and the paint of its lanes runs right up to it (see LaneEnds); its barriers, median and what stands on it stop a

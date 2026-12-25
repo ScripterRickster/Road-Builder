@@ -1,14 +1,15 @@
 --[[
-	SettingTemplates: Templates of settings on the rail tabs (section): fill in every setting of a kind at once - a railway's, a level
-	crossing's, a tram line's, a station's, a tram stop's, a bus stop's - from a built-in one or one of your own, saved from
-	the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see BridgeTab), one
-	pointed at in the list shows in the preview window. Models of your own (see OwnModels) are kept by name: a place without them
-	has the built-in ones.
+	SettingTemplates: Templates of settings on the rail tabs, and a driveway's on the Sidewalks tab (section): fill in every setting
+	of a kind at once - a railway's, a level crossing's, a tram line's, a station's, a tram stop's, a bus stop's, a driveway's -
+	from a built-in one or one of your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges
+	and Tunnels tabs' templates (see BridgeTab), one pointed at in the list shows in the preview window. Models of your own (see
+	OwnModels) are kept by name: a place without them has the built-in ones.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local CrossingPreview = require(script.Parent.CrossingPreview)
+local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local RailPreview = require(script.Parent.RailPreview)
 local StopPreview = require(script.Parent.StopPreview)
 
@@ -30,6 +31,7 @@ local CHOICES = {
 	TramPoleStyle = RAIL.POLE_STYLES, StationSides = RAIL.STATION_SIDES, StationEnds = RAIL.STATION_ENDS, StationRoof = RAIL.STATION_ROOFS,
 	StationEdge = RAIL.STOP_EDGES, StationBuildingSide = RAIL.BUILDING_SIDES, TramStopSides = RAIL.TRAM_STOP_SIDES,
 	TramStopEdge = RAIL.STOP_EDGES, BusStopMarking = RAIL.BUS_MARKINGS, StopShelterStyle = RAIL.SHELTER_STYLES, StopSign = RAIL.STOP_SIGNS,
+	DrivewayStyle = Config.DRIVEWAY.STYLES, DrivewayLook = Config.DRIVEWAY.LOOKS, DrivewayEdgeLine = Config.DRIVEWAY.EDGE_LINES,
 }
 
 -- Lists of settings joined, but those in `out`.
@@ -214,6 +216,23 @@ KINDS["Bus Stop"] = {
 				StopShelterStyle = "Solid", StopShelterLength = 10, StopWallColor = { 122, 92, 66 }, StopRoofColor = { 84, 66, 50 }, StopFrameColor = { 96, 72, 54 },
 				StopSignColor = { 52, 84, 60 },
 			},
+		},
+	},
+}
+
+KINDS.Driveway = {
+	noun = "driveway", key = "RoadBuilder_DrivewayTemplates_v1", preview = DrivewayPreview, keys = Config.DRIVEWAY.KEYS, keep = {},
+	presets = {
+		{ name = "House", values = {} },
+		{ name = "Asphalt Apron", values = { DrivewayLook = "Same As Road", DrivewayDepth = 0 } },
+		{ name = "Dropped Kerb", values = { DrivewayStyle = "Lowered Sidewalk", DrivewaySides = 4 } },
+		{
+			name = "Parking Lot",
+			values = { DrivewayStyle = "Open", DrivewaySides = 5, DrivewayLook = "Same As Road", DrivewayEdgeLine = "Dotted" },
+		},
+		{
+			name = "Block Paving",
+			values = { DrivewayLook = "Custom", DrivewayMaterial = "Brick", DrivewayColor = { 146, 96, 78 }, DrivewayDepth = 0, DrivewayLength = 6 },
 		},
 	},
 }
@@ -411,8 +430,9 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 		"A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
 			.. "Apply Template. Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
 			.. "(a name you've used updates that one), with the plugin, for every place. Delete Template deletes the one picked (only your "
-			.. "own). A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
-			.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones.",
+			.. "own)." .. (if table.find(names, "Driveway") then ""
+				else " A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
+					.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones."),
 		"Fill in every setting at once, or save the panel's as a template of your own."
 	)
 	show()

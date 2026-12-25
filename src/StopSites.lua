@@ -17,6 +17,7 @@ local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local BankLevels = require(script.Parent.BankLevels)
 local Crossings = require(script.Parent.Crossings)
+local Driveways = require(script.Parent.Driveways)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
 local OwnStops = require(script.Parent.OwnStops)
@@ -61,6 +62,18 @@ local function sizes(set: any): (number, number, any)
 	end
 	local own = OwnStops.floor(set)
 	return number(set, "StationLength", 12, 2000), if own then own.wide else number(set, "StationWidth", 3, 100), nil
+end
+
+-- Whether road c has a driveway on `side` anywhere from s0 to s1 along it.
+local function driveway(c: any, side: number, s0: number, s1: number): boolean
+	for _, d in Driveways.taken(c, side) do
+		for lap = if c.hp.closed then -1 else 0, if c.hp.closed then 1 else 0 do
+			if s1 + lap * c.hp.total > d[1] and s0 + lap * c.hp.total < d[2] then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 -- Where a stop put at q really stands, to keep it by (moved, it's by that): s along hp (a road's or a track's path), x out to its
@@ -815,7 +828,8 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 		rec.points = { if math.abs(u - near[first]) > 0.05 then q + (lineAlong(L, u)) - p else q }
 	end
 	local both = get(set, "TramStopSides") ~= "Clicked Side"
-	local platforms, why = {}, nil
+	-- (left: why one side was left out)
+	local platforms, left = {}, nil
 	for i, L in lines do
 		if i ~= first and not both then
 			continue
@@ -888,6 +902,8 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 				x1 = math.min(x1, math.max(x0 + room + walk, x0 + 3))
 			end
 		end
+		-- (why it can't stand on this side: a driveway behind it, or something in its way)
+		local why: string? = if not island and driveway(c, side, at.s - long / 2, at.s + long / 2) then "a driveway is there" else nil
 		if whole then
 			-- (straight, as near as leaves the trams room all along it; on the road)
 			local base, away, more = beside(function(v: number): any
@@ -915,6 +931,7 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 					end
 				end
 			end
+			left = left or why
 			if not why then
 				table.insert(platforms, {
 					x0 = out * x0, x1 = out * x1, island = island, frame = frame,
@@ -952,6 +969,7 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 				end
 			end
 		end
+		left = left or why
 		if why then
 			continue
 		end
@@ -969,9 +987,9 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 		table.insert(platforms, plat)
 	end
 	if #platforms == 0 then
-		return nil, tostring(why)
+		return nil, tostring(left)
 	end
-	return { platforms = platforms, whole = whole, long = long, note = if why then "one side was left out: " .. why else nil }, nil
+	return { platforms = platforms, whole = whole, long = long, note = if left then "one side was left out: " .. left else nil }, nil
 end
 
 -- Bus stop rec's plan: { c (its road's context), s, side, dir (which way its traffic goes along the road), walk (its sidewalk's
@@ -1015,6 +1033,9 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 		if s > z[1] - long / 2 and s < z[2] + long / 2 then
 			return nil, "a roundabout has no room for one"
 		end
+	end
+	if driveway(c, side, s - long / 2, s + long / 2) then
+		return nil, "a driveway is there: put it further along"
 	end
 	rec.at = { { id = rec.host, s = s, x = side * c.W / 2 } }
 	rec.points = { standing(c.hp, q, pr, s, x) }

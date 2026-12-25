@@ -29,6 +29,7 @@ local AddOns = require(script.Parent.AddOns)
 local StopSites = require(script.Parent.StopSites)
 local Switches = require(script.Parent.Switches)
 local Crossings = require(script.Parent.Crossings)
+local Driveways = require(script.Parent.Driveways)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Trackside = require(script.Parent.Trackside)
 
@@ -751,7 +752,30 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				Tunnels.openSidewalks(rec, tunnelPlan, opts)
 			end
 		end
+		-- (its driveways: each opens its sidewalk where it fits there, see Driveways)
+		local driveways: any = nil
+		if rec.driveways and #rec.driveways > 0 then
+			opts.driveways, driveways = Driveways.placed(rec, ctxOf(id))
+		end
+		if opts.driveways and #opts.driveways > 0 then
+			-- (what stands behind the sidewalk, in a car's way: the gear of a level crossing, a tunnel's walls, a bridge's trusses)
+			opts.standing = Crossings.standing(ctxOf(id), crossed)
+			local function stands(list: { any }, why: string)
+				for _, r in list do
+					for _, side in { 1, -1 } do
+						table.insert(opts.standing[side], { r[1], r[2], why = why })
+					end
+				end
+			end
+			if tunnelPlan then
+				stands(Tunnels.along(rec, tunnelPlan), "tunnel")
+			end
+			if not legIds[id] then
+				stands(Bridges.beside(rec, ctxOf(id), opts, joinsFor(id), (bridgeGround(id))), "bridge")
+			end
+		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
+		stats.driveways = driveways
 		-- (whether any curve of it is banked, for the panel to say so where none is)
 		local laid = ctxOf(id)
 		stats.banked = laid ~= nil and laid.pd ~= nil and laid.pd.leans == true
@@ -1086,6 +1110,21 @@ local function mirrorCrossings(list: any): any
 	return out
 end
 
+local function mirrorDriveways(list: any): any
+	if type(list) ~= "table" then
+		return list
+	end
+	local out = {}
+	for i, d in list do
+		if type(d) == "table" and type(d.a) == "table" and type(d.b) == "table" and type(d.out) == "table" then
+			d = table.clone(d)
+			d.a, d.b, d.out = { -d.a[1], d.a[2], d.a[3] }, { -d.b[1], d.b[2], d.b[3] }, { -d.out[1], d.out[2] }
+		end
+		out[i] = d
+	end
+	return out
+end
+
 -- Whether a ring's points run clockwise seen from above (its traffic goes round counterclockwise: see Ring.points).
 local function clockwise(points: { any }): boolean
 	local sum = 0
@@ -1127,6 +1166,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.links = mirrorLinks(rec.links)
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
+			rec.driveways = mirrorDriveways(rec.driveways)
 			if not rec.roundabout and not rec.track then
 				rec.settings = Mirror.swapped(rec.settings)
 			end
@@ -1147,6 +1187,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.links = mirrorLinks(rec.links)
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
+			rec.driveways = mirrorDriveways(rec.driveways)
 			rec.lead = mirrorLead(rec.lead)
 			rec.halves = mirrorHalves(rec.halves)
 		end

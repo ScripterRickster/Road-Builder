@@ -80,6 +80,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Emit` | Strips, wedges, triangles and lines (solid, dashed) laid along a polyline. |
 | `Barrier` | Barriers along a line (`emitBarrier`), and a guardrail's end treatments where it stops. |
 | `Path` | The path a road follows through its waypoints (`computePath`). |
+| `Driveways` | Driveway entrances: the stretches of its sidewalk a road keeps as ways in for cars, from a point A to a point B along it. Finding them along the road about to be built (`placed`), fitting each between the sidewalk's other openings and opening what stands along that side for it (`open`), building one (`lay`), and what to say of those left out or made narrower (`explain`). |
 | `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes, bike lanes (one-way or two-way) and their buffers, parking lanes (their stalls laid out: `stallLayout`), transit and HOV lanes (one of a way's lanes kept, with a line of its own: `reservedLanes`) and the letters of their words. |
 | `RoadSurface` | A Generated road's surface pieces (`roadSurface`). |
 | `Platform` | The platform under a road. |
@@ -141,6 +142,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `RailPreview` | The Rail Preview window (a `SamplePreview`): a short piece of railway track, with its wires, signals and buffer stops where they're on. |
 | `CrossingPreview` | The Level Crossing Preview window (a `SamplePreview`): a track crossing a road. |
 | `StopPreview` | The Station, Tram Stop, Bus Stop and Tram Preview windows (each a `SamplePreview`): one beside a short track or street, as set. |
+| `DrivewayPreview` | The Driveway Preview window (a `SamplePreview`): a sample road 110 studs long with a driveway through its right sidewalk. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
@@ -152,9 +154,10 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `ModelFields` | The Your Own Models section of the rail tabs. |
-| `SettingTemplates` | The templates of settings on the rail tabs: the built-in ones, and yours saved with the plugin. |
+| `SettingTemplates` | The templates of settings on the rail tabs, and driveways' on the Sidewalks tab: the built-in ones, and yours saved with the plugin. |
 | `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
+| `DrivewayTab` | The Sidewalks tab's driveways: their settings, preview and templates, placing them by two clicks on a sidewalk (what lies between marked meanwhile), picking a built one, and giving those selected the panel's settings or taking them out. |
 | `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |
 | `Tutorial` | The tutorial. |

@@ -18,11 +18,11 @@ Affiliated With:
 
 Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
 ramps, roundabouts, railways and tram lines from points you place, out of as few
-parts as it can: lanes and markings, medians and barriers, sidewalks, bike lanes,
-emergency lanes, bridges and tunnels, level crossings, stations and stops, all set
-up from its panel. The roads you build with it are yours to use, share or sell
-however you like, but the plugin itself can't be sold or claimed as your own (see
-Sections 3, 4 and 7 of the legal below).
+parts as it can: lanes and markings, medians and barriers, sidewalks, driveways,
+bike lanes, emergency lanes, bridges and tunnels, level crossings, stations and
+stops, all set up from its panel. The roads you build with it are yours to use,
+share or sell however you like, but the plugin itself can't be sold or claimed as
+your own (see Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
 APPLIES TO YOU WHEN YOU COME IN TO POSSESSION OF THIS PLUGIN AND ITS RELATED
 ASSETS.
@@ -465,7 +465,7 @@ concern, contact:
 	  * "Insert Example Roads" (Build tab) builds a set of real roads round the camera's focus (past any roads already
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane, a
-	    roundabout, a tram line through it with a stop, a bus stop, and a railway over two level crossings with wires, a
+	    roundabout, a driveway, a tram line with a stop, a bus stop, and a railway over two level crossings with wires, a
 	    station and a switch, signs (Workspace > Example Road Signs) saying what made each
 	    (with Drive On: Left, all of it the mirror image, keeping left). Ctrl+Z takes them all away.
 	    "Use Selected Road's Settings" puts the settings any selected road (or ramp) was built with onto the panel, to
@@ -597,6 +597,25 @@ concern, contact:
 	parts each), the sidewalk either side sloping smoothly down into it (flares) and level behind
 	it (a landing), with a tactile warning pad on its foot (Tactile Paving: Textured, one bumpy plate; Domes, rows of
 	raised bumps; or None).
+
+	Driveways (Generated; Sidewalks tab): "Place Driveways", then a click on a road's sidewalk where one starts (point A) and
+	another where it ends (point B), makes the piece between them a way in for cars, as the settings there say. Driveway Style:
+	Ramp (a slope from the road up to the sidewalk's height, Ramp Depth in, level behind that, between sloping sides), Lowered
+	Sidewalk (all of the sidewalk down at the road, sloping down to it either side) or Open (through it at the road's height, its
+	curbs rounded, as a side street's mouth). Side Slopes is how long those sides are (Open: how rounded), Lip Height how far its
+	edge stands over the road, Length Past The Sidewalk how far it's carried on behind it, to a lot; Driveway Surface gives it the
+	sidewalk's look, the road's or its own, and Edge Line Across It keeps, dots or leaves out the road's edge line there. Edge
+	barriers, parking stalls, and the posts and curbs beside bike, bus and HOV lanes open for it, and a tram line's poles and the
+	warning sign ahead of a level crossing step aside. A driveway belongs to its road, with settings of its own: it stays where it
+	is on it when that's built again, moved, copied or carried on. Near an intersection, a ramp, a level crossing (its gates and
+	signs too), another driveway or where another road joins on, it's made narrower to fit, or where it can't it's refused,
+	nothing changed, as it is at a bus stop or a tram stop's platform, in a tunnel, and on a bridge whose trusses, arches or cables
+	stand beside the road; one that a road built later leaves no room for is left out until there's room again. The status says so
+	each time. With all of a road's kept points moved alike, its driveways go along; with some of them, each stays where it is as
+	long as the road still passes there. "Pick Driveway", then a click on one, selects it and puts its settings on the panel;
+	"Apply Driveway Settings To Selected Driveways" gives the selected ones the panel's, "Remove Selected Driveways" takes them out
+	(with a whole road selected, all of its). "Show Driveway Preview" shows one as set; Driveway Templates has ready-made ones, and
+	keeps yours.
 
 	Bike lanes (Generated, off by default; Bike Lanes tab): a lane along either side between the edge line (the bike
 	lane's white line, always drawn) and the road edge (or an emergency lane outside it), its width taken out of the
@@ -1033,16 +1052,17 @@ concern, contact:
 	or change a built stop by hand, select it, and use that as a whole one. A model that's gone leaves the built-in piece, and the
 	status says so.
 
-	Templates of settings (on the same tabs; see SettingTemplates): each fills in every setting of a kind at once - a railway's with
-	what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram line's, a station's, a tram stop's, a
-	bus stop's. "Apply Template" gives the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
+	Templates of settings (on the same tabs, and driveways' on the Sidewalks tab; see SettingTemplates): each fills in every setting
+	of a kind at once - a railway's with what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram
+	line's, a station's, a tram stop's, a bus stop's, a driveway's (House, Dropped Kerb, Parking Lot, ...). "Apply Template" gives
+	the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
 	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
 	list shows it in the preview.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
-	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Rail, Level Crossing, Tram, Station and Stop
-	Preview windows (3D views) stay closed and nothing is built for them,
+	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Rail, Level Crossing, Tram, Station and
+	Stop Preview windows (3D views) stay closed and nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
@@ -1157,6 +1177,8 @@ require(script.Banking)
 require(script.OffsetPath)
 require(script.Emit)
 require(script.Barrier)
+require(script.RoadData)
+require(script.Driveways)
 require(script.Lanes)
 require(script.RoadSurface)
 require(script.Platform)
@@ -1174,7 +1196,6 @@ require(script.GeneratedMeshes)
 require(script.Tidy)
 require(script.MarkingTexture)
 require(script.Sources)
-require(script.RoadData)
 require(script.Roundabouts)
 require(script.RoadContext)
 require(script.PlanGeometry)
@@ -1232,14 +1253,17 @@ require(script.BankPreview)
 require(script.RailPreview)
 require(script.CrossingPreview)
 require(script.StopPreview)
+require(script.DrivewayPreview)
 require(script.ModelFields)
 require(script.SettingTemplates)
 require(script.BridgeTab)
 require(script.TunnelTab)
 require(script.RailTab)
 require(script.AddOnTab)
+require(script.DrivewayTab)
 require(script.Tutorial)
 require(script.BuildKinds)
+require(script.TurnPrompt)
 require(script.Updates)
 
 require(script.Panel).buildPanel()

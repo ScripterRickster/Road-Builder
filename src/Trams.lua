@@ -10,6 +10,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Driveways = require(script.Parent.Driveways)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
@@ -337,11 +338,12 @@ local function wires(parent: any, W: any, G: any, set: any): number
 		table.insert(poles, p)
 		return p
 	end
-	-- (whether a pole may stand at q: off every road's pavement, and out of every tram's way)
+	-- (whether a pole may stand at q: off every road's pavement and driveways, and out of every tram's way)
 	local function clear(q: any, ownRoad: boolean?): boolean
 		if not ownRoad then
 			for _, d in { Vector3.zero, Vector3.xAxis * 0.7, Vector3.xAxis * -0.7, Vector3.zAxis * 0.7, Vector3.zAxis * -0.7 } do
-				if G.paved(q + d) then
+				local _, inst, paved = G.at(q + d, q.Y)
+				if paved or (inst and inst:FindFirstAncestor(Driveways.NAME)) then
 					return false
 				end
 			end

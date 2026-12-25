@@ -6,6 +6,7 @@ local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
+local Driveways = require(script.Parent.Driveways)
 
 local plugin = PluginRef.plugin
 local POINTS_FOLDER = Config.POINTS_FOLDER
@@ -646,7 +647,8 @@ function PanelParts.tutorial(ui: any): any
 		{
 			title = "The Other Tabs",
 			text = "Markings, Median and Barriers: lines and lanes, what divides the two ways, and barriers (your own too: "
-				.. "Insert Example Barrier shows how). Bike Lanes: a lane for bikes along either side. Parking: parking lanes "
+				.. "Insert Example Barrier shows how). Sidewalks: driveways through them too, from a point A to a point B. Bike "
+				.. "Lanes: a lane for bikes along either side. Parking: parking lanes "
 				.. "and their stalls. Transit / HOV: bus and carpool lanes. Emergency: emergency lanes. Platform: a base under "
 				.. "the road. Unions / MeshParts: "
 				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
@@ -654,8 +656,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
-				for _, name in { "Markings", "Median", "Barriers", "Bike Lanes", "Parking", "Transit / HOV", "Emergency",
-					"Platform", "Unions / MeshParts", "Advanced" } do
+				for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
+					"Emergency", "Platform", "Unions / MeshParts", "Advanced" } do
 					if tabs.buttons[name].Visible then
 						table.insert(list, tabs.buttons[name])
 					end
@@ -905,6 +907,29 @@ function PanelParts.tutorial(ui: any): any
 			targets = function()
 				return T.rows("Sidewalks", { "Sidewalk Style", "Curb Rounding (studs)", "Joints Every (studs, 0 = none)",
 					"Corner Ramps", "Tactile Paving" })
+			end,
+		},
+		{
+			title = "Driveways",
+			tab = "Sidewalks",
+			generated = true,
+			text = "A driveway turns a piece of sidewalk into a way in for cars. Press Place Driveways (outlined), click your road's "
+				.. "sidewalk where it starts (point A), then where it ends (point B). Driveway Style: a ramp up to the sidewalk, the "
+				.. "whole sidewalk lowered, or an opening at the road's height (Show Driveway Preview shows each); Driveway Templates "
+				.. "has ready-made ones. To change one later, click it with Pick Driveway, change its settings and press Apply "
+				.. "Driveway Settings To Selected Driveways, or Remove Selected Driveways.",
+			targets = function()
+				return T.each(T.button("Sidewalks", "^Place Driveways") or T.button("Sidewalks", "^Stop Placing Driveways"),
+					T.row("Sidewalks", "Driveway Style"), T.button("Sidewalks", "^Pick Driveway"))
+			end,
+			start = function(st)
+				st.n = Driveways.count
+			end,
+			done = function(st)
+				return Driveways.count > st.n
+			end,
+			progress = function()
+				return "Driveway placed: not yet."
 			end,
 		},
 		{

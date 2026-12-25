@@ -162,7 +162,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- every range in the road's own distances (see buildGenerated): its ramp openings, then its junctions'
 	local all: any = {
 		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
-		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {},
+		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {}, standing = {},
 	}
 	-- (side roads' mouths its bike lane crosses moved over at either side, see the Bike Crossings at the end)
 	local shiftedMouths: { any } = {}
@@ -181,8 +181,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 	end
-	-- (and what opens over the railway tracks crossing it: see Crossings.openings)
-	for _, field in { "bikeOuter", "bikeLineGaps", "parkingGaps" } do
+	-- (and what opens over the railway tracks crossing it, and stands by them: see Crossings.openings, standing)
+	for _, field in { "bikeOuter", "bikeLineGaps", "parkingGaps", "standing" } do
 		for side, list in (openings and openings[field]) or {} do
 			for _, r in list do
 				add(field, side, r)
@@ -194,6 +194,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			add(field, nil, r)
 		end
 	end
+	-- (its driveways: see Driveways)
+	all.driveways = openings and openings.driveways
 	local function unwrap(s: number, near: number): number
 		return if closed then near + ((s - near + total / 2) % total - total / 2) else s
 	end
@@ -1778,7 +1780,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local opts: any = {
 			lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {},
 			platformMouths = {}, follow = {}, turnRanges = {}, bayLines = {}, slab = openings and openings.slab,
-			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {},
+			bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {}, standing = {},
 			ring = ctx.roundabout ~= nil,
 			-- (Median End Sidewalk: see refugeAt)
 			islandGaps = if refuge then {} else nil, islandPaved = if refuge then {} else nil,
@@ -1823,7 +1825,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 		for field, value in all do
-			if field == "coreRanges" or field == "medianGaps" then
+			if field == "coreRanges" or field == "medianGaps" or field == "driveways" then
+				opts[field] = opts[field] or {}
 				for _, r in value do
 					place(opts[field], r)
 				end
