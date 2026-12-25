@@ -17,6 +17,7 @@ local Banking = require(script.Parent.Banking)
 local CrossingScript = require(script.Parent.CrossingScript)
 local Crossings = require(script.Parent.Crossings)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Driveways = require(script.Parent.Driveways)
 local Emit = require(script.Parent.Emit)
 local Lanes = require(script.Parent.Lanes)
 local Mirror = require(script.Parent.Mirror)
@@ -433,6 +434,19 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 	if signs then
 		local ahead = math.min(AHEAD, room)
 		if ahead >= LEAST_AHEAD then
+			-- (clear of a driveway: further back past it, or nearer)
+			local taken = Driveways.taken(ctx, w.side)
+			for _ = 1, #taken do
+				for _, d in taken do
+					for lap = if ctx.hp.closed then -1 else 0, if ctx.hp.closed then 1 else 0 do
+						local a, b = (w.gear - d[1] + lap * ctx.hp.total) * w.dir, (w.gear - d[2] + lap * ctx.hp.total) * w.dir
+						local near, far = math.min(a, b) - 1.5, math.max(a, b) + 1.5
+						if ahead > near and ahead < far then
+							ahead = if far <= room then far elseif near > 5 then near else ahead
+						end
+					end
+				end
+			end
 			local fr, deep = placeAt(w.gear - w.dir * ahead, w.side, w.dir)
 			local board = OwnModels.of("AheadSign", set)
 			if board then

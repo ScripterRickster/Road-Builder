@@ -2103,6 +2103,14 @@ local function sidesOf(s0: number, s1: number, zones: { any }): { any }
 	return out
 end
 
+-- Whether a bridge as set has something standing beside its deck.
+local function standsBeside(): boolean
+	local kind = S.BridgeType
+	return kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
+		or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")
+		or (kind == "Arch" and (S.ArchStyle == "Through" or S.ArchStyle == "Tied"))
+end
+
 -- (Bridges.build's bridge, the road's settings in force)
 local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number, { any }?)
 	if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
@@ -2127,10 +2135,7 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 	-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
 	-- where it has no context, its markings a texture, say)
 	b.layout = (ctx and ctx.layout) or (if S.Style == "Generated" then laneLayout(barrierWidths()) else nil)
-	local kind = S.BridgeType
-	local beside = kind == "Suspension" or kind == "Cable-Stayed" or kind == "Custom"
-		or ((kind == "Truss" or kind == "Cantilever") and S.TrussPosition ~= "Deck")
-		or (kind == "Arch" and (S.ArchStyle == "Through" or S.ArchStyle == "Tied"))
+	local kind, beside = S.BridgeType, standsBeside()
 	-- (a pier's top where the bridge stops on one: up under a deck truss's chord at the deck, into a viaduct's cornice,
 	-- else under the girders)
 	b.endTop = if (kind == "Truss" or kind == "Cantilever") and S.TrussPosition == "Deck"
@@ -2222,6 +2227,26 @@ function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 	return withSettings(rec.settings, function(): (any, number, number, { any }?)
 		-- (its girders leaning with the road where that's banked: see Banking)
 		return Banking.over(ctx and ctx.pd, buildOf, rec, ctx, opts, joins, exclude, others)
+	end)
+end
+
+-- Where along road rec something of its bridges stands beside their deck (see Bridges.build: trusses, arches, cables), with its own
+-- settings: { { from, to } } along it, worked out alone. exclude = what the ground is never looked for on.
+function Bridges.beside(rec: any, ctx: any, opts: any, joins: any, exclude: { any }): { any }
+	return withSettings(rec.settings, function(): { any }
+		local out = {}
+		if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 or not standsBeside() then
+			return out
+		end
+		local pieces, zones = spansOf(newBridge(ctx.pd, nil, exclude, {}), opts, joins)
+		for _, pc in pieces do
+			for _, sub in sidesOf(pc[1], pc[2], zones) do
+				if sub[3] then
+					table.insert(out, { sub[1], sub[2] })
+				end
+			end
+		end
+		return out
 	end)
 end
 

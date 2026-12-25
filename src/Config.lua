@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.19.1"
+local VERSION = "1.20.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -155,6 +155,19 @@ local BARRIER_MATERIALS = {
 	"SmoothPlastic", "Plastic",
 }
 local SHOULDER_LOOKS = { "Same As Road", "Custom" }
+-- driveway entrances (Sidewalks tab, see Driveways): how a stretch of sidewalk opens for one (Ramp: sloping up from the road to the
+-- sidewalk's height, between sloping sides; Lowered Sidewalk: the whole sidewalk down at the road's height, sloping down to it
+-- either side; Open: through the sidewalk at the road's height, between rounded curbs, as a side street's mouth), what it's
+-- surfaced with, what the road's edge line does across it, and the settings each keeps of its own (no road keeps them)
+local DRIVEWAY = {
+	STYLES = { "Ramp", "Lowered Sidewalk", "Open" },
+	LOOKS = { "Same As Sidewalk", "Same As Road", "Custom" },
+	EDGE_LINES = { "Keep", "Dotted", "None" },
+	KEYS = {
+		"DrivewayStyle", "DrivewaySides", "DrivewayDepth", "DrivewayLip", "DrivewayLength", "DrivewayLook", "DrivewayMaterial",
+		"DrivewayColor", "DrivewayEdgeLine",
+	},
+}
 -- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
 -- Bank Angle), and what stays where the road lay unbanked
 local BANK_BY = { "Design Speed", "Fixed Angle" }
@@ -622,6 +635,18 @@ local DEFAULTS = {
 	CornerRamps = true,
 	TactilePaving = "Textured",
 	TactileColor = { 245, 200, 30 },
+	-- driveway entrances (Sidewalks tab, see DRIVEWAY, Driveways): what the next one placed is like: its sides' slopes Driveway
+	-- Sides studs long each (an Open one's rounded curbs that round), a Ramp's top Driveway Depth studs in from the road (0: at
+	-- the sidewalk's back), its edge by the road Driveway Lip studs over it, carried on Driveway Length studs past the sidewalk
+	DrivewayStyle = "Ramp",
+	DrivewaySides = 3,
+	DrivewayDepth = 3,
+	DrivewayLip = 0.1,
+	DrivewayLength = 0,
+	DrivewayLook = "Same As Sidewalk",
+	DrivewayMaterial = "Concrete",
+	DrivewayColor = { 175, 172, 165 },
+	DrivewayEdgeLine = "Keep",
 	Platform = false,
 	PlatformDepth = 2,
 	PlatformOverhang = 0,
@@ -1143,11 +1168,11 @@ RAIL.TRAM_STOP_KEYS = {
 RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
--- (OWN[key]: whether a setting is a track's, a tram line's or a stop's alone: no road keeps it)
+-- (OWN[key]: whether a setting is a track's, a tram line's, a stop's or a driveway's alone: no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
-	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS,
+	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS,
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -1826,6 +1851,7 @@ return {
 	BARRIER_FITS = BARRIER_FITS,
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
+	DRIVEWAY = DRIVEWAY,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,

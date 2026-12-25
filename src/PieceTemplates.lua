@@ -341,7 +341,7 @@ end
 -- from the road surface. One part (two with a curb) per straight run. Detailed (Sidewalk Style): the curb's top edge on
 -- the road side rounded (a cylinder along it over a strip a rounding lower: two parts more a run), the slab in tiles
 -- Sidewalk Joints long a groove apart (over a thin plate, their floor: one part more a run), and ramp = the parts the
--- ramps at an intersection's corners are made from (see Plan2.cornerRamp).
+-- ramps at an intersection's corners are made from (see Plan2.cornerRamp). curb: how wide a curb strip of its own is (0: none).
 local function sidewalkTemplate(): any
 	local T, h, w = S.Thickness, S.CurbHeight, S.SidewalkWidth
 	local depth = h + math.max(T - Tuning.LEVEL_STEP, 0.01)
@@ -458,7 +458,7 @@ local function sidewalkTemplate(): any
 	end
 	return {
 		strips = strips, repeats = {}, lo = 0, hi = w, width = w, length = if joints > 0 then joints else 1, pullBack = Tuning.LEVEL_STEP,
-		ramp = ramp,
+		ramp = ramp, curb = cw,
 	}
 end
 

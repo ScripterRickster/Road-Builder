@@ -192,8 +192,8 @@ end
 -- see Rails) is kept the same way (track), but found apart from the roads: see storedTracks; its links: what its ends join
 -- (see Switches). crosses: the tracks a road crosses on the level, or the roads a track does (see Crossings). given: which of
 -- them was given the panel's settings later, the higher (givenJoin: some of them, where another time: see TemplateRoad.shaper).
--- deck: how high over its points the top of a Model Template road's template was, as it was built (nil: not known). pivot: the
--- model's as it's read; moved: whether that's been moved since it was built.
+-- driveways: its driveway entrances (see Driveways). deck: how high over its points the top of a Model Template road's template was,
+-- as it was built (nil: not known). pivot: the model's as it's read; moved: whether that's been moved since it was built.
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -247,6 +247,20 @@ local function readRoad(model)
 			end
 		end
 	end
+	-- (its driveways, see Driveways: moved with it)
+	local driveways: any = if type(data.driveways) == "table" then data.driveways else nil
+	if driveways and moved ~= CFrame.identity then
+		local function turned(p: any): any
+			local at = moved * Vector3.new(tonumber(p[1]) or 0, tonumber(p[2]) or 0, tonumber(p[3]) or 0)
+			return { at.X, at.Y, at.Z }
+		end
+		for _, d in driveways do
+			if type(d) == "table" and type(d.a) == "table" and type(d.b) == "table" and type(d.out) == "table" then
+				local out = moved:VectorToWorldSpace(Vector3.new(tonumber(d.out[1]) or 0, 0, tonumber(d.out[2]) or 0))
+				d.a, d.b, d.out = turned(d.a), turned(d.b), { out.X, out.Z }
+			end
+		end
+	end
 	return {
 		id = id,
 		model = model,
@@ -254,6 +268,7 @@ local function readRoad(model)
 		moved = moved.Position.Magnitude > 0.05 or moved.XVector.X < 0.9999,
 		points = points,
 		settings = kept,
+		driveways = driveways,
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		joins = if type(data.joins) == "table" then data.joins else nil,
 		links = if type(data.links) == "table" then data.links else nil,
@@ -288,6 +303,7 @@ local function encode(rec: any, pivot: any): string
 		track = rec.track,
 		crosses = if rec.crosses and #rec.crosses > 0 then rec.crosses else nil,
 		crossings = if rec.crossings and #rec.crossings > 0 then rec.crossings else nil,
+		driveways = if rec.driveways and #rec.driveways > 0 then rec.driveways else nil,
 	})
 end
 

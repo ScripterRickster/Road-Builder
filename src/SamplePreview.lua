@@ -88,7 +88,8 @@ end
 --[[
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
 	caption's title showing the panel's settings as they are; points, the sample's road (or a function of the sample's
-	settings giving it); track: it's a railway track, not a road; others(set), optional, the
+	settings giving it); track: it's a railway track, not a road; driveways(set), optional, its driveways (see Driveways);
+	others(set), optional, the
 	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target), optional, what's laid
 	along it once it's built (target: its record): a list of Models, or an error saying why not; ground, the size of the ground
 	under it (its top at 0); adjust(set, changes), the settings made the sample's (over the panel's, with changes; set.shownOff:
@@ -143,6 +144,7 @@ function SamplePreview.new(spec: any): any
 			points = if type(spec.points) == "function" then spec.points(set) else table.clone(spec.points),
 			settings = if spec.track then Config.RAIL.forTrack(set) else Config.RAIL.forRoad(set),
 			track = if spec.track then true else nil,
+			driveways = if spec.driveways then spec.driveways(set) else nil,
 			previewGround = 0,
 		}
 		local recs = {}

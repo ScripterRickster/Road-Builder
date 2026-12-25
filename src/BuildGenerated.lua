@@ -14,6 +14,7 @@ local RoadSurface = require(script.Parent.RoadSurface)
 local LaneEnds = require(script.Parent.LaneEnds)
 local Platform = require(script.Parent.Platform)
 local BankFill = require(script.Parent.BankFill)
+local Driveways = require(script.Parent.Driveways)
 local RingPaving = require(script.Parent.RingPaving)
 
 local S = Config.S
@@ -170,7 +171,7 @@ end
 -- where one runs just past that side (a bike pocket's, where traffic weaves across it), and bikeLineGaps[side] = where
 -- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
 -- paint dash beside its dashes. parkingGaps[side] = where a parking lane is left out besides its emergency lane's gaps
--- (up to a stop line with no crosswalk).
+-- (up to a stop line with no crosswalk). driveways = the driveway entrances along it (see Driveways.placed).
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -264,6 +265,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	local total = 0
 	for _, sg in segs do
 		total += sg.len
+	end
+	-- its driveway entrances, where they fit, and what stands along the road open for them (see Driveways)
+	local driveways: { any } = {}
+	if opts.driveways then
+		opts, driveways = Driveways.open(opts, closed, total, function(side: number): boolean
+			return src.sidewalk ~= nil and not opts.noSidewalks and sidewalkOn(side)
+		end)
 	end
 	-- The pieces a flare (fl: from fl.at on piece fl.i, along fl.into) widens along, as far as `need` studs from fl.at:
 	-- { sg, near (where it starts on that piece), into, tA / tB (studs from fl.at along the road at its ends), joint (with
@@ -2420,7 +2428,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local gaps: any = opts.shoulderGaps and opts.shoulderGaps[side]
 			local tight = tightRanges(side * outer)
 			local own = opts.parkingGaps and opts.parkingGaps[side]
-			-- (its surface's own: that runs on past the last stall to a level crossing)
+			-- (its surface's own: that runs on past the last stall to a level crossing, and past a driveway)
 			local bed: any = gaps
 			if #tight > 0 or (own and #own > 0) then
 				gaps = table.clone(gaps or {})
@@ -2428,7 +2436,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				bed = table.clone(gaps)
 				for _, r in own or {} do
 					table.insert(gaps, r)
-					if not r.crossing then
+					if not (r.crossing or r.driveway) then
 						table.insert(bed, r)
 					end
 				end
@@ -2451,14 +2459,18 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2, { park.surface, Tuning.SHOULDER_TOP, "Parking" })
 			end
 			if not opts.noMarkings then
-				local function clear(atEnd: boolean?, linked: boolean?): number
+				-- (at: how far along; by a driveway, right up to it)
+				local function clear(atEnd: boolean?, linked: boolean?, at: number?): number
+					if not atEnd and Driveways.beside(driveways, side, at, closed, total) then
+						return 0.5
+					end
 					return if not atEnd then math.max(S.ParkingSetback, 0) elseif linked then 0.5 else 2
 				end
 				-- (no line along its side by the traffic where something lies between it and the edge line)
 				local bare = inner > edgeLineAt(layout, side) + lw / 2 + 0.05
-				along(off, width, gaps, function(poly: any, _: any, isClosed: boolean, _: number?, _: number?, atStart: boolean?, atFinish: boolean?): number
-					stalls(poly, isClosed, side, width, if isClosed then 0 else clear(atStart, opts.linkStart),
-						if isClosed then 0 else clear(atFinish, opts.linkFinish), tops, bare)
+				along(off, width, gaps, function(poly: any, _: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+					stalls(poly, isClosed, side, width, if isClosed then 0 else clear(atStart, opts.linkStart, from),
+						if isClosed then 0 else clear(atFinish, opts.linkFinish, to), tops, bare)
 					return 0
 				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2)
 			end
@@ -2874,6 +2886,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		for _, r in (if stripped then (opts.separators and opts.separators[side]) or {} else {}) do
 			table.insert(extra, { r[1] - 1, r[2] + 1, "Gap" })
 		end
+		for _, r in Driveways.gaps(driveways, side) do
+			table.insert(extra, r)
+		end
 		for _, pts in stretches(extra) do
 			made += separatorRun(pts, curbs, posts, cw, "BikePost")
 		end
@@ -3108,14 +3123,19 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						end
 					end
 				else
-					stats.bike += along(side * lineAt, sw, gaps, function(poly: any, lift: any, isClosed: boolean): number
+					-- (open across a driveway)
+					for _, g in Driveways.gaps(driveways, side) do
+						table.insert(gaps, g)
+					end
+					stats.bike += along(side * lineAt, sw, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?): number
 						local made = emitBarrier(model, tpl, poly, lift, isClosed, side < 0, nil)
 						if not isClosed and #poly >= 2 then
 							-- (rounded ends: a corner island's wider)
-							roundEnd(poly[1], poly[2] - poly[1], if r.noseLo then nose else sw / 2,
-								if r.noseLo then nose - sw / 2 else 0)
-							roundEnd(poly[#poly], poly[#poly] - poly[#poly - 1], if r.noseHi then nose else sw / 2,
-								if r.noseHi then nose - sw / 2 else 0)
+							local noseLo = r.noseLo and not Driveways.beside(driveways, side, from, closed, total)
+							local noseHi = r.noseHi and not Driveways.beside(driveways, side, to, closed, total)
+							roundEnd(poly[1], poly[2] - poly[1], if noseLo then nose else sw / 2, if noseLo then nose - sw / 2 else 0)
+							roundEnd(poly[#poly], poly[#poly] - poly[#poly - 1], if noseHi then nose else sw / 2,
+								if noseHi then nose - sw / 2 else 0)
 						end
 						return made
 					end, nil, Tuning.LEVEL_STEP, bikeShift(side), sw / 2)
@@ -3321,6 +3341,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					r[2] += 2
 				end
 			end
+			-- (and across a driveway, from the lane by the curb)
+			for _, g in if rl.curbside then Driveways.gaps(driveways, rl.side) else {} do
+				table.insert(ranges, g)
+			end
 			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
 			local runs: { any } = {}
 			if pieces then
@@ -3344,20 +3368,47 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
-	-- sidewalks: outside the road's edges, on a curb
+	-- sidewalks: outside the road's edges, on a curb; and the driveways through them
 	local walk: any = if opts.noSidewalks then nil else src.sidewalk
 	if walk then
 		for _, side in { 1, -1 } do
 			if sidewalkOn(side) then
 				local gaps: any = opts.sidewalkGaps and opts.sidewalkGaps[side]
-				stats.sidewalk += along(side * halfW, 0.05, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
-					return emitBarrier(model, walk, poly, lift, isClosed, side < 0, endJoins(gaps, from, to, atStart, atFinish))
-				end, nil, nil, function(fl: any): (number, boolean)
+				local function shift(fl: any): (number, boolean)
 					if fl.bay then
 						return side * fl.bay.w[side], false
 					end
 					return side * fl.delta, fl.m.sidewalk[side] == true
-				end)
+				end
+				stats.sidewalk += along(side * halfW, 0.05, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
+					local joins = endJoins(gaps, from, to, atStart, atFinish)
+					-- (right up to a driveway)
+					if Driveways.beside(driveways, side, from, closed, total) then
+						joins = joins or {}
+						joins.flushStart = true
+					end
+					if Driveways.beside(driveways, side, to, closed, total) then
+						joins = joins or {}
+						joins.flushFinish = true
+					end
+					return emitBarrier(model, walk, poly, lift, isClosed, side < 0, joins)
+				end, nil, nil, shift)
+				for _, d in driveways do
+					if d.side == side then
+						stats.sidewalk += Driveways.lay(model, d, walk, src.wedge, function(s0: number, s1: number): ({ any }, { number })
+							local line, lifts = {}, {}
+							-- (round a loop, over its start: from less than a lap along)
+							local laps = if closed then math.floor(s0 / total) * total else 0
+							s0, s1 = s0 - laps, s1 - laps
+							along(side * halfW, 0.05, if closed then { { s1, s0 + total, "Gap" } } else { { -1e9, s0, "Gap" }, { s1, 1e9, "Gap" } },
+								function(poly: any, lift: any): number
+									line, lifts = poly, lift
+									return 0
+								end, nil, nil, shift)
+							return line, lifts
+						end)
+					end
+				end
 			end
 		end
 	end

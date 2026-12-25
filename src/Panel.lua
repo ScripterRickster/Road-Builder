@@ -50,6 +50,9 @@ local AddOns = require(script.Parent.AddOns)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOnTab = require(script.Parent.AddOnTab)
 local TramRoutes = require(script.Parent.TramRoutes)
+local Driveways = require(script.Parent.Driveways)
+local DrivewayTab = require(script.Parent.DrivewayTab)
+local DrivewayPreview = require(script.Parent.DrivewayPreview)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -1299,7 +1302,7 @@ local function buildPanel()
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
 		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
-			RailPreview, CrossingPreview, table.unpack(StopPreview.LIST) } do
+			RailPreview, CrossingPreview, DrivewayPreview, table.unpack(StopPreview.LIST) } do
 			if not preview and table.find(p.KEYS, key) then
 				preview = p
 			end
@@ -1719,8 +1722,9 @@ local function buildPanel()
 	-- One already there through the same points is replaced (see Connect.takeOver). rebuild: one to build again, or that has
 	-- an id already: { id (nil: a new one, whatever else is given), model (what it replaces; pivot: as that lay when points were
 	-- read from it), settings (to build it with, not the
-	-- panel's; last: they are the panel's, see panelFor), turns, crossings, links, shaping (which of its settings that shape its
-	-- corners are the panel's, see RoadData.SHAPING), folder (the kept points it's built from, see SavedPoints) }.
+	-- panel's; last: they are the panel's, see panelFor), turns, crossings, driveways, links, shaping (which of its settings that
+	-- shape its corners are the panel's, see RoadData.SHAPING), folder (the kept points it's built from, see SavedPoints), check
+	-- (called with what's built, before any of it is in the place: an error there leaves everything as it was) }.
 	-- Returns its model. Everything is built first, so the undo step
 	-- only swaps the new models in (and runs onBuilt(its id), if given).
 	-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
@@ -1819,6 +1823,7 @@ local function buildPanel()
 			target.links = stored and stored.links
 			target.turns = stored and stored.turns
 			target.crossings = stored and stored.crossings
+			target.driveways = stored and stored.driveways
 			target.given = stored and stored.given
 			target.givenJoin = stored and stored.givenJoin
 		end
@@ -1830,6 +1835,9 @@ local function buildPanel()
 		end
 		if rebuild and rebuild.crossings then
 			target.crossings = rebuild.crossings
+		end
+		if rebuild and rebuild.driveways then
+			target.driveways = rebuild.driveways
 		end
 		if rebuild and rebuild.turns then
 			target.turns = if next(rebuild.turns) then rebuild.turns else nil
@@ -1845,7 +1853,7 @@ local function buildPanel()
 			target, taken = Connect.plan(points, ends, target.settings, recs, id)
 			if target.id == id then
 				recs[id] = old
-				target.model, target.turns, target.crossings = was.model, was.turns, was.crossings
+				target.model, target.turns, target.crossings, target.driveways = was.model, was.turns, was.crossings, was.driveways
 				target.given, target.givenJoin, target.pivot = was.given, was.givenJoin, was.pivot
 				for e, link in was.links or {} do
 					local at = if target.turned then (if e == "start" then "finish" else "start") else e
@@ -1902,6 +1910,9 @@ local function buildPanel()
 			target.ramp = rampParams
 		end
 		local built: any, overlaps: number, converted: number = buildNetwork(target, recs, tracks)
+		if rebuild and rebuild.check then
+			rebuild.check(built)
+		end
 		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
 		-- see GeneratedMeshes)
 		local meshed = GeneratedMeshes.convertBuilt(built, setStatus)
@@ -2040,6 +2051,7 @@ local function buildPanel()
 			lastBuild = {
 				id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings,
 				carried = carried, roundabout = if ring then true else nil, track = if track then true else nil,
+				driveways = target.driveways, turns = target.turns, links = target.links,
 			}
 		end
 		Selection:Set({ main.model })
@@ -2127,6 +2139,8 @@ local function buildPanel()
 			joined ..= " A ramp looks as the road it joins does (its lines, sidewalks, barriers and banking), not as the panel has them: "
 				.. "change that road to change it."
 		end
+		-- (driveways left out, or made narrower: see Driveways)
+		joined ..= Driveways.explain(built, target.id)
 		-- (Banked Curves on, and none of its curves banked: see Banking)
 		if target.settings.BankedCurves == true and not ring and not rampParams and st.banked == false
 			and Banking.turns(target.points)
@@ -2493,11 +2507,18 @@ local function buildPanel()
 	local placeButton: any
 	-- (picking the approach to an intersection that the turn-lane fields edit: mode "approach", see Intersections)
 	local pickApproach: any
+	-- (what a click in the viewport does in a mode a tab has of its own: { click(hit), moved(hit) (optional: the mouse moved over
+	-- hit), ended() }, see DrivewayTab)
+	tabs.modes = {}
 
 	local function setPlacing(mode: string?)
+		local was = placing and tabs.modes[placing]
 		placing = mode
+		if was then
+			was.ended()
+		end
 		local now = BuildKinds.of(buildKind)
-		placeButton.Text = if mode and mode ~= "approach" then now.stop or "Stop Placing Points" else now.place
+		placeButton.Text = if mode and mode ~= "approach" and not tabs.modes[mode] then now.stop or "Stop Placing Points" else now.place
 		if mode then
 			if not plugin:IsActivated() then
 				plugin:Activate(true)
@@ -2920,8 +2941,11 @@ local function buildPanel()
 				params = currentRampParams(set)
 				params.start, params.finish = rec.ramp.start, rec.ramp.finish
 			end
+			-- (gone: with what it had, as it was built; else as it's stored)
+			local gone = rec.gone
 			build(rec.points, {
 				id = rec.id, model = rec.model, pivot = rec.pivot, settings = set or panelFor(rec), last = true, crossings = rec.crossings,
+				driveways = if gone then rec.driveways else nil, turns = if gone then rec.turns else nil, links = if gone then rec.links else nil,
 			}, params, nil, nil, nil, nil, nil, nil, rec.track)
 		end
 
@@ -2946,10 +2970,8 @@ local function buildPanel()
 			track = tabs.trackAgain,
 		}
 
-		mouse.Button1Down:Connect(function()
-			if not placing then
-				return
-			end
+		-- (what the mouse is over in the viewport)
+		local function pointedAt(): any
 			local ray = mouse.UnitRay
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
@@ -2967,11 +2989,29 @@ local function buildPanel()
 				params.FilterDescendantsInstances = past
 				hit = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
 			end
+			return hit
+		end
+		mouse.Move:Connect(function()
+			local mode = placing and tabs.modes[placing]
+			if mode and mode.moved and not SamplePreview.busy() then
+				local hit = pointedAt()
+				if hit then
+					mode.moved(hit)
+				end
+			end
+		end)
+		mouse.Button1Down:Connect(function()
+			if not placing then
+				return
+			end
+			local hit = pointedAt()
 			if not hit then
 				return
 			end
 			run(function()
-				if placing == "approach" then
+				if tabs.modes[placing] then
+					tabs.modes[placing].click(hit)
+				elseif placing == "approach" then
 					setPlacing(nil)
 					pickApproach(hit)
 				elseif placing == "roundabout" then
@@ -3396,6 +3436,7 @@ local function buildPanel()
 						pivot = rec and rec.pivot, folder = saved,
 						settings = set, last = not own,
 						turns = if rec then nil else info.turns, crossings = if rec then nil else info.crossings,
+						driveways = SavedPoints.driveways(info, rec),
 						links = if rec or elsewhere then nil else info.links, given = if rec then nil else info.given,
 						givenJoin = if rec then nil else info.givenJoin,
 					}, params, function(id: string)
@@ -3436,7 +3477,8 @@ local function buildPanel()
 		end)
 
 		placeButton = button("", function()
-			if placing then
+			-- (another tab's tool at work, picking an approach or placing driveways: this one takes over)
+			if placing and placing ~= "approach" and not tabs.modes[placing] then
 				setPlacing(nil)
 			elseif buildKind == "Roundabout" then
 				setPlacing("roundabout")
@@ -3574,6 +3616,7 @@ local function buildPanel()
 				-- (as it is now, where it's still there: moved since, or built again; else as it was built)
 				local now = RoadData.again(lastBuild)
 				local last = table.clone(lastBuild)
+				last.gone = not now
 				if now and #now.points >= 2 then
 					last.model, last.points, last.settings, last.crossings = now.model, now.points, now.settings, now.crossings
 					last.pivot = now.pivot
@@ -4351,7 +4394,13 @@ local function buildPanel()
 		choiceField = choiceField, numberField = numberField, toggleField = toggleField, colorField = colorField, note = note,
 	})
 
-	applyTab("Sidewalk", "sidewalk", nil, true)
+	do
+		local apart: any = { said = "each driveway's own, see Driveways" }
+		for _, k in Config.DRIVEWAY.KEYS do
+			apart[k] = true
+		end
+		applyTab("Sidewalk", "sidewalk", nil, true, apart)
+	end
 
 	tabs.open("Intersections")
 	-- (for both styles: template roads meet roads too)
@@ -5183,6 +5232,22 @@ local function buildPanel()
 				lastBuild = { addOn = rec }
 			end,
 		}
+		-- (driveways: on the Sidewalks tab, for Generated roads alone as all on it)
+		tabs.open("Sidewalks")
+		local walks: any = table.clone(ui)
+		walks.modes, walks.setPlacing, walks.contextsFor = tabs.modes, setPlacing, contextsFor
+		function walks.section(title: string): any
+			local at = section(title)
+			table.insert(generatedSections, at)
+			return at
+		end
+		function walks.placing(): string?
+			return placing
+		end
+		function walks.hint(text: string)
+			statusLabel.Text = text
+		end
+		DrivewayTab.section(walks)
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
 		tabs.open("Level Crossings")
@@ -5482,6 +5547,10 @@ local function buildPanel()
 		tabs.unions.Visible = S.Style ~= "Generated"
 		for _, f in generatedSections do
 			f.Visible = generated
+		end
+		-- (a tool of a tab that's hidden now: put away)
+		if not generated and placing and tabs.modes[placing] then
+			setPlacing(nil)
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
 		-- Union Parts, too; see their sections; Bridges and Tunnels: railways take those too)

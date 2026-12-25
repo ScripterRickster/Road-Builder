@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.20
+
+- New: driveways. Press Place Driveways (Sidewalks tab), then click a sidewalk where one starts and where it ends.
+- Three styles: a ramp, a lowered sidewalk, or open like a side street.
+- Set its slopes, depth, lip, surface and edge line, or carry it on to your lot.
+- Barriers, parking and lane posts open for it.
+- It stays with its road when that's rebuilt, moved or copied.
+- Pick, change or remove any of them later.
+- A preview, five templates, and your own.
+- In the tutorial and the example roads too.
+
 ## V 1.19.1
 
 - Fixed: builds always use what the menu says. Rebuild Last Road, kept points and interrupted builds could bring back a road's old settings.
