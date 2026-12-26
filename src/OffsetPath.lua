@@ -464,8 +464,13 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	end
 
 	-- On the inside of a bend, the corners of a piece shorter than the offset times its turn swap over, and slides
-	-- from neighbouring joints can pass each other; drop a joint point that makes the line double back. (On a banked road
-	-- only once its folds are cut out, below: one point of a fold gone, the rest is left a hook.)
+	-- from neighbouring joints can pass each other; drop a joint point that makes the line double back. (On a banked road,
+	-- or one that's level, only once its folds are cut out, below: one point of a fold gone, the rest is left a hook. Where one
+	-- climbs, a fold cut out whole would leave a corner standing over the lower of the two pieces that meet there.)
+	local cutFirst = true
+	for _, sg in if banked then {} else segs do
+		cutFirst = cutFirst and math.abs(sg.d.Y) <= Tuning.FLAT_GRADE
+	end
 	local function dropDoubling()
 		local j = 1
 		while adjusted and j <= #final and #final > 3 do
@@ -489,7 +494,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			end
 		end
 	end
-	if not banked then
+	if not cutFirst then
 		dropDoubling()
 	end
 
@@ -515,9 +520,19 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 		end
 		return true
 	end
+	-- (or across a sharp corner's inside, too tight to miter: from where the one piece's side ends back to where the other's starts)
+	local function jumpsBack(k: number): boolean
+		local v = finalFrom[k]
+		local before, after = if v > 1 then segs[v - 1] elseif closed then segs[segCount] else nil, segs[v]
+		if finalFrom[k + 1] ~= v or not before or not after then
+			return false
+		end
+		local x, z = final[k + 1].X - final[k].X, final[k + 1].Z - final[k].Z
+		return x * before.d.X + z * before.d.Z < -1e-6 and x * after.d.X + z * after.d.Z < -1e-6
+	end
 	local folded = false
 	for k = 1, #final - 1 do
-		if runsBack(k) then
+		if runsBack(k) or jumpsBack(k) then
 			folded = true
 			break
 		end
@@ -555,7 +570,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 				if t and u then
 					local back = false
 					for k = i, j do
-						if runsBack(k) then
+						if runsBack(k) or jumpsBack(k) then
 							back = true
 							break
 						end
@@ -593,8 +608,23 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 				k += 1
 			end
 		end
+		-- (two all but on one another, where it was cut, are one: a run that short climbs from the one to the other however steeply)
+		k = 1
+		while k <= #final - 1 and #final > 2 do
+			local a, b = final[k], final[k + 1]
+			if (b.X - a.X) ^ 2 + (b.Z - a.Z) ^ 2 < 0.01 then
+				local gone = if k + 1 < #final then k + 1 else k
+				local stay = 2 * k + 1 - gone
+				local y = math.max(a.Y, b.Y)
+				finalLift[stay] = math.max(finalLift[stay] + y - final[stay].Y, finalLift[gone] + y - final[gone].Y)
+				final[stay] = Vector3.new(final[stay].X, y, final[stay].Z)
+				remove(gone)
+			else
+				k += 1
+			end
+		end
 	end
-	if banked then
+	if cutFirst then
 		dropDoubling()
 	end
 

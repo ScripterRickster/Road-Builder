@@ -11,6 +11,7 @@ local PieceTemplates = require(script.Parent.PieceTemplates)
 local RingPaving = require(script.Parent.RingPaving)
 local RoadData = require(script.Parent.RoadData)
 local Sources = require(script.Parent.Sources)
+local Street = require(script.Parent.Street)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -226,7 +227,7 @@ function Ring.entryMarks(set: any, rset: any, laneW: number, walks: boolean, arr
 	local tip, tail = lead - 2.9 * size - across, lead + 3 * size + across
 	if walks then
 		local near = math.max(math.max(tonumber(rset.CrosswalkSetback) or DEFAULTS.CrosswalkSetback, 0), zone + 0.5)
-		local far = near + (tonumber(set.CrosswalkWidth) or DEFAULTS.CrosswalkWidth)
+		local far = near + Street.walkDepth(set)
 		out.walk, out.reach = { near, far }, far
 		if arrows and near < zone + tail + 1 and far > zone + tip - 1 then
 			out.arrows = far

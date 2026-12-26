@@ -89,13 +89,14 @@ end
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
 	caption's title showing the panel's settings as they are; points, the sample's road (or a function of the sample's
 	settings giving it); track: it's a railway track, not a road; driveways(set), optional, its driveways (see Driveways);
+	street(set), optional, what's placed along it (see Street);
 	others(set), optional, the
 	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target), optional, what's laid
 	along it once it's built (target: its record): a list of Models, or an error saying why not; ground, the size of the ground
 	under it (its top at 0); adjust(set, changes), the settings made the sample's (over the panel's, with changes; set.shownOff:
 	for the caption, that what's shown is off on the panel); models, the
-	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model), what the caption
-	says of a sample built (parts: how many it has); focus(model), optional, the box the view aims at (a CFrame and size,
+	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model, built), what the caption
+	says of a sample built (parts: how many it has; built: as buildNetwork gives it); focus(model), optional, the box the view aims at (a CFrame and size,
 	as GetBoundingBox gives; nil: all of it); yaw, pitch and zoom, the view's to begin with.
 ]]
 function SamplePreview.new(spec: any): any
@@ -138,13 +139,14 @@ function SamplePreview.new(spec: any): any
 
 	-- The sample built with set: its model and how many parts it has, or nil and why not. (With roads built with it, see
 	-- spec.others: theirs and its in a Model of their own.)
-	local function make(set: any): (any?, any)
+	local function make(set: any): (any?, any, any)
 		local target = {
 			id = "RoadBuilderPreview",
 			points = if type(spec.points) == "function" then spec.points(set) else table.clone(spec.points),
 			settings = if spec.track then Config.RAIL.forTrack(set) else Config.RAIL.forRoad(set),
 			track = if spec.track then true else nil,
 			driveways = if spec.driveways then spec.driveways(set) else nil,
+			street = if spec.street then spec.street(set) else nil,
 			previewGround = 0,
 		}
 		local recs = {}
@@ -190,7 +192,7 @@ function SamplePreview.new(spec: any): any
 				parts += 1
 			end
 		end
-		return model, parts
+		return model, parts, all
 	end
 
 	local win: any = nil
@@ -248,8 +250,8 @@ function SamplePreview.new(spec: any): any
 			end
 		end
 		if not entry then
-			local model, result = make(set)
-			entry = { key = key, model = model, result = result, caption = if model then spec.caption(set, result, model) else nil }
+			local model, result, built = make(set)
+			entry = { key = key, model = model, result = result, caption = if model then spec.caption(set, result, model, built) else nil }
 		end
 		-- (one that couldn't be built isn't kept: tried again next time, as what was missing may be there by then)
 		if entry.model then

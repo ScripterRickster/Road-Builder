@@ -16,6 +16,8 @@ local Platform = require(script.Parent.Platform)
 local BankFill = require(script.Parent.BankFill)
 local Driveways = require(script.Parent.Driveways)
 local RingPaving = require(script.Parent.RingPaving)
+local Street = require(script.Parent.Street)
+local StreetParts = require(script.Parent.StreetParts)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -171,7 +173,8 @@ end
 -- where one runs just past that side (a bike pocket's, where traffic weaves across it), and bikeLineGaps[side] = where
 -- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
 -- paint dash beside its dashes. parkingGaps[side] = where a parking lane is left out besides its emergency lane's gaps
--- (up to a stop line with no crosswalk). driveways = the driveway entrances along it (see Driveways.placed).
+-- (up to a stop line with no crosswalk). driveways = the driveway entrances along it (see Driveways.placed), street = the speed
+-- bumps, crosswalks, manhole covers and storm drains on it (see Street.placed).
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -191,7 +194,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	model.Name = "Road"
 	local stats = {
 		surface = 0, corner = 0, marking = 0, barrier = 0, shoulder = 0, sidewalk = 0, platform = 0, bike = 0, parking = 0,
-		lanes = 0, fill = 0,
+		lanes = 0, fill = 0, street = 0,
 	}
 	-- (the road's own parts made for a piece laid level where it would have taken its turn in height, on a road made into
 	-- meshes, carry how far it would have stood, should they be left as parts: see roadSurface, GeneratedMeshes.convert)
@@ -204,8 +207,17 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 
 	if opts.slab and closed then
 		-- a roundabout's ring (see Ring): paved all across out to its outer edge (its island stands on that), fewer parts
-		-- than its pieces; its platform likewise, under it and out under a sidewalk and the overhang
-		stats.surface += Ring.pave(model, src.road, src.wedge, Ring.outline(path, segs, halfW), T, "Road")
+		-- than its pieces; its platform likewise, under it and out under a sidewalk and the overhang (a cul-de-sac's, turned as its
+		-- road runs in to it: in strips across that)
+		local along: any = nil
+		if opts.slab == "turned" then
+			local middle = Vector3.zero
+			for _, p in path do
+				middle += p / #path
+			end
+			along = Vector3.new(path[1].X - middle.X, 0, path[1].Z - middle.Z).Unit
+		end
+		stats.surface += Ring.pave(model, src.road, src.wedge, Ring.outline(path, segs, halfW), T, "Road", along)
 		if src.platform and not opts.noPlatform then
 			local pf = src.platform
 			local band = (if S.RightSidewalk then S.SidewalkWidth else 0) + math.max(S.PlatformOverhang, 0)
@@ -214,7 +226,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				poly[k] = q - Vector3.new(0, T, 0)
 			end
 			stats.platform += Ring.pave(model, { base = pf.part(), tile = 0 }, pf.part("Wedge"), poly, math.max(S.PlatformDepth, 0.05),
-				"Platform")
+				"Platform", along)
 		end
 		opts = table.clone(opts)
 		opts.noPlatform = true
@@ -440,6 +452,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	-- the bend at its other end, on the inside) where that's long enough, else on round its bends (up to half its length),
 	-- and what runs along it moves out with its edges (see taper).
 	local flares: any, flareTris: { any } = {}, {}
+	-- (how much of its length end e's may take: half of it, but nearly all where its other end runs on into a road just like it)
+	local function taperRoom(e: string): number
+		local far = opts.merge and opts.merge[if e == "start" then "finish" else "start"]
+		return if far and far.alike then total - 1 else total / 2 - 0.5
+	end
 	if opts.merge and not closed and S.MergeTaper > 0 then
 		local reach = halfW + (if S.LeftSidewalk or S.RightSidewalk then S.SidewalkWidth else 0) + 2
 		for _, e in { "start", "finish" } do
@@ -455,12 +472,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local turn = math.abs(pd.turn[if first then 2 else #path - 1] or 0)
 				local room = sg.len - (reach + delta) * math.tan(math.min(turn, 2.8) / 2) - 1
 				if #segs == 1 then
-					room = math.min(room, sg.len / 2 - 0.5)
+					room = math.min(room, taperRoom(e))
 				end
 				local want = S.MergeTaper * delta
 				local len = math.min(want, room)
 				if want > room + 1e-6 then
-					local pieces, far = flarePieces(fl, math.min(want, total / 2 - 0.5), delta)
+					local pieces, far = flarePieces(fl, math.min(want, taperRoom(e)), delta)
 					if #pieces > 1 then
 						len = math.max(far, len)
 					end
@@ -1019,7 +1036,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	end
 	-- Joined end to end to a road as wide whose lines lie elsewhere (barriers, emergency lanes, a median, another kind of
 	-- center line: see meeting), its lines bend over to meet theirs, Merge Taper studs along per stud the furthest moves
-	-- (no further than half its length): a flare of its lines alone (fl.joint).
+	-- (no further than taperRoom): a flare of its lines alone (fl.joint).
 	if opts.merge and not closed and S.MergeTaper > 0 then
 		for _, e in { "start", "finish" } do
 			local first = e == "start"
@@ -1040,12 +1057,91 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					most = math.max(most, math.abs(fl.J.center + fl.J.centers[1] - layout.center - ownCenters[1]))
 				end
 				-- (a joint's own layout: its lines parting over 4 studs at least)
-				fl.len = math.min(if m.fixed then math.max(S.MergeTaper * most, 4) else S.MergeTaper * most, total / 2 - 1)
+				fl.len = math.min(if m.fixed then math.max(S.MergeTaper * most, 4) else S.MergeTaper * most, taperRoom(e) - 0.5)
 				if most > 1e-3 and fl.len >= 2 then
 					flares[e] = fl
 				end
 			end
 		end
+	end
+	-- (how far a line among its lanes `at` out moves at a flare, whichever it is: a lane's boundary)
+	local function boundaryShift(at: number, fl: any): number
+		for _, line in lines do
+			if not line.split and math.abs((line.boundary or line[1]) - at) < 1e-3 then
+				return lineShift(line, fl)
+			end
+		end
+		return lineShift({ at, "Solid", false }, fl)
+	end
+	-- what's placed along it, where it fits, and what makes way for it (see Street): built last, on the road as it's laid
+	local street: { any }, streetEnv: any = {}, nil
+	if opts.street and #opts.street > 0 and not src.textured then
+		local edges: { [number]: any } = {}
+		streetEnv = {
+			segs = segs, closed = closed, halfW = halfW, layout = layout, lw = lw, road = src.wedge, walk = src.sidewalk,
+			walls = Lanes.standing(layout, bt and bt.width, mbt and mbt.width),
+			sidewalk = function(side: number): boolean
+				return src.sidewalk ~= nil and not opts.noSidewalks and sidewalkOn(side)
+			end,
+			barrier = function(side: number): number?
+				return if bt and (if side > 0 then S.RightBarrier else S.LeftBarrier) then bt.width else nil
+			end,
+			-- (how far out its edge on `side` is, s along it: further where it widens, see flares)
+			reach = function(side: number, s: number): number
+				if not next(flares) then
+					return halfW
+				end
+				if not edges[side] then
+					local poly, lift, _, _, at = offsetPath(path, segs, closed, roundAt, side * halfW, halfW, 0.05)
+					taper(poly, lift, at, nil, function(fl: any): (number, boolean)
+						return if fl.bay then side * fl.bay.w[side] else side * fl.delta, false
+					end)
+					edges[side] = { poly, at }
+				end
+				local poly, at = edges[side][1], edges[side][2]
+				local q, reached = poly[#poly], at[1]
+				for k = 2, #poly do
+					local before = reached
+					reached = math.max(reached, at[k])
+					if reached >= s then
+						q = poly[k - 1]:Lerp(poly[k], math.clamp((s - before) / math.max(reached - before, 1e-6), 0, 1))
+						break
+					end
+				end
+				local i = 1
+				while i < #segs and cumLen[i + 1] <= s do
+					i += 1
+				end
+				local sg = segs[i]
+				local c = sg.a + sg.d * (s - cumLen[i])
+				return math.max(math.abs((q.X - c.X) * sg.r.X + (q.Z - c.Z) * sg.r.Z), halfW)
+			end,
+			-- (how far what lies `at` out has moved s along it, where it widens or its lines bend, or turn lanes are added (see flares): a line
+			-- among its lanes, or with `side` the edge line ("edge"), bike lane ("bike") or edge ("curb") on that side)
+			moved = function(at: number, s: number, side: number?, with: string?): number
+				local by = 0
+				for _, e in flareKeys do
+					local fl = flares[e]
+					local full = if not fl then 0
+						elseif not side then boundaryShift(at, fl)
+						elseif with == "bike" then (bikeShift(side)(fl))
+						elseif with == "edge" then lineShift({ side * edgeLineAt(layout, side), "Solid", false, side }, fl)
+						else side * (if fl.bay then fl.bay.w[side] else fl.delta)
+					if math.abs(full) > 1e-3 then
+						local bay, k = fl.bay, if full > 0 then 1 else -1
+						local first = if fl.toward then fl.toward > 0 else e == "start"
+						local hold, len = if bay then bay.hold[k] else fl.hold or 0, if bay then bay.lens[k] else fl.len
+						local from = if bay then bay.endS elseif first then 0 else total
+						local t = if first then s - from else from - s
+						-- (none past a junction it runs through)
+						local much = if t < -0.5 and fl.toward then 0 elseif t <= hold then 1 else math.max(1 - (t - hold) / math.max(len, 1e-6), 0)
+						by += full * much
+					end
+				end
+				return by
+			end,
+		}
+		opts, street = Street.open(opts, closed, total, streetEnv)
 	end
 	-- An open median (see laneLayout): the road's own pieces (see roadSurface) laid but for its gap, the band `gap` studs
 	-- either side of the middle of the lanes along each piece (its edges parallel to the piece, as the lines either side
@@ -1598,7 +1694,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local out: { any } = {}
 		for _, r in list do
 			if r.edges then
-				table.insert(out, atCrossing(r, off, w))
+				-- (a bump that stops short of it: none, see Street)
+				local from, to = r.edges(off)
+				if to > from then
+					table.insert(out, atCrossing(r, off, w))
+				end
 				continue
 			end
 			local m = table.clone(r)
@@ -1668,14 +1768,6 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		table.move(opts.coreRanges or {}, 1, #(opts.coreRanges or {}), #junctions + 1, junctions)
 		-- (and over a taper its lines move apart or together on, bending over to meet those of a road it carries on into or
 		-- widening to: its paint keeps its width, so it would lie across them, see flares)
-		local function boundaryShift(at: number, fl: any): number
-			for _, line in lines do
-				if not line.split and math.abs((line.boundary or line[1]) - at) < 1e-3 then
-					return lineShift(line, fl)
-				end
-			end
-			return lineShift({ at, "Solid", false }, fl)
-		end
 		for e, fl in flares do
 			if not fl.bay and math.abs(boundaryShift(rl.lo, fl) - boundaryShift(rl.hi, fl)) > 0.05 then
 				local reach = (fl.hold or 0) + fl.len + 0.5
@@ -1850,7 +1942,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			stats.marking +=
 				emitLineRanges(model, lineSrc, poly, lift, along, closed, total, lwl, line[2], ranges, dip,
 					-- (beside its bike lane's dashes, unless its buffer lies between them: its own dots)
-					if line[4] and layout.spans[line[4]].buffer then nil else bikeDashes(line[4]))
+					if line[4] and layout.spans[line[4]].buffer then nil else bikeDashes(line[4]), pd.joined)
 		end
 		-- the lines between added turn lanes and the lanes going on, and among them (see buildJoined), over their stretch
 		for _, bl in opts.bayLines or {} do
@@ -1973,7 +2065,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local inner, outer = shoulderSpan(layout, side)
 			if inner then
 				local width = outer - inner
-				stats.shoulder += along(side * (inner + outer) / 2, width, opts.shoulderGaps and opts.shoulderGaps[side],
+				stats.shoulder += along(side * (inner + outer) / 2, width, Street.under(opts, "shoulderGaps", "shoulderBumps", side),
 					function(poly, lift, isClosed)
 						-- (run on over the other road's where it widens to meet it: a hair over that, see taper)
 						local over = cutHeads ~= nil and (cutHeads.start ~= nil or cutHeads.finish ~= nil)
@@ -2427,7 +2519,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			-- no crosswalk, opts.parkingGaps, see buildJoined)
 			local gaps: any = opts.shoulderGaps and opts.shoulderGaps[side]
 			local tight = tightRanges(side * outer)
-			local own = opts.parkingGaps and opts.parkingGaps[side]
+			local own = Street.under(opts, "parkingGaps", "parkingBumps", side)
 			-- (its surface's own: that runs on past the last stall to a level crossing, and past a driveway)
 			local bed: any = gaps
 			if #tight > 0 or (own and #own > 0) then
@@ -2436,7 +2528,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				bed = table.clone(gaps)
 				for _, r in own or {} do
 					table.insert(gaps, r)
-					if not (r.crossing or r.driveway) then
+					if not (r.crossing or r.driveway) or r.under then
 						table.insert(bed, r)
 					end
 				end
@@ -2982,7 +3074,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local middleRanges: { any } = {}
 				for _, field in { "shoulderGaps", "bikeRanges", "bikeLineGaps" } do
 					for _, r in (opts[field] and opts[field][side]) or {} do
-						table.insert(bufferRanges, if field == "bikeRanges" and r[3] ~= "Solid" then { r[1], r[2], "Gap" } else r)
+						-- (r.each: a bump's, each line cut where it runs across it alone, see Street)
+						table.insert(bufferRanges, if field == "bikeRanges" and r[3] ~= "Solid" and not r.each then { r[1], r[2], "Gap" } else r)
 						table.insert(middleRanges, if r[3] == "Solid" then { r[1], r[2], "Dashed" } else r)
 					end
 				end
@@ -3017,7 +3110,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						end
 					end
 					stats.marking += emitLineRanges(model, ln[3], lpoly, llift, lat, closed, total, lw, ln[2],
-						if #list > 0 then list else nil, dip, ln[4])
+						if #list > 0 then list else nil, dip, ln[4], pd.joined)
 				end
 			end
 		end
@@ -3368,6 +3461,24 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 	end
 
+	-- (the road's edge on `side` from s0 to s1 along it, as points and how far each must reach down: what's laid along its curb)
+	local function curbFrom(side: number, s0: number, s1: number): ({ any }, { number })
+		local line, lifts = {}, {}
+		-- (round a loop, over its start: from less than a lap along)
+		local laps = if closed then math.floor(s0 / total) * total else 0
+		s0, s1 = s0 - laps, s1 - laps
+		along(side * halfW, 0.05, if closed then { { s1, s0 + total, "Gap" } } else { { -1e9, s0, "Gap" }, { s1, 1e9, "Gap" } },
+			function(poly: any, lift: any): number
+				line, lifts = poly, lift
+				return 0
+			end, nil, nil, function(fl: any): (number, boolean)
+				if fl.bay then
+					return side * fl.bay.w[side], false
+				end
+				return side * fl.delta, fl.m.sidewalk[side] == true
+			end)
+		return line, lifts
+	end
 	-- sidewalks: outside the road's edges, on a curb; and the driveways through them
 	local walk: any = if opts.noSidewalks then nil else src.sidewalk
 	if walk then
@@ -3382,12 +3493,12 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 				stats.sidewalk += along(side * halfW, 0.05, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
 					local joins = endJoins(gaps, from, to, atStart, atFinish)
-					-- (right up to a driveway)
-					if Driveways.beside(driveways, side, from, closed, total) then
+					-- (right up to a driveway, or a crosswalk's ramp in the curb)
+					if Driveways.beside(driveways, side, from, closed, total) or Street.beside(street, side, from, closed, total) then
 						joins = joins or {}
 						joins.flushStart = true
 					end
-					if Driveways.beside(driveways, side, to, closed, total) then
+					if Driveways.beside(driveways, side, to, closed, total) or Street.beside(street, side, to, closed, total) then
 						joins = joins or {}
 						joins.flushFinish = true
 					end
@@ -3396,16 +3507,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				for _, d in driveways do
 					if d.side == side then
 						stats.sidewalk += Driveways.lay(model, d, walk, src.wedge, function(s0: number, s1: number): ({ any }, { number })
-							local line, lifts = {}, {}
-							-- (round a loop, over its start: from less than a lap along)
-							local laps = if closed then math.floor(s0 / total) * total else 0
-							s0, s1 = s0 - laps, s1 - laps
-							along(side * halfW, 0.05, if closed then { { s1, s0 + total, "Gap" } } else { { -1e9, s0, "Gap" }, { s1, 1e9, "Gap" } },
-								function(poly: any, lift: any): number
-									line, lifts = poly, lift
-									return 0
-								end, nil, nil, shift)
-							return line, lifts
+							return curbFrom(side, s0, s1)
 						end)
 					end
 				end
@@ -3554,9 +3656,25 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		stats.fill += emitFill(model, pd, src.fill, src.platform ~= nil and not opts.noPlatform, sidewalkOn)
 	end
 
+	-- what's placed along it (see Street)
+	if streetEnv and #street > 0 then
+		roadTop = roadTop or surfaceTop(path, segs, closed, roundAt, halfW)
+		streetEnv.edge = curbFrom
+		streetEnv.top = function(q: any): number?
+			return roadTop(q.X, q.Z, q.Y)
+		end
+		for _, it in street do
+			local made = StreetParts.lay(model, it, streetEnv)
+			stats.street += made
+			if made == 0 then
+				it.of.built, it.of.why = false, "blank"
+			end
+		end
+	end
+
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
-		+ stats.bike + stats.parking + stats.lanes + stats.fill
-	return model, stats, { roundAt = roundAt, total = total, layout = layout }
+		+ stats.bike + stats.parking + stats.lanes + stats.fill + stats.street
+	return model, stats, { roundAt = roundAt, total = total, layout = layout, street = street }
 end
 
 -- buildGenerated, all it lays leaning with the road where that's banked (pd.bank: see Banking).

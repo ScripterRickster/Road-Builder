@@ -53,6 +53,10 @@ local TramRoutes = require(script.Parent.TramRoutes)
 local Driveways = require(script.Parent.Driveways)
 local DrivewayTab = require(script.Parent.DrivewayTab)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
+local RoadSplit = require(script.Parent.RoadSplit)
+local Street = require(script.Parent.Street)
+local StreetTab = require(script.Parent.StreetTab)
+local StreetPreview = require(script.Parent.StreetPreview)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -195,7 +199,7 @@ local function buildPanel()
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
-			"Intersections", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
+			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
 			"Wires / Signals", "Trams", "Stations / Stops", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
@@ -1301,10 +1305,12 @@ local function buildPanel()
 			then BridgePreview
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
-		for _, p in { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
-			RailPreview, CrossingPreview, DrivewayPreview, table.unpack(StopPreview.LIST) } do
-			if not preview and table.find(p.KEYS, key) then
-				preview = p
+		for _, list in { { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
+			RailPreview, CrossingPreview, DrivewayPreview }, StopPreview.LIST, StreetPreview.LIST } do
+			for _, p in list do
+				if not preview and table.find(p.KEYS, key) then
+					preview = p
+				end
 			end
 		end
 		if preview then
@@ -1722,9 +1728,10 @@ local function buildPanel()
 	-- One already there through the same points is replaced (see Connect.takeOver). rebuild: one to build again, or that has
 	-- an id already: { id (nil: a new one, whatever else is given), model (what it replaces; pivot: as that lay when points were
 	-- read from it), settings (to build it with, not the
-	-- panel's; last: they are the panel's, see panelFor), turns, crossings, driveways, links, shaping (which of its settings that
+	-- panel's; last: they are the panel's, see panelFor), turns, crossings, driveways, street, links, shaping (which of its settings that
 	-- shape its corners are the panel's, see RoadData.SHAPING), folder (the kept points it's built from, see SavedPoints), check
-	-- (called with what's built, before any of it is in the place: an error there leaves everything as it was) }.
+	-- (called with what's built, before any of it is in the place: an error there leaves everything as it was), split (it's the first
+	-- half of a road split in two, the other among recs: see RoadSplit.plan) }.
 	-- Returns its model. Everything is built first, so the undo step
 	-- only swaps the new models in (and runs onBuilt(its id), if given).
 	-- recs (optional) = the stored roads to build among, when start / finish came from them (a copied road gets a new id
@@ -1818,12 +1825,15 @@ local function buildPanel()
 			local stored = (tracks or recs)[id]
 			stored = if stored and stored.model == model then stored else readRoad(model)
 			there = model
-			wasAt[id] = stored and stored.points
+			wasAt[id] = if rebuild and rebuild.split then rebuild.split.rec.points else stored and stored.points
 			target.pivot = lay or (stored and stored.pivot)
+			target.moved = stored and stored.moved
 			target.links = stored and stored.links
 			target.turns = stored and stored.turns
 			target.crossings = stored and stored.crossings
 			target.driveways = stored and stored.driveways
+			target.street = stored and stored.street
+			target.part, target.cut = stored and stored.part, stored and stored.cut
 			target.given = stored and stored.given
 			target.givenJoin = stored and stored.givenJoin
 		end
@@ -1833,11 +1843,18 @@ local function buildPanel()
 		if rebuild and rebuild.links then
 			target.links = target.links or rebuild.links
 		end
+		target.part, target.cut = target.part or (rebuild and rebuild.part), target.cut or (rebuild and rebuild.cut)
+		if not (model and model.Parent) and target.cut then
+			-- (split from another that's there: joined to it again)
+			target.links = RoadSplit.rejoin(target.links, target.cut, points, recs)
+		end
 		if rebuild and rebuild.crossings then
 			target.crossings = rebuild.crossings
 		end
-		if rebuild and rebuild.driveways then
-			target.driveways = rebuild.driveways
+		for _, k in { "driveways", "street" } do
+			if rebuild and rebuild[k] then
+				target[k] = rebuild[k]
+			end
 		end
 		if rebuild and rebuild.turns then
 			target.turns = if next(rebuild.turns) then rebuild.turns else nil
@@ -1854,6 +1871,7 @@ local function buildPanel()
 			if target.id == id then
 				recs[id] = old
 				target.model, target.turns, target.crossings, target.driveways = was.model, was.turns, was.crossings, was.driveways
+				target.street, target.part, target.cut = was.street, was.part, was.cut
 				target.given, target.givenJoin, target.pivot = was.given, was.givenJoin, was.pivot
 				for e, link in was.links or {} do
 					local at = if target.turned then (if e == "start" then "finish" else "start") else e
@@ -1894,8 +1912,9 @@ local function buildPanel()
 			target.settings = Connect.fit(target.settings, target.links, recs)
 		end
 		local narrowed = target.narrowed or (tonumber(target.settings.Width) or DEFAULTS.Width) < wide - 0.05
-		if target.links and next(target.links) and target.settings.Closed then
-			-- (a road joined end to end runs on from those ends: not a loop of its own)
+		local joined = recs[target.id] and recs[target.id].linked
+		if ((target.links and next(target.links)) or (joined and next(joined))) and target.settings.Closed then
+			-- (a road joined end to end, whichever of the two carries on from the other, runs on from there: not a loop of its own)
 			target.settings = table.clone(target.settings)
 			target.settings.Closed = false
 		end
@@ -1909,7 +1928,9 @@ local function buildPanel()
 			end
 			target.ramp = rampParams
 		end
-		local built: any, overlaps: number, converted: number = buildNetwork(target, recs, tracks)
+		local split = rebuild and rebuild.split
+		target.also = if split then { split.right.id } else nil
+		local built: any, overlaps: number, converted: number = buildNetwork(target, recs, if split then split.tracks else tracks)
 		if rebuild and rebuild.check then
 			rebuild.check(built)
 		end
@@ -1980,7 +2001,9 @@ local function buildPanel()
 			local ids: { [string]: any } = {}
 			for _, b in built do
 				local old = b.rec.model
-				local parent = if old and old.Parent then old.Parent else folder
+				local parent = if old and old.Parent then old.Parent
+					elseif split and b.rec == split.right and split.right.place then split.right.place
+					else folder
 				if old then
 					RoadData.rescue(old, parent)
 					old.Parent = nil
@@ -2003,7 +2026,7 @@ local function buildPanel()
 				ids[rec.id] = target.id
 			end
 			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns)
-			relaid, unlaid = AddOnBuild.follow(ids)
+			relaid, unlaid = AddOnBuild.follow(ids, split and split.follow)
 			for _, b in built do
 				-- (as each was built: every plain part, or those of some kinds of piece, see Materials.unionFilter)
 				local keep = b.rec.settings and Materials.unionFilter(b.rec.settings)
@@ -2020,8 +2043,13 @@ local function buildPanel()
 				onBuilt(target.id)
 			end
 			-- (Keep Road Points: its points kept as numbered parts, those of roads it took in let go, see SavedPoints)
-			if panel.KeepRoadPoints and not ring and built[1] then
-				local kept = workspace:FindFirstChild(SavedPoints.FOLDER)
+			-- (those of a road split in two, where it had them: each half's)
+			local kept = workspace:FindFirstChild(SavedPoints.FOLDER)
+			local halves = false
+			for _, f in if split and kept then kept:GetChildren() else {} do
+				halves = halves or f:GetAttribute("RoadPointsOf") == id
+			end
+			if (panel.KeepRoadPoints or halves) and not ring and built[1] then
 				if not kept then
 					kept = Instance.new("Folder")
 					kept.Name = SavedPoints.FOLDER
@@ -2034,10 +2062,19 @@ local function buildPanel()
 						end
 					end
 				end
-				local _, _, left = SavedPoints.save({ built[1].model }, kept, {
+				local models = { built[1].model }
+				for _, b in if split then built else {} do
+					if b.rec == split.right then
+						table.insert(models, b.model)
+					end
+				end
+				local _, _, left = SavedPoints.save(models, kept, {
 					from = rebuild and rebuild.folder, read = points, at = wasAt,
 				})
 				edited = left > 0
+			end
+			if split and kept then
+				SavedPoints.split(kept, id, split.right.id, split.follow.past)
 			end
 		end)
 		local main = built[1]
@@ -2051,7 +2088,8 @@ local function buildPanel()
 			lastBuild = {
 				id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings,
 				carried = carried, roundabout = if ring then true else nil, track = if track then true else nil,
-				driveways = target.driveways, turns = target.turns, links = target.links,
+				driveways = target.driveways, street = target.street, turns = target.turns, links = target.links, part = target.part,
+				cut = target.cut,
 			}
 		end
 		Selection:Set({ main.model })
@@ -2139,8 +2177,8 @@ local function buildPanel()
 			joined ..= " A ramp looks as the road it joins does (its lines, sidewalks, barriers and banking), not as the panel has them: "
 				.. "change that road to change it."
 		end
-		-- (driveways left out, or made narrower: see Driveways)
-		joined ..= Driveways.explain(built, target.id)
+		-- (driveways left out, or made narrower, and what's placed along it left out: see Driveways, Street)
+		joined ..= Driveways.explain(built, target.id) .. Street.explain(built, target.id)
 		-- (Banked Curves on, and none of its curves banked: see Banking)
 		if target.settings.BankedCurves == true and not ring and not rampParams and st.banked == false
 			and Banking.turns(target.points)
@@ -2945,7 +2983,9 @@ local function buildPanel()
 			local gone = rec.gone
 			build(rec.points, {
 				id = rec.id, model = rec.model, pivot = rec.pivot, settings = set or panelFor(rec), last = true, crossings = rec.crossings,
-				driveways = if gone then rec.driveways else nil, turns = if gone then rec.turns else nil, links = if gone then rec.links else nil,
+				driveways = if gone then rec.driveways else nil, street = if gone then rec.street else nil,
+				turns = if gone then rec.turns else nil, links = if gone then rec.links else nil, part = if gone then rec.part else nil,
+				cut = if gone then rec.cut else nil,
 			}, params, nil, nil, nil, nil, nil, nil, rec.track)
 		end
 
@@ -3070,19 +3110,15 @@ local function buildPanel()
 				Config.Previews.set(not Config.Previews.on)
 				previews.Text = if Config.Previews.on then "On" else "Off"
 				setStatus(if Config.Previews.on
-					then "Preview windows on: the Material, Banking, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, "
-						.. "Transit / HOV, Rail and Level Crossing Previews show again."
-					else "Preview windows off: the Material, Banking, Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Parking, "
-						.. "Transit / HOV, Rail and Level Crossing Previews stay closed (every list works as before).")
+					then "Preview windows on: all of the previews show again."
+					else "Preview windows off: all of the previews stay closed (every list works as before).")
 			end)
 		end
 		note(
-			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), the Banking Preview "
-				.. "(Road tab), the Bridge Preview (Bridges tab), the Tunnel Preview (Tunnels tab), the Guardrail and Barrier "
-				.. "Previews (Barriers tab), the "
-				.. "Markings Preview (Markings tab), the Median Preview (Median tab), the Parking Preview (Parking tab), the "
-				.. "Transit / HOV Preview (Transit / HOV tab), the Rail Preview (Rails tab) and the Level Crossing Preview (Level "
-				.. "Crossings tab), each a 3D view. Turn it off if your computer's graphics struggle "
+			"Preview Windows (on by default): the Material Preview (a material pointed at in a list), and every preview a Show ... Preview "
+				.. "button opens (banking, markings, medians, barriers and guardrails, driveways, parking, transit and HOV lanes, speed "
+				.. "bumps, crosswalks, manholes, storm drains and cul-de-sacs, bridges, tunnels, rails, level crossings, trams and "
+				.. "stops), each a 3D view. Turn it off if your computer's graphics struggle "
 				.. "with them: they close and stay closed, and nothing is built for them. Kept for this computer, apart from the "
 				.. "settings (no road keeps it, and Reset All Settings leaves it).",
 			"3D preview windows (materials, bridges, tunnels, barriers, markings, lanes, rails and more): turn them off if "
@@ -3436,8 +3472,9 @@ local function buildPanel()
 						pivot = rec and rec.pivot, folder = saved,
 						settings = set, last = not own,
 						turns = if rec then nil else info.turns, crossings = if rec then nil else info.crossings,
-						driveways = SavedPoints.driveways(info, rec),
-						links = if rec or elsewhere then nil else info.links, given = if rec then nil else info.given,
+						driveways = SavedPoints.beside(info, rec, "driveways"), street = SavedPoints.beside(info, rec, "street"),
+						links = if rec or elsewhere then nil else info.links, part = info.part, given = if rec then nil else info.given,
+						cut = if rec or elsewhere then nil else info.cut,
 						givenJoin = if rec then nil else info.givenJoin,
 					}, params, function(id: string)
 						saved:SetAttribute("RoadPointsOf", id)
@@ -3695,6 +3732,14 @@ local function buildPanel()
 					.. "Selected Roads (current settings).)", count, if #lines == 0 then "road(s) or track(s)" else "selected", statusLabel.Text))
 			end)
 		end)
+
+		-- (one road made two: see RoadSplit)
+		RoadSplit.button({
+			button = button, note = note, modes = tabs.modes, setPlacing = setPlacing, build = build, record = batch, setStatus = setStatus,
+			contextsFor = contextsFor, placing = function(): string?
+				return placing
+			end,
+		})
 
 		-- the settings a road was built with onto the panel (any part of it selected), to build roads like it (a railway
 		-- track's own, the road's staying as they are; and the other way round)
@@ -4474,6 +4519,19 @@ local function buildPanel()
 			.. "the other crosswalks and stop lines (Corner To Corner: from where those meet at each corner).",
 		"Stop lines and crosswalks at intersections: their style, path, slanted stripes, and diagonal crossings."
 	)
+	toggleField("Raised Crosswalks", "RaisedCrosswalks")
+	numberField("Raised Crosswalk Ramps (length)", "RaisedRamp", 0.5, 100)
+	choiceField("Raised Crosswalk Surface", "RaisedLook", Config.STREET.LOOKS)
+	materialField("Raised Crosswalk Material", "RaisedMaterial", MATERIALS)
+	colorField("Raised Crosswalk Color", "RaisedColor")
+	note(
+		"Raised Crosswalks (off by default): the crosswalks at a road's intersections (and where it comes into a roundabout) lie flat "
+			.. "on top at the sidewalk's height, traffic going over each by a ramp either side, Raised Crosswalk Ramps long; the stop line "
+			.. "moves back for it, and the sidewalks need no ramps down. Raised Crosswalk Surface: the road's own, or a material and color "
+			.. "of its own. Those landing on a slip lane's island stay on the road, as does the other one across that road there, and so do "
+			.. "diagonal ones. For a crosswalk anywhere else along a road: Street Features tab.",
+		"Raises the crosswalks at intersections to the sidewalk's height, with a ramp either side for traffic."
+	)
 	choiceField("Guide Lines", "GuideLines", { "None", "Turns", "Turns And Straight" })
 	note(
 		"Dashed lines through an intersection showing each lane its way across. Turns: from turn lanes (Turn Lanes, below: "
@@ -5248,6 +5306,10 @@ local function buildPanel()
 			statusLabel.Text = text
 		end
 		DrivewayTab.section(walks)
+		-- (speed bumps, crosswalks, covers and drains along a road: for Generated roads alone too)
+		tabs.open("Street Features")
+		walks.applyTab = applyTab
+		StreetTab.tab(walks)
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
 		tabs.open("Level Crossings")
@@ -5554,8 +5616,8 @@ local function buildPanel()
 		end
 		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
 		-- Union Parts, too; see their sections; Bridges and Tunnels: railways take those too)
-		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV", "Emergency",
-			"Platform", "Ramps", "Roundabouts" } do
+		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV", "Street Features",
+			"Emergency", "Platform", "Ramps", "Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end
 		if tabs.current and not tabs.buttons[tabs.current].Visible then

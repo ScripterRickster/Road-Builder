@@ -360,7 +360,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 				model, stats = TemplateRoad.build(ctx, tpl, joins)
 			else
 				model, stats = buildFromTemplate(
-					if ctx and ctx.buildPd then ctx.buildPd else computePath(rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth),
+					if ctx and ctx.buildPd then ctx.buildPd else computePath(rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth, TemplateRoad.lead(rec)),
 					tpl
 				)
 			end
@@ -378,7 +378,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 		local model: any, stats: any
 		if rec.roundabout then
 			openings = table.clone(openings or {})
-			openings.slab = true
+			openings.slab = if rec.culdesac then "turned" else true
 		end
 		if ctx and joins and (#joins.cuts > 0 or #joins.mouths > 0) then
 			model, stats = buildJoined(ctx, src, openings, joins)
@@ -401,6 +401,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if (stats.fill or 0) > 0
 				then string.format(", %d under its %s", stats.fill, if pd.humped then "raised parts" else "banked curves")
 				else "")
+			.. (if (stats.street or 0) > 0 then string.format(", %d street feature", stats.street) else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 			.. (if (stats.island or 0) > 0 then string.format(", %d island", stats.island) else "")
 		stats.unjoined = if joins then joins.unjoined or 0 else 0

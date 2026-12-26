@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Street = require(script.Parent.Street)
 local Lanes = require(script.Parent.Lanes)
 local RingPaving = require(script.Parent.RingPaving)
 local TemplateRoads = require(script.Parent.TemplateRoads)
@@ -70,6 +71,10 @@ local function junctionApproaches(j: any): { any }
 		return Vector3.new(v.X, 0, v.Z)
 	end
 	local function edgeNear(side: number, s: number, reach: number): { any }?
+		if J.roundabout then
+			-- (round a small ring: no point of it twice, on two laps)
+			reach = math.min(reach, J.hp.total / 2 - 0.5)
+		end
 		return Plan2.edge(J, side, s - reach, s + reach)
 	end
 	-- where line o + dir t meets polyline edge nearest o ({ p, s }), or nil
@@ -332,6 +337,63 @@ local function junctionApproaches(j: any): { any }
 					back = (x - c):Dot(dirM)
 				end
 			end
+			-- (round a ring, whose sides turn a way each: where that didn't settle on its edge, and a cul-de-sac's always, the return
+			-- worked out to touch both the minor's edge and the circle they stand for; then to the very side it ends on, clear of that
+			-- one's corners - up to a third tighter or wider where it takes that)
+			local ring = J.roundabout
+			if ring and edge and back == 0 and not wEdge and not slip and t > 0.05 then
+				local on = nearEdge(edge, x + dirJ * t)
+				if J.rec.culdesac or not on or on.dist >= math.clamp(0.15 * t, 0.25, 1) then
+					local center = flat(ring.center)
+					local out = Vector3.new(-dirM.Z, 0, dirM.X)
+					out = if out:Dot(c - flat(ap.e)) < 0 then -out else out
+					local round = (ring.radius + ring.radius * math.cos(math.pi / math.max(#J.pd.segs, 3))) / 2
+					-- (h: how far off the ring's middle the minor's edge runs)
+					local h = (c - center):Dot(out)
+					local function touching(r: number): (any, any, number, number)
+						local off = (round + r) ^ 2 - (h + r) ^ 2
+						if off <= 0 then
+							return nil, nil, 0, 0
+						end
+						local tM = center + out * h + dirM * math.sqrt(off)
+						local o = tM + out * r
+						local turned = math.acos(math.clamp(flatUnit(tM - o):Dot(flatUnit(center - o)), -1, 1))
+						local long = r * math.tan(turned / 2)
+						local meets = tM - dirM * long
+						local way = flatUnit(center + flatUnit(o - center) * round - meets)
+						if turned < 0.02 or turned > math.pi - 0.05 or long > curbCap * r or way.Magnitude < 0.5 then
+							return nil, nil, 0, 0
+						end
+						return meets, way, long, math.pi - turned
+					end
+					local x1, dir1, t1, beta1 = touching(radius)
+					if x1 then
+						x, dirJ, t, beta = x1, dir1, t1, beta1
+						for k = 0, 24 do
+							local r = radius * (1 + 0.03 * ((k + 1) // 2) * (if k % 2 == 1 then -1 else 1))
+							local x2, dir2, t2 = touching(r)
+							local side = if x2 then nearEdge(edge, x2 + dir2 * t2) else nil
+							local along = if side then (if side.d:Dot(dir2) < 0 then -side.d else side.d) else nil
+							local at = if along then lineMeet(c, dirM, side.p, along) else nil
+							local b = if along then math.acos(math.clamp(dirM:Dot(along), -1, 1)) else 0
+							if at and b > 0.05 and b < math.pi - 0.02 then
+								local far = r / math.tan(b / 2)
+								local ends = at + along * far
+								local clear = nearEdge(edge, ends).dist < 0.01
+								-- (far enough from them for what runs along that side to have a piece of its own there)
+								local room = math.min(2, 0.34 * 2 * math.pi * round / #J.pd.segs)
+								for _, q in edge do
+									clear = clear and (q.p - ends).Magnitude > room
+								end
+								if clear then
+									x, dirJ, t, beta, radius = at, along, far, b, r
+									break
+								end
+							end
+						end
+					end
+				end
+			end
 			local corner: any = {
 				c = c, x = x, mSide = mSide, sgn = sgn, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
 				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, radius = radius,
@@ -472,7 +534,7 @@ local function junctionApproaches(j: any): { any }
 		if not JJ.roundabout and (mode == "Always" or (mode ~= "Never"
 			and (mm.sidewalk[1] or mm.sidewalk[-1] or JJ.sidewalk[1] or JJ.sidewalk[-1]) == true))
 		then
-			local depth = tonumber(mset.CrosswalkWidth) or DEFAULTS.CrosswalkWidth
+			local depth = Street.walkDepth(mset)
 			local e0, up = flat(a.e), -a.dIn
 			for _ = 1, 16 do
 				local grown = false
@@ -759,7 +821,7 @@ local function junctionApproaches(j: any): { any }
 		ap.least = room - 1
 		local set: any = m.rec.settings
 		local cot = math.sqrt(math.max(1 / (ap.sinA * ap.sinA) - 1, 0))
-		local cwW = tonumber(set.CrosswalkWidth) or DEFAULTS.CrosswalkWidth
+		local cwW = Street.walkDepth(set)
 		local stopW = (tonumber(set.StopLineGap) or DEFAULTS.StopLineGap) + (tonumber(set.StopLineWidth) or DEFAULTS.StopLineWidth)
 		if ap.bay then
 			room = math.max(room, (m.W / 2 + math.max(ap.bay[1], ap.bay[-1])) * cot + cwW + stopW + 3
@@ -839,7 +901,7 @@ local function junctionApproaches(j: any): { any }
 			walks = walks or (mode ~= "Never" and (ap.minor.sidewalk[1] or ap.minor.sidewalk[-1]) == true)
 		end
 		local stops = (set.StopLines or DEFAULTS.StopLines) == "All Approaches"
-		local zone = (if walks then num("CrosswalkWidth") else 0) + (if stops then num("StopLineGap") + num("StopLineWidth") else 0) + 1
+		local zone = (if walks then Street.walkDepth(set) else 0) + (if stops then num("StopLineGap") + num("StopLineWidth") else 0) + 1
 		for _, dir in { 1, -1 } do
 			local turn = turns[dir]
 			-- (its own lanes swapping with a bike lane by a slip lane, see roadJoins' laid: added here instead)
@@ -1180,10 +1242,10 @@ local function junctionApproaches(j: any): { any }
 							-- straight just past the marks)
 							local mset: any = m.rec.settings
 							local mode = mset.Crosswalks or DEFAULTS.Crosswalks
-							local walks = mode == "Always" or (mode ~= "Never"
-								and (m.sidewalk[1] or m.sidewalk[-1] or J.sidewalk[1] or J.sidewalk[-1]) == true)
+							local walks = not J.rec.culdesac and (mode == "Always" or (mode ~= "Never"
+								and (m.sidewalk[1] or m.sidewalk[-1] or J.sidewalk[1] or J.sidewalk[-1]) == true))
 							local stops = (mset.StopLines or DEFAULTS.StopLines) ~= "None"
-							local marks = (if walks then tonumber(mset.CrosswalkWidth) or DEFAULTS.CrosswalkWidth else 0)
+							local marks = (if walks then Street.walkDepth(mset) else 0)
 								+ (if stops
 									then (tonumber(mset.StopLineGap) or DEFAULTS.StopLineGap)
 										+ (tonumber(mset.StopLineWidth) or DEFAULTS.StopLineWidth)
@@ -1289,10 +1351,10 @@ local function junctionApproaches(j: any): { any }
 								ap.bayNeed = back + marks + ap.bayLength + ap.taper + 2
 								ap.room = math.max(ap.room, if ap.bayFollow then back + marks + 2 else ap.bayNeed)
 							end
-							if J.roundabout then
+							if J.roundabout and not J.rec.culdesac then
 								-- (into a roundabout: on past its crosswalk, set back from the ring, and its arrows)
 								ap.room = math.max(ap.room, widest * cot + (tonumber(J.rec.settings.CrosswalkSetback)
-									or DEFAULTS.CrosswalkSetback) + (tonumber(m.rec.settings.CrosswalkWidth) or DEFAULTS.CrosswalkWidth) + 2)
+									or DEFAULTS.CrosswalkSetback) + Street.walkDepth(m.rec.settings) + 2)
 								if arrowsIn then
 									local em = Ring.entryMarks(m.rec.settings, J.rec.settings, m.layout.laneW, walks, true, cot)
 									ap.room = math.max(ap.room, widest * cot + em.reach + 2)

@@ -1,8 +1,9 @@
 --[[
 	Driveways: Driveway entrances: stretches of a Generated road's sidewalk, each from a point A to a point B along it, made into a
 	way in for cars (Sidewalks tab, see DrivewayTab). A road keeps its own (rec.driveways, a list of { a, b: where on its
-	centerline it runs from and to, out: the way out to its side, set: its own settings, Config.DRIVEWAY.KEYS }), so each stays
-	where it is however the road is built again. placed finds them along the road about to be built; open fits each in between the
+	centerline it runs from and to, out: the way out to its side, set: its own settings, Config.DRIVEWAY.KEYS; e, for one on the
+	sidewalk round the cul-de-sac at an end of it, "start" or "finish": a and b then lie on that circle's, see CulDeSac }), so each
+	stays where it is however the road is built again. placed finds them along the road about to be built; open fits each in between the
 	sidewalk's other openings (an intersection, a level crossing, another driveway) and opens for it what stands along that side:
 	the sidewalk, an edge barrier, parking stalls, posts and curbs beside bike, bus and HOV lanes, the edge line as it's set; lay
 	builds it there; explain says why any couldn't be. selected: those among what's selected; onCurb: where along a road's
@@ -24,7 +25,7 @@ local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local emitBarrier = Barrier.emitBarrier
 local emitTriangle = Emit.emitTriangle
-local emitTwisted = Emit.emitTwisted
+local emitSlab = Emit.emitSlab
 local sectionPoint = Emit.sectionPoint
 local twistedJoints = Emit.twistedJoints
 
@@ -48,10 +49,11 @@ local ROUND = 4
 Driveways.LEAST = LEAST
 
 -- why one wasn't built, and the order they're told of in
-local ORDER = { "room", "tunnel", "bridge", "walk", "gone", "style", "texture" }
+local ORDER = { "room", "tunnel", "bridge", "walk", "circle", "gone", "style", "texture" }
 local WHY = {
 	gone = "the road doesn't run past there any more",
 	walk = "the road has no sidewalk on that side",
+	circle = "the cul-de-sac it was on isn't there any more",
 	room = "there's no room between the openings in the sidewalk there (an intersection, a ramp, a level crossing, another driveway)",
 	tunnel = "it's in a tunnel there, with a wall behind the sidewalk",
 	bridge = "the bridge's trusses, arches or cables stand beside the road there",
@@ -185,7 +187,7 @@ function Driveways.taken(ctx: any, side: number): { any }
 	local out = {}
 	for _, d in if ctx.sidewalk[side] then ctx.rec.driveways or {} else {} do
 		local lo, hi, by = Driveways.at(ctx, d)
-		if lo and hi and by == side then
+		if lo and hi and by == side and not d.e then
 			table.insert(out, { lo, hi })
 		end
 	end
@@ -199,9 +201,14 @@ function Driveways.placed(rec: any, ctx: any): ({ any }, { any })
 	local ranges, said = {}, {}
 	local none = if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then "style" elseif not ctx then "texture" else nil
 	for i, d in rec.driveways or {} do
-		local of: any = { index = i, built = false, why = none or "gone" }
+		-- (those round a cul-de-sac at its end are built with that: see CulDeSac)
+		local e = if type(d) == "table" then d.e else nil
+		if (rec.culdesac and e ~= rec.culdesac.at) or (not rec.culdesac and e and rec.rounded and rec.rounded[e]) then
+			continue
+		end
+		local of: any = { index = i, built = false, why = none or (if e and not rec.culdesac then "circle" else "gone") }
 		table.insert(said, of)
-		if not none and type(d) == "table" then
+		if not none and type(d) == "table" and (e == nil or rec.culdesac) then
 			local lo, hi, side = Driveways.at(ctx, d)
 			if lo and hi and side then
 				of.why = "room"
@@ -290,11 +297,11 @@ function Driveways.open(opts: any, closed: boolean, total: number, on: (number) 
 		of.built, of.why, of.short = true, nil, if hi - lo - (b - a) > 0.5 then { a, b } else nil
 		local it = { a = a, b = b, f0 = f0, f1 = f1, long = d.long, lo = a - f0, hi = b + f1, side = side, set = d.set, of = of }
 		table.insert(built, it)
-		add("sidewalkGaps", side, { it.lo, it.hi, "Gap" })
+		add("sidewalkGaps", side, { it.lo, it.hi, "Gap", driveway = true })
 		if d.set.DrivewayStyle == "Lowered Sidewalk" then
-			add("barrierGaps", side, { it.lo, it.hi, "Gap" })
+			add("barrierGaps", side, { it.lo, it.hi, "Gap", driveway = true })
 		else
-			add("barrierGaps", side, { a, b, "Gap" })
+			add("barrierGaps", side, { a, b, "Gap", driveway = true })
 		end
 		add("parkingGaps", side, { it.lo, it.hi, "Gap", driveway = true })
 		if d.set.DrivewayEdgeLine == "Dotted" or d.set.DrivewayEdgeLine == "None" then
@@ -353,6 +360,8 @@ end
 
 local function lay(parent: any, d: any, walk: any, road: any, edge: (number, number) -> ({ any }, { number })): number
 	local side, style = d.side, d.set.DrivewayStyle
+	-- (its own parts' name: a driveway's, or what else is laid as one, a crosswalk's ramp in the curb: see Street)
+	local called = d.called or NAME
 	local h, w = S.CurbHeight, S.SidewalkWidth
 	-- (as deep as the sidewalk, see sidewalkTemplate)
 	local bottom = -math.max(S.Thickness - Tuning.LEVEL_STEP, 0.01)
@@ -360,8 +369,10 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 	local lip = if style == "Open" then 0 else math.clamp(S.DrivewayLip, 0, math.max(h, 0))
 	local made = 0
 	local model = Instance.new("Model")
-	model.Name = NAME
-	model:SetAttribute(ATTR, d.of.index)
+	model.Name = called
+	if called == NAME then
+		model:SetAttribute(ATTR, d.of.index)
+	end
 
 	-- a part of it, looking like the driveway's own surface (nil), the sidewalk or its curb
 	local function piece(name: string, look: string?, class: string?): any
@@ -471,27 +482,11 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 		end
 		return list
 	end
-	-- the four-sided slab under p0, q0 (across one end of it), p1, q1 (across the other), `deep` deep: one block where they make a
-	-- rectangle, else triangles
+	-- the four-sided slab under p0, q0 (across one end of it), p1, q1 (across the other), `deep` deep (see emitSlab)
 	local function slab(name: string, look: string?, p0: any, q0: any, p1: any, q1: any, deep: number)
-		local across, down = q0 - p0, p1 - p0
-		if math.max(across.Magnitude, (q1 - p1).Magnitude) < 0.02 or math.max(down.Magnitude, (q1 - q0).Magnitude) < 0.02 then
-			return
-		end
-		if (across - (q1 - p1)).Magnitude < 2e-3 and math.abs(across.Unit:Dot(down.Unit)) < 1e-3 then
-			local x, z = across.Unit, down.Unit
-			local y = z:Cross(x)
-			if y.Y < 0 then
-				y = -y
-			end
-			local p = piece(name, look)
-			p.Size = Vector3.new(across.Magnitude, deep, down.Magnitude)
-			p.CFrame = CFrame.fromMatrix((p0 + q1) / 2 - y * (deep / 2), x, y)
-			p.Parent = model
-			made += 1
-			return
-		end
-		made += emitTwisted(model, piece(name, look, "WedgePart"), p0, q0, q1, p1, deep, name)
+		made += emitSlab(model, function(class: string?): any
+			return piece(name, look, class)
+		end, p0, q0, p1, q1, deep, name)
 	end
 	-- One of its sides (e: -1 before it, 1 after it): cuts, the cross-sections of the road's edge there from the opening out (see
 	-- sections); long, how long it is; point(t, x, y), the point t along it from the opening, x out and y up; each(t0, t1, fn), fn(ta, tb)
@@ -533,12 +528,15 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 
 	local top, low = h + LEVEL, lip + LEVEL
 	-- the slope along the edge on side s, from the sidewalk's height down to the lip's, between x0 and x1 out from the edge: a
-	-- wedge on a block where the edge runs straight there, else slabs
+	-- wedge on a block where the edge runs straight there, climbing alike all along, else slabs
 	local function fall(s: any, name: string, x0: number, x1: number)
 		local near, far = s.cuts[1].at, s.cuts[#s.cuts].at
 		local n0, n1, f0, f1 = near(x0, low), near(x1, low), far(x0, low), far(x1, low)
 		local across, away = n1 - n0, f0 - n0
-		if #s.cuts > 2 or top - low < 0.02 or (across - (f1 - f0)).Magnitude > 2e-3 or math.abs(across.Unit:Dot(away.Unit)) > 1e-3 then
+		local y = (near(0, 1) - near(0, 0)).Unit
+		if #s.cuts > 2 or top - low < 0.02 or (across - (f1 - f0)).Magnitude > 2e-3 or math.abs(across.Unit:Dot(away.Unit)) > 1e-3
+			or math.abs(y:Dot(away.Unit)) > 1e-3
+		then
 			s.each(0, s.long, function(ta: number, tb: number)
 				local ya, yb = low + (top - low) * ta / s.long, low + (top - low) * tb / s.long
 				slab(name, name, s.point(ta, x0, ya), s.point(ta, x1, ya), s.point(tb, x0, yb), s.point(tb, x1, yb), lip - bottom)
@@ -546,7 +544,6 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 			return
 		end
 		local z = away.Unit
-		local y = (near(0, 1) - near(0, 0)).Unit
 		local middle = (n0 + f1) / 2
 		for _, c in { { "WedgePart", top - low, (top - low) / 2 }, { false, low - bottom, (bottom - low) / 2 } } do
 			local p = piece(name, name, c[1] or nil)
@@ -583,10 +580,10 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 		-- behind it, and beside it where the edge runs longer than the round is wide
 		local under = if math.max(d.f0, d.f1) < 0.05 then 0 else d.long
 		if under >= 0.05 then
-			sweep({ block(NAME, nil, 0, under, 0, bottom) }, d.lo, d.hi)
+			sweep({ block(called, nil, 0, under, 0, bottom) }, d.lo, d.hi)
 		end
 		if w + past - under > 0.02 then
-			sweep({ block(NAME, nil, if under >= 0.05 then under else 0, w + past, 0, bottom) }, d.a, d.b)
+			sweep({ block(called, nil, if under >= 0.05 then under else 0, w + past, 0, bottom) }, d.a, d.b)
 		end
 		for _, e in { -1, 1 } do
 			local s = sideOf(e)
@@ -641,7 +638,7 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 		end
 	elseif style == "Lowered Sidewalk" then
 		-- the sidewalk (and its curb) down at its lip's height, sloping down to it either side
-		local strips = { block(NAME, nil, cw, w + past, lip, bottom) }
+		local strips = { block(called, nil, cw, w + past, lip, bottom) }
 		if cw > 0 then
 			table.insert(strips, block("Curb", "Curb", 0, cw, lip, bottom))
 		end
@@ -665,7 +662,7 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 			table.insert(strips, block("Curb", "Curb", 0, cw, lip, bottom))
 		end
 		if past > 0.02 then
-			table.insert(strips, block(NAME, nil, w, w + past, h, bottom))
+			table.insert(strips, block(called, nil, w, w + past, h, bottom))
 		end
 		if sloped then
 			-- (where the road climbs round a bend there, in slabs that meet at it, as the sidewalk behind it does)
@@ -678,10 +675,10 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 				local cuts = sections(line)
 				for k = 2, #cuts do
 					local c0, c1 = cuts[k - 1].at, cuts[k].at
-					slab(NAME, nil, c0(cw, low), c0(deep, top), c1(cw, low), c1(deep, top), thick)
+					slab(called, nil, c0(cw, low), c0(deep, top), c1(cw, low), c1(deep, top), thick)
 				end
 			else
-				table.insert(strips, slope(NAME, nil, cw, lip, deep, h, thick))
+				table.insert(strips, slope(called, nil, cw, lip, deep, h, thick))
 			end
 		end
 		sweep(strips, d.a, d.b)
@@ -698,16 +695,16 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 					end)
 				end
 				if sloped then
-					local slope3, level3 = piece(NAME, nil, "WedgePart"), piece("Sidewalk", "Sidewalk", "WedgePart")
+					local slope3, level3 = piece(called, nil, "WedgePart"), piece("Sidewalk", "Sidewalk", "WedgePart")
 					s.each(0, s.long, function(ta: number, tb: number)
 						-- (how far out the slope reaches the sidewalk's height there, less and less from the opening on)
 						local fa, fb = ta / s.long, tb / s.long
 						local xa, xb = deep + (cw - deep) * fa, deep + (cw - deep) * fb
 						local a0, a1 = s.point(ta, cw, low + (top - low) * fa), s.point(ta, xa, top)
 						local b0, b1 = s.point(tb, cw, low + (top - low) * fb), s.point(tb, xb, top)
-						made += emitTriangle(model, slope3, a0, a1, b0, thick, NAME)
+						made += emitTriangle(model, slope3, a0, a1, b0, thick, called)
 						if xb - cw > 0.02 then
-							made += emitTriangle(model, slope3, a1, b1, b0, thick, NAME)
+							made += emitTriangle(model, slope3, a1, b1, b0, thick, called)
 						end
 						local a2, b2 = s.point(ta, deep, top), s.point(tb, deep, top)
 						if deep - xa > 0.02 then
@@ -723,7 +720,8 @@ local function lay(parent: any, d: any, walk: any, road: any, edge: (number, num
 	return made
 end
 
--- Builds driveway d (one of open's) into parent, a Model of its own: walk, the sidewalk's template (see sidewalkTemplate), road, a
+-- Builds driveway d (one of open's) into parent, a Model of its own (called d.called, if given, and its parts so too: not a
+-- driveway, something laid as one is): walk, the sidewalk's template (see sidewalkTemplate), road, a
 -- part in the road's look, edge(s0, s1): the road's edge there from s0 to s1 along it, as points and how far each must reach
 -- down (see buildGenerated's along). The road's settings are in force. Returns its part count.
 function Driveways.lay(parent: any, d: any, walk: any, road: any, edge: (number, number) -> ({ any }, { number })): number
@@ -915,7 +913,7 @@ function Driveways.roadAt(recs: any, ctxOf: any, clicked: string?, q: any, from:
 	local flat = Vector3.new(q.X, 0, q.Z)
 	local function on(id: string, whole: boolean): boolean
 		local rec = recs[id]
-		if not rec or rec.ramp or rec.roundabout or (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
+		if not rec or rec.ramp or (rec.roundabout and not rec.culdesac) or (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
 			return false
 		end
 		-- (laid out only where its points come near)
@@ -937,8 +935,8 @@ function Driveways.roadAt(recs: any, ctxOf: any, clicked: string?, q: any, from:
 		-- (level with it, not on a deck close over or under it, and not past its ends)
 		local curb = math.max(tonumber(rec.settings.CurbHeight) or DEFAULTS.CurbHeight, 0)
 		local up = q.Y - surfaceAt(ctx, at)
-		return up > -1 and up < curb + 1 and at.dist * at.dist - out * out < 0.25 and out < half + walk + 0.5
-			and (whole or (walk > 0 and out > half - 0.5))
+		local along = ctx.hp.closed or (at.s > 1e-3 and at.s < ctx.hp.total - 1e-3) or at.dist * at.dist - out * out < 0.25
+		return up > -1 and up < curb + 1 and along and out < half + walk + 0.5 and (whole or (walk > 0 and out > half - 0.5))
 	end
 	if from and on(from, true) then
 		return from
@@ -966,7 +964,7 @@ function Driveways.onCurb(recs: any, ctxOf: any, id: string?, q: any): any
 		error("Click the sidewalk of a road built with this plugin.", 0)
 	elseif rec.ramp then
 		error("That's a ramp: driveways go on a road's sidewalk.", 0)
-	elseif rec.roundabout then
+	elseif rec.roundabout and not rec.culdesac then
 		error("That's a roundabout: driveways go on the sidewalk of a road beside it.", 0)
 	elseif (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
 		error("That's a Model Template road: " .. WHY.style .. ".", 0)

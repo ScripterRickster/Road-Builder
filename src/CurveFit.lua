@@ -69,7 +69,7 @@ end
 -- leave its first point and arrive at its last along its own first and last spans, as those points were placed from
 -- their neighbours, laid as a lead's are (so the road never arrives turned on past its last span, as an end span curving
 -- on like an arc would, nor turns tighter than reach where it can help it).
-local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, any)
+local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, any)
 	local n = #pts
 	local spans = if closed then n else n - 1
 	-- Open ends use p3 mirrored across the end span's bisector, so end spans curve like arcs without an S-wiggle.
@@ -652,6 +652,55 @@ local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number
 	return out, spanStart
 end
 
+-- What's worked out once and asked for many times over while a road, those joined to it and what's along them are built, kept by all it's
+-- worked out from (nothing else counts): the last ones, as many as come to `most` points. keep(id, make): its points and what else make
+-- gives. (They're shared: only ever read.)
+local function keeper(most: number): (id: string, make: () -> any) -> any
+	local kept: { [string]: any }, order: { string }, held = {}, {}, 0
+	return function(id: string, make: () -> any): any
+		local one = kept[id]
+		if not one then
+			one = table.pack(make())
+			kept[id] = one
+			table.insert(order, id)
+			held += #one[1]
+			while held > most and #order > 1 do
+				local oldest = table.remove(order, 1) :: string
+				held -= #kept[oldest][1]
+				kept[oldest] = nil
+			end
+		end
+		return one
+	end
+end
+
+-- As splineOf, which is slow for a road whose ends run a set way: each curve kept (and what by).
+local keepCurve = keeper(200000)
+local function curveOf(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, string)
+	local key: { string } = { tostring(closed), tostring(chordEnds), string.format("%.17g", reach or -1) }
+	local function put(v: any)
+		table.insert(key, if v then string.format("%.9g,%.9g,%.9g", v.X, v.Y, v.Z) else "")
+	end
+	for _, p in pts do
+		put(p)
+	end
+	if lead then
+		local beyond, gentle = lead.beyond or {}, lead.gentle or {}
+		for _, v in { lead.start or false, lead.finish or false, beyond.start or false, beyond.finish or false } do
+			put(v)
+		end
+		table.insert(key, string.format("%.17g %s %s", lead.radius or -1, tostring(gentle.start), tostring(gentle.finish)))
+	end
+	local id = table.concat(key, ";")
+	return keepCurve(id, function(): any
+		return splineOf(pts, closed, lead, reach, chordEnds)
+	end), id
+end
+local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, any)
+	local curve = curveOf(pts, closed, lead, reach, chordEnds)
+	return curve[1], curve[2]
+end
+
 -- Largest distance from the samples strictly between i and j to the chord i-j (stops early once over limit).
 -- With stride, only every stride-th point (1, 1 + stride, ...) is checked: the points between lie on straight runs
 -- between those, so they can't be farther.
@@ -1045,6 +1094,18 @@ local function fitPath(samples: any, closed: boolean, tol: number, straddle: boo
 	return placeChords(pts, idx, closed, straddle, stride)
 end
 
+-- The path fitted (with straddle: see fitPath) to the curve through pts (see sampleSpline), kept too: fitting takes longest of all, and a
+-- road that was split is laid by the whole one's, for each of its parts (see RoadSplit). A copy, the caller's own.
+local keepPath = keeper(50000)
+local function splinePath(pts: any, closed: boolean, lead: any?, reach: number?, tol: number, halfWidth: number?, slopeTol: number?, bend: number?, simple: any?): any
+	local curve, id = curveOf(pts, closed, lead, reach, true)
+	local by = string.format("%s|%.17g %.17g %.17g %.17g %.17g %.17g %.17g", id, tol, halfWidth or -1, slopeTol or -1, bend or -1,
+		if simple then simple.turn else -1, if simple then simple.cap else -1, Tuning.FLAT_GRADE)
+	return table.clone(keepPath(by, function(): any
+		return fitPath(curve[1], closed, tol, true, halfWidth, slopeTol, bend, simple)
+	end)[1])
+end
+
 local function splitLong(path, closed, reach)
 	local n = #path
 	local out = {}
@@ -1105,6 +1166,8 @@ return {
 	sampleSpline = sampleSpline,
 	jointStep = jointStep,
 	fitPath = fitPath,
+	keeper = keeper,
+	splinePath = splinePath,
 	splitLong = splitLong,
 	filletSharp = filletSharp,
 }

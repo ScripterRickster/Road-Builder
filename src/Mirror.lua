@@ -45,9 +45,9 @@ Mirror.SIDES = {
 	{ "LeftTransitLane", "RightTransitLane" },
 	{ "LeftHOVLane", "RightHOVLane" },
 }
--- The settings whose value is a side ("Left" or "Right"), the other in its mirror image: a tunnel's raised walkways'
--- sides, a gallery's open side (see Tunnels).
-Mirror.SIDE_VALUES = { "WalkwaySides", "GalleryOpenSide" }
+-- The settings whose value is a side ("Left" or "Right", or that and what's on it), the other in its mirror image: a tunnel's
+-- raised walkways' sides, a gallery's open side (see Tunnels), the sides a road's manholes and storm drains are on (see Street).
+Mirror.SIDE_VALUES = { "WalkwaySides", "GalleryOpenSide", "ManholePlace", "DrainSides" }
 
 -- Whether settings `set` build for traffic keeping left.
 function Mirror.left(set: any): boolean
@@ -79,10 +79,11 @@ function Mirror.swapped(set: any): any
 		s[pair[1]], s[pair[2]] = set[pair[2]], set[pair[1]]
 	end
 	for _, k in Mirror.SIDE_VALUES do
-		if set[k] == "Left" then
-			s[k] = "Right"
-		elseif set[k] == "Right" then
-			s[k] = "Left"
+		local v = set[k]
+		if type(v) == "string" and string.match(v, "^Left") then
+			s[k] = "Right" .. string.sub(v, 5)
+		elseif type(v) == "string" and string.match(v, "^Right") then
+			s[k] = "Left" .. string.sub(v, 6)
 		end
 	end
 	return s

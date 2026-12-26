@@ -18,6 +18,7 @@ local AddOns = require(script.Parent.AddOns)
 local BankLevels = require(script.Parent.BankLevels)
 local Crossings = require(script.Parent.Crossings)
 local Driveways = require(script.Parent.Driveways)
+local Street = require(script.Parent.Street)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
 local OwnStops = require(script.Parent.OwnStops)
@@ -902,8 +903,9 @@ function StopSites.tram(W: any, rec: any): (any, string?)
 				x1 = math.min(x1, math.max(x0 + room + walk, x0 + 3))
 			end
 		end
-		-- (why it can't stand on this side: a driveway behind it, or something in its way)
-		local why: string? = if not island and driveway(c, side, at.s - long / 2, at.s + long / 2) then "a driveway is there" else nil
+		-- (why it can't stand on this side: a driveway behind it, a crosswalk through it, or something in its way)
+		local why: string? = if not island and driveway(c, side, at.s - long / 2, at.s + long / 2) then "a driveway is there"
+			else Street.inWay(c, at.s - long / 2, at.s + long / 2)
 		if whole then
 			-- (straight, as near as leaves the trams room all along it; on the road)
 			local base, away, more = beside(function(v: number): any
@@ -1034,8 +1036,10 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 			return nil, "a roundabout has no room for one"
 		end
 	end
-	if driveway(c, side, s - long / 2, s + long / 2) then
-		return nil, "a driveway is there: put it further along"
+	local why = if driveway(c, side, s - long / 2, s + long / 2) then "a driveway is there"
+		else Street.inWay(c, s - long / 2, s + long / 2)
+	if why then
+		return nil, why .. ": put it further along"
 	end
 	rec.at = { { id = rec.host, s = s, x = side * c.W / 2 } }
 	rec.points = { standing(c.hp, q, pr, s, x) }

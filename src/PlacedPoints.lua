@@ -88,8 +88,8 @@ local function savedAt(data: any): { any }
 	return list
 end
 
--- A road's driveways, its points `from`, as they'd lie along it with those at `to`: the same where that's the same line, the other way
--- round too, or can't be told.
+-- A road's driveways (or what's placed along it: see Street), its points `from`, as they'd lie along it with those at `to`: the same
+-- where that's the same line, the other way round too, or can't be told.
 local function carried(driveways: any, from: { any }, to: { any }): any
 	local back = #from == #to
 	for i, p in if back then from else {} do
@@ -123,7 +123,7 @@ end
 -- railway track's "Railway 1": numbered as first saved), replacing the points a road already had saved there. Roundabouts are left out (one is
 -- placed again rather than moved point by point). build (optional): it's a build that saves them: { from (the folder they were built
 -- from), read (its points, as read for that), at ({ [road id] = where its points were till now }) }; then points changed since they
--- were saved, or read, stay as they are (the road's driveways are kept with them all the same). Returns the folders saved, how many
+-- were saved, or read, stay as they are (the road's driveways, and what's placed along it, are kept with them all the same). Returns the folders saved, how many
 -- roads were left out, and how many folders were left as they are.
 function SavedPoints.save(models: { any }, parent: any, build: any?): ({ any }, number, number)
 	local existing, counts = {}, { Road = 0, Ramp = 0, Railway = 0 }
@@ -173,6 +173,7 @@ function SavedPoints.save(models: { any }, parent: any, build: any?): ({ any }, 
 				if not rec.track then
 					local data = dataOf(folder)
 					data.driveways = carried(rec.driveways, rec.points, savedAt(data))
+					data.street = carried(rec.street, rec.points, savedAt(data))
 					folder:SetAttribute("RoadPointsData", HttpService:JSONEncode(data))
 				end
 				continue
@@ -221,8 +222,8 @@ function SavedPoints.folderOf(inst: any): any
 end
 
 -- What a saved points folder's road is built again from: { id, points (its parts' positions, in order), saved (those as they
--- were saved), now (where each of those is by now, by its number; false: taken away), settings, ramp, turns, driveways, links (as
--- saved: nil where it kept none); track (a railway track's), crossings (its crossings' own settings) }.
+-- were saved), now (where each of those is by now, by its number; false: taken away), settings, ramp, turns, driveways, street, links
+-- (as saved: nil where it kept none); track (a railway track's), crossings (its crossings' own settings) }.
 function SavedPoints.read(folder: any): any
 	local points = {}
 	for _, p in sortedParts(folder) do
@@ -251,12 +252,63 @@ function SavedPoints.read(folder: any): any
 		track = if data.track == true then true else nil,
 		crossings = if type(data.crossings) == "table" then data.crossings else nil,
 		driveways = if type(data.driveways) == "table" then data.driveways else nil,
+		street = if type(data.street) == "table" then data.street else nil,
+		part = RoadData.readPart(data.part, CFrame.identity),
+		cut = if type(data.cut) == "table" then data.cut else nil,
 	}
 end
 
--- The driveways the road built from saved points `info` (see read) is to have: those of rec, the road they were saved from, where it's
--- still there, else those kept with them; gone along with the points that have been moved since.
-function SavedPoints.driveways(info: any, rec: any): any
+-- Road `id` has been split in two, its second half road `to` now: other roads' and ramps' kept points under parent, what they're joined to
+-- there the half that's at (past(p): whether point p goes with the second), so they're joined to that one if they're built again
+-- from them.
+function SavedPoints.split(parent: any, id: string, to: string, past: (any) -> boolean)
+	for _, f in parent:GetChildren() do
+		local of = f:GetAttribute("RoadPointsOf")
+		if type(of) ~= "string" or of == id or of == to then
+			continue
+		end
+		local data, changed = dataOf(f), false
+		for _, link in if type(data.links) == "table" then data.links else {} do
+			if type(link) == "table" and link.id == id and link.at == "finish" then
+				link.id, changed = to, true
+			end
+		end
+		local at = savedAt(data)
+		for e, p in if type(data.ramp) == "table" and #at > 0 then { start = at[1], finish = at[#at] } else {} do
+			if data.ramp[e] == id and past(p) then
+				data.ramp[e], changed = to, true
+			end
+		end
+		local turns, moved = {}, false
+		for key, t in if type(data.turns) == "table" then data.turns else {} do
+			local other, rest = string.match(tostring(key), "^(.*)(#.*)$")
+			local p = type(t) == "table" and type(t.at) == "table" and t.at
+			local second = other == id and p and past(Vector3.new(tonumber(p[1]) or 0, tonumber(p[2]) or 0, tonumber(p[3]) or 0))
+			turns[if second then to .. rest else key] = t
+			moved = moved or second == true
+		end
+		if moved then
+			data.turns, changed = turns, true
+		end
+		if changed then
+			f:SetAttribute("RoadPointsData", HttpService:JSONEncode(data))
+		end
+	end
+end
+
+-- What the road built from saved points `info` (see read) is to have along it, of: "driveways" or "street" (what's placed along it): that
+-- of rec, the road they were saved from, where it's still there, else what's kept with them; gone along with the points that have been
+-- moved since.
+function SavedPoints.beside(info: any, rec: any, of: string): any
+	local own = if rec then carried(rec[of], rec.points, info.saved) else info[of]
+	-- (its points where they were, numbered the other way round: the same line, all along it where that is)
+	local back = #info.points >= 2 and #info.points == #info.saved
+	for i, p in if back then info.points else {} do
+		back = back and (p - info.saved[#info.saved + 1 - i]).Magnitude < 0.6
+	end
+	if back then
+		return own
+	end
 	local from, to = {}, {}
 	for i, q in info.now do
 		if q then
@@ -264,7 +316,7 @@ function SavedPoints.driveways(info: any, rec: any): any
 			table.insert(to, q)
 		end
 	end
-	return Driveways.carry(if rec then carried(rec.driveways, rec.points, info.saved) else info.driveways, from, to, info.points)
+	return Driveways.carry(own, from, to, info.points)
 end
 
 -- How much of the line through points a runs along the one through b: 0 to 1, less the further off it lies (over or under it too),

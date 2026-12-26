@@ -98,16 +98,17 @@ end
 
 -- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union", "MeshPart" or "Generated Mesh",
 -- see RoadAs): the names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the
--- name Part), its markings (bike symbols too), barriers, sidewalks and curbs (a raised median's, along its sides, go with
--- the median: see Materials.kindFilter), the median (its paved ends too, see Median End), custom emergency lanes, bike
--- lanes' paint, the platform (and the fill under banked curves, see Banking) and a bridge's
--- parts (see Bridges); a railway track's, with its paving over the roads it crosses (see Rails, Crossings). What's no kind's (islands, bike lane separators, a roundabout's apron, a custom barrier's or custom
+-- name Part; speed bumps and raised crosswalks on it), its markings (bike symbols too), barriers, sidewalks and curbs (a
+-- raised median's, along its sides, go with the median: see Materials.kindFilter), the median (its paved ends too, see
+-- Median End), custom emergency lanes, bike lanes' paint, the platform (and the fill under banked curves, see Banking) and a
+-- bridge's parts (see Bridges); a railway track's, with its paving over the roads it crosses (see Rails, Crossings). What's no
+-- kind's (islands, bike lane separators, manhole covers and storm drains, a roundabout's apron, a custom barrier's or custom
 -- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
-	RoadAs = { "Road", "RoadTaper", "Part" },
+	RoadAs = { "Road", "RoadTaper", "Part", "SpeedBump", "RaisedCrosswalk" },
 	LinesAs = {
 		"Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol", "ParkingLine", "LaneText",
-		"LaneSymbol", "BoxLine",
+		"LaneSymbol", "BoxLine", "BumpMarking",
 	},
 	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier" },
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving", "Driveway" },

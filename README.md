@@ -82,10 +82,12 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Path` | The path a road follows through its waypoints (`computePath`). |
 | `Driveways` | Driveway entrances: the stretches of its sidewalk a road keeps as ways in for cars, from a point A to a point B along it. Finding them along the road about to be built (`placed`), fitting each between the sidewalk's other openings and opening what stands along that side for it (`open`), building one (`lay`), and what to say of those left out or made narrower (`explain`). |
 | `Lanes` | A Generated road's cross-section: lane layout, edge and marking lines, sidewalks, emergency lanes, bike lanes (one-way or two-way) and their buffers, parking lanes (their stalls laid out: `stallLayout`), transit and HOV lanes (one of a way's lanes kept, with a line of its own: `reservedLanes`) and the letters of their words. |
+| `Street` | What's placed along a road (speed bumps, crosswalks, manholes, storm drains, and which of its ends have a cul-de-sac): what a road keeps of each, finding them along the road about to be built and those it has all along it (`placed`), fitting them in and opening its lines, paint, stalls, median and curb for them (`open`), and why any has no room. |
 | `RoadSurface` | A Generated road's surface pieces (`roadSurface`). |
 | `Platform` | The platform under a road. |
 | `RingPaving` | Roundabouts: the `Ring` table and paving a ring. |
 | `BuildGenerated` | Builds a Generated road (`buildGenerated`): its surface, lines, emergency, bike and parking lanes (their stalls), transit and HOV lanes (paint, words, diamonds, separators), sidewalks, median, barriers and platform. |
+| `StreetParts` | Building what's placed along a road (`lay`): bumps, crosswalks, covers and drains, lying on its surface round bends, up slopes and where it's banked. |
 | `Templates` | The built-in template presets, the templates in use, and the models of your own each road keeps to (`keepOwn`). |
 | `TemplateAnalysis` | Analyzing a template Model into what is swept along a road. |
 | `PieceTemplates` | Barrier, sidewalk and platform templates. |
@@ -99,6 +101,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `RoadData` | Stored roads (`readRoad`, `writeRoad`, `storedRoads`), `withSettings` (and `breathe`: a frame for Studio in the middle of building with a road's settings, the panel's put back for it), and `rebuildSelected` (the selected roads rebuilt with their settings changed: the Apply buttons on the tabs; or as they are: the Build tab's Rebuild Selected Roads (their own settings)). Railway tracks are kept the same way, apart from the roads (`storedTracks`), and `selectedCrossings` finds the level crossings selected. |
 | `Roundabouts` | A roundabout's size, shape, fitting, entry markings and island. |
 | `RoadContext` | A built road's context (`roadContext`) for ramps and intersections, and which of two roads shapes the corners where they meet (`TemplateRoad.shaper`). |
+| `CulDeSac` | Cul-de-sacs: the circle round a road's end, built as a roundabout's ring that belongs to the road (`rings`). |
 | `PlanGeometry` | Plan geometry (the `Plan2` table). |
 | `RampGeometry`, `Ramps` | Highway ramps: where they meet roads, planning (`rampPlan`) and building (`emitRamp`). |
 | `Junctions`, `Approaches`, `TurnSlots`, `RoadJoins` | Intersections: where roads meet, their approaches, turn lanes kept with their junction, a road's junctions (`roadJoins`). |
@@ -108,6 +111,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Connections` | Roads joined end to end (the `Connect` table), and the road there that a new one takes the place of (`takeOver`). |
 | `Bridges` | The bridge under (and over) a Generated road (`Bridges.build`): where it runs (all along a road built as a bridge, or with Auto Bridges wherever it runs high over the ground, by raycast), and its structure by type: beam, truss, arch, viaduct, suspension (two towers or one, self-anchored; Portal, Art Deco or X-Braced towers; upright or inclined hangers), cable-stayed (H-Frame, A-Frame, Inverted Y, Diamond, Single Mast or Twin Masts pylons, 1 to 8 of them), cantilever, or a custom bridge model; nothing over the road lower than Clearance Over Road; piers and abutments down to the ground; the road's sidewalks, bike and emergency lanes carried over it on a deck all across it (box girders and I-beams hung from a slab of their own under a road without a platform); cables and hangers as ropes (RopeConstraints, Cables As: the default, no part each) or cylinder parts. |
 | `Tunnels` | The tunnel round a Generated road: where it runs (`Tunnels.plan`: all along a road built as a tunnel, or with Auto Tunnels wherever terrain or parts lie at least Min Cover over its roof, by voxel reads and part queries, a cut with sloping sides where something only stands in the way), the road's sidewalks opened for raised walkways (`Tunnels.openSidewalks`), its structure by type (`Tunnels.build`): box, arch (a double arch round a middle wall), horseshoe, circular, gallery, rock (unlined) or a custom tunnel model, fitted round the road for Tunnel Clearance, with walkways and railings, pillars or a wall down the middle, portals (headwall, hood, bevelled), lights (SurfaceLights optional), jet fans and wall tiles, each part named by its role (names are settings); and what's cleared out of its way: terrain carved (`Tunnels.apply`), parts in the way cut out by solid modeling (`Tunnels.prepare`, outside the undo recording: `GeometryService:SubtractAsync`, or `BasePart:SubtractAsync` where that fails; one part cut once for every road built with it; a part that can't be cut removed where it reaches into a tunnel) or removed. |
+| `Joints` | Where two roads joined end to end meet on a bridge (one pier for both) or in a tunnel (no portals). |
 | `BankLevels` | Where a banked road stays level (`BankLevels.new`): where it meets other roads, where ramps leave or join it, where it carries on into another road, through tunnels and over bridges other than plain girders. |
 | `OwnModels` | Models of your own for what's built at stops, along tracks and at level crossings: the ones the place has (ServerStorage > RoadBuilderModels), taking one in, turning and removing it, how one is laid out (`of`), and putting one in the place: standing (`stand`) or swept (`sweep`). |
 | `OwnTrack` | Track laid with a model of your own: its rails, bed and sleepers told apart, its layout taken from them, and laying it. |
@@ -143,6 +147,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `CrossingPreview` | The Level Crossing Preview window (a `SamplePreview`): a track crossing a road. |
 | `StopPreview` | The Station, Tram Stop, Bus Stop and Tram Preview windows (each a `SamplePreview`): one beside a short track or street, as set. |
 | `DrivewayPreview` | The Driveway Preview window (a `SamplePreview`): a sample road 110 studs long with a driveway through its right sidewalk. |
+| `StreetPreview` | The Speed Bump, Crosswalk, Manhole, Storm Drain and Cul-De-Sac Preview windows (each a `SamplePreview`). |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
@@ -154,10 +159,12 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `ModelFields` | The Your Own Models section of the rail tabs. |
-| `SettingTemplates` | The templates of settings on the rail tabs, and driveways' on the Sidewalks tab: the built-in ones, and yours saved with the plugin. |
+| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and the Street Features tab's: the built-in ones, and yours saved with the plugin. |
 | `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
 | `DrivewayTab` | The Sidewalks tab's driveways: their settings, preview and templates, placing them by two clicks on a sidewalk (what lies between marked meanwhile), picking a built one, and giving those selected the panel's settings or taking them out. |
+| `StreetTab` | The panel's Street Features tab: each kind's settings, preview and templates, placing them with a click or all along the selected roads, picking a placed one, and changing or removing those selected. |
+| `RoadSplit` | Splitting a road in two where it's clicked (`plan`): where it can be cut, each half's points, and which half everything on it goes with; the Build tab's button for it. |
 | `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |
 | `Tutorial` | The tutorial. |

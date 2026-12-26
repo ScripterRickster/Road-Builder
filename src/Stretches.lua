@@ -280,6 +280,12 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		table.insert(pts, toFinish[j])
 	end
 	table.insert(pts, finishAt)
+	-- (where the straight runs take all of it, one starts right at the road's own end, or where the other does: one point there)
+	for i = #pts - 1, 2, -1 do
+		if math.min((pts[i] - pts[i - 1]).Magnitude, (pts[i] - pts[i + 1]).Magnitude) < 0.05 then
+			table.remove(pts, i)
+		end
+	end
 	-- (a straight run's start where it doesn't twist goes where the road runs straight on through it anyway)
 	local function straightThrough(i: number): boolean
 		local a, p, b = pts[i - 1], pts[i], pts[i + 1]

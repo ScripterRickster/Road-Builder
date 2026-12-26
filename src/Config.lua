@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.20.0"
+local VERSION = "1.21.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -166,6 +166,50 @@ local DRIVEWAY = {
 	KEYS = {
 		"DrivewayStyle", "DrivewaySides", "DrivewayDepth", "DrivewayLip", "DrivewayLength", "DrivewayLook", "DrivewayMaterial",
 		"DrivewayColor", "DrivewayEdgeLine",
+	},
+}
+-- what's placed along a road (Street Features tab, see Street): speed bumps (Speed Bump: short and round; Speed Hump: longer, a car's
+-- wheels over it one pair at a time; Speed Table: flat on top; Speed Cushions: separate pads with gaps between, that a bus or a fire
+-- engine straddles), crosswalks anywhere along it, manhole covers and storm drains, and a cul-de-sac's turning circle at its end (see
+-- CulDeSac); how each may be marked, surfaced and laid out;
+-- the settings each keeps of its own (KEYS: no road keeps a bump's, a crosswalk's or a cul-de-sac's), those of the covers and drains a
+-- road has all along it (ROAD_KEYS), and what a bump is like by default, by its style (BUMPS)
+local STREET = {
+	BUMP_STYLES = { "Speed Bump", "Speed Hump", "Speed Table", "Speed Cushions" },
+	BUMP_ACROSS = { "Whole Road", "Side You Click" },
+	BUMP_MARKS = { "None", "Arrows", "Stripes", "Yellow And Black" },
+	LOOKS = { "Same As Road", "Custom" },
+	WALK_STYLES = { "Zebra", "Ladder", "Lines", "None" },
+	WALK_LINES = { "None", "Stop Lines", "Yield Lines" },
+	MANHOLE_SHAPES = { "Round", "Square" },
+	MANHOLE_PLACES = { "Alternate Lanes", "Right Lanes", "Left Lanes", "Road Middle" },
+	DRAIN_STYLES = { "Grate", "Curb Opening", "Grate And Curb Opening" },
+	DRAIN_SIDES = { "Both Sides", "Right Side", "Left Side" },
+	KEYS = {
+		["Speed Bump"] = {
+			"BumpStyle", "BumpHeight", "BumpLength", "BumpTop", "BumpCushion", "BumpGap", "BumpAcross", "BumpSkipBike", "BumpSkipTransit",
+			"BumpSkipHOV", "BumpSkipShoulder", "BumpSkipParking", "BumpMarks", "BumpMarkColor", "BumpLook", "BumpMaterial", "BumpColor",
+		},
+		Crosswalk = {
+			"MidblockRaised", "MidblockHeight", "MidblockRamp", "MidblockWidth", "MidblockStyle", "MidblockStripe", "MidblockGap",
+			"MidblockMarkColor", "MidblockLines", "MidblockArrows", "MidblockTactile", "MidblockLook", "MidblockMaterial", "MidblockColor",
+		},
+		Manhole = { "ManholeShape", "ManholeSize", "ManholeMaterial", "ManholeColor" },
+		["Storm Drain"] = { "DrainStyle", "DrainLength", "DrainWidth", "DrainMaterial", "DrainColor" },
+		["Cul-De-Sac"] = {
+			"CulDeSacRadius", "CulDeSacCorner", "CulDeSacIsland", "CulDeSacIslandRadius", "CulDeSacIslandHeight", "CulDeSacIslandCurb",
+			"CulDeSacIslandMaterial", "CulDeSacIslandColor",
+		},
+	},
+	ROAD_KEYS = {
+		"Manholes", "ManholeSpacing", "ManholePlace", "ManholeShape", "ManholeSize", "ManholeMaterial", "ManholeColor", "StormDrains",
+		"DrainSpacing", "DrainSides", "DrainStyle", "DrainLength", "DrainWidth", "DrainMaterial", "DrainColor",
+	},
+	BUMPS = {
+		["Speed Bump"] = { BumpHeight = 0.4, BumpLength = 3, BumpTop = 0, BumpMarks = "Yellow And Black" },
+		["Speed Hump"] = { BumpHeight = 0.4, BumpLength = 12, BumpTop = 0, BumpMarks = "Arrows" },
+		["Speed Table"] = { BumpHeight = 0.4, BumpLength = 22, BumpTop = 10, BumpMarks = "Arrows" },
+		["Speed Cushions"] = { BumpHeight = 0.35, BumpLength = 8, BumpTop = 3, BumpMarks = "Arrows" },
 	},
 }
 -- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
@@ -647,6 +691,70 @@ local DEFAULTS = {
 	DrivewayMaterial = "Concrete",
 	DrivewayColor = { 175, 172, 165 },
 	DrivewayEdgeLine = "Keep",
+	-- what's placed along a road (Street Features tab, see STREET, Street): what the next speed bump placed is like: Bump Height over
+	-- the road, Bump Length along it (all of it), a Speed Table's or a cushion's flat top Bump Top long, cushions Bump Cushion wide,
+	-- Bump Gap clear of the curbs, and (Keep Clear Of) not into a road's bike, transit, HOV, emergency or parking lanes, each as set;
+	-- one every Bump Spacing studs with Place Along Selected Roads
+	BumpStyle = "Speed Hump",
+	BumpHeight = 0.4,
+	BumpLength = 12,
+	BumpTop = 0,
+	BumpCushion = 6,
+	BumpGap = 1,
+	BumpAcross = "Whole Road",
+	BumpSkipBike = false,
+	BumpSkipTransit = false,
+	BumpSkipHOV = false,
+	BumpSkipShoulder = false,
+	BumpSkipParking = false,
+	BumpMarks = "Arrows",
+	BumpMarkColor = { 240, 240, 240 },
+	BumpLook = "Same As Road",
+	BumpMaterial = "Asphalt",
+	BumpColor = { 70, 70, 74 },
+	BumpSpacing = 120,
+	-- (the next crosswalk placed along a road: raised, its top Midblock Height over the road (0: level with the sidewalk) between ramps
+	-- Midblock Ramp long, or on the road itself; Midblock Width across, along the road, striped as set; what traffic has before it)
+	MidblockRaised = true,
+	MidblockHeight = 0,
+	MidblockRamp = 5,
+	MidblockWidth = 8,
+	MidblockStyle = "Zebra",
+	MidblockStripe = 2,
+	MidblockGap = 2,
+	MidblockMarkColor = { 240, 240, 240 },
+	MidblockLines = "None",
+	MidblockArrows = true,
+	MidblockTactile = false,
+	MidblockLook = "Same As Road",
+	MidblockMaterial = "Brick",
+	MidblockColor = { 150, 96, 80 },
+	-- (manhole covers and storm drains: one every so many studs all along a road, where that's turned on, and what any is like)
+	Manholes = false,
+	ManholeSpacing = 120,
+	ManholePlace = "Alternate Lanes",
+	ManholeShape = "Round",
+	ManholeSize = 3,
+	ManholeMaterial = "DiamondPlate",
+	ManholeColor = { 92, 92, 95 },
+	StormDrains = false,
+	DrainSpacing = 80,
+	DrainSides = "Both Sides",
+	DrainStyle = "Grate",
+	DrainLength = 4,
+	DrainWidth = 1.6,
+	DrainMaterial = "Metal",
+	DrainColor = { 92, 94, 98 },
+	-- (the next cul-de-sac: its edge Radius out from the road's end (0: half the road's width and 20 more), its curb turning in to it
+	-- Corner round; an Island in the middle where that's on, its own Radius, Height, Curb round its top and look)
+	CulDeSacRadius = 0,
+	CulDeSacCorner = 20,
+	CulDeSacIsland = false,
+	CulDeSacIslandRadius = 12,
+	CulDeSacIslandHeight = 0.6,
+	CulDeSacIslandCurb = 1,
+	CulDeSacIslandMaterial = "Grass",
+	CulDeSacIslandColor = { 85, 115, 55 },
 	Platform = false,
 	PlatformDepth = 2,
 	PlatformOverhang = 0,
@@ -673,6 +781,13 @@ local DEFAULTS = {
 	-- as well as its others)
 	DiagonalCrosswalks = false,
 	CrosswalkWidth = 8,
+	-- (Raised Crosswalks: a road's crosswalks at intersections flat on top at the sidewalk's height, between ramps Raised Ramp long
+	-- (see Street); not those landing on a slip lane's island)
+	RaisedCrosswalks = false,
+	RaisedRamp = 4,
+	RaisedLook = "Same As Road",
+	RaisedMaterial = "Brick",
+	RaisedColor = { 150, 96, 80 },
 	StripeWidth = 2,
 	StripeGap = 2,
 	CornerRadius = 8,
@@ -1168,11 +1283,13 @@ RAIL.TRAM_STOP_KEYS = {
 RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
--- (OWN[key]: whether a setting is a track's, a tram line's, a stop's or a driveway's alone: no road keeps it)
+-- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's or a
+-- cul-de-sac's alone: no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
-	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS,
+	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
+	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" },
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -1852,6 +1969,7 @@ return {
 	BARRIER_MATERIALS = BARRIER_MATERIALS,
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
 	DRIVEWAY = DRIVEWAY,
+	STREET = STREET,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,

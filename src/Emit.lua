@@ -272,6 +272,28 @@ local function emitTwisted(parent: any, wedge: any, a0: any, a1: any, b1: any, b
 	return emitTriangle(parent, wedge, a0, a1, b0, thickness, name) + emitTriangle(parent, wedge, a1, b1, b0, thickness, name)
 end
 
+-- The four-sided slab under p0, q0 (across one end of it) and p1, q1 (across the other), `deep` deep, named name: one block where
+-- they make a rectangle, else triangles. part(class): a part in its look (class nil: a block). Returns the part count.
+local function emitSlab(parent: any, part: (class: string?) -> any, p0: any, q0: any, p1: any, q1: any, deep: number, name: string): number
+	local across, down = q0 - p0, p1 - p0
+	if math.max(across.Magnitude, (q1 - p1).Magnitude) < 0.02 or math.max(down.Magnitude, (q1 - q0).Magnitude) < 0.02 then
+		return 0
+	end
+	if (across - (q1 - p1)).Magnitude < 2e-3 and math.abs(across.Unit:Dot(down.Unit)) < 1e-3 then
+		local x, z = across.Unit, down.Unit
+		local y = z:Cross(x)
+		if y.Y < 0 then
+			y = -y
+		end
+		local p = part()
+		p.Size = Vector3.new(across.Magnitude, deep, down.Magnitude)
+		p.CFrame = CFrame.fromMatrix((p0 + q1) / 2 - y * (deep / 2), x, y)
+		p.Parent = parent
+		return 1
+	end
+	return emitTwisted(parent, part("WedgePart"), p0, q0, q1, p1, deep, name)
+end
+
 -- One WedgePart whose cross-section is the right triangle (f, p, q), right angle at f, run on `length` from there along
 -- unit `along` (square to it).
 local function emitPrism(parent: any, base: any, f: any, p: any, q: any, along: any, length: number, name: string): number
@@ -593,8 +615,10 @@ end
 -- their reach, so lines dashed side by side (a bike lane's paint and its lines) have their dashes side by side, round
 -- bends too. Returns how many parts it made and the cross-section through the middle of each dash: { at, across, reach }
 -- = a point on it, the plan direction square to the dash, how far beside it another line may cross; parent nil: none
--- made, those alone. tops (optional): each dash's top put in it (see emitPolyline).
-local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?, tops: { any }?): (number, { any })
+-- made, those alone. tops (optional): each dash's top put in it (see emitPolyline). joined (optional): { start, finish } = whether
+-- the line carries on into another road's there: stretched slightly too, for half a gap at its ends, so the dashes run on evenly over
+-- there; one too short for that (a few dashes long) from the end that does, as they are.
+local function emitDashed(parent: any, src: any, poly: any, closed: boolean, width: number, dash: number, gap: number, lift: any, chordDip: any, top: number?, name: string?, cross: { any }?, tops: { any }?, joined: any?): (number, { any })
 	local total, piece = walker(poly, closed, lift, chordDip)
 	local period = dash + gap
 	-- (where each dash starts along the line)
@@ -635,6 +659,17 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		else
 			count = math.floor((total + gap) / period)
 			start = (total - (count * period - gap)) / 2
+			if joined and (joined.start or joined.finish) then
+				local fit = math.max(1, math.round(total / period))
+				local scale = total / (fit * period)
+				local both = joined.start and joined.finish
+				if math.abs(scale - 1) < 0.1 or (both and scale > 0.75 and scale < 1.34) then
+					count, dash, period, start = fit, dash * scale, period * scale, gap * scale / 2
+				elseif not both then
+					count = math.floor((total + gap / 2) / period)
+					start = if joined.start then gap / 2 else total + gap / 2 - count * period
+				end
+			end
 		end
 		for k = 0, count - 1 do
 			table.insert(starts, start + k * period)
@@ -922,12 +957,12 @@ end
 -- A Solid, Dashed or Dotted line along poly (see offsetPath): Dashed with the dash settings, Dotted in short dashes 3
 -- studs long and apart (where traffic crosses a bike lane, and lines guiding turns through an intersection; cross: beside
 -- the dashes of those cross-sections, see emitDashed). top (optional): how far a solid line's top sits above the line
--- (default MARK_TOP).
-local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?, cross: { any }?): number
+-- (default MARK_TOP). joined: as for emitDashed.
+local function emitLine(parent: any, src: any, poly: any, closed: boolean, width: number, style: string, lift: any, chordDip: any, top: number?, cross: { any }?, joined: any?): number
 	if style == "Gap" then
 		return 0
 	elseif style == "Dashed" then
-		return (emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip))
+		return (emitDashed(parent, src, poly, closed, width, S.DashLength, S.GapLength, lift, chordDip, nil, nil, nil, nil, joined))
 	elseif style == "Dotted" then
 		return (emitDashed(parent, src, poly, closed, width, 3, 3, lift, chordDip, nil, nil, cross))
 	end
@@ -935,11 +970,12 @@ local function emitLine(parent: any, src: any, poly: any, closed: boolean, width
 end
 
 -- Emits a line from offsetPath whole, or in the pieces ranges cut it into (see splitLine), none a speck left between
--- gaps (under 0.3 studs long); cross: as for emitLine.
-local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any, cross: { any }?): number
+-- gaps (under 0.3 studs long); cross: as for emitLine. joined (optional; an open one): { start, finish } = whether it carries on into
+-- another road's there.
+local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along: any, closed: boolean, total: number, width: number, style: string, ranges: any, chordDip: any, cross: { any }?, joined: any?): number
 	local pieces = ranges and splitLine(poly, lift, along, closed, total, style, ranges)
 	if not pieces then
-		return emitLine(parent, src, poly, closed, width, style, lift, chordDip, nil, cross)
+		return emitLine(parent, src, poly, closed, width, style, lift, chordDip, nil, cross, joined)
 	end
 	local made = 0
 	for _, pc in pieces do
@@ -952,7 +988,9 @@ local function emitLineRanges(parent: any, src: any, poly: any, lift: any, along
 			local dip = chordDip and function(a, b, k1, k2)
 				return chordDip(a, b, pc.map[k1], pc.map[k2])
 			end
-			made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross)
+			made += emitLine(parent, src, pc.poly, false, width, pc.style, pc.lift, dip, nil, cross, if joined
+				then { start = joined.start and pc.from <= along[1] + 1e-6, finish = joined.finish and pc.to >= along[#along] - 1e-6 }
+				else nil)
 		end
 	end
 	return made
@@ -970,6 +1008,7 @@ return {
 	fitsTwisted = fitsTwisted,
 	twistedSplit = twistedSplit,
 	emitTwisted = emitTwisted,
+	emitSlab = emitSlab,
 	emitPrism = emitPrism,
 	capReach = capReach,
 	eachRun = eachRun,

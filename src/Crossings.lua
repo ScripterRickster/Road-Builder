@@ -283,7 +283,7 @@ function Crossings.new(recs: any, tracks: any, zonesOf: (string) -> { any }?, fl
 		-- (a road with no surface of its own to raise - a ramp, one of a Model Template, one with texture markings - and a
 		-- roundabout have none: why, where a track does cross them)
 		local why = if rec.ramp then "ramp"
-			elseif rec.roundabout then "roundabout"
+			elseif rec.roundabout then (if rec.culdesac then "circle" else "roundabout")
 			elseif (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then "template"
 			elseif (rec.settings.MarkingStyle or DEFAULTS.MarkingStyle) ~= "Parts" then "texture"
 			else nil
@@ -858,6 +858,7 @@ local WHY = {
 	["end"] = "too near the road's end",
 	angle = "the track and the road cross at under 20 degrees",
 	roundabout = "a track can't cross a roundabout",
+	circle = "a track can't cross a cul-de-sac's circle",
 	crowded = "too near another crossing at a different height",
 }
 function Crossings.explain(X: any, id: string): string?
