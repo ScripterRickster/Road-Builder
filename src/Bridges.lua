@@ -1879,7 +1879,8 @@ end
 
 -- Where the bridge runs: pieces { s0, s1, e0, e1 } of the road's centerline (in order), e0 / e1 how each end ends: "end"
 -- on an abutment; "open" where it stops at an intersection it's the minor road of (the road it meets carrying on past
--- it), on a pier; "joined" round a loop to its own start, on one pier at that seam. All along the road (Bridge Whole;
+-- it), on a pier; "joined" round a loop to its own start, on one pier at that seam (or to the bridge another road carries it on over,
+-- see Joints). All along the road (Bridge Whole;
 -- round a loop, from the middle of its longest straight round to it), or with Auto Bridges each stretch whose bottom is
 -- Bridge Clearance or more over what lies below (roads level with it, within 3 studs, left out: those it meets), on out
 -- to where it comes within a stud of it (stretches less than 3 samples apart taken as one, those under 24 studs left
@@ -2143,6 +2144,12 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		elseif kind == "Arch" and S.ArchStyle == "Viaduct" then b.deckBottom - 0.4
 		else b.girderBottom
 	local pieces, zones = spansOf(b, opts, joins)
+	-- (one that runs on into the bridge of the road joined to its end: one pier between the two, see Joints)
+	local onward = opts and opts.bridgeOn
+	for _, pc in (if onward then pieces else {}) do
+		pc[3] = if pc[3] == "end" and pc[1] < 2 then onward("start") or "end" else pc[3]
+		pc[4] = if pc[4] == "end" and pc[2] > b.hp.total - 2 then onward("finish") or "end" else pc[4]
+	end
 	-- (a railway bridge another track's goes on from, or that goes on from one: no abutment between the two, see RailWorks)
 	local ends = ctx and ctx.deck and ctx.deck.ends
 	for _, pc in (if ends then pieces else {}) do
@@ -2207,6 +2214,8 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 			end
 		elseif e1 == "open" then
 			pier(b, s1, top1, s1 - 6, s1, 6)
+		elseif e1 == "joined" and not b.hp.closed then
+			pier(b, s1, math.min(top0, top1), s1 - 6, s1 + 6, 6)
 		end
 	end
 	makeRopes(b)
@@ -2251,13 +2260,13 @@ function Bridges.beside(rec: any, ctx: any, opts: any, joins: any, exclude: { an
 end
 
 -- Where road rec's bridges run (see Bridges.build), with its own settings: { { from, to } } along it, worked out alone (for
--- where it stays level: see BankLevels). exclude = what the ground is never looked for on.
-function Bridges.spans(rec: any, ctx: any, opts: any, joins: any, exclude: { any }): { any }
+-- where it stays level: see BankLevels). exclude = what the ground is never looked for on; others (optional): see Bridges.build.
+function Bridges.spans(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): { any }
 	return withSettings(rec.settings, function(): { any }
 		if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
 			return {}
 		end
-		local b = newBridge(ctx.pd, nil, exclude, {})
+		local b = newBridge(ctx.pd, nil, exclude, others or {})
 		b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
 		return (spansOf(b, opts, joins))
 	end)

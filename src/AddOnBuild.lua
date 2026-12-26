@@ -54,8 +54,10 @@ end
 -- Lays again whatever lies on any of `ids` ({ [id] = true }: roads, tracks, lines just built; or the id of the one it's part
 -- of now), inside a recording. One moved by hand since it was laid (or copied, with the road it's on or without) goes by what
 -- it's on now, not by what it was laid on: it's laid again there where that's one of them, and else left alone. One that can't be
--- (its road gone, no way left) stays as it was. Returns how many were, and why any weren't.
-function AddOnBuild.follow(ids: any): (number, string?)
+-- (its road gone, no way left) stays as it was. split (optional): one of them was split in two (see RoadSplit): { id (the first
+-- half's), to (the second's), past(p) (whether what's at p goes with that), points (both halves', in order) }. Returns how many were,
+-- and why any weren't.
+function AddOnBuild.follow(ids: any, split: any?): (number, string?)
 	ids = table.clone(ids)
 	local list, world = AddOns.dependents(ids), nil :: any
 	local moved: { any } = {}
@@ -123,6 +125,21 @@ function AddOnBuild.follow(ids: any): (number, string?)
 	end
 	if #list == 0 then
 		return 0, nil
+	end
+	for _, rec in if split then list else {} do
+		-- (by where it lies from now on; one all along the road, along both)
+		if rec.host == split.id and rec.points[1] and split.past(rec.points[1]) then
+			rec.host = split.to
+		end
+		if rec.whole == split.id then
+			rec.whole, rec.points = nil, table.clone(split.points)
+		end
+		for _, at in if type(rec.at) == "table" then rec.at else {} do
+			if type(at) == "table" and at.id == split.id then
+				rec.at = nil
+				break
+			end
+		end
 	end
 	for _, rec in list do
 		for _, k in { "host", "whole" } do

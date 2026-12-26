@@ -38,7 +38,7 @@ local NEVER = {}
 for _, name in {
 	"Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol", "ParkingLine", "LaneText",
 	"LaneSymbol", "BoxLine", "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier", "LanePost", "BikePost",
-	"Separator", "WheelStop", "TramRail", "TramGroove", "TramPaving",
+	"Separator", "WheelStop", "BumpMarking", "TramRail", "TramGroove", "TramPaving",
 } do
 	NEVER[name] = true
 end
@@ -51,7 +51,7 @@ local STANDS = {
 local PAVEMENT = {}
 for _, name in {
 	"Road", "RoadTaper", "Part", "Shoulder", "BikeLane", "Parking", "TransitLane", "HOVLane", "CrossingPanel", "Flangeway", "Rail",
-	"TrackBed", "TrackBeam", "Platform",
+	"TrackBed", "TrackBeam", "Platform", "SpeedBump", "RaisedCrosswalk",
 } do
 	PAVEMENT[name] = true
 end

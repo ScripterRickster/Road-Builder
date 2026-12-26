@@ -1,9 +1,10 @@
 --[[
-	SettingTemplates: Templates of settings on the rail tabs, and a driveway's on the Sidewalks tab (section): fill in every setting
-	of a kind at once - a railway's, a level crossing's, a tram line's, a station's, a tram stop's, a bus stop's, a driveway's -
-	from a built-in one or one of your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges
-	and Tunnels tabs' templates (see BridgeTab), one pointed at in the list shows in the preview window. Models of your own (see
-	OwnModels) are kept by name: a place without them has the built-in ones.
+	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Street Features tab
+	(section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a station's, a tram stop's, a bus
+	stop's, a driveway's, a speed bump's, a crosswalk's, a manhole's, a storm drain's, a cul-de-sac's - from a built-in one or one of
+	your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see
+	BridgeTab), one pointed at in the list shows in the preview window. Models of your own (see OwnModels) are kept by name: a place
+	without them has the built-in ones.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -12,11 +13,13 @@ local CrossingPreview = require(script.Parent.CrossingPreview)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local RailPreview = require(script.Parent.RailPreview)
 local StopPreview = require(script.Parent.StopPreview)
+local StreetPreview = require(script.Parent.StreetPreview)
 
 local plugin = PluginRef.plugin
 local S = Config.S
 local DEFAULTS = Config.DEFAULTS
 local RAIL = Config.RAIL
+local STREET = Config.STREET
 local save = Config.save
 
 local SettingTemplates: any = {}
@@ -32,6 +35,9 @@ local CHOICES = {
 	StationEdge = RAIL.STOP_EDGES, StationBuildingSide = RAIL.BUILDING_SIDES, TramStopSides = RAIL.TRAM_STOP_SIDES,
 	TramStopEdge = RAIL.STOP_EDGES, BusStopMarking = RAIL.BUS_MARKINGS, StopShelterStyle = RAIL.SHELTER_STYLES, StopSign = RAIL.STOP_SIGNS,
 	DrivewayStyle = Config.DRIVEWAY.STYLES, DrivewayLook = Config.DRIVEWAY.LOOKS, DrivewayEdgeLine = Config.DRIVEWAY.EDGE_LINES,
+	BumpStyle = STREET.BUMP_STYLES, BumpAcross = STREET.BUMP_ACROSS, BumpMarks = STREET.BUMP_MARKS, BumpLook = STREET.LOOKS,
+	MidblockStyle = STREET.WALK_STYLES, MidblockLines = STREET.WALK_LINES, MidblockLook = STREET.LOOKS, ManholeShape = STREET.MANHOLE_SHAPES,
+	DrainStyle = STREET.DRAIN_STYLES,
 }
 
 -- Lists of settings joined, but those in `out`.
@@ -237,6 +243,78 @@ KINDS.Driveway = {
 	},
 }
 
+-- (a speed bump's: each style as it comes, see Config.STREET.BUMPS, with `more`)
+local function bump(style: string, more: any?): any
+	local values: any = table.clone(STREET.BUMPS[style])
+	values.BumpStyle = style
+	for k, v in more or {} do
+		values[k] = v
+	end
+	return values
+end
+KINDS["Speed Bump"] = {
+	noun = "speed bump", key = "RoadBuilder_SpeedBumpTemplates_v1", preview = StreetPreview["Speed Bump"], keys = STREET.KEYS["Speed Bump"], keep = {},
+	presets = {
+		{ name = "Speed Hump", values = bump("Speed Hump") },
+		{ name = "Rubber Bump", values = bump("Speed Bump") },
+		{ name = "Parking Lot Bump", values = bump("Speed Bump", { BumpMarks = "Stripes", BumpHeight = 0.5, BumpGap = 2 }) },
+		{ name = "Speed Table", values = bump("Speed Table") },
+		{ name = "Brick Table", values = bump("Speed Table", { BumpLook = "Custom", BumpMaterial = "Brick", BumpColor = { 150, 92, 76 } }) },
+		{ name = "Bus-Friendly Cushions", values = bump("Speed Cushions") },
+		{ name = "Red Cushions", values = bump("Speed Cushions", { BumpLook = "Custom", BumpColor = { 150, 62, 54 } }) },
+	},
+}
+KINDS.Crosswalk = {
+	noun = "crosswalk", key = "RoadBuilder_CrosswalkTemplates_v1", preview = StreetPreview.Crosswalk, keys = STREET.KEYS.Crosswalk, keep = {},
+	presets = {
+		{ name = "Raised", values = {} },
+		{ name = "Painted", values = { MidblockRaised = false, MidblockLines = "Stop Lines" } },
+		{ name = "Two Lines", values = { MidblockRaised = false, MidblockStyle = "Lines" } },
+		{
+			name = "School Crossing",
+			values = { MidblockStyle = "Ladder", MidblockWidth = 12, MidblockLines = "Yield Lines", MidblockTactile = true, MidblockMarkColor = { 240, 200, 60 } },
+		},
+		{
+			name = "Brick Table",
+			values = { MidblockLook = "Custom", MidblockStyle = "Lines", MidblockWidth = 14, MidblockTactile = true },
+		},
+	},
+}
+KINDS.Manhole = {
+	noun = "manhole", key = "RoadBuilder_ManholeTemplates_v1", preview = StreetPreview.Manhole, keys = STREET.KEYS.Manhole, keep = {},
+	presets = {
+		{ name = "Cast Iron", values = {} },
+		{ name = "Rusty", values = { ManholeMaterial = "CorrodedMetal", ManholeColor = { 122, 84, 62 } } },
+		{ name = "Utility Hatch", values = { ManholeShape = "Square", ManholeSize = 4, ManholeMaterial = "Metal", ManholeColor = { 120, 122, 126 } } },
+		{ name = "Concrete Lid", values = { ManholeShape = "Square", ManholeSize = 3.5, ManholeMaterial = "Concrete", ManholeColor = { 160, 158, 152 } } },
+	},
+}
+KINDS["Storm Drain"] = {
+	noun = "storm drain", key = "RoadBuilder_StormDrainTemplates_v1", preview = StreetPreview["Storm Drain"], keys = STREET.KEYS["Storm Drain"], keep = {},
+	presets = {
+		{ name = "Street Grate", values = {} },
+		{ name = "Curb Inlet", values = { DrainStyle = "Curb Opening", DrainLength = 6, DrainMaterial = "Concrete", DrainColor = { 168, 165, 158 } } },
+		{ name = "Grate And Inlet", values = { DrainStyle = "Grate And Curb Opening" } },
+		{ name = "Long Trench Drain", values = { DrainLength = 14, DrainWidth = 1.2 } },
+	},
+}
+KINDS["Cul-De-Sac"] = {
+	noun = "cul-de-sac", key = "RoadBuilder_CulDeSacTemplates_v1", preview = StreetPreview["Cul-De-Sac"], keys = STREET.KEYS["Cul-De-Sac"], keep = {},
+	presets = {
+		{ name = "Paved Right Across", values = {} },
+		{ name = "Grass Island", values = { CulDeSacIsland = true } },
+		{
+			name = "Stone Island",
+			values = {
+				CulDeSacIsland = true, CulDeSacIslandRadius = 8, CulDeSacIslandHeight = 1.2, CulDeSacIslandCurb = 1.5,
+				CulDeSacIslandMaterial = "Cobblestone", CulDeSacIslandColor = { 158, 150, 138 },
+			},
+		},
+		{ name = "Small Turnaround", values = { CulDeSacRadius = 24, CulDeSacCorner = 12 } },
+		{ name = "Big Circle, Big Island", values = { CulDeSacRadius = 60, CulDeSacCorner = 35, CulDeSacIsland = true, CulDeSacIslandRadius = 32 } },
+	},
+}
+
 -- Yours for kind `how`: { { name, values } }, in the order saved.
 local function saved(how: any): { any }
 	local out = {}
@@ -430,7 +508,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 		"A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
 			.. "Apply Template. Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
 			.. "(a name you've used updates that one), with the plugin, for every place. Delete Template deletes the one picked (only your "
-			.. "own)." .. (if table.find(names, "Driveway") then ""
+			.. "own)." .. (if table.find(names, "Driveway") or table.find(names, "Speed Bump") then ""
 				else " A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
 					.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones."),
 		"Fill in every setting at once, or save the panel's as a template of your own."

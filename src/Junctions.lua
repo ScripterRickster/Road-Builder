@@ -63,7 +63,9 @@ end
 -- -1 its start }.
 local function roadJunctions(a: any, b: any): { any }
 	local out: { any } = {}
-	if not (a.join and b.join) or a.rec.id == b.rec.id or (a.roundabout and b.roundabout) then
+	-- (a road and the circle at its own end: whatever its Auto Intersections says, see CulDeSac)
+	local own = (a.rec.culdesac and a.rec.culdesac.of == b.rec.id) or (b.rec.culdesac and b.rec.culdesac.of == a.rec.id)
+	if not (own or (a.join and b.join)) or a.rec.id == b.rec.id or (a.roundabout and b.roundabout) then
 		return out
 	end
 	local reach: number = math.max(a.reach, b.reach)

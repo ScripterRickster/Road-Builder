@@ -14,6 +14,7 @@ local Lanes = require(script.Parent.Lanes)
 local Mirror = require(script.Parent.Mirror)
 local RingPaving = require(script.Parent.RingPaving)
 local RoadContext = require(script.Parent.RoadContext)
+local Street = require(script.Parent.Street)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 
 local DEFAULTS = Config.DEFAULTS
@@ -31,6 +32,8 @@ local TramRoutes: any = {}
 -- near one another two tracks side by side may lie (their middles), in gauges; how near a road's open end a line has to start
 -- (or finish) to run right to it
 local TURN, BESIDE, APART, OUT = 14, 5, 2.1, 8
+-- how far a line ends before the island in the middle of a cul-de-sac's circle
+local ISLAND = 3
 TramRoutes.APART = APART
 -- how much further round a way by a road on another level than a point's counts (see levels)
 local OTHER = 400
@@ -267,6 +270,23 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		return list
 	end
 
+	-- Where along road id lines can run: from end to end, but clear of the island in the middle of a cul-de-sac's circle there.
+	function R.open(id: string): (number, number)
+		local c = R.ctx(id)
+		local from, to = 0, c.hp.total
+		for _, d in if c.hp.closed or c.roundabout then {} else recs[id].street or {} do
+			local _, island = 0, 0
+			if type(d) == "table" and d.kind == "Cul-De-Sac" and not (recs[id].linked and recs[id].linked[d.e]) then
+				_, island = Street.circle(Street.settings(d.kind, d.set), c.W)
+			end
+			if island > 0 then
+				from = if d.e == "start" then math.min(island + ISLAND, to / 2) else from
+				to = if d.e == "start" then to else math.max(to - island - ISLAND, to / 2)
+			end
+		end
+		return from, to
+	end
+
 	-- The roads point q lies on (or just beside): { id, s, x (how far out to its right), off (how far past its edge), level (whether
 	-- another there lies nearer q's own height, by a deck's: this one passes over or under it) }, the nearest first, those on
 	-- another level last.
@@ -291,7 +311,10 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 					gone = gone or (pr.s > z[1] + c.W / 2 and pr.s < z[2] - c.W / 2)
 				end
 				if off <= walk + BESIDE and math.abs(pr.foot.Y - q.Y) < 8 + (tonumber(c.slack) or 0) and not gone then
-					table.insert(found, { id = id, s = pr.s, x = pr.lateral, off = math.max(off, 0), up = math.abs(pr.foot.Y - q.Y) })
+					local from, to = R.open(id)
+					table.insert(found, {
+						id = id, s = math.clamp(pr.s, from, to), x = pr.lateral, off = math.max(off, 0), up = math.abs(pr.foot.Y - q.Y),
+					})
 				end
 			end
 		end
@@ -414,10 +437,10 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 			if not c then
 				return nil, "its road is gone"
 			end
+			local from, to = R.open(whole)
 			if #R.shut(whole) == 0 then
-				return { { id = whole, s0 = 0, s1 = c.hp.total, all = true } }, {}
+				return { { id = whole, s0 = from, s1 = to, all = true } }, {}
 			end
-			local from, to = 0, c.hp.total
 			for _, z in R.shut(whole) do
 				from = if z[1] < 0.5 then z[2] else from
 				to = if z[2] > c.hp.total - 0.5 then z[1] else to
@@ -501,7 +524,8 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		-- (one starting or finishing by a road's open end: right to it)
 		local function out(l: any, s: number, away: boolean): number
 			local c = R.ctx(l.id)
-			local to = if away then 0 else c.hp.total
+			local first, final = R.open(l.id)
+			local to = if away then first else final
 			if c.hp.closed or math.abs(s - to) > OUT then
 				return s
 			end

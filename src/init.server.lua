@@ -19,8 +19,8 @@ Affiliated With:
 Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
 ramps, roundabouts, railways and tram lines from points you place, out of as few
 parts as it can: lanes and markings, medians and barriers, sidewalks, driveways,
-bike lanes, emergency lanes, bridges and tunnels, level crossings, stations and
-stops, all set up from its panel. The roads you build with it are yours to use,
+speed bumps, crosswalks, cul-de-sacs, bike lanes, emergency lanes, bridges and
+tunnels, level crossings, stations and stops, all set up from its panel. The roads you build with it are yours to use,
 share or sell however you like, but the plugin itself can't be sold or claimed as
 your own (see Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
@@ -446,8 +446,17 @@ concern, contact:
 	    close beside the end that no curve could reach it without folding gets a straight piece out of the joint and a
 	    corner, as with Smooth Curves off). On its side the point snaps onto its middle and they meet at an intersection
 	    (Auto Intersections). Start on one road's end and finish on another's to link the two. Drag a placed point off
-	    the end to let go of it. A Model Template road carries on only one built with the same template (as one road),
-	    and meets any road (either style) at an intersection.
+	    the end to let go of it; a road joined to another and then moved by hand more than three road widths away from it is on its
+	    own once either is built again. A Model Template road carries on only one built with the same template (as one road),
+	    and meets any road (either style) at an intersection. Over a bridge the two share one pier where they meet, and a tunnel
+	    of one shape runs on through the joint with no portals in it.
+	  * "Split Roads", then a click on a road, cuts it in two there (see RoadSplit): two roads joined end to end, lying just where
+	    it did, with its settings, its ramps, intersections, turn lanes, driveways, street features, tram lines and stops staying
+	    with the half they're on. The second is selected: give it settings of its own, or delete it. A loop is cut in a second
+	    place too, across from the click. It isn't cut in an intersection, where a ramp joins it, at a level crossing, a driveway,
+	    a street feature or a stop, at a sharp corner, where it leans into a banked curve or widens to meet a wider road it's joined
+	    to, or right by its end: the status says which. Each half keeps to the road's own curve as long as its points stay where
+	    they are.
 	  * A road keeps the settings it was built with: changing one on the panel changes no road till it's built again. Ctrl+Z
 	    undoes a build. "Rebuild Last Road (current settings)" builds the last one again where it is, with the panel's
 	    settings as they are now, and "Rebuild Selected Roads (current settings)" whatever is selected (roads, ramps,
@@ -617,6 +626,29 @@ concern, contact:
 	(with a whole road selected, all of its). "Show Driveway Preview" shows one as set; Driveway Templates has ready-made ones, and
 	keeps yours.
 
+	Street features (Generated; Street Features tab; see Street, CulDeSac): what goes along a road, placed with a click on it
+	(any number, till the button's pressed again), each with the settings the tab has then. Speed bumps ("Place Speed Bumps"; Bump
+	Style: Speed Bump, short and round; Speed Hump, longer; Speed Table, flat on top; Speed Cushions, a pad in each lane) go
+	across the whole road, Gap At The Curbs clear of them, or the side you click (Goes Across), and with Keep Clear Of on for
+	them, not into its bike, transit, HOV, emergency or parking lanes, whose paint and lines run on past it whole (each its own
+	switch: it goes on past one in any lane whose switch is off); the road's own lines stop at it, and posts, curbs and stalls in
+	its way make room. "Place Speed Bumps Along Selected Roads" puts one every
+	Spacing studs along each, those with no room left out. Crosswalks ("Place Crosswalks") go anywhere clear of an intersection,
+	from curb to curb: Raised (flat on top, level with the sidewalk or Raised Height over the road, a ramp either side) or painted
+	on the road with a ramp down to it in each curb; with stop lines or yield lines before them if set, and opening a median.
+	Manholes and storm drains: "Manholes Along Roads" and "Storm Drains Along Roads" (off by default) give every road built a
+	cover every so many studs in its lanes, and drains by its curbs (a grate, an opening in the curb, or both), moved along a
+	little where something's in the way; or place them one at a time. "Apply Manhole And Drain Settings To Selected Roads" gives
+	built roads the panel's. Cul-de-sacs ("Place Cul-De-Sacs", a click near a road's end): the road ends in a circle round that
+	end, paved across or round an island (Island In The Middle), Circle Radius out (0: half the road's width and 20 studs), the
+	curb turning in to it Entrance Curve Radius round; its sidewalks, barriers and edge lines run on round it, driveways go on
+	its sidewalk, and it goes where the road's end goes, and away where the road's carried on from there. All of them belong to
+	their road: they stay where they are on it when it's built again, moved, copied, carried on or split; none can be placed where
+	another is, and one a road built later leaves no room for is left out till there's room again (the status says so). "Pick Street Feature", then a click on one,
+	selects it and puts its settings on the panel; "Apply Settings To Selected Street Features" gives those selected their kind's
+	settings on the panel, "Remove Selected Street Features" takes them out (with a whole road selected, all of its). Each kind has
+	a preview, and templates, ready-made and yours.
+
 	Bike lanes (Generated, off by default; Bike Lanes tab): a lane along either side between the edge line (the bike
 	lane's white line, always drawn) and the road edge (or an emergency lane outside it), its width taken out of the
 	road's Width: painted in its own material and color (one part per straight run) or plain road, with a bike symbol
@@ -744,7 +776,8 @@ concern, contact:
 	crosswalk's zebra stripes lie square to it (Stripe Direction Square To Crosswalk) or along the road it crosses (Along
 	Traffic); and with Diagonal Crosswalks (the road running through's), where roads join it on both sides, crosswalks
 	cross the intersection too, from each corner's ramp to the opposite one, clear of the other crosswalks and stop lines
-	(Corner To Corner, from where those meet at each corner). Where roads with different Crosswalk Paths meet, their
+	(Corner To Corner, from where those meet at each corner); with Raised Crosswalks (off by default) they lie flat on top at the
+	sidewalk's height, a ramp either side for traffic, the stop line back from that. Where roads with different Crosswalk Paths meet, their
 	intersection takes the most elaborate (Corner To Corner, then Follow Intersection, then Straight Across), its marks
 	alike all round it. A raised or grass median's island stops before the stop
 	line, or (Median End) runs on to the crosswalk, its end paved in the sidewalk's look, or carries that end on across
@@ -1052,17 +1085,18 @@ concern, contact:
 	or change a built stop by hand, select it, and use that as a whole one. A model that's gone leaves the built-in piece, and the
 	status says so.
 
-	Templates of settings (on the same tabs, and driveways' on the Sidewalks tab; see SettingTemplates): each fills in every setting
+	Templates of settings (on the same tabs, driveways' on the Sidewalks tab, and the Street Features tab; see SettingTemplates): each fills in every setting
 	of a kind at once - a railway's with what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram
-	line's, a station's, a tram stop's, a bus stop's, a driveway's (House, Dropped Kerb, Parking Lot, ...). "Apply Template" gives
+	line's, a station's, a tram stop's, a bus stop's, a driveway's (House, Dropped Kerb, Parking Lot, ...), and on the Street Features
+	tab each kind's there (Template For picks which: Rubber Bump, School Crossing, Cast Iron, Curb Inlet, Grass Island, ...). "Apply Template" gives
 	the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
 	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
 	list shows it in the preview.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
-	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Rail, Level Crossing, Tram, Station and
-	Stop Preview windows (3D views) stay closed and nothing is built for them,
+	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Speed Bump, Crosswalk, Manhole, Storm
+	Drain, Cul-De-Sac, Rail, Level Crossing, Tram, Station and Stop Preview windows (3D views) stay closed and nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
@@ -1185,6 +1219,8 @@ require(script.Platform)
 require(script.BankFill)
 require(script.RingPaving)
 require(script.LaneEnds)
+require(script.Street)
+require(script.StreetParts)
 require(script.BuildGenerated)
 require(script.Templates)
 require(script.TemplateAnalysis)
@@ -1198,6 +1234,7 @@ require(script.MarkingTexture)
 require(script.Sources)
 require(script.Roundabouts)
 require(script.RoadContext)
+require(script.CulDeSac)
 require(script.PlanGeometry)
 require(script.RampGeometry)
 require(script.Ramps)
@@ -1213,6 +1250,7 @@ require(script.TemplateJoined)
 require(script.Connections)
 require(script.Bridges)
 require(script.Tunnels)
+require(script.Joints)
 require(script.BankLevels)
 require(script.OwnModels)
 require(script.OwnTrack)
@@ -1254,6 +1292,7 @@ require(script.RailPreview)
 require(script.CrossingPreview)
 require(script.StopPreview)
 require(script.DrivewayPreview)
+require(script.StreetPreview)
 require(script.ModelFields)
 require(script.SettingTemplates)
 require(script.BridgeTab)
@@ -1261,6 +1300,8 @@ require(script.TunnelTab)
 require(script.RailTab)
 require(script.AddOnTab)
 require(script.DrivewayTab)
+require(script.StreetTab)
+require(script.RoadSplit)
 require(script.Tutorial)
 require(script.BuildKinds)
 require(script.TurnPrompt)

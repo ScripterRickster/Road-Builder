@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.21
+
+- New Street Features tab: speed bumps, humps, tables and cushions that can keep clear of bike, transit, HOV, emergency and parking lanes.
+- Crosswalks anywhere along a road, raised or flat, and raised ones at intersections.
+- Manholes and storm drains, one at a time or along every road.
+- Cul-de-sacs, with an island if you like.
+- Split Roads (Build tab): cut a road in two where you click.
+- Previews, templates and tutorial steps for each.
+- Curved roads build much faster.
+- Fixed: sidewalks over the road in tight bends, gaps where climbing roads cross close together, lines where roads join.
+
 ## V 1.20
 
 - New: driveways. Press Place Driveways (Sidewalks tab), then click a sidewalk where one starts and where it ends.

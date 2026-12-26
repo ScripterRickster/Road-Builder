@@ -9,7 +9,7 @@ local S = Config.S
 local frameFor = CurveFit.frameFor
 local smoothSlopes = CurveFit.smoothSlopes
 local fitOptions = CurveFit.fitOptions
-local sampleSpline = CurveFit.sampleSpline
+local splinePath = CurveFit.splinePath
 local fitPath = CurveFit.fitPath
 local splitLong = CurveFit.splitLong
 local filletSharp = CurveFit.filletSharp
@@ -31,6 +31,92 @@ local function liftedPoints(rawPoints)
 	return pts
 end
 
+-- path without a point right on the one before it (nothing between the two has a way to run); its ends stay.
+local function distinct(path: { any }, closed: boolean): { any }
+	local out: { any }? = nil
+	for i = 2, #path do
+		local last = if out then out[#out] else path[i - 1]
+		if (path[i] - last).Magnitude < 1e-3 then
+			out = out or table.move(path, 1, i - 1, 1, {})
+			if i == #path and #out > 1 then
+				out[#out] = path[i]
+			end
+		elseif out then
+			table.insert(out, path[i])
+		end
+	end
+	local list = out or path
+	if closed and #list > 3 and (list[#list] - list[1]).Magnitude < 1e-3 then
+		list = table.move(list, 1, #list - 1, 1, {})
+	end
+	return if #list >= 2 then list else path
+end
+
+-- A loop's path, from another of its points on where the one it begins at (its sharpest bend, once fitted: see fitPath) lies by a bend so
+-- tight that what runs along its inside, up to `outer` out, folds over itself: from the one furthest from any such bend. A fold is cut
+-- out of a line between its two ends (see offsetPath), so none may lie across them.
+local function clearStart(path: { any }, outer: number): { any }
+	local n = #path
+	local function flat(k: number): any
+		local a, b = path[(k - 1) % n + 1], path[k % n + 1]
+		return Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+	end
+	-- (how much shorter than its middle a piece's side is by the turn at its k-th point, a stud out: + on its left)
+	local function by(k: number): number
+		local u, v = flat(k - 1), flat(k)
+		if u.Magnitude < 1e-3 or v.Magnitude < 1e-3 then
+			return 0
+		end
+		u, v = u.Unit, v.Unit
+		return (if u:Cross(v).Y > 0 then 1 else -1) * math.tan(math.min(math.acos(math.clamp(u:Dot(v), -1, 1)), 3) / 2)
+	end
+	-- How far back each piece's side runs, and where one's does not (none: it's all one fold).
+	local back, whole = table.create(n, 0), nil :: number?
+	for k = 1, n do
+		back[k] = math.max(outer * math.abs(by(k) + by(k % n + 1)) - flat(k).Magnitude, 0)
+		whole = if back[k] == 0 then k else whole
+	end
+	if not whole then
+		return path
+	end
+	-- (a fold: those next to one another that run back over a quarter stud in all; a speck of a piece by itself does no harm)
+	local folds, run, sum, any = table.create(n, false), {}, 0, false
+	for i = 1, n do
+		local k = (whole + i - 1) % n + 1
+		if back[k] > 0 then
+			table.insert(run, k)
+			sum += back[k]
+		else
+			for _, f in if sum > 0.25 then run else {} do
+				folds[f], any = true, true
+			end
+			run, sum = {}, 0
+		end
+	end
+	if not any then
+		return path
+	end
+	-- (how far each point is from the nearest fold, either way round)
+	local far = table.create(n, math.huge)
+	for _, way in { 1, -1 } do
+		local last = math.huge
+		for i = 1, 2 * n do
+			local k = if way > 0 then (i - 1) % n + 1 else (-i) % n + 1
+			local piece = if way > 0 then (k - 2) % n + 1 else k
+			last = if folds[piece] then 0 else last + flat(piece).Magnitude
+			far[k] = math.min(far[k], last)
+		end
+	end
+	if far[1] > 6 * outer then
+		return path
+	end
+	local best = 1
+	for k = 2, n do
+		best = if far[k] > far[best] + 1e-3 then k else best
+	end
+	return table.move(path, 1, best - 1, n - best + 2, table.move(path, best, n, 1, table.create(n)))
+end
+
 -- Centerline polyline -> per-segment frames and the signed turn at each vertex (left > 0). reach = the most a
 -- piece may be extended past each end at a bend; long pieces are split to stay under MAX_PART. filletRadius
 -- (templates) rounds corners over 90 degrees.
@@ -41,7 +127,7 @@ local function pathData(path, closed, reach, filletRadius): any
 	if filletRadius then
 		path = filletSharp(path, closed, math.rad(90), filletRadius)
 	end
-	path = splitLong(path, closed, reach or 0)
+	path = splitLong(distinct(path, closed), closed, reach or 0)
 
 	local n = #path
 	local segCount = if closed then n else n - 1
@@ -74,6 +160,52 @@ local function pathData(path, closed, reach, filletRadius): any
 	return { path = path, closed = closed, segs = segs, turn = turn }
 end
 
+-- The stretch of centerline `path` (closed: a loop's) that runs from point a, `from` studs along it, to point b, `to` along it (round a
+-- loop, on into its next lap): its points from a to b, moved by as little as those two lie off it, less and less from either; nil where
+-- one isn't on it there (within 0.3 studs in plan, 2 in height).
+local function stretchOf(path: { any }, closed: boolean, a: any, b: any, from: number, to: number): { any }?
+	local n = #path
+	local cum = { 0 }
+	for k = 2, if closed then n + 1 else n do
+		cum[k] = cum[k - 1] + (path[(k - 1) % n + 1] - path[k - 1]).Magnitude
+	end
+	local total = cum[#cum]
+	-- (where along it the point q that lay `near` along it is, and how far off it)
+	local function find(q: any, near: number): (number?, any)
+		local best, at, off = 0.3, nil :: number?, nil :: any
+		for lap = 0, if closed then 1 else 0 do
+			for k = 2, #cum do
+				local p, v = path[k - 1], path[(k - 1) % n + 1] - path[k - 1]
+				local run = Vector3.new(v.X, 0, v.Z)
+				local t = math.clamp((q - p):Dot(run) / math.max(run:Dot(run), 1e-9), 0, 1)
+				local s = cum[k - 1] + (cum[k] - cum[k - 1]) * t + lap * total
+				local d = q - p - v * t
+				local far = math.sqrt(d.X * d.X + d.Z * d.Z)
+				if far < best and math.abs(d.Y) < 2 and math.abs(s - near) < 40 then
+					best, at, off = far, s, d
+				end
+			end
+		end
+		return at, off
+	end
+	local s0, off0 = find(a, from)
+	local s1, off1 = find(b, to)
+	if not s0 or not s1 or s1 - s0 < 1 then
+		return nil
+	end
+	local out = { a }
+	for lap = 0, if closed then 1 else 0 do
+		for k = 1, n do
+			local s = cum[k] + lap * total
+			if s > s0 + 0.05 and s < s1 - 0.05 then
+				table.insert(out, path[k] + off0:Lerp(off1, (s - s0) / (s1 - s0)))
+			end
+		end
+	end
+	table.insert(out, b)
+	return out
+end
+
 -- Waypoints -> simplified centerline (see pathData). halfWidth bounds the edge step on climbing curves (unless
 -- Smooth Slopes fills them with wedges, which needs no extra pieces). lead (optional, an open road joined end to end
 -- with others, see resolveLinks): lead.start / lead.finish = the way it runs at its first / last point (unit, along
@@ -82,7 +214,10 @@ end
 -- two were one road; lead.rise.start / .finish = studs the path is raised by at that end (to meet the other road's
 -- surface there), easing off to the other end; lead.straight.start / .finish = studs its first (last) piece runs
 -- straight at least (where it widens to meet a wider road: see buildGenerated); lead.gentle: see sampleSpline. A smooth
--- road's free ends run so along its own first and last spans.
+-- road's free ends run so along its own first and last spans. lead.part: these are the points of part of a road split in two, which
+-- it's laid as (see RoadSplit): { of (all that one's points, a loop's first again at its end), from, to (how far along that one they
+-- run), lead (that one's) }; as any other's where they aren't on it.
+local keepEnds = CurveFit.keeper(50000)
 local function computePath(rawPoints: any, reach: number, halfWidth: number, filletRadius: number?, lead: any?): any
 	-- how far the road reaches out from its centerline (its sidewalks too): a bend tighter than that folds it over
 	local outer = halfWidth
@@ -180,6 +315,10 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 						local q = p0 + d * (tau / plan.Magnitude)
 						local leg = target - q
 						local legLen = flat(leg).Magnitude
+						-- (the target itself, straight ahead: no way on from there)
+						if legLen < 0.05 then
+							continue
+						end
 						local gamma = turnOf(way, leg)
 						local delta = if nextWay then turnOf(leg, nextWay) else 0
 						local fold = 0
@@ -284,19 +423,34 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 	local stepHalfWidth = if smoothSlopes() then nil else halfWidth
 	local bend, simple = fitOptions(halfWidth)
 	local smooth = S.Smooth and (#pts >= 3 or lead ~= nil)
-	local path = if smooth
-		then fitPath(
-			sampleSpline(pts, closed, if lead
-				then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond, gentle = lead.gentle }
-				else nil, outer, true),
-			closed, S.CurveTolerance, true, stepHalfWidth, S.SlopeTolerance, bend, simple
-		)
+	-- (its share of the road it's part of, as that's laid; none where it's to leave its start, or arrive, quite another way than that
+	-- runs there)
+	local share: { any }? = nil
+	if lead and lead.part and not closed then
+		local part = lead.part
+		local ok, whole = pcall(computePath, part.of, reach, halfWidth, nil, part.lead)
+		share = if ok then stretchOf(whole.path, whole.closed, pts[1], pts[#pts], part.from, part.to) else nil
+		for _, e in { "start", "finish" } do
+			if share and lead[e] then
+				local d = if e == "start" then share[2] - share[1] else share[#share] - share[#share - 1]
+				share = if d.Unit:Dot(lead[e].Unit) > 0.966 then share else nil
+			end
+		end
+	end
+	local path = if share then share
+		elseif smooth
+		then splinePath(pts, closed, if lead
+			then { start = lead.start, finish = lead.finish, radius = outer, beyond = lead.beyond, gentle = lead.gentle }
+			else nil, outer, S.CurveTolerance, stepHalfWidth, S.SlopeTolerance, bend, simple)
 		else fitPath(pts, closed, 0.01, false)
+	if closed then
+		path = clearStart(path, outer)
+	end
 	-- A smooth road's free end (none carrying on from another road) leaves its first point (arrives at its last) along
 	-- its own first (last) span, as that point was placed from its neighbour (see sampleSpline's chordEnds), at the grade
 	-- it's laid at there: laid as a lead's, its first (last) piece running exactly that way.
 	local own: any = {}
-	if smooth and not closed and #pts >= 3 and #path >= 2 then
+	if smooth and not closed and #pts >= 3 and #path >= 2 and not share then
 		local function along(a: any, b: any, p: any, q: any): any?
 			local c = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 			local run = Vector3.new(q.X - p.X, 0, q.Z - p.Z).Magnitude
@@ -321,12 +475,38 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 				least[e] = math.min(len, 0.6 * Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude)
 			end
 		end
-		path = leadIn(path, {
-			start = (if lead then lead.start else nil) or own.start,
-			finish = (if lead then lead.finish else nil) or own.finish,
+		-- (its share of a road split in two runs on that way already, as near as makes no odds)
+		local function way(e: string): any?
+			local d = lead and lead[e]
+			if d and share and not least[e] then
+				local piece = if e == "start" then path[2] - path[1] else path[#path] - path[#path - 1]
+				if piece.Magnitude > 1e-3 and piece.Unit:Dot(d.Unit) > 1 - 2.5e-7 then
+					return nil
+				end
+			end
+			return d or own[e]
+		end
+		local ends = {
+			start = way("start"),
+			finish = way("finish"),
 			least = least,
 			clear = { start = own.start ~= nil, finish = own.finish ~= nil },
-		})
+		}
+		-- (tried many ways, each time it's asked for: kept, see CurveFit's keeper)
+		local key = { string.format("%.17g %.17g %.17g", outer, halfWidth, S.CurveTolerance) }
+		local function put(v: any)
+			table.insert(key, if v then string.format("%.9g,%.9g,%.9g", v.X, v.Y, v.Z) else "")
+		end
+		for _, e in { "start", "finish" } do
+			put(ends[e])
+			table.insert(key, string.format("%.17g %s", least[e] or -1, tostring(ends.clear[e])))
+		end
+		for _, p in path do
+			put(p)
+		end
+		path = table.clone(keepEnds(table.concat(key, ";"), function(): any
+			return leadIn(path, ends)
+		end)[1])
 	end
 	if lead and lead.rise and #path >= 2 then
 		local along, total = { 0 }, 0

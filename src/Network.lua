@@ -20,6 +20,7 @@ local TemplateJoined = require(script.Parent.TemplateJoined)
 local Connections = require(script.Parent.Connections)
 local Tidy = require(script.Parent.Tidy)
 local Bridges = require(script.Parent.Bridges)
+local Joints = require(script.Parent.Joints)
 local Tunnels = require(script.Parent.Tunnels)
 local BankLevels = require(script.Parent.BankLevels)
 local BankFill = require(script.Parent.BankFill)
@@ -29,7 +30,9 @@ local AddOns = require(script.Parent.AddOns)
 local StopSites = require(script.Parent.StopSites)
 local Switches = require(script.Parent.Switches)
 local Crossings = require(script.Parent.Crossings)
+local CulDeSac = require(script.Parent.CulDeSac)
 local Driveways = require(script.Parent.Driveways)
+local Street = require(script.Parent.Street)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Trackside = require(script.Parent.Trackside)
 
@@ -282,6 +285,16 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	for _, rec in recs do
 		rec.turnsBy, rec.turnsTaken = nil, nil
 	end
+	-- (roads that stand among the others only while this builds, never stored: the circles of the cul-de-sacs at their ends, built
+	-- inside them, see CulDeSac; and the entries of ramps, see below)
+	local legs, legIds = {}, {}
+	local circles, noCircle = CulDeSac.rings(recs)
+	local circlesOf: { [string]: { any } }, circleOf: { [string]: string } = {}, {}
+	for _, c in circles do
+		recs[c.rec.id], legIds[c.rec.id], circleOf[c.rec.id] = c.rec, true, c.of
+		circlesOf[c.of] = circlesOf[c.of] or {}
+		table.insert(circlesOf[c.of], c)
+	end
 	breathe()
 	local contexts = {}
 	-- (where each banked road stays level: worked out from how they all lie unbanked, see BankLevels)
@@ -331,7 +344,6 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	-- ramps ending on a roundabout carry on into it as an entry of their own, built with them (see Plan2.ringLeg), as do
 	-- those ending by a road too steeply to peel off along it: those roads stand among the others while this builds
 	-- (never stored), for the ring (or road) to open for them
-	local legs, legIds = {}, {}
 	for id, rec in recs do
 		if rec.ramp then
 			local info = Plan2.ringLeg(rec, recs, ctxOf, rampCtx)
@@ -384,9 +396,14 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				end
 			end
 		end
-		-- the roads it meets now, and those it met before (whose openings for it go)
+		-- the roads it meets now, and those it met before (whose openings for it go); and those its cul-de-sacs do
 		for other in joinsFor(target.id).partners do
 			roads[other] = true
+		end
+		for _, c in circlesOf[target.id] or {} do
+			for other in joinsFor(c.rec.id).partners do
+				roads[other] = true
+			end
 		end
 		for _, other in (before and before.joins) or {} do
 			if recs[other] and not recs[other].ramp then
@@ -412,6 +429,18 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			end
 		end
 		local moving = { [target.id] = true }
+		-- (and those that change with it all the same: the other half of a road split in two, see RoadSplit)
+		for _, id in target.also or {} do
+			if recs[id] then
+				moving[id], roads[id] = true, true
+			end
+		end
+		-- (and those it was joined to till one of the two was moved off by hand)
+		for id in (before and before.parted) or {} do
+			if recs[id] and id ~= target.id then
+				moving[id], roads[id] = true, true
+			end
+		end
 		for id, rec in recs do
 			if laidOut[id] ~= nil and laidOut[id] ~= Connect.key(rec) and not rec.ramp then
 				moving[id], roads[id] = true, true
@@ -438,6 +467,11 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			if id ~= target.id and rec then
 				for other in joinsFor(id).partners do
 					roads[other] = true
+				end
+				for _, c in circlesOf[id] or {} do
+					for other in joinsFor(c.rec.id).partners do
+						roads[other] = true
+					end
 				end
 				for _, other in rec.joins or {} do
 					if recs[other] and not recs[other].ramp then
@@ -479,6 +513,12 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		for id, info in legs do
 			if (ramps[id] or roads[info.ring]) and not (ramps[id] and roads[info.ring]) then
 				ramps[id], roads[info.ring], spreading = true, true, true
+			end
+		end
+		-- (a cul-de-sac's circle with its road, and the road with it)
+		for id, of in circleOf do
+			if (roads[id] or roads[of]) and not (roads[id] and roads[of]) then
+				roads[id], roads[of], spreading = true, true, true
 			end
 		end
 		for id in table.clone(roads) do
@@ -613,6 +653,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		end
 		return exclude, others
 	end
+	local joints = Joints.new(recs, ctxOf, joinsFor, bridgeGround)
 	local function emitRoad(id)
 		local rec = recs[id]
 		local linked = rec.linked or {}
@@ -621,7 +662,18 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			platformGaps = {},
 			linkStart = linked.start ~= nil, linkFinish = linked.finish ~= nil,
 			followStart = rec.lead ~= nil and rec.lead.start ~= nil, followFinish = rec.lead ~= nil and rec.lead.finish ~= nil,
+			-- (how its bridge and its tunnel end where they run on into those of the roads joined to it: see Joints)
+			bridgeOn = function(e: string): string?
+				return joints.bridge(id, e)
+			end,
+			tunnelOn = function(e: string): boolean
+				return joints.tunnel(id, e)
+			end,
 		}
+		if rec.culdesac then
+			-- (no line round its middle)
+			opts.lineRanges[-1] = { { -1e9, 1e9, "Gap" } }
+		end
 		-- the road it carries on into end to end there, as seen from this one (its right on this one's right), for meeting
 		-- a wider one (see buildGenerated)
 		for _, e in { "start", "finish" } do
@@ -700,6 +752,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				opts.merge = opts.merge or {}
 				opts.merge[e] = {
 					W = other.W,
+					-- (one just like it, running on the same way: the halves of a road split in two)
+					alike = s == 1 and Connect.sameLook(rec.settings, other.rec.settings),
 					edge = { [1] = edgeLineAt(L, s), [-1] = edgeLineAt(L, -s) },
 					center = s * L.center,
 					median = L.median,
@@ -774,8 +828,11 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				stands(Bridges.beside(rec, ctxOf(id), opts, joinsFor(id), (bridgeGround(id))), "bridge")
 			end
 		end
+		-- (what's placed along it, and the covers and drains it has all along: see Street)
+		local placed: any
+		opts.street, placed = Street.placed(rec, ctxOf(id))
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
-		stats.driveways = driveways
+		stats.driveways, stats.placed = driveways, placed
 		-- (whether any curve of it is banked, for the panel to say so where none is)
 		local laid = ctxOf(id)
 		stats.banked = laid ~= nil and laid.pd ~= nil and laid.pd.leans == true
@@ -829,6 +886,46 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 					stats.tunnelJobs = jobs
 				end
 			end
+		end
+		return model, stats
+	end
+	-- a road with the circles of its cul-de-sacs inside it, each in a Model of its own (see CulDeSac), and the driveways round them
+	local function emitWhole(id: string): (any, any)
+		local model, stats = emitRoad(id)
+		local met = {}
+		for _, ap in (if circlesOf[id] then joinsFor(id).cuts else {}) do
+			met[ap.major.rec.id] = true
+		end
+		local why = table.clone(noCircle[id] or {})
+		local count = 0
+		for _, c in circlesOf[id] or {} do
+			if not met[c.rec.id] then
+				why[c.index] = "short"
+				continue
+			end
+			local circle, more = emitRoad(c.rec.id)
+			circle.Name = Street.MODEL[c.kind]
+			circle:SetAttribute(Street.ATTR, c.index)
+			circle.Parent = model
+			for k, v in more do
+				if type(v) == "number" and type(stats[k]) == "number" then
+					stats[k] += v
+				end
+			end
+			for _, of in more.driveways or {} do
+				stats.driveways = stats.driveways or {}
+				table.insert(stats.driveways, of)
+			end
+			count += 1
+		end
+		for _, of in stats.placed or {} do
+			if of.kind == CulDeSac.KIND then
+				of.why = why[of.index]
+				of.built = of.why == nil
+			end
+		end
+		if count > 0 then
+			stats.describe = (stats.describe or "") .. string.format(", %d cul-de-sac%s", count, if count == 1 then "" else "s")
 		end
 		return model, stats
 	end
@@ -897,7 +994,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			table.insert(all, { rec = target, model = model, stats = stats })
 		end
 	elseif not target.ramp then
-		local model, stats = emitRoad(target.id)
+		local model, stats = emitWhole(target.id)
 		table.insert(all, { rec = recs[target.id], model = model, stats = stats })
 	else
 		local model, stats = emitRampWithLeg(target.id)
@@ -906,7 +1003,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	for id in roads do
 		if id ~= target.id and not legIds[id] then
 			breathe()
-			local model, stats = emitRoad(id)
+			local model, stats = emitWhole(id)
 			table.insert(all, { rec = recs[id], model = model, stats = stats })
 		end
 	end
@@ -955,11 +1052,20 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		if not b.rec.ramp and not b.rec.track then
 			-- (and how its intersections were laid out, for the panel: see its turnConflicts)
 			b.joins = joinsFor(b.rec.id)
-			local ids = {}
-			for other in b.joins.partners do
-				if not legIds[other] then
-					table.insert(ids, other)
+			-- (a cul-de-sac's circle, as the road it's at the end of; those its own meet, as met by it)
+			local ids, seen = {}, { [b.rec.id] = true }
+			local function meets(joins: any)
+				for other in joins.partners do
+					local id = circleOf[other] or other
+					if not seen[id] and (circleOf[other] or not legIds[other]) then
+						seen[id] = true
+						table.insert(ids, id)
+					end
 				end
+			end
+			meets(b.joins)
+			for _, c in circlesOf[b.rec.id] or {} do
+				meets(joinsFor(c.rec.id))
 			end
 			table.sort(ids)
 			b.rec.joins = ids
@@ -1110,6 +1216,7 @@ local function mirrorCrossings(list: any): any
 	return out
 end
 
+-- (a road's driveways, or what's placed along it: see Driveways, Street)
 local function mirrorDriveways(list: any): any
 	if type(list) ~= "table" then
 		return list
@@ -1122,6 +1229,16 @@ local function mirrorDriveways(list: any): any
 		end
 		out[i] = d
 	end
+	return out
+end
+
+-- (what a road split in two keeps of that one: see RoadSplit)
+local function mirrorPart(part: any): any
+	if type(part) ~= "table" then
+		return part
+	end
+	local out = table.clone(part)
+	out.of, out.lead = mirrorPoints(part.of), mirrorLead(part.lead)
 	return out
 end
 
@@ -1166,7 +1283,8 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.links = mirrorLinks(rec.links)
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
-			rec.driveways = mirrorDriveways(rec.driveways)
+			rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
+			rec.part = mirrorPart(rec.part)
 			if not rec.roundabout and not rec.track then
 				rec.settings = Mirror.swapped(rec.settings)
 			end
@@ -1187,8 +1305,12 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.links = mirrorLinks(rec.links)
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
-			rec.driveways = mirrorDriveways(rec.driveways)
+			rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
+			rec.part = mirrorPart(rec.part)
 			rec.lead = mirrorLead(rec.lead)
+			if rec.lead then
+				rec.lead.part = rec.part
+			end
 			rec.halves = mirrorHalves(rec.halves)
 		end
 	end

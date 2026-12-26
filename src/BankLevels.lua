@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Street = require(script.Parent.Street)
 local Banking = require(script.Parent.Banking)
 local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
@@ -116,7 +117,7 @@ function BankLevels.new(recs: any, replaced: { any }): ((string) -> { any }?, (s
 
 		local joins = roadJoins(id, own, ctxOf, joinCache)
 		-- (the marks before a junction: its crosswalk and stop line)
-		local marks = num("CrosswalkWidth") + num("StopLineGap") + num("StopLineWidth") + 6
+		local marks = Street.walkDepth(set) + num("StopLineGap") + num("StopLineWidth") + 6
 		-- Where it stops at another road (and goes on past it): over the straight run it comes in along, twisting into that
 		-- road's own fall where that climbs (see stretchPath), and across it.
 		local back: { [any]: number } = {}

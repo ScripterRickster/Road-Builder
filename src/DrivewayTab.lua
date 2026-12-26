@@ -8,6 +8,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local Connections = require(script.Parent.Connections)
+local CulDeSac = require(script.Parent.CulDeSac)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local Driveways = require(script.Parent.Driveways)
 local RoadData = require(script.Parent.RoadData)
@@ -128,6 +129,8 @@ local function stopAt(id: string, ctx: any, side: number, lo: number, hi: number
 	return nil
 end
 
+DrivewayTab.stopAt = stopAt
+
 -- The driveways' sections, laid out on the tab open with ui's field makers and actions (see RailTab.railsTab), and: setPlacing,
 -- placing (the mode now, see the panel's), modes (what a click in the viewport does in each: { click(hit), moved(hit), ended() }),
 -- contextsFor, hint (the status, said without a word in the Output).
@@ -138,11 +141,11 @@ function DrivewayTab.section(ui: any)
 	-- (where the one being placed starts, once clicked: { id, at (where on the road's centerline, in its model's space), side, out, ctx,
 	-- model, pivot (that road's, as they were by then) }, and the mark there)
 	local from: any, marked: any = nil, nil
-	-- (the stored roads as they now are, and their contexts)
+	-- (the stored roads as they now are, the circles of their cul-de-sacs among them, and their contexts)
 	local function roads(): (any, any)
 		local recs = RoadData.storedRoads()
 		Connect.resolve(recs)
-		return recs, ui.contextsFor(recs, true)
+		return CulDeSac.with(recs, ui.contextsFor(recs, true))
 	end
 	-- (the road something in the viewport is part of)
 	local function roadOf(recs: any, inst: any): string?
@@ -151,7 +154,7 @@ function DrivewayTab.section(ui: any)
 			m = m.Parent
 		end
 		for id, rec in recs do
-			if m and rec.model == m then
+			if m and rec.model == m and not rec.culdesac then
 				return id
 			end
 		end
@@ -213,7 +216,8 @@ function DrivewayTab.section(ui: any)
 				return
 			end
 			if id ~= from.id then
-				error("Point B has to be on the same road's sidewalk as point A: click there, or press Stop Placing Driveways to start over.", 0)
+				error("Point B has to be on " .. (if recs[from.id].culdesac then "the sidewalk round the cul-de-sac, as point A is"
+					else "the same road's sidewalk as point A") .. ": click there, or press Stop Placing Driveways to start over.", 0)
 			end
 			local b = Driveways.onCurb(recs, ctxOf, id, hit.Position)
 			if b.side ~= from.side then
@@ -222,9 +226,12 @@ function DrivewayTab.section(ui: any)
 			local ctx, side = b.ctx, b.side
 			local s1 = b.s
 			local wide = Driveways.between(ctx, side, s0, s1)
-			local rec = recs[id]
+			-- (round a cul-de-sac: its road's, kept as round the circle at that end)
+			local circle = recs[id].culdesac
+			local rec = if circle then recs[circle.of] else recs[id]
 			local list = table.clone(rec.driveways or {})
 			table.insert(list, Driveways.new(ctx, s0, s1, side, S))
+			list[#list].e = if circle then circle.at else nil
 			local lo, hi = Driveways.at(ctx, list[#list])
 			if math.min(wide, (hi :: number) - (lo :: number)) < Driveways.LEAST then
 				error(string.format("A driveway is at least %g studs wide: click point B further along.", Driveways.LEAST), 0)
@@ -237,7 +244,7 @@ function DrivewayTab.section(ui: any)
 			local narrow: number? = nil
 			ui.record("Place Driveway", function()
 				ui.build(rec.points, {
-					id = id, model = rec.model, pivot = rec.pivot, settings = rec.settings, driveways = list, check = function(built: any)
+					id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, driveways = list, check = function(built: any)
 						local why, short = Driveways.outcome(built, #list)
 						if why then
 							error("It can't go there: " .. why .. ".", 0)
@@ -247,7 +254,7 @@ function DrivewayTab.section(ui: any)
 				})
 			end)
 			Driveways.count += 1
-			show({ { id = id, index = #list } })
+			show({ { id = rec.id, index = #list } })
 			ui.setStatus(string.format("Placed a driveway %.3g studs wide%s. Click point A of the next one, or press Stop Placing Driveways. "
 				.. "This one is selected: to change it, change the settings here and press Apply.", narrow or wide, if narrow
 				then " (narrower than you clicked, to fit beside an opening in the sidewalk)" else ""))

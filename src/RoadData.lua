@@ -186,14 +186,73 @@ local function migrate(kept: any)
 	end
 end
 
+-- What a road split in two keeps of that one (part: see RoadSplit), from its kept data `raw`, moved with it; and as it's kept.
+local function readPart(raw: any, moved: any): any
+	local function point(p: any, way: boolean?): any
+		if type(p) ~= "table" or not (tonumber(p[1]) and tonumber(p[2]) and tonumber(p[3])) then
+			return nil
+		end
+		local v = Vector3.new(p[1], p[2], p[3])
+		return if way then moved:VectorToWorldSpace(v) else moved * v
+	end
+	if type(raw) ~= "table" or type(raw.of) ~= "table" then
+		return nil
+	end
+	local of = {}
+	for i, p in raw.of do
+		of[i] = point(p)
+	end
+	for _, k in { "from", "to", "first", "count" } do
+		if not tonumber(raw[k]) then
+			return nil
+		end
+	end
+	local lead: any = nil
+	if type(raw.lead) == "table" then
+		local beyond = if type(raw.lead.beyond) == "table" then raw.lead.beyond else {}
+		lead = {
+			start = point(raw.lead.start, true), finish = point(raw.lead.finish, true),
+			beyond = { start = point(beyond.start), finish = point(beyond.finish) },
+			straight = if type(raw.lead.straight) == "table" then raw.lead.straight else nil,
+		}
+	end
+	return if #of >= 2 and #of == #raw.of
+		then { of = of, from = raw.from, to = raw.to, first = raw.first, count = raw.count, lead = lead }
+		else nil
+end
+local function partText(part: any): any
+	if type(part) ~= "table" then
+		return nil
+	end
+	local function text(v: any): any
+		return if v then { v.X, v.Y, v.Z } else nil
+	end
+	local of = {}
+	for i, p in part.of do
+		of[i] = text(p)
+	end
+	local lead = part.lead
+	local beyond = lead and lead.beyond or {}
+	return {
+		of = of, from = part.from, to = part.to, first = part.first, count = part.count,
+		lead = if lead
+			then {
+				start = text(lead.start), finish = text(lead.finish), beyond = { start = text(beyond.start), finish = text(beyond.finish) },
+				straight = lead.straight,
+			}
+			else nil,
+	}
+end
+
 -- Every built road keeps its waypoints and settings (a ramp: its lanes and the ids of the roads it joins) in
 -- attributes, so ramps can find and follow the road they join, and anything can be rebuilt exactly. The model's
 -- pivot is kept too, so a road that was moved or rotated since is read where it now is. A railway track (Build: Railway,
 -- see Rails) is kept the same way (track), but found apart from the roads: see storedTracks; its links: what its ends join
 -- (see Switches). crosses: the tracks a road crosses on the level, or the roads a track does (see Crossings). given: which of
 -- them was given the panel's settings later, the higher (givenJoin: some of them, where another time: see TemplateRoad.shaper).
--- driveways: its driveway entrances (see Driveways). deck: how high over its points the top of a Model Template road's template was,
--- as it was built (nil: not known). pivot: the model's as it's read; moved: whether that's been moved since it was built.
+-- driveways: its driveway entrances (see Driveways). street: what's placed along it, speed bumps and such (see Street). part: the road it
+-- was split from, and how much of that it is (see RoadSplit). deck: how high over its points the top of a Model Template road's template
+-- was, as it was built (nil: not known). pivot: the model's as it's read; moved: whether that's been moved since it was built.
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -247,14 +306,15 @@ local function readRoad(model)
 			end
 		end
 	end
-	-- (its driveways, see Driveways: moved with it)
+	-- (its driveways, and what's placed along it, see Driveways, Street: moved with it)
 	local driveways: any = if type(data.driveways) == "table" then data.driveways else nil
-	if driveways and moved ~= CFrame.identity then
+	local street: any = if type(data.street) == "table" then data.street else nil
+	for _, list in if moved ~= CFrame.identity then { driveways or {}, street or {} } else {} do
 		local function turned(p: any): any
 			local at = moved * Vector3.new(tonumber(p[1]) or 0, tonumber(p[2]) or 0, tonumber(p[3]) or 0)
 			return { at.X, at.Y, at.Z }
 		end
-		for _, d in driveways do
+		for _, d in list do
 			if type(d) == "table" and type(d.a) == "table" and type(d.b) == "table" and type(d.out) == "table" then
 				local out = moved:VectorToWorldSpace(Vector3.new(tonumber(d.out[1]) or 0, 0, tonumber(d.out[2]) or 0))
 				d.a, d.b, d.out = turned(d.a), turned(d.b), { out.X, out.Z }
@@ -267,8 +327,11 @@ local function readRoad(model)
 		pivot = model:GetPivot(),
 		moved = moved.Position.Magnitude > 0.05 or moved.XVector.X < 0.9999,
 		points = points,
+		part = readPart(data.part, moved),
+		cut = if type(data.cut) == "table" then data.cut else nil,
 		settings = kept,
 		driveways = driveways,
+		street = street,
 		ramp = if type(data.ramp) == "table" then data.ramp else nil,
 		joins = if type(data.joins) == "table" then data.joins else nil,
 		links = if type(data.links) == "table" then data.links else nil,
@@ -299,11 +362,14 @@ local function encode(rec: any, pivot: any): string
 		given = rec.given,
 		givenJoin = rec.givenJoin,
 		deck = rec.deck,
+		part = partText(rec.part),
+		cut = rec.cut,
 		roundabout = rec.roundabout,
 		track = rec.track,
 		crosses = if rec.crosses and #rec.crosses > 0 then rec.crosses else nil,
 		crossings = if rec.crossings and #rec.crossings > 0 then rec.crossings else nil,
 		driveways = if rec.driveways and #rec.driveways > 0 then rec.driveways else nil,
+		street = if rec.street and #rec.street > 0 then rec.street else nil,
 	})
 end
 
@@ -777,6 +843,7 @@ return {
 	wholeSettings = wholeSettings,
 	migrate = migrate,
 	readRoad = readRoad,
+	readPart = readPart,
 	encode = encode,
 	writeRoad = writeRoad,
 	offLine = offLine,

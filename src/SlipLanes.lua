@@ -3,6 +3,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Street = require(script.Parent.Street)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Emit = require(script.Parent.Emit)
 local RoadContext = require(script.Parent.RoadContext)
@@ -356,7 +357,7 @@ function Plan2.majorCrosswalk(ap: any): (boolean, number)
 		elseif mode == "Always" then true
 		elseif mode == "Never" then false
 		else (J.sidewalk[1] or J.sidewalk[-1] or m.sidewalk[1] or m.sidewalk[-1]) == true
-	return want, tonumber(set.CrosswalkWidth) or DEFAULTS.CrosswalkWidth
+	return want, Street.walkDepth(set)
 end
 
 -- Where crosswalks meet a slip lane's raised island (see Plan2.slipIsland): a ramp up onto it at each, set into a notch

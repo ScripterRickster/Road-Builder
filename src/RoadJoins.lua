@@ -35,7 +35,7 @@ local Tuning = Config.Tuning
 local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	local joins: any = { cuts = {}, mouths = {}, partners = {} }
 	local mine: any = ctxOf(id)
-	if not (mine and mine.join) then
+	if not (mine and (mine.join or mine.rec.rounded or mine.rec.culdesac)) then
 		return joins
 	end
 	-- only roads whose waypoints come anywhere near are worth laying out
@@ -714,10 +714,31 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			end
 		end
 	end
-	for _, ap in selfAps(mine) do
+	for _, ap in if mine.join then selfAps(mine) else {} do
 		table.insert(joins.cuts, ap)
 		table.insert(joins.mouths, ap)
 	end
+	-- (in the order they lie along it, whichever order the roads are stored in: where two reach into each other, the later one's lines win)
+	local function inOrder(list: { any }, at: (any) -> number, other: string)
+		local place = {}
+		for _, ap in list do
+			place[ap] = math.round(at(ap) * 100)
+		end
+		table.sort(list, function(a: any, b: any): boolean
+			if place[a] ~= place[b] then
+				return place[a] < place[b]
+			elseif a[other].rec.id ~= b[other].rec.id then
+				return a[other].rec.id < b[other].rec.id
+			end
+			return a.dirIn < b.dirIn
+		end)
+	end
+	inOrder(joins.cuts, function(ap: any): number
+		return ap.cut
+	end, "major")
+	inOrder(joins.mouths, function(ap: any): number
+		return ap.sJ + (tonumber(ap.major.off) or 0)
+	end, "minor")
 	return joins
 end
 

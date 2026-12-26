@@ -1238,7 +1238,8 @@ local function customTunnel(t: any, s0: number, s1: number, end0: boolean, end1:
 end
 
 -- One piece of tunnel, s0 to s1 along the road, its ends e0 / e1 ("end": a portal; "joined": round a loop to its own
--- start, none). Hood and Bevelled portals run the lining (and the floor inside) Portal Length further out.
+-- start, or on into the tunnel of the road joined there, none). Hood and Bevelled portals run the lining (and the floor inside) Portal
+-- Length further out.
 local function buildPiece(t: any, prof: any, s0: number, s1: number, e0: string, e1: string)
 	if prof.kind == "Custom" then
 		customTunnel(t, s0, s1, e0 ~= "joined", e1 ~= "joined")
@@ -2285,6 +2286,10 @@ function Tunnels.plan(rec: any, ctx: any, opts: any, joins: any, exclude: { any 
 		end
 		local base, samples, lean = {}, {}, 0
 		local least = 16
+		-- (whether it runs on into the tunnel of the road joined to that end: see Joints)
+		local function onward(e: string): boolean
+			return opts ~= nil and opts.tunnelOn ~= nil and opts.tunnelOn(e)
+		end
 		if S.TunnelWhole then
 			local total = t.hp.total
 			if t.hp.closed then
@@ -2301,11 +2306,18 @@ function Tunnels.plan(rec: any, ctx: any, opts: any, joins: any, exclude: { any 
 				if total - 2 * back < 16 then
 					back = 0
 				end
-				base = { { back, total - back, "end", "end" } }
+				local on0, on1 = onward("start"), onward("finish")
+				base = { {
+					if on0 then 0 else back, if on1 then total else total - back, if on0 then "joined" else "end", if on1 then "joined" else "end",
+				} }
 			end
 		elseif not preview then
 			base, samples, lean = detect(t)
 			least = math.max(S.TunnelMinLength, 8)
+			for _, pc in base do
+				pc[3] = if pc[3] == "end" and pc[1] == 0 and onward("start") then "joined" else pc[3]
+				pc[4] = if pc[4] == "end" and pc[2] == t.hp.total and onward("finish") then "joined" else pc[4]
+			end
 			-- (Gallery Open Side: Auto, open on the side less stands in the way of)
 			if S.TunnelType == "Gallery" and S.GalleryOpenSide == "Auto" and lean > 0 then
 				t.open = -1

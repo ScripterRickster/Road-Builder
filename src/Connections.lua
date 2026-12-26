@@ -14,7 +14,9 @@ local TemplateRoads = require(script.Parent.TemplateRoads)
 local RoadData = require(script.Parent.RoadData)
 local RoadContext = require(script.Parent.RoadContext)
 local PlanGeometry = require(script.Parent.PlanGeometry)
+local CulDeSac = require(script.Parent.CulDeSac)
 local Driveways = require(script.Parent.Driveways)
+local Street = require(script.Parent.Street)
 
 local DEFAULTS = Config.DEFAULTS
 local S = Config.S
@@ -79,6 +81,17 @@ local Connect: any = (function(): any
 		BANK_ONLY[k] = k ~= "BankedCurves"
 	end
 
+	-- Settings of the manhole covers and storm drains a road has all along it, and of raised crosswalks (see Street): they change its
+	-- look only where it has them ({ [setting] = the one that turns them on }).
+	local STREET_ONLY: { [string]: string } = {}
+	for _, k in Config.STREET.ROAD_KEYS do
+		local on = if string.match(k, "^Manhole") then "Manholes" else "StormDrains"
+		STREET_ONLY[k] = if k ~= on then on else nil
+	end
+	for _, k in { "RaisedRamp", "RaisedLook", "RaisedMaterial", "RaisedColor" } do
+		STREET_ONLY[k] = "RaisedCrosswalks"
+	end
+
 	-- Whether two stored setting values are the same (colours as lists).
 	local function same(x: any, y: any): boolean
 		if type(x) == "table" and type(y) == "table" then
@@ -128,6 +141,7 @@ local Connect: any = (function(): any
 		for k, default in DEFAULTS do
 			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k])
 				and (tunneled or not TUNNEL_ONLY[k]) and (banked or not BANK_ONLY[k])
+				and not (STREET_ONLY[k] and a[STREET_ONLY[k]] ~= true and b[STREET_ONLY[k]] ~= true)
 			then
 				local x, y = a[k], b[k]
 				if x == nil then
@@ -171,6 +185,8 @@ local Connect: any = (function(): any
 			and (get("LeftBikeLane") ~= true or get("LeftBikeDirection") == get("RightBikeDirection"))
 			and get("LeftParking") == get("RightParking") and get("LeftTransitLane") == get("RightTransitLane")
 			and get("LeftHOVLane") == get("RightHOVLane") and not lopsided
+			and (get("StormDrains") ~= true or get("DrainSides") == "Both Sides")
+			and (get("Manholes") ~= true or not string.match(get("ManholePlace"), "Lanes$") or get("ManholePlace") == "Alternate Lanes")
 	end
 
 	-- Whether a road with settings `look` can carry on from (or into) the end of road rec: a Generated road always (taken
@@ -211,7 +227,7 @@ local Connect: any = (function(): any
 				if not (ok and tpl.profile) then
 					return nil
 				end
-				local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth)
+				local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth, TemplateRoad.lead(rec))
 				if not okPath then
 					return nil
 				end
@@ -310,10 +326,28 @@ local Connect: any = (function(): any
 		local rise = lead.rise or {}
 		local straight = lead.straight or {}
 		return table.concat({
-			tostring(lead.start), tostring(lead.finish), tostring(beyond.start), tostring(beyond.finish), tostring(rise.start),
+			if lead.part then "part" else "", tostring(lead.start), tostring(lead.finish), tostring(beyond.start), tostring(beyond.finish), tostring(rise.start),
 			tostring(rise.finish), tostring(rec.points[1]), tostring(rec.points[#rec.points]), tostring(straight.start),
 			tostring(straight.finish),
 		}, "|")
+	end
+
+	-- What road rec, part of one that was split in two (rec.part: see RoadSplit), is laid by (see computePath's lead.part): nil where it's
+	-- no such part, or its points have been moved, added to or taken from since.
+	local function partOf(rec: any): any
+		local part = rec.part
+		if type(part) ~= "table" or #rec.points ~= part.count + 2 then
+			return nil
+		end
+		local round = #part.of > 3 and (part.of[1] - part.of[#part.of]).Magnitude <= 0.05
+		for k = 1, part.count do
+			local i = part.first + k - 1
+			local p = part.of[if round then (i - 1) % (#part.of - 1) + 1 else i]
+			if not p or (rec.points[k + 1] - p).Magnitude > 0.05 then
+				return nil
+			end
+		end
+		return part
 	end
 
 	-- Puts the roads joined end to end among the stored roads recs in place. A road whose end carries on from another's
@@ -323,7 +357,8 @@ local Connect: any = (function(): any
 	-- along a chain of roads. The road carried on from runs its heights on into the next waypoint (rec.lead.beyond), as
 	-- if the two were one road. Both ends are marked joined (rec.linked[end] = the other road's id), so everything along
 	-- the roads runs right to them. Links to a road that's gone or isn't a Generated road, or to an end another road
-	-- already carries on from, are dropped (first come by id). A one-way road can carry on from either half of a
+	-- already carries on from, are dropped (first come by id); and one between two that lie well apart since either was moved by
+	-- hand. A one-way road can carry on from either half of a
 	-- two-way road's end instead (link.half = 1, its right, or -1, its left: see halves), from the middle of that half,
 	-- two of them from one end (rec.halves[end][half] = the one-way road's id).
 	local function resolveLinks(recs: any)
@@ -358,6 +393,21 @@ local Connect: any = (function(): any
 		-- which links hold (won[id][end] = the other road and its end): ends taken first come, the roads carried on from
 		-- settled before those carrying on from them, by id
 		local won, taken = {}, {}
+		-- (whether end `mine` of rec still lies by end `at` of the other: over three road widths from it, one of them moved there by
+		-- hand since it was built, they're roads of their own; parted: both know, for both to be built again so)
+		local function by(rec: any, mine: string, other: any, at: string): boolean
+			if not (rec.moved or other.moved) then
+				return true
+			end
+			local wide = math.max(tonumber(rec.settings.Width) or DEFAULTS.Width, tonumber(other.settings.Width) or DEFAULTS.Width)
+			local p, q = rec.points[if mine == "start" then 1 else #rec.points], other.points[if at == "start" then 1 else #other.points]
+			if (p - q).Magnitude <= 3 * wide then
+				return true
+			end
+			rec.parted, other.parted = rec.parted or {}, other.parted or {}
+			rec.parted[other.id], other.parted[rec.id] = true, true
+			return false
+		end
 		do
 			local done, active = {}, {}
 			local function claim(rec: any)
@@ -369,7 +419,7 @@ local Connect: any = (function(): any
 					local link = rec.links and rec.links[mine]
 					local other = type(link) == "table" and recs[link.id] or nil
 					local at = type(link) == "table" and link.at or nil
-					if other and other ~= rec and generated(rec) and (at == "start" or at == "finish") then
+					if other and other ~= rec and generated(rec) and (at == "start" or at == "finish") and by(rec, mine, other, at) then
 						claim(other)
 						local half = if link.half == 1 or link.half == -1 then link.half else nil
 						local key = other.id .. "|" .. at
@@ -481,6 +531,11 @@ local Connect: any = (function(): any
 					links[mine] = nil
 					rec.links = if next(links) then links else nil
 				end
+			end
+			rec.part = partOf(rec)
+			if rec.part then
+				rec.lead = rec.lead or {}
+				rec.lead.part = rec.part
 			end
 			-- each joined end on the other road's surface: the path raised or lowered there by what its end piece lacks (one
 			-- end joined: the whole road alike, its grades unchanged), measured again with that (a slope can change how its
@@ -667,7 +722,7 @@ local Connect: any = (function(): any
 	end
 
 	-- Road X goes, `into` (a record, id at the least) taking its place: what X keeps that `into` has none of (turn lanes at a way
-	-- in, what its ends join, a crossing's own settings, driveways) goes with it, and what's joined to X among recs - ramps, roads or tracks
+	-- in, what its ends join, a crossing's own settings, driveways, what's placed along it) goes with it, and what's joined to X among recs - ramps, roads or tracks
 	-- on its ends, turn lanes at their junctions with it - is joined to `into`. ends[e]: which of into's ends X's end e is now
 	-- (nil: neither, what's joined there is let go of).
 	local function handOver(X: any, into: any, recs: any, ends: any)
@@ -750,6 +805,7 @@ local Connect: any = (function(): any
 			into.crossings = crossings
 		end
 		into.driveways = Driveways.both(into.driveways, X.driveways)
+		into.street = Street.both(into.street, X.street)
 	end
 
 	-- Which end of road `into` each end of road X lies on (within a stud), for handOver.
@@ -873,7 +929,7 @@ local Connect: any = (function(): any
 		local kept = found[1].rec
 		local into: any = {
 			id = kept.id, model = kept.model, turns = kept.turns, crossings = kept.crossings, driveways = kept.driveways,
-			pivot = kept.pivot,
+			street = kept.street, part = kept.part, pivot = kept.pivot,
 		}
 		local others = {}
 		for k, f in found do
@@ -884,6 +940,7 @@ local Connect: any = (function(): any
 				recs[f.rec.id] = nil
 			end
 		end
+		CulDeSac.settle(into, points, wanted)
 		return into, others
 	end
 
@@ -1113,6 +1170,7 @@ local Connect: any = (function(): any
 				end
 				rec.turns = if next(kept) then kept else nil
 				rec.driveways = Driveways.both(rec.driveways, C.driveways)
+				rec.street = Street.both(rec.street, C.street)
 				takeIn(C, cAt, rec.id, far)
 			elseif links then
 				rec.links = rec.links or {}
@@ -1125,7 +1183,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(A.points, ends.start.at, section)
 			rec = {
 				id = A.id, points = merged, settings = carriedOn(A.settings, wanted), model = A.model, pivot = A.pivot,
-				links = A.links and table.clone(A.links), turns = A.turns, driveways = A.driveways,
+				links = A.links and table.clone(A.links), turns = A.turns, driveways = A.driveways, street = A.street,
 			}
 			finishAt(rec, far, A.settings)
 		elseif C and sameLook(C.settings, wanted) then
@@ -1134,7 +1192,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(C.points, ends.finish.at, section)
 			rec = {
 				id = C.id, points = merged, settings = carriedOn(C.settings, wanted), model = C.model, pivot = C.pivot,
-				links = C.links and table.clone(C.links), turns = C.turns, driveways = C.driveways,
+				links = C.links and table.clone(C.links), turns = C.turns, driveways = C.driveways, street = C.street,
 			}
 			if A and links then
 				rec.links = rec.links or {}
@@ -1150,6 +1208,8 @@ local Connect: any = (function(): any
 		if rec.links and next(rec.links) == nil then
 			rec.links = nil
 		end
+		-- (a cul-de-sac at an end that carries on now goes)
+		CulDeSac.settle(rec, rec.points, rec.settings)
 		rec.turned = turned or nil
 		local was = tonumber(rec.settings.Width) or DEFAULTS.Width
 		rec.settings = fitHalves(rec.settings, rec.links, recs)

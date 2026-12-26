@@ -12,6 +12,7 @@ local RoadJoins = require(script.Parent.RoadJoins)
 local Connections = require(script.Parent.Connections)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local Driveways = require(script.Parent.Driveways)
+local Street = require(script.Parent.Street)
 
 local Selection = Config.Selection
 local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
@@ -504,10 +505,11 @@ end
 -- if any are, so none joins them): a divided highway with barriers and emergency lanes; a one-way frontage road beside
 -- it, with an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
--- a roundabout, past that a driveway; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the
--- frontage road; and a railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that
--- branches off it by a switch. Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build
--- and contextsFor, and addOns (AddOnBuild's). Returns what to say about it.
+-- a roundabout, past that a driveway; a speed hump, a raised crosswalk, manholes, storm drains and, at its end, a cul-de-sac on the
+-- first of them; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; and a railway
+-- over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a switch.
+-- Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and addOns
+-- (AddOnBuild's). Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
 	-- (Drive On: Left: all of it the mirror image, see Mirror: laid out mirrored, the sides things are on swapped to
 	-- stay as mirrored, the turn lane a right turn)
@@ -534,13 +536,13 @@ function PanelParts.exampleRoads(ui: any): string
 	local frontage = look({ Width = 35, TwoWay = false, LanesPerDirection = 2, RightSidewalk = true, LeftShoulder = true,
 		LeftBarrier = true })
 	local street = look({ Width = 26, LeftSidewalk = true, RightSidewalk = true })
-	-- (laid out over x -600..850, z 0..680 from o; if a road built already reaches in there, past them all along x)
+	-- (laid out over x -600..850, z 0..765 from o; if a road built already reaches in there, past them all along x)
 	local camera = workspace.CurrentCamera
 	local o = (if camera then camera.Focus.Position else Vector3.zero) - Vector3.new(125, 0, 260)
 	local lo, hi = -700, 950
 	local maxX, clash = -math.huge, false
 	local function inside(p: any, w: number): boolean
-		return p.X + w > o.X + lo and p.X - w < o.X + hi and p.Z + w > o.Z - 100 and p.Z - w < o.Z + 780
+		return p.X + w > o.X + lo and p.X - w < o.X + hi and p.Z + w > o.Z - 100 and p.Z - w < o.Z + 860
 	end
 	local there = {}
 	for _, list in { storedRoads(), RoadData.storedTracks() } do
@@ -575,7 +577,8 @@ function PanelParts.exampleRoads(ui: any): string
 		road("highway", { at(-600, 0), at(850, 0) }, highway)
 		road("frontage", { at(-600, 160), at(850, 160) }, frontage)
 		road("cross", { at(-100, 360), at(420, 360) }, street)
-		road("west", { at(60, 160), at(60, 680) }, street)
+		road("west", { at(60, 160), at(60, 725) },
+			look({ Width = 26, LeftSidewalk = true, RightSidewalk = true, Manholes = true, StormDrains = true }))
 		road("east", { at(220, 160), at(220, 680) }, street)
 		-- the roundabout where the cross street and the east street cross, as big as they need (as Place Roundabouts)
 		local recs = storedRoads()
@@ -609,6 +612,17 @@ function PanelParts.exampleRoads(ui: any): string
 		ui.build(east.points, { id = ids.east, model = east.model, settings = east.settings, driveways = {
 			Driveways.new(eastCtx, from.s, to.s, if from.lateral >= 0 then 1 else -1, look({ DrivewayLength = 8 })),
 		} })
+
+		-- a speed hump, a raised crosswalk and a cul-de-sac on the west street (as placed on the Street Features tab)
+		recs = storedRoads()
+		Connect.resolve(recs)
+		west, ctx = recs[ids.west], ui.contextsFor(recs)(ids.west)
+		local placed = {}
+		for _, one in { { "Speed Bump", 425 }, { "Crosswalk", 505 }, { "Cul-De-Sac", 725 } } do
+			table.insert(placed, Street.new(ctx, one[1], ctx.hp.project(at(60, one[2])).s, 1, look({ BumpStyle = "Speed Hump" })))
+		end
+		placed[3].e = "finish"
+		ui.build(west.points, { id = ids.west, model = west.model, settings = west.settings, street = placed })
 
 		-- the railway over both streets, its crossings with signs, lights, gates and stop lines (the rest of their settings the
 		-- defaults, in the style of the side traffic keeps to)
@@ -657,6 +671,10 @@ function PanelParts.exampleRoads(ui: any): string
 		sign("ROUNDABOUT: Build: Roundabout (Build tab), placed where the two streets cross: they join it, and it's made big "
 			.. "enough for them (Roundabouts tab)", 220, 360, 30)
 		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Sidewalks tab)", 60, 470, 10)
+		sign("SPEED HUMP: Street Features tab: Place Speed Bumps, then click the road; Bump Style: Speed Hump", 60, 425, 14)
+		sign("RAISED CROSSWALK: Street Features tab: Place Crosswalks, then click the road; Raised on. MANHOLES AND STORM DRAINS: Manholes "
+			.. "Along Roads and Storm Drains Along Roads on, as it was built", 60, 505, 14)
+		sign("CUL-DE-SAC: Street Features tab: Place Cul-De-Sacs, then click near the road's end", 60, 725, 16)
 		sign("DRIVEWAY: Sidewalks tab: Place Driveways, then click the sidewalk where it starts (point A) and where it ends (point B); "
 			.. "Length Past The Sidewalk 8", 244, 480, 12)
 		sign("RAILWAY AND LEVEL CROSSINGS: Build: Railway (Build tab), Tracks 2 (Rails tab), straight over both streets: they "
@@ -676,8 +694,8 @@ function PanelParts.exampleRoads(ui: any): string
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
-		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a driveway, a tram line and a railway over two "
-		.. "level crossings, with a station, a switch, and tram and bus stops" .. (if lhd
+		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a driveway, a speed hump, a raised crosswalk, a "
+		.. "cul-de-sac, a tram line and a railway over two level crossings, with a station, a switch, and tram and bus stops" .. (if lhd
 			then ", traffic keeping left"
 			else "")
 		.. ". Signs (Workspace > Example Road Signs) say what made each; "

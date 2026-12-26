@@ -31,9 +31,19 @@ end
 -- Paves convex polygon poly (its corners at one height, in order) with strips along X between the heights in Z its
 -- corners lie at: in each, a box (one box over strips running on as wide) and a right wedge each side for the edges
 -- slanting across it, `thickness` deep below the polygon (boxes from boxSrc, see emitStrip; wedges cloned from
--- wedgeBase). Returns the parts made.
-function Ring.pave(parent: any, boxSrc: any, wedgeBase: any, poly: { any }, thickness: number, name: string): number
+-- wedgeBase). Returns the parts made. along (a unit way in plan; optional): the strips run along that instead of X - toward a corner
+-- of a ring turned some way, so they're half as many, its corners at the same heights across it in pairs.
+function Ring.pave(parent: any, boxSrc: any, wedgeBase: any, poly: { any }, thickness: number, name: string, along: any?): number
 	local y = poly[1].Y
+	local first, u, v = poly[1], along, nil :: any
+	if u then
+		v = Vector3.new(-u.Z, 0, u.X)
+		local turned = table.create(#poly)
+		for i, p in poly do
+			turned[i] = Vector3.new((p - first):Dot(u), y, (p - first):Dot(v))
+		end
+		poly = turned
+	end
 	local zs = {}
 	for _, p in poly do
 		table.insert(zs, p.Z)
@@ -61,6 +71,10 @@ function Ring.pave(parent: any, boxSrc: any, wedgeBase: any, poly: { any }, thic
 		return lo, hi
 	end
 	local function P(x: number, z: number): any
+		if u then
+			local p = first + u * x + v * z
+			return Vector3.new(p.X, y, p.Z)
+		end
 		return Vector3.new(x, y, z)
 	end
 	local made = 0

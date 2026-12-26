@@ -7,6 +7,8 @@ local Config = require(script.Parent.Config)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local Driveways = require(script.Parent.Driveways)
+local RoadSplit = require(script.Parent.RoadSplit)
+local Street = require(script.Parent.Street)
 
 local plugin = PluginRef.plugin
 local POINTS_FOLDER = Config.POINTS_FOLDER
@@ -649,7 +651,8 @@ function PanelParts.tutorial(ui: any): any
 			text = "Markings, Median and Barriers: lines and lanes, what divides the two ways, and barriers (your own too: "
 				.. "Insert Example Barrier shows how). Sidewalks: driveways through them too, from a point A to a point B. Bike "
 				.. "Lanes: a lane for bikes along either side. Parking: parking lanes "
-				.. "and their stalls. Transit / HOV: bus and carpool lanes. Emergency: emergency lanes. Platform: a base under "
+				.. "and their stalls. Transit / HOV: bus and carpool lanes. Street Features: speed bumps, crosswalks anywhere, manholes, "
+				.. "storm drains and cul-de-sacs. Emergency: emergency lanes. Platform: a base under "
 				.. "the road. Unions / MeshParts: "
 				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
 				.. " instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
@@ -657,7 +660,7 @@ function PanelParts.tutorial(ui: any): any
 			targets = function()
 				local list = {}
 				for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
-					"Emergency", "Platform", "Unions / MeshParts", "Advanced" } do
+					"Street Features", "Emergency", "Platform", "Unions / MeshParts", "Advanced" } do
 					if tabs.buttons[name].Visible then
 						table.insert(list, tabs.buttons[name])
 					end
@@ -742,6 +745,25 @@ function PanelParts.tutorial(ui: any): any
 				.. "too: each gives its own settings, the rest of the panel staying as it is.",
 			targets = function()
 				return T.each(T.button("Build", "^Use Selected Road's Settings"))
+			end,
+		},
+		{
+			title = "Split A Road",
+			tab = "Build",
+			text = "To change just a piece of a road, split it: press Split Roads (outlined), then click the road where it should be cut. "
+				.. "It becomes two, joined end to end right where it lay, everything on each half staying with it. Then select one half "
+				.. "and give it other settings, or delete it.",
+			targets = function()
+				return T.each(T.button("Build", "^Split Roads") or T.button("Build", "^Stop Splitting Roads"))
+			end,
+			start = function(st)
+				st.n = RoadSplit.count
+			end,
+			done = function(st)
+				return RoadSplit.count > st.n
+			end,
+			progress = function()
+				return "Road split: not yet."
 			end,
 		},
 		quick["Open The Road Tab"],
@@ -1004,10 +1026,12 @@ function PanelParts.tutorial(ui: any): any
 				.. "Always or Never, as Zebra stripes or two Lines (Crosswalk Style), each running from curb to curb, "
 				.. "Straight Across the road, following the intersection's edge, or from corner to corner at it (Crosswalk "
 				.. "Path), a slanted one's stripes square to it or along the traffic (Stripe Direction), and diagonal ones "
-				.. "across it (Diagonal Crosswalks).",
+				.. "across it (Diagonal Crosswalks). Raised Crosswalks lifts those on the ways in to the sidewalk's height, with a ramp "
+				.. "either side for traffic; diagonal ones stay on the road.",
 			targets = function()
 				return T.rows("Intersections", {
 					"Stop Lines", "Crosswalks", "Crosswalk Style", "Crosswalk Path", "Stripe Direction", "Diagonal Crosswalks",
+					"Raised Crosswalks",
 				})
 			end,
 		},
@@ -1037,6 +1061,56 @@ function PanelParts.tutorial(ui: any): any
 				.. "lanes going straight on across too.",
 			targets = function()
 				return T.rows("Intersections", { "Guide Lines" })
+			end,
+		},
+		{
+			title = "Speed Bumps",
+			tab = "Street Features",
+			generated = true,
+			text = "Press Place Speed Bumps (outlined) and click a road: a bump goes across it there. Bump Style: a short Speed Bump, a "
+				.. "Speed Hump, a flat-topped Speed Table, or Speed Cushions a bus can straddle; Keep Clear Of keeps it out of bike, "
+				.. "transit, HOV, emergency or parking lanes, whichever you turn on. Place Speed Bumps Along Selected Roads puts one every so many studs. Show "
+				.. "Speed Bump Preview shows it as set.",
+			targets = function()
+				return T.each(T.button("Street Features", "^Place Speed Bumps %(") or T.button("Street Features", "^Stop Placing Speed Bumps"),
+					T.row("Street Features", "Bump Style"), T.row("Street Features", "Keep Clear Of Bike Lanes"),
+					T.button("Street Features", "^Place Speed Bumps Along"))
+			end,
+			start = function(st)
+				st.n = Street.count["Speed Bump"]
+			end,
+			done = function(st)
+				return Street.count["Speed Bump"] > st.n
+			end,
+			progress = function()
+				return "Speed bump placed: not yet."
+			end,
+		},
+		{
+			title = "Crosswalks, Manholes And Drains",
+			tab = "Street Features",
+			generated = true,
+			text = "Further down: Place Crosswalks (outlined) puts one anywhere along a road with a click, Raised to the sidewalk's height "
+				.. "or painted on the road. Manholes Along Roads and Storm Drains Along Roads (outlined, both off to begin with) give every "
+				.. "road you build covers in its lanes and drains by its curbs, or place them one at a time. To change one you've placed: "
+				.. "Pick Street Feature, click it, change its settings, then Apply Settings To Selected Street Features. To change those a "
+				.. "road has all along it: select the road, then Apply Manhole And Drain Settings To Selected Roads.",
+			targets = function()
+				return T.each(T.button("Street Features", "^Place Crosswalks") or T.button("Street Features", "^Stop Placing Crosswalks"),
+					T.row("Street Features", "Manholes Along Roads"), T.row("Street Features", "Storm Drains Along Roads"),
+					T.button("Street Features", "^Pick Street Feature") or T.button("Street Features", "^Stop Picking"))
+			end,
+		},
+		{
+			title = "Cul-De-Sacs",
+			tab = "Street Features",
+			generated = true,
+			text = "Place Cul-De-Sacs (outlined), then a click near a road's end, finishes it in a circle to turn round in: paved right "
+				.. "across, or round an island (Island In The Middle), its sidewalk carried on round it. Driveways go round it too. Carry the "
+				.. "road on from that end and the circle goes.",
+			targets = function()
+				return T.each(T.button("Street Features", "^Place Cul%-De%-Sacs") or T.button("Street Features", "^Stop Placing Cul%-De%-Sacs"),
+					T.row("Street Features", "Island In The Middle"))
 			end,
 		},
 		{
@@ -1332,7 +1406,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Example Roads",
 			tab = "Build",
 			text = "Insert Example Roads (outlined) builds a set of every kind of road round the camera's focus: a divided "
-				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a tram line, bus and tram stops, "
+				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a street with a speed hump, a raised "
+				.. "crosswalk and a cul-de-sac, a tram line, bus and tram stops, "
 				.. "and a railway over two level crossings with a station, and signs saying what made each. Select any part of one and "
 				.. "press Use Selected Road's Settings to build like it.",
 			targets = function()

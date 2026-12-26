@@ -230,7 +230,7 @@ function TemplateRoad.context(rec: any): any
 		if not prof then
 			return nil
 		end
-		local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth)
+		local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth, TemplateRoad.lead(rec))
 		if not okPath then
 			return nil
 		end
@@ -270,6 +270,11 @@ function TemplateRoad.context(rec: any): any
 	end)
 end
 
+-- What of its lead (see Connect.resolve) a template road is laid by: only that it's part of one split in two.
+function TemplateRoad.lead(rec: any): any
+	return if rec.lead and rec.lead.part then { part = rec.lead.part } else nil
+end
+
 -- The sidewalk laid round a junction's corner from road ctx's side `side`: its Sidewalk settings', or a template road's
 -- verge that side (see TemplateRoad.profile); walkWidth: how wide that is.
 function TemplateRoad.walk(ctx: any, side: number): any
@@ -289,8 +294,11 @@ end
 -- Which of roads m and J (contexts), m stopping at J, shapes the corners where they meet, with its Corner Radius and Corner
 -- Segments (joins: with its Max Curb Return and Min Intersection Angle): the one given the panel's later (built with its settings,
 -- or given those by the tab they're on, see Panel's build), so those are what the panel said then, and stay so however either is
--- built again since; m, where neither's known to be.
+-- built again since; m, where neither's known to be; a cul-de-sac its own (see CulDeSac).
 function TemplateRoad.shaper(m: any, J: any, joins: boolean?): any
+	if J.rec.culdesac then
+		return J
+	end
 	local a, b = m.given or 0, J.given or 0
 	if joins then
 		a, b = m.givenJoin or a, J.givenJoin or b
