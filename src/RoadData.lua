@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Stands = require(script.Parent.Stands)
 
 local ROADS_FOLDER = Config.ROADS_FOLDER
 local DEFAULTS = Config.DEFAULTS
@@ -160,6 +161,10 @@ local function migrate(kept: any)
 	if kept.BikeCrossingsThrough == nil then
 		kept.BikeCrossingsThrough = false
 	end
+	-- (built before speed bumps and raised crosswalks had a kind of piece of their own: as the road's, as built)
+	if kept.StreetAs == nil then
+		kept.StreetAs = kept.RoadAs
+	end
 	-- (built with Union Parts on, before it went: every plain part merged, as every kind of piece set to Union merges them
 	-- on a Generated road, and Union Parts a Model Template road's; see Materials.unionFilter)
 	if kept.UnionParts == true then
@@ -252,7 +257,9 @@ end
 -- them was given the panel's settings later, the higher (givenJoin: some of them, where another time: see TemplateRoad.shaper).
 -- driveways: its driveway entrances (see Driveways). street: what's placed along it, speed bumps and such (see Street). part: the road it
 -- was split from, and how much of that it is (see RoadSplit). deck: how high over its points the top of a Model Template road's template
--- was, as it was built (nil: not known). pivot: the model's as it's read; moved: whether that's been moved since it was built.
+-- was, as it was built (nil: not known). stands: what stands on the ground by it or under it (see Stands; nil: not known). spans: where
+-- its bridges run, { { from, to } } along it, for one that may have any (nil: not known). held: the ids of the roads and tracks over a track
+-- that its wires hang from. pivot: the model's as it's read; moved: whether that's been moved since it was built.
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -290,6 +297,8 @@ local function readRoad(model)
 			moved = moved.Position.Magnitude > 0.05 or moved.XVector.X < 0.9999,
 			crosses = if type(data.crosses) == "table" then data.crosses else nil, crossings = crossings,
 			links = if type(data.links) == "table" then data.links else nil,
+			stands = Stands.read(data.stands, moved), spans = if type(data.spans) == "table" then data.spans else nil,
+			held = if type(data.held) == "table" then data.held else nil,
 		}
 	end
 	migrate(kept)
@@ -341,6 +350,8 @@ local function readRoad(model)
 		deck = tonumber(data.deck),
 		roundabout = if data.roundabout == true then true else nil,
 		crosses = if type(data.crosses) == "table" then data.crosses else nil,
+		stands = Stands.read(data.stands, moved),
+		spans = if type(data.spans) == "table" then data.spans else nil,
 	}
 end
 
@@ -370,6 +381,9 @@ local function encode(rec: any, pivot: any): string
 		crossings = if rec.crossings and #rec.crossings > 0 then rec.crossings else nil,
 		driveways = if rec.driveways and #rec.driveways > 0 then rec.driveways else nil,
 		street = if rec.street and #rec.street > 0 then rec.street else nil,
+		stands = if rec.stands and #rec.stands > 0 then rec.stands else nil,
+		spans = rec.spans,
+		held = if rec.held and #rec.held > 0 then rec.held else nil,
 	})
 end
 

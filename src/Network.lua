@@ -34,6 +34,7 @@ local CulDeSac = require(script.Parent.CulDeSac)
 local Driveways = require(script.Parent.Driveways)
 local Street = require(script.Parent.Street)
 local CrossingGear = require(script.Parent.CrossingGear)
+local Stands = require(script.Parent.Stands)
 local Trackside = require(script.Parent.Trackside)
 
 local DEFAULTS = Config.DEFAULTS
@@ -60,6 +61,43 @@ local Connect = Connections.Connect
 
 -- (see Config.breathe)
 local breathe = Config.breathe
+
+-- (the settings that say how much room a road or a track takes up, and what carries it)
+local SPACE = {
+	"Width", "LeftSidewalk", "RightSidewalk", "SidewalkWidth", "Platform", "PlatformOverhang", "PlatformDepth", "Thickness", "HeightOffset",
+	"AutoBridges", "BridgeWhole", "BridgeType", "DeckDepth", "TrussPosition", "TrussHeight", "CantileverHeight", "TrackCount", "TrackSpacing",
+	"TrackGauge", "TrackBed", "TrackBedDepth", "TrackDeckWalks", "Smooth",
+}
+
+-- How far over its path road c's surface lies at q, by how far that is out to its right and how far along it: where it's banked, or bends on a
+-- slope (a surface's `off`: see Stands).
+local function overPath(c: any): (any, number, number) -> number
+	local hp = c.hp
+	-- (where it may: { from, to } along it; anywhere else it's level right across)
+	local rough: { { number } } = {}
+	for i, sg in hp.segs do
+		if sg.k0 or math.abs(sg.d.Y) > 1e-6 then
+			local last = rough[#rough]
+			if last and last[2] >= hp.cum[i] then
+				last[2] = hp.cum[i + 1]
+			else
+				table.insert(rough, { hp.cum[i], hp.cum[i + 1] })
+			end
+		end
+	end
+	return function(q: any, out: number, s: number): number
+		local room = 2 * math.abs(out) + 8
+		for _, r in rough do
+			if hp.closed then
+				return surfaceHeight(c, q) - q.Y
+			elseif s + room > r[1] and s - room < r[2] then
+				return surfaceHeight(c, q, (hp.at(s - room)), (hp.at(s + room))) - q.Y
+			end
+		end
+		local sg = hp.segs[(hp.at(s))]
+		return if sg.quad then 0 else sg.raise or 0
+	end
+end
 
 -- The roundabout whose ring ramp waypoint q (under the surface by its Height Offset) lies on, or just off its edge
 -- (within Plan2.RING_REACH studs: a click by its curb), at its level: its id, context and q's projection onto its
@@ -252,19 +290,22 @@ end
 -- crossing any road built (or that did) are built again with it, and target may be one itself (track), the roads it
 -- crosses (or did) built with it, those pass.wants (the roads of one side of traffic: see buildNetwork), itself only
 -- where pass.own; pass.moving, pass.again: the tracks that move with it, and those built again as they are (see
--- Switches.settle). Returns { { rec, model, stats } }
--- for each new model (target first), not yet parented. (As traffic keeps right: see buildNetwork.)
+-- Switches.settle); pass.was: that track, as it was. pass.others: where to put the roads that make way for it and keep to the other side of
+-- traffic, by id; pass.only: those alone are built, target built already (see buildNetwork). Returns { { rec, model, stats, madeWay
+-- (built again for what stood in the way alone) } } for each new model (target first), not yet parented. (As traffic keeps right: see
+-- buildNetwork.)
 local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any, number)
 	-- (each template analyzed once for all of it)
 	if not TemplateRoad.kept then
 		return TemplateRoad.batch(buildCore, target, recs, tracks, pass)
 	end
 	local before = recs[target.id]
+	local only: { [string]: boolean }? = pass and pass.only
 	-- how each road is laid out before (see Connect.key; worked out on copies, leaving the records as they are), to tell
 	-- which change with the target: those it carries on from (their heights run on into it), those carrying on from it,
 	-- and so on
 	local laidOut = {}
-	if not target.track then
+	if not target.track and not only then
 		local copies = {}
 		for id, rec in recs do
 			copies[id] = table.clone(rec)
@@ -333,6 +374,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		return if ctx and not ctx.template then ctx else nil
 	end
 	local roads, ramps = {}, {}
+	-- (those of them that lie somewhere new, or may)
+	local placed: { [string]: boolean } = { [target.id] = true }
 	-- intersections: each road's with every other (worked out once per pair)
 	local joinCache, joinsOf = {}, {}
 	local function joinsFor(id: string): any
@@ -355,7 +398,11 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	for _, info in legs do
 		recs[info.leg.id] = info.leg
 	end
-	if target.track then
+	if only then
+		for id in only do
+			roads[id] = true
+		end
+	elseif target.track then
 		-- the roads it crosses, now or before, and those the tracks moving with it do
 		local wants: any = pass and pass.wants
 		local met = {}
@@ -363,6 +410,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			met[c.road] = true
 		end
 		for _, id in (pass and pass.moving) or {} do
+			placed[id] = true
 			for _, c in crossings.forTrack(id) do
 				met[c.road] = true
 			end
@@ -464,6 +512,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		-- on from or into
 		for id in moving do
 			local rec = recs[id]
+			placed[id] = true
 			if id ~= target.id and rec then
 				for other in joinsFor(id).partners do
 					roads[other] = true
@@ -499,6 +548,351 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 								roads[other] = true
 							end
 						end
+					end
+				end
+			end
+		end
+	end
+	-- (a road that takes no part in intersections lies there all the same: one with texture markings as it would with part markings; one of
+	-- a template with no deck to be found along its path, as far out as that reaches)
+	local function plain(rec: any): any
+		if #rec.points < 2 then
+			return nil
+		end
+		local as = table.clone(rec)
+		as.settings = table.clone(rec.settings)
+		as.settings.MarkingStyle = "Parts"
+		local ok, c = pcall(roadContext, as)
+		if ok and c then
+			return c
+		end
+		return withSettings(rec.settings, function(): any
+			local halfW = TemplateRoad.reach(rec.settings)
+			local okPath, pd = pcall(computePath, rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
+			return if okPath then { hp = pathHelper(pd), W = 2 * halfW } else nil
+		end)
+	end
+	-- (whether a road, as it is or was, has turn lanes or a slip lane anywhere)
+	local function turnLanes(rec: any): boolean
+		for _, t in if type(rec.turns) == "table" then rec.turns else {} do
+			if type(t) == "table" and (t.slip == true or (tonumber(t.left) or 0) + (tonumber(t.right) or 0) > 0) then
+				return true
+			end
+		end
+		return false
+	end
+	-- (ramp `id` laid out; nil: one that can't be any more, no business of this build's)
+	local rampPlans: { [string]: any } = {}
+	local function planOf(id: string): any
+		if rampPlans[id] == nil then
+			local ok, found = pcall(rampPlan, recs[id], rampCtx)
+			rampPlans[id] = if ok and found then found else false
+		end
+		return rampPlans[id] or nil
+	end
+	-- How much further out than its own edges road `id` (rec, its context c) reaches, s along it: the edge girders of a bridge that carries
+	-- it (see Bridges.past), where it widens to meet a wider road it carries on into, for turn lanes added at its junctions, and beside it a
+	-- ramp's lanes, where those join it or leave (see RampGeometry's rampRegion). Returns
+	-- more(s, sure) (that, to its right and to its left; sure: no more than it does for certain; nil: never any further), the most of it, and
+	-- whether the road itself gets wider anywhere.
+	local function widening(id: string, rec: any, c: any): (any, number, boolean)
+		local set, hp = rec.settings, c.hp
+		local function num(key: string): number
+			return tonumber(set[key]) or DEFAULTS[key]
+		end
+		local past: any = if rec.roundabout then nil else Bridges.past(set)
+		local most, girders = 0, if past then math.max(past[1], past[-1]) else 0
+		-- ({ from, to (all that much wider), taper (narrowing past either), right, left; near, far (where it is for certain: from the junction or
+		-- the end it's at, and as far as that; narrowing past far), away (which way that is along the road) })
+		local spots: { any } = {}
+		local function spot(a: number, b: number, taper: number, right: number, left: number, near: number, far: number, away: number)
+			if math.max(right, left) > 0.05 then
+				table.insert(spots, { math.min(a, b), math.max(a, b), math.max(taper, 1), right, left, near, far, away })
+				most = math.max(most, right, left)
+			end
+		end
+		for e, partner in if hp.closed then {} else rec.linked or {} do
+			local link = rec.links and rec.links[e]
+			local other = if recs[partner] and not (type(link) == "table" and link.half) then ctxOf(partner) else nil
+			local wide = if other and tonumber(other.W) then (other.W - c.W) / 2 else 0
+			local at = if e == "start" then 0 else hp.total
+			spot(at, at, math.min(num("MergeTaper") * wide, hp.total / 2), wide, wide, at, at, if e == "start" then 1 else -1)
+		end
+		local added = turnLanes(rec)
+		for _, ap in if added then joinsFor(id).cuts else {} do
+			if ap.bay then
+				local need = math.max(tonumber(ap.room) or 0, if ap.bayFollow then tonumber(ap.bayNeed) or 0 else 0)
+				local taper = tonumber(ap.taper) or 0
+				local full = math.max(need - taper, 0)
+				spot(ap.cut, ap.cut - ap.dirIn * full, taper, ap.bay[ap.dirIn] or 0, ap.bay[-ap.dirIn] or 0,
+					ap.cut, ap.cut - ap.dirIn * math.max(full - 3, 0), -ap.dirIn)
+			end
+		end
+		for _, ap in if added then joinsFor(id).mouths else {} do
+			local mid = ap.sJ + (tonumber(ap.major.off) or 0)
+			for dir, bay in ap.j.majorBay or {} do
+				local w = math.max(bay.w[1] or 0, bay.w[-1] or 0)
+				local run = ap.minor.W / 2 / math.max(ap.sinA, 0.3) + (if ap.minor.corner then ap.minor.corner.radius else 0) + Street.walkDepth(set) + num("StopLineGap") + num("StopLineWidth")
+					+ (tonumber(bay.length) or 0) + 6
+				local full = bay.back + (tonumber(bay.length) or 0)
+				spot(mid, mid - dir * math.max(run, full + 4), (tonumber(bay.ratio) or 0) * w, bay.w[1] or 0, bay.w[-1] or 0,
+					bay.mid - dir * ap.minor.W / 2, bay.mid - dir * full, -dir)
+			end
+		end
+		local lanes: { any } = {}
+		for other, ramp in recs do
+			local plan = if ramp.ramp and (ramp.ramp.start == id or ramp.ramp.finish == id) then planOf(other) else nil
+			for _, e in if plan then plan.ends else {} do
+				if e.rg and e.ctx.rec.id == id then
+					table.insert(lanes, e.rg)
+					most = math.max(most, e.rg.outer(e.rg.Lr))
+				end
+			end
+		end
+		if not past and #spots == 0 and #lanes == 0 then
+			return nil, 0, false
+		end
+		return function(s: number, sure: boolean?): (number, number)
+			local right, left = 0, 0
+			for _, one in spots do
+				for _, lap in if hp.closed then { -hp.total, 0, hp.total } else { 0 } do
+					local share
+					if sure then
+						local past = (s + lap - one[7]) * one[8]
+						share = if (s + lap - one[6]) * one[8] < 0 then 0 else math.min(1 - past / one[3], 1)
+					else
+						-- (a few studs on: how a junction's marks slant can move it that much)
+						share = math.min(1 - (math.max(one[1] - s - lap, s + lap - one[2], 0) - 3) / one[3], 1)
+					end
+					right, left = math.max(right, one[4] * share), math.max(left, one[5] * share)
+				end
+			end
+			for _, rg in lanes do
+				for _, lap in if hp.closed then { -hp.total, 0, hp.total } else { 0 } do
+					local w, on = rg.wAt(s + lap), if sure then 0 else 3
+					local out = if w > -on and w < rg.Lr + on then rg.outer(math.clamp(w + on, 0, rg.Lr)) else 0
+					right, left = math.max(right, if rg.side > 0 then out else 0), math.max(left, if rg.side > 0 then 0 else out)
+				end
+			end
+			if past and Bridges.runs(rec, hp, s) then
+				right, left = right + past[1], left + past[-1]
+			end
+			return right, left
+		end, most + girders, #spots > 0 or #lanes > 0
+	end
+	-- The rounded corners of road `id`'s intersections (a surface's `corners`: see Stands), its slip lanes' too.
+	local function cornersOf(id: string, c: any): { any }
+		local list, joins = {}, joinsFor(id)
+		for _, ways in { joins.cuts, joins.mouths } do
+			for _, ap in ways do
+				local m, J = ap.minor, ap.major
+				local at = if ways == joins.cuts then ap.cut else ap.sJ + (tonumber(J.off) or 0)
+				for _, corner in ap.corners or {} do
+					if corner.arc and #corner.arc >= 2 then
+						local grow = 0
+						for _, one in { { m, corner.mSide * ap.dirIn }, { J, ap.side } } do
+							if one[1].sidewalk and one[1].sidewalk[one[2]] then
+								grow = math.max(grow, tonumber(one[1].sidewalkW) or 0)
+							end
+						end
+						local pts = { corner.x }
+						table.move(corner.arc, 1, #corner.arc, 2, pts)
+						table.insert(list, { pts = pts, grow = grow, y = c.hp.point(at).Y, s = at })
+					end
+				end
+			end
+		end
+		return list
+	end
+	-- What road, ramp or track `id` takes up (see Stands), and deck: what carries it, over whatever is under it. Nil where it has no path.
+	-- (Its corners only where it's built here: the rest stand in the place, to be found by looking down on them.)
+	local surfaces: { [string]: any } = {}
+	local function surfaceOf(id: string): any
+		if surfaces[id] == nil then
+			local rec, U = recs[id], nil
+			if tracks[id] then
+				local T = crossings.trackOf(id)
+				U = if T then RailWorks.surface(T) else nil
+			elseif rec and rec.ramp then
+				local plan = planOf(id)
+				if plan and plan.pd and tonumber(plan.rampW) then
+					local set = plan.SR or rec.settings
+					local half = plan.rampW / 2
+						+ (if plan.walkLines and #plan.walkLines > 0 then tonumber(set.SidewalkWidth) or DEFAULTS.SidewalkWidth else 0)
+					U = { hp = pathHelper(plan.pd), lo = -half, hi = half, under = (tonumber(set.Thickness) or DEFAULTS.Thickness) }
+				end
+			elseif rec then
+				local c = ctxOf(id) or plain(rec)
+				if c and c.hp and tonumber(c.W) then
+					local set = rec.settings
+					local walk, past, depth = tonumber(c.sidewalkW) or 0, 0, 0
+					if set.Platform == true then
+						past = math.max(tonumber(set.PlatformOverhang) or DEFAULTS.PlatformOverhang, 0)
+						depth = math.max(tonumber(set.PlatformDepth) or DEFAULTS.PlatformDepth, 0.05)
+					end
+					local lo = -c.W / 2 - past - (if c.sidewalk and c.sidewalk[-1] then walk else 0)
+					local hi = c.W / 2 + past + (if c.sidewalk and c.sidewalk[1] then walk else 0)
+					local thick = (tonumber(set.Thickness) or DEFAULTS.Thickness) + depth
+					local more, most, wider = widening(id, rec, c)
+					local bridges = not rec.roundabout and Bridges.depth(set) > 0
+					local gear: { any }? = nil
+					U = {
+						hp = c.hp, lo = lo, hi = hi, under = thick + (if rec.roundabout then 0 else Bridges.depth(set)),
+						cap = if rec.roundabout then 0 else Bridges.cap(set),
+						at = function(out: number, s: number): number
+							return thick + (if rec.roundabout or not Bridges.runs(rec, c.hp, s) then 0 else Bridges.depth(set, out, lo, hi))
+						end,
+						off = if c.pd then overPath(c) else nil,
+						more = more, most = most, wider = wider, corners = if roads[id] then cornersOf(id, c) else nil,
+						runs = function(s: number): boolean
+							return bridges and Bridges.runs(rec, c.hp, s)
+						end,
+						gear = function(): { any }
+							if not gear then
+								local crossed = crossings.forRoad(id)
+								gear = if #crossed > 0 then CrossingGear.stands(ctxOf(id), crossed) else {}
+							end
+							return gear :: { any }
+						end,
+					}
+				end
+			end
+			if U then
+				U.deck = U.deck or U
+			end
+			surfaces[id] = U or false
+		end
+		return surfaces[id] or nil
+	end
+	-- What stands by road or track rec (see Stands), as it was last built.
+	local older: { [any]: { any } } = {}
+	local function standsOf(rec: any): { any }
+		if rec.stands then
+			return rec.stands
+		end
+		if not older[rec] then
+			local found = Stands.found(rec.model)
+			older[rec] = if Mirror.active then Stands.mirrored(found) else found
+		end
+		return older[rec]
+	end
+	-- What stands by, or under, a road or track right where this build puts one makes way for it - masts, signals, a bridge's piers -
+	-- and so do masts and signals under one put over them too low, and wires hung from one that's over them no more: whatever they belong to
+	-- is built again too, as it is.
+	local madeWay: { [string]: boolean } = {}
+	if not only then
+		local fresh = {}
+		for id in placed do
+			table.insert(fresh, id)
+			for _, c in circlesOf[id] or {} do
+				table.insert(fresh, c.rec.id)
+			end
+		end
+		for id in ramps do
+			if not placed[id] then
+				table.insert(fresh, id)
+			end
+		end
+		-- (and what one of them carries on into, or did, or a ramp joins: that's wider there, to meet a wider road, or for the ramp's lanes)
+		local function wider(ids: any)
+			for _, id in ids or {} do
+				if roads[id] and not table.find(fresh, id) then
+					table.insert(fresh, id)
+				end
+			end
+		end
+		for id in placed do
+			wider(recs[id] and recs[id].linked)
+		end
+		wider(before and before.linked)
+		for id in ramps do
+			wider({ recs[id].ramp.start or nil, recs[id].ramp.finish or nil })
+		end
+		table.sort(fresh)
+		-- (one built again just where it was, as wide all along and as thick: whatever's under it has seen to that)
+		local was: any = if target.track then pass and pass.was else before
+		local as = was and not was.moved and #was.points == #target.points and not target.ramp
+		if as and not target.track then
+			local U = surfaceOf(target.id)
+			as = not (U and U.wider) and not turnLanes(was)
+		end
+		for i, q in (if as then was.points else {}) do
+			as = as and (q - target.points[i]).Magnitude < 0.01
+		end
+		for _, k in if as then SPACE else {} do
+			as = as and was.settings[k] == target.settings[k]
+		end
+		-- (and its ramps with it, where nothing else goes along)
+		local alone = as
+		for id in placed do
+			alone = alone and id == target.id
+		end
+		local moved: { string }, isNew = {}, {}
+		for _, id in fresh do
+			if not (alone or (as and (id == target.id or circleOf[id] == target.id))) then
+				table.insert(moved, id)
+				isNew[id] = true
+			end
+		end
+		-- (whether surface U may come anywhere near a track through `points`, however it bends between them)
+		local function near(points: { any }, U: any): boolean
+			local lo, hi, leg = points[1], points[1], 0
+			for i, q in points do
+				lo, hi = lo:Min(q), hi:Max(q)
+				leg = math.max(leg, if i > 1 then (q - points[i - 1]).Magnitude else 0)
+			end
+			return lo ~= nil and Stands.near(U, lo, hi, 40 + leg / 2)
+		end
+		local gone: any = target.took or {}
+		local wants: any = pass and pass.wants
+		-- (and the signs and gates of its level crossings, a bridge's piers)
+		local gear = {}
+		for id in roads do
+			local U = surfaceOf(id)
+			for _, g in if U and U.gear then U.gear() else {} do
+				table.insert(gear, g)
+			end
+		end
+		for _, list in { recs, tracks } do
+			for id, rec in list do
+				if placed[id] or roads[id] or legIds[id] or rec.ramp or (wants and not rec.track and not wants(rec)) then
+					continue
+				end
+				for _, st in standsOf(rec) do
+					for _, other in fresh do
+						local U = surfaceOf(other)
+						if U and (Stands.inWay(st, U) or (U.deck ~= U and Stands.inWay(st, U.deck))) then
+							madeWay[id] = true
+							break
+						end
+					end
+					for _, g in if Bridges.depth(rec.settings) > 0 then gear else {} do
+						madeWay[id] = madeWay[id] or Stands.touch(st, g) or nil
+					end
+					if madeWay[id] then
+						break
+					end
+				end
+				local wired = rec.track and rec.settings.OverheadWires == true
+				for _, by in if wired then rec.held or {} else {} do
+					if isNew[by] or gone[by] or not (recs[by] or tracks[by]) then
+						madeWay[id] = true
+					end
+				end
+				local over = if rec.stands then moved else fresh
+				for _, other in if wired and not madeWay[id] then over else {} do
+					local U = surfaceOf(other)
+					local T = if U and near(rec.points, U.deck) then crossings.trackOf(id) else nil
+					if T and Trackside.low(T, U.deck) then
+						madeWay[id] = true
+						break
+					end
+				end
+				if madeWay[id] and not rec.track then
+					if pass and pass.others and Mirror.left(rec.settings) ~= Mirror.active then
+						pass.others[id], madeWay[id] = true, nil
+					else
+						roads[id] = true
 					end
 				end
 			end
@@ -550,6 +944,9 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				railways[id] = true
 			end
 		end
+		for id in madeWay do
+			railways[id] = if tracks[id] then true else nil
+		end
 		railways[target.id] = nil
 	end
 	-- every ramp on a road being rebuilt shapes that road's openings, rebuilt itself or not
@@ -566,7 +963,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 				if legs[id] then
 					plan.flush = { [legs[id].at] = true }
 				end
-				plans[id] = plan
+				plans[id], rampPlans[id], surfaces[id] = plan, plan, nil
 			elseif id == target.id then
 				error("The ramp doesn't meet the edge of a Generated road (with part markings) at either end.", 0)
 			end
@@ -589,9 +986,32 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	-- What a road's bridge never looks for the ground on (see Bridges.build): the models this build replaces - its own
 	-- road's, the target's, those taken into it (see Connect.plan) and the bridges of the roads it rebuilds (those roads
 	-- standing where they'll stand again, seen as they are) - and the other roads and ramps it builds, not in the
-	-- Workspace yet: their surfaces (others: { hp = path, reach = how far it reaches either side }), ground all the same.
+	-- Workspace yet: their surfaces (others: { hp = path, reach = how far it reaches either side, U = all of it: see surfaceOf }), ground
+	-- all the same.
+	-- And the parts of yours it was built from, one placed at each of its points, where they're there still (looked for only where it can have
+	-- a bridge or a tunnel, or masts).
 	local gone: { any }? = nil
-	local surfaces: { [string]: any } = {}
+	local grounds: { [string]: any } = {}
+	local marked: { [string]: { any } } = {}
+	local function markers(id: string): { any }
+		local list = marked[id]
+		if not list then
+			list = {}
+			local rec = recs[id] or tracks[id]
+			local set = rec.settings
+			local asked = tracks[id] ~= nil or Bridges.depth(set) > 0 or set.AutoTunnels == true or set.TunnelWhole == true
+			for _, q in if asked then rec.points else {} do
+				local p = if Mirror.active then Mirror.point(q) else q
+				for _, part in workspace:GetPartBoundsInBox(CFrame.new(p), Vector3.one * 0.1) do
+					if (part.Position - p).Magnitude < 0.05 and part.Size.Magnitude < 14 then
+						table.insert(list, part)
+					end
+				end
+			end
+			marked[id] = list
+		end
+		return list
+	end
 	local function bridgeGround(id: string): ({ any }, { any })
 		if not gone then
 			local list = {}
@@ -614,15 +1034,9 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			end
 			gone = list
 			local function add(rid: string)
-				local c = ctxOf(rid)
-				if c and c.hp and tonumber(c.W) then
-					local walk = 0
-					for _, side in { 1, -1 } do
-						if c.sidewalk and c.sidewalk[side] then
-							walk = math.max(walk, tonumber(c.sidewalkW) or 0)
-						end
-					end
-					surfaces[rid] = { hp = c.hp, reach = c.W / 2 + walk + 0.5 }
+				local U = surfaceOf(rid)
+				if U then
+					grounds[rid] = { hp = U.hp, reach = math.max(-U.lo, U.hi) + 0.5, U = U }
 				end
 			end
 			for rid in roads do
@@ -636,7 +1050,14 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 					local walk = if plan.walkLines and #plan.walkLines > 0
 						then tonumber(plan.SR and plan.SR.SidewalkWidth) or DEFAULTS.SidewalkWidth
 						else 0
-					surfaces[rid] = { hp = pathHelper(plan.pd), reach = plan.rampW / 2 + walk + 0.5 }
+					grounds[rid] = { hp = pathHelper(plan.pd), reach = plan.rampW / 2 + walk + 0.5, U = surfaceOf(rid) }
+				end
+			end
+			-- (and the tracks that lie somewhere new)
+			for rid in placed do
+				local U = if tracks[rid] then surfaceOf(rid) else nil
+				if U then
+					grounds[rid] = { hp = U.hp, reach = U.bed + 0.5, U = U }
 				end
 			end
 		end
@@ -645,13 +1066,62 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		if own then
 			table.insert(exclude, own)
 		end
+		table.move(markers(id), 1, #markers(id), #exclude + 1, exclude)
 		local others = {}
-		for rid, o in surfaces do
+		for rid, o in grounds do
 			if rid ~= id then
 				table.insert(others, o)
 			end
 		end
+		-- (with a bridge of its own: the rest near it that's in the Workspace as well, by their surfaces and what stands by them, so its
+		-- piers keep as far off those as off the ones built with it; never by their bridges, masts and signals as they are)
+		local rec = recs[id] or tracks[id]
+		if rec and Bridges.depth(rec.settings) > 0 then
+			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+			for _, q in rec.points do
+				x0, z0, x1, z1 = math.min(x0, q.X), math.min(z0, q.Z), math.max(x1, q.X), math.max(z1, q.Z)
+			end
+			for _, list in { recs, tracks } do
+				for rid, other in list do
+					if rid == id or #other.points < 2 then
+						continue
+					end
+					local a0, b0, a1, b1 = math.huge, math.huge, -math.huge, -math.huge
+					for _, q in other.points do
+						a0, b0, a1, b1 = math.min(a0, q.X), math.min(b0, q.Z), math.max(a1, q.X), math.max(b1, q.Z)
+					end
+					if not (a1 >= x0 - 80 and a0 <= x1 + 80 and b1 >= z0 - 80 and b0 <= z1 + 80) then
+						continue
+					end
+					for _, name in if other.model then { "Bridge", "OverheadWires", "RailSignals" } else {} do
+						local holder = other.model:FindFirstChild(name)
+						if holder then
+							table.insert(exclude, holder)
+						end
+					end
+					local U = if grounds[rid] then nil else surfaceOf(rid)
+					if U then
+						grounds[rid] = { hp = U.hp, reach = (U.bed or math.max(-U.lo, U.hi)) + 0.5, U = U }
+						table.insert(others, grounds[rid])
+					end
+				end
+			end
+		end
 		return exclude, others
+	end
+	-- What stands by every other road and track than `id` (see Stands): as this build leaves those it has built so far.
+	local function postsFor(id: string): { any }
+		local out = {}
+		for _, list in { recs, tracks } do
+			for rid, rec in list do
+				if rid ~= id and not legIds[rid] and not rec.ramp then
+					for _, st in standsOf(rec) do
+						table.insert(out, st)
+					end
+				end
+			end
+		end
+		return out
 	end
 	local joints = Joints.new(recs, ctxOf, joinsFor, bridgeGround)
 	local function emitRoad(id)
@@ -853,8 +1323,10 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			-- (its bridge, if it has one: see Bridges; a ramp's entry into a roundabout never has)
 			if not legIds[id] then
 				local exclude, others = bridgeGround(id)
-				local bridge, made, _, spans = Bridges.build(rec, ctxOf(id), opts, joinsFor(id), exclude, others)
+				local bridge, made, _, spans, stands, blocked = Bridges.build(rec, ctxOf(id), opts, joinsFor(id), exclude, others, postsFor(id))
+				rec.stands, rec.spans = stands or {}, Bridges.kept(rec, spans)
 				if bridge then
+					stats.blocked = blocked
 					-- (no wall under a banked road's raised side where it runs on a bridge: see BankFill)
 					if spans and (stats.fill or 0) > 0 then
 						local fewer = BankFill.clearFill(model, ctxOf(id).hp, spans)
@@ -959,7 +1431,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			table.insert(exclude, tracks[id].model)
 		end
 		local platforms = StopSites.along(stations, T)
-		local works = RailWorks.new(T, exclude, others, StopSites.openings(platforms, switches.openings(id)))
+		local posts = postsFor(id)
+		local works = RailWorks.new(T, exclude, others, StopSites.openings(platforms, switches.openings(id)), posts)
 		local joins = switches.work(id)
 		local model, stats = Rails.build(T, if #list > 0 then Crossings.covers(list, ctxOf) else nil, works.held, joins)
 		stats.switches = if joins then joins.count else 0
@@ -976,9 +1449,12 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			stats.total += made
 		end
 		stats.crossings = #list
-		Trackside.build(model, stats, id, T, {
-			recs = recs, tracks = tracks, ctxOf = ctxOf, switches = switches, works = works, exclude = exclude, platforms = platforms,
+		local stands, held = Trackside.build(model, stats, id, T, {
+			recs = recs, tracks = tracks, surfaceOf = surfaceOf, switches = switches, works = works, exclude = exclude, platforms = platforms,
+			posts = posts,
 		})
+		table.move(works.stands, 1, #works.stands, #stands + 1, stands)
+		tracks[id].stands, tracks[id].spans, tracks[id].held = stands, Bridges.kept(tracks[id], works.spans), held
 		stats.describe = string.format("%d rail, %d sleeper, %d track bed", stats.rail, stats.sleeper, stats.bed)
 			.. (if stats.crossing > 0 then string.format(", %d level crossing", stats.crossing) else "")
 			.. (if stats.bridge then string.format(", %d bridge", stats.bridge) else "")
@@ -993,6 +1469,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			local model, stats = emitTrack(target.id)
 			table.insert(all, { rec = target, model = model, stats = stats })
 		end
+	elseif only then
+		-- (it's built: these are what made way for it)
 	elseif not target.ramp then
 		local model, stats = emitWhole(target.id)
 		table.insert(all, { rec = recs[target.id], model = model, stats = stats })
@@ -1004,7 +1482,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		if id ~= target.id and not legIds[id] then
 			breathe()
 			local model, stats = emitWhole(id)
-			table.insert(all, { rec = recs[id], model = model, stats = stats })
+			table.insert(all, { rec = recs[id], model = model, stats = stats, madeWay = madeWay[id] or (only and only[id]) })
 		end
 	end
 	for id in ramps do
@@ -1014,11 +1492,45 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			table.insert(all, { rec = recs[id], model = model, stats = stats })
 		end
 	end
+	-- (and what stands right where a tower, or an abutment, of those just built has come to stand makes way for that)
+	local new: { any } = {}
+	for _, b in all do
+		if not b.rec.track then
+			table.move(b.rec.stands or {}, 1, #(b.rec.stands or {}), #new + 1, new)
+		end
+	end
+	for _, list in if #new > 0 then { recs, tracks } else {} do
+		for id, rec in table.clone(list) do
+			local other = not rec.track and pass and pass.others and Mirror.left(rec.settings) ~= Mirror.active
+			if id == target.id or roads[id] or railways[id] or legIds[id] or rec.ramp or (pass and (pass.done[id] or (pass.others and pass.others[id])))
+				or (only and only[id]) or (pass and pass.wants and not rec.track and not pass.wants(rec)) then
+				continue
+			end
+			local meets = false
+			for _, st in standsOf(rec) do
+				for _, post in new do
+					meets = meets or Stands.touch(st, post, 0)
+				end
+			end
+			if not meets then
+				continue
+			elseif rec.track then
+				railways[id], madeWay[id] = true, true
+			elseif other then
+				pass.others[id] = true
+			else
+				breathe()
+				roads[id], gone = true, nil
+				local model, stats = emitWhole(id)
+				table.insert(all, { rec = rec, model = model, stats = stats, madeWay = true })
+			end
+		end
+	end
 	for id in railways do
 		if not (pass and pass.done[id]) then
 			breathe()
 			local model, stats = emitTrack(id)
-			table.insert(all, { rec = tracks[id], model = model, stats = stats })
+			table.insert(all, { rec = tracks[id], model = model, stats = stats, madeWay = madeWay[id] })
 			if pass then
 				pass.done[id] = true
 			end
@@ -1080,7 +1592,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	-- Auto Intersections on for both: they overlap (it's off for one of them, or one can't make them: a Generated road
 	-- with texture markings). Counted, for the panel to say so.
 	local overlaps = 0
-	if not target.ramp and not target.track then
+	if not target.ramp and not target.track and not only then
 		local function box(rec: any): (number, number, number, number)
 			local pad = TemplateRoad.reach(rec.settings) + (tonumber(rec.settings.JoinDistance) or 4) + 4
 			local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
@@ -1284,7 +1796,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
 			rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
-			rec.part = mirrorPart(rec.part)
+			rec.part, rec.stands = mirrorPart(rec.part), Stands.mirrored(rec.stands)
 			if not rec.roundabout and not rec.track then
 				rec.settings = Mirror.swapped(rec.settings)
 			end
@@ -1306,7 +1818,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 			rec.turns = mirrorTurns(rec.turns)
 			rec.crossings = mirrorCrossings(rec.crossings)
 			rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
-			rec.part = mirrorPart(rec.part)
+			rec.part, rec.stands = mirrorPart(rec.part), Stands.mirrored(rec.stands)
 			rec.lead = mirrorLead(rec.lead)
 			if rec.lead then
 				rec.lead.part = rec.part
@@ -1339,14 +1851,37 @@ end
 -- Builds target among the stored roads recs and railway tracks (optional: those in the place), as buildCore does, for the
 -- side its traffic keeps to (see buildFacing). A railway track is alike either way: the roads it crosses are built each
 -- for the side its own traffic keeps to, one side's after the other's.
+-- What makes way for a road is built again as it is, roads whose traffic keeps to the other side after the rest, for theirs.
 local function buildNetwork(target: any, recs: any, tracks: any?): (any, number, number)
 	local railways: any = tracks or storedTracks()
+	local before = if target.track then railways[target.id] else recs[target.id]
 	if not target.track then
-		return buildFacing(if Mirror.left(target.settings) then "Left" else "Right", target, recs, railways)
+		-- (what a road's banked curves are built from, given it anew: its ramps' too, which bank as it does)
+		local as = target.settings.BankedAs or DEFAULTS.BankedAs
+		if before and not target.ramp and (before.settings.BankedAs or DEFAULTS.BankedAs) ~= as then
+			for _, rec in recs do
+				if rec.ramp and (rec.ramp.start or rec.ramp.finish) == target.id then
+					rec.settings = table.clone(rec.settings)
+					rec.settings.BankedAs = as
+				end
+			end
+		end
+		local left = Mirror.left(target.settings)
+		local pass: any = { own = true, done = {}, others = {} }
+		local all, overlaps, converted = buildFacing(if left then "Left" else "Right", target, recs, railways, pass)
+		for _, b in all do
+			pass.others[b.rec.id] = nil
+		end
+		if next(pass.others) ~= nil then
+			local more = buildFacing(if left then "Right" else "Left", target, recs, railways, { own = false, done = pass.done, only = pass.others })
+			table.move(more, 1, #more, #all + 1, all)
+		end
+		return all, overlaps, converted
 	end
-	local before = railways[target.id]
 	local moving, again = Switches.settle(target, railways)
-	local pass: any = { own = true, crossed = table.clone((before and before.crosses) or {}), done = {}, moving = moving, again = again }
+	local pass: any = {
+		own = true, crossed = table.clone((before and before.crosses) or {}), done = {}, moving = moving, again = again, was = before,
+	}
 	local laid = { target }
 	for _, id in moving do
 		local rec = railways[id]

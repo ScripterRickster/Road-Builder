@@ -68,6 +68,41 @@ local function asBridge(T: any): (any, any)
 	return rec, ctx
 end
 
+-- What track T takes up (see Stands): its trains' way, or its bed where that's wider; and bed: how far out all of that reaches, its
+-- shoulders too; trains: that way alone, up to their roofs; deck: what carries it over whatever's under it.
+function RailWorks.surface(T: any): any
+	local L, set = T.L, T.rec.settings
+	local depth = Bridges.depth(set)
+	local way = L.centers[#L.centers] + 1.05 * L.gauge
+	local half = math.max(way, L.flat)
+	local deck = if depth > 0 then RailWorks.deck(T) else L.half
+	local past = if depth > 0 then Bridges.past((asBridge(T)).settings) else nil
+	local function runs(s: number): boolean
+		return depth > 0 and Bridges.runs(T.rec, T.hp, s)
+	end
+	return {
+		hp = T.hp, lo = -half, hi = half, under = L.under, bed = math.max(half, L.half),
+		trains = { hp = T.hp, lo = -way, hi = way, under = 0, room = L.top + 14.5 },
+		deck = {
+			hp = T.hp, lo = -deck, hi = deck, under = L.under + depth, cap = Bridges.cap(set),
+			at = function(out: number, s: number): number
+				return L.under + (if Bridges.runs(T.rec, T.hp, s) then Bridges.depth(set, out, -deck, deck) else 0)
+			end,
+			off = if T.pd.banked then function(_: any, out: number, s: number): number
+				local _, sg, _, t = T.hp.point(s)
+				return if sg.k0 then (sg.k0 + (sg.k1 - sg.k0) * t / math.max(sg.len, 1e-9)) * out else 0
+			end else nil,
+			more = if past then function(s: number): (number, number)
+				if runs(s) then
+					return past[1], past[-1]
+				end
+				return 0, 0
+			end else nil,
+			most = if past then math.max(past[1], past[-1]) else 0, runs = runs,
+		},
+	}
+end
+
 local function asTunnel(T: any): (any, any)
 	local L = T.L
 	local half = RailWorks.inner(L)
@@ -111,11 +146,12 @@ function RailWorks.wireTop(T: any, inside: boolean?): number
 end
 
 -- The bridges and tunnels of track T, on the ground and through what's over it as they're found: exclude, others: see
--- Bridges.build; openings (optional): where its deck is open to other tracks' (see Switches.new's openings). Returns { held
--- (where its bed has no shoulders: see Rails.build), bridge (a Model), bridgeParts, spans (where its bridges run: { from, to,
--- ... } along it), tunnels (where its tunnels do), finish(model, stats) }.
-function RailWorks.new(T: any, exclude: { any }, others: { any }, openings: any?): any
-	local W: any = { held = {}, spans = {}, tunnels = {}, bridgeParts = 0 }
+-- Bridges.build; openings (optional): where its deck is open to other tracks' (see Switches.new's openings); posts (optional): what
+-- stands by other roads and tracks (see Stands). Returns { held (where its bed has no shoulders: see Rails.build), bridge (a Model),
+-- bridgeParts, spans (where its bridges run: { from, to, ... } along it), stands (what of them stands on the ground), tunnels
+-- (where its tunnels do), finish(model, stats) }.
+function RailWorks.new(T: any, exclude: { any }, others: { any }, openings: any?, posts: { any }?): any
+	local W: any = { held = {}, spans = {}, stands = {}, tunnels = {}, bridgeParts = 0 }
 	local set = T.rec.settings
 	local plan: any, trec: any, tctx: any = nil, nil, nil
 	if wants(set, "AutoTunnels", "TunnelWhole") then
@@ -139,9 +175,9 @@ function RailWorks.new(T: any, exclude: { any }, others: { any }, openings: any?
 			ctx.deck.gaps, ctx.deck.ends = openings, openings
 			opts = { barrierGaps = { [1] = openings[1], [-1] = openings[-1] } }
 		end
-		local bridge, made, _, spans = Bridges.build(rec, ctx, opts, nil, exclude, others)
+		local bridge, made, _, spans, stands, blocked = Bridges.build(rec, ctx, opts, nil, exclude, others, posts)
 		if bridge then
-			W.bridge, W.bridgeParts, W.spans = bridge, made, spans or {}
+			W.bridge, W.bridgeParts, W.spans, W.stands, W.blocked = bridge, made, spans or {}, stands or {}, blocked
 			W.type = rec.settings.BridgeType or DEFAULTS.BridgeType
 			for _, pc in W.spans do
 				table.insert(W.held, { pc[1], pc[2] })
@@ -163,7 +199,7 @@ function RailWorks.new(T: any, exclude: { any }, others: { any }, openings: any?
 	function W.finish(model: any, stats: any)
 		if W.bridge then
 			W.bridge.Parent = model
-			stats.bridge = W.bridgeParts
+			stats.bridge, stats.blocked = W.bridgeParts, W.blocked
 			stats.total += W.bridgeParts
 		end
 		if plan then

@@ -170,6 +170,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	local all: any = {
 		lineRanges = {}, barrierGaps = {}, shoulderGaps = {}, sidewalkGaps = {}, coreRanges = {}, medianGaps = {}, platformMouths = {},
 		bikeRanges = {}, bikeOuter = {}, bikeLineGaps = {}, bikePast = {}, platformGaps = {}, parkingGaps = {}, standing = {},
+		gates = {},
 	}
 	-- (side roads' mouths its bike lane crosses moved over at either side, see the Bike Crossings at the end)
 	local shiftedMouths: { any } = {}
@@ -196,7 +197,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 	end
-	for _, field in { "coreRanges", "medianGaps" } do
+	for _, field in { "coreRanges", "medianGaps", "gates" } do
 		for _, r in (openings and openings[field]) or {} do
 			add(field, nil, r)
 		end
@@ -1901,7 +1902,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 		end
 		for field, value in all do
-			if field == "coreRanges" or field == "medianGaps" or field == "driveways" or field == "street" then
+			if field == "coreRanges" or field == "medianGaps" or field == "gates" or field == "driveways" or field == "street" then
 				opts[field] = opts[field] or {}
 				for _, r in value do
 					place(opts[field], r)

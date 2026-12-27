@@ -89,8 +89,10 @@ local function bridgeTab(ui: any): any
 			.. "points like a road's (starting or ending on a road's end carries that road on, end to end), and the whole "
 			.. "road is a bridge. Auto Bridges (off by default) gives every road you build a bridge wherever its bottom "
 			.. "runs Auto Bridge Clearance or more over the ground (or a road) below, on out to where it comes back down "
-			.. "to it. Bridges stop short of intersections; piers and towers stand on the ground below (moved along the "
-			.. "road off any road under them), and an abutment closes each end. Bridge Type: Beam (girders on piers), "
+			.. "to it. Bridges stop short of intersections; piers and towers stand on the ground below, moved along the "
+			.. "road off any road, track, or crossing sign or gate under them (ones you build there later too), as do an arch's ends, and an "
+			.. "abutment closes each end. Where a tower has no clear place, the status says so: change Main Span. Bridge Type: "
+			.. "Beam (girders on piers), "
 			.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (a bridge model of your own, see Bridge "
 			.. "Templates). Each type's settings show below it.",
 		"Build: Bridge makes a road a bridge all along; Auto Bridges adds one wherever a road runs high."
@@ -363,7 +365,7 @@ local function bridgeTab(ui: any): any
 			.. "ribs beside the deck rising Arch Rise over it (0: a fifth of the span), hangers down to it every Hanger "
 			.. "Spacing, its feet below the deck on wide piers; Tied: the same, its feet on the deck; Deck: ribs under "
 			.. "the deck on columns, from the ground (or Arch Rise under the deck's girders); Viaduct: a stone arch "
-			.. "between every two piers (Pier Spacing), half-round (or Arch Rise high), the walls over it solid, in the "
+			.. "between every two piers (Pier Spacing, wider over a road or track there), half-round (or Arch Rise high), the walls over it solid, in the "
 			.. "Pier look. Cables As: what the hangers are built as (see Bridge Looks).",
 		"An arch over the middle span: through, tied, under the deck, or stone arches (Viaduct)."
 	)
@@ -437,12 +439,14 @@ local function bridgeTab(ui: any): any
 	ui.note(
 		"Deck: its girders (and the edge girders cables and hangers hang from). Pier: piers, abutments, anchorages and a "
 			.. "viaduct's stone. Tower: towers and pylons. Steel: trusses, arches and their bracing. Cable: cables, "
-			.. "suspension lines, hangers and stays. Bridges As (Unions / MeshParts tab) sets what bridges are built from. "
+			.. "suspension lines, hangers and stays. "
 			.. "Cables As (Suspension, Cable-Stayed, Arch): Rope Constraints (the default) builds cables, suspension lines, "
 			.. "hangers and stays as ropes, RopeConstraints on one invisible part per bridge, no part each (in the Cable "
 			.. "Color, as near as a BrickColor comes; Cable Material is for parts); Parts: a cylinder part each.",
 		"The look of each part of a bridge. Cables As: ropes (the default, no parts) or parts."
 	)
+
+	ui.pieces(ui.section, { { "Bridges Built From", "BridgesAs" } }, "bridges, roads' and railways', are")
 
 	function tab.show()
 		local kind = S.BridgeType

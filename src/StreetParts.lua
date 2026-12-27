@@ -99,7 +99,7 @@ end
 -- color. kind: "Body" (what's driven over), "Flush" (a cover: nothing bumps over it), "Paint" (as the road's lines are).
 local function maker(env: any, name: string, key: string?, color: any, kind: string, material: any?): (class: string?) -> any
 	return function(class: string?): any
-		local mesh = (if kind == "Paint" then S.LinesAs else S.RoadAs) == "MeshPart" and kind ~= "Flush"
+		local mesh = (if kind == "Paint" then S.LinesAs else S.StreetAs) == "MeshPart"
 		local p: any = Instance.new(class or (if mesh then "MeshPart" else "Part"))
 		p.Name = name
 		p.Anchored, p.CanTouch = true, false

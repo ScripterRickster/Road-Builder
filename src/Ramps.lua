@@ -813,6 +813,8 @@ local function rampPlan(rec: any, getCtx): any
 	-- (and the sidewalks of that side, drawn by rampSidewalkLines, its barriers standing on them)
 	SR.LeftSidewalk, SR.RightSidewalk = look.sidewalk[lookSide] == true, look.sidewalk[lookSide] == true
 	SR.MarkingStyle = "Parts"
+	-- (what its banked curves are built from, as the rest of it: its own; the road's where that's given it anew, see Network.buildNetwork)
+	SR.BankedAs = rec.settings.BankedAs
 
 	return withSettings(SR, function(): any
 		local rampW = S.Width
@@ -1081,7 +1083,11 @@ local function emitRamp(plan: any)
 	end
 	return withSettings(plan.SR, function(): (any, any)
 		-- (all of it leaning as the ramp does, where that's banked: see Banking)
-		return Banking.over(plan.pd, emit)
+		return Banking.over(plan.pd, function(): (any, any)
+			local model, stats = emit()
+			Banking.mark(model)
+			return model, stats
+		end)
 	end)
 end
 

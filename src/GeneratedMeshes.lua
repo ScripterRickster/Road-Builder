@@ -1,6 +1,6 @@
 --[[
-	GeneratedMeshes: A Generated road's kinds of piece set to "Generated Mesh" (see RoadAs) made into meshes once it's
-	built (convertBuilt): their plain parts, by look, laid as triangles into EditableMeshes of up to 20,000 triangles
+	GeneratedMeshes: The kinds of piece set to "Generated Mesh" (see RoadAs) made into meshes once a road, a track, a tram line or a stop is
+	built (convertBuilt, convertModel): their plain parts, by look, laid as triangles into EditableMeshes of up to 20,000 triangles
 	each, uploaded to Roblox as Mesh assets (AssetService:CreateAssetAsync) and put in in their place as MeshParts made
 	from those. Faces hidden inside the road's other parts (a line's underside in the road, the ends where pieces butt
 	together, a curb's rounded edge inside the curb, ...), in one of them or several together, are left out (see
@@ -1041,8 +1041,8 @@ local function editableOf(laid: any): any?
 end
 
 -- Uploads em as a Mesh asset: its URI, or nil with session.stop set (and session.why) once uploading should stop for
--- this build: "permission" (refused), "limit" (Roblox's upload limit held through every wait) or "failed" (failing
--- again on a second try).
+-- this build: "barred" (a setting of Studio's: see Config.uploadBarred), "permission" (refused), "limit" (Roblox's upload limit held
+-- through every wait) or "failed" (failing again on a second try).
 local function upload(em: any, name: string, session: any, progress: (string) -> ()): string?
 	local waits, tries = 0, 0
 	while not session.stop do
@@ -1056,7 +1056,10 @@ local function upload(em: any, name: string, session: any, progress: (string) ->
 			return "rbxassetid://" .. tostring(idOrError)
 		end
 		local why = if ok then tostring(result) .. ": " .. tostring(idOrError) else tostring(result)
-		if ok and result == Enum.CreateAssetResult.PermissionDenied then
+		local barred = Config.uploadBarred(why)
+		if barred then
+			session.stop, session.why = "barred", barred
+		elseif ok and result == Enum.CreateAssetResult.PermissionDenied then
 			session.stop, session.why = "permission", why
 		elseif Config.uploadLimited(why) then
 			waits += 1
@@ -1116,9 +1119,11 @@ function GeneratedMeshes.agreed(): boolean
 		or next(readCache().ids) ~= nil then
 		return true
 	end
-	for _, k in { "TracksAs", table.unpack(Config.PIECE_KEYS) } do
-		if Config.S[k] == "Generated Mesh" then
-			return true
+	for _, list in { Config.PIECE_KEYS, Config.OTHER_PIECE_KEYS, { "BankedAs" } } do
+		for _, k in list do
+			if Config.S[k] == "Generated Mesh" then
+				return true
+			end
 		end
 	end
 	return false
@@ -1134,12 +1139,6 @@ local function newSession(): any
 	}
 end
 GeneratedMeshes.newSession = newSession
-
--- Which of a road's parts are made into meshes, by the settings it was built with (those of the kinds of piece set to
--- Generated Mesh: see Materials.kindFilter), or nil where none are.
-function GeneratedMeshes.filter(set: any): any
-	return Materials.kindFilter(set, "Generated Mesh")
-end
 
 -- Makes model's plain parts that `keep` takes (blocks, wedges, cylinders, carrying nothing such as a texture) into
 -- meshes, those of one look (material, color, ...) together, in chunks along the way they spread furthest (no more than
@@ -1453,25 +1452,48 @@ function GeneratedMeshes.convert(model: any, keep: any, collision: string?, sess
 	end
 end
 
--- Makes the meshes of every road just built (built: as buildNetwork gives them) whose settings set kinds of piece to
--- Generated Mesh. Returns the session (see newSession), or nil where no road has any. A copy of the plugin from the
--- Creator Store can't upload (see Config.CLOUD_PLUGIN): it only counts those roads (session.cloud), left as parts; and so are
+-- Makes the meshes of model, just built with settings `set` (whole: see Materials.classes), where any of its pieces are to be Generated Meshes,
+-- into session (nil: a new one; see newSession). Returns that, or what it was given where none are. A copy of the plugin from the
+-- Creator Store can't upload (see Config.CLOUD_PLUGIN): it only counts those (session.cloud), left as parts; and so are
 -- they (session.asked) till the warning's been accepted on this computer (see agreed): a place can come with such roads.
+function GeneratedMeshes.convertModel(model: any, set: any, whole: string?, session: any, progress: (string) -> ()): any
+	local keep = Materials.kindFilter(set, "Generated Mesh", model, whole)
+	if not keep then
+		return session
+	end
+	session = session or newSession()
+	if Config.CLOUD_PLUGIN then
+		session.cloud += 1
+	elseif not GeneratedMeshes.agreed() then
+		session.asked += 1
+	else
+		local collision = set.GeneratedMeshCollision or DEFAULTS.GeneratedMeshCollision
+		-- (a gate's arm, or a signal's, turns: made of meshes of its own, no face of it or of what it's on left out for the other)
+		local arms = {}
+		for _, d in model:GetDescendants() do
+			if d:IsA("Model") and d.Name == "Arm" and d.Parent ~= nil then
+				table.insert(arms, { arm = d, on = d.Parent })
+			end
+		end
+		for _, a in arms do
+			a.arm.Parent = nil
+		end
+		GeneratedMeshes.convert(model, keep, collision, session, progress)
+		for _, a in arms do
+			a.arm.Parent = a.on
+			GeneratedMeshes.convert(a.arm, keep, collision, session, progress)
+		end
+	end
+	return session
+end
+
+-- Makes the meshes of every road just built (built: as buildNetwork gives them), so. Returns the session, or nil where no road has any.
 function GeneratedMeshes.convertBuilt(built: { any }, progress: (string) -> ()): any?
 	local session: any = nil
 	for _, b in built do
 		local set = b.rec and b.rec.settings
-		local keep = set and GeneratedMeshes.filter(set)
-		if keep then
-			session = session or newSession()
-			if Config.CLOUD_PLUGIN then
-				session.cloud += 1
-			elseif not GeneratedMeshes.agreed() then
-				session.asked += 1
-			else
-				GeneratedMeshes.convert(b.model, keep, set.GeneratedMeshCollision or DEFAULTS.GeneratedMeshCollision, session,
-					progress)
-			end
+		if set then
+			session = GeneratedMeshes.convertModel(b.model, set, nil, session, progress)
 		end
 	end
 	return session
@@ -1480,11 +1502,11 @@ end
 -- What a session did, for the status line.
 function GeneratedMeshes.describe(session: any): string
 	if session.cloud > 0 then
-		return string.format(" %d road(s) set to Generated Mesh were left as parts: only a copy of the plugin installed "
+		return string.format(" %d of what's set to Generated Mesh stayed as parts: only a copy of the plugin installed "
 			.. "locally (a file in your Plugins folder) can upload meshes, not one installed from the Creator Store.",
 			session.cloud)
 	elseif session.asked > 0 then
-		return string.format(" %d road(s) set to Generated Mesh were left as parts: nothing is uploaded from this computer until "
+		return string.format(" %d of what's set to Generated Mesh stayed as parts: nothing is uploaded from this computer until "
 			.. "you've accepted its warning. Press Read The Generated Mesh Warning (Unions / MeshParts tab), accept it, then rebuild "
 			.. "them.", session.asked)
 	end
@@ -1499,6 +1521,7 @@ function GeneratedMeshes.describe(session: any): string
 	if session.kept > 0 then
 		local why = if session.stop == "limit"
 			then "Roblox's upload limit was reached; rebuild in a while to try again"
+			elseif session.stop == "barred" then session.why .. ", then rebuild"
 			elseif session.stop == "permission"
 			then "Roblox refused the upload: the plugin must be installed locally and you signed in, allowed to upload"
 			elseif session.stop == "memory" then "Studio ran out of memory for editable meshes"

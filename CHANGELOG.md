@@ -6,6 +6,15 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.22
+
+- Level crossing gates: barriers, guardrails and lane posts stop before them, so no arm comes down on one.
+- Bridge piers and towers, wire masts and signals make way for what you build there later.
+- Every section of the panel folds away. Collapse All folds a tab.
+- Part, Union, MeshPart or Generated Mesh for banked curves, rails, wires, crossings, trams, stops and street features.
+- Marking textures: if Studio blocks one, you're told which setting to turn on.
+- Fixed: roads and loops cut short at crossings on a bend, tram poles in mid-air by high bridges, a hidden sign letter.
+
 ## V 1.21
 
 - New Street Features tab: speed bumps, humps, tables and cushions that can keep clear of bike, transit, HOV, emergency and parking lanes.

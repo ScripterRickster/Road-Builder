@@ -423,6 +423,12 @@ function StreetTab.tab(ui: any)
 	--------------------------------------------------------------------------------
 	SettingTemplates.section(ui, "Street Feature Templates", Street.KINDS, APPLY)
 
+	ui.pieces(ui.section, { { "Street Features Built From", "StreetAs" } }, "speed bumps, raised crosswalks, manhole covers and storm drains are",
+		"Their markings go with the road's lines, a cul-de-sac with the road.")
+	ui.button("Apply This To Selected Roads", function()
+		ui.applyKeys({ "StreetAs" }, "Rebuilt %d road(s), their street features built from what this tab says.", "only Generated roads have street features.")
+	end)
+
 	ui.section("Placed Street Features")
 	-- Each selected one (see Street.selected) changed by change(it) (nil: taken out), their roads built again, in one undo step called
 	-- `name`; then says done (with how many).

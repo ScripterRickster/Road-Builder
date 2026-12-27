@@ -3,7 +3,8 @@
 	however slanted the track lies across it. Each strip stops square where the first of its width would meet the crossing's
 	paving (LaneEnds.cut); what's left between there and the paving is laid on the road as triangles, cut along the paving's
 	edge (LaneEnds.fill). The ranges these take are the road's openings (see Emit.splitLine), a crossing's carrying what's
-	known of its paving (see Crossings.openings).
+	known of its paving (see Crossings.openings). And what stands along a road kept out from under the arms of a crossing's gates: its
+	barriers (LaneEnds.forGates) and its posts (LaneEnds.underGate).
 ]]
 
 local Emit = require(script.Parent.Emit)
@@ -20,6 +21,42 @@ local LaneEnds: any = {}
 -- least of a piece worth laying (square studs)
 local CLEAR, STRAIGHT, SPECK = 0.03, 5, 0.01
 LaneEnds.CLEAR = CLEAR
+-- the least of a barrier worth keeping between a gate and where it's open already
+local STUB = 10
+
+-- `gaps` of a barrier standing lo to hi out from the road's middle (ranges, see Emit.splitLine: nil for none), open too where the gates at
+-- its crossings (gates: see Crossings.openings) reach over it: a little either side of each, and all the way to the next gap where that
+-- would leave no more than a stub of it. The same list where none does.
+function LaneEnds.forGates(gaps: any, gates: any, lo: number, hi: number): any
+	local out: any = nil
+	for _, g in gates or {} do
+		if hi > g.lo and lo < g.hi then
+			local a, b = g[1], g[2]
+			for _, r in gaps or {} do
+				if r[1] >= b and r[1] - b < STUB then
+					b = r[1] + 0.01
+				elseif r[2] <= a and a - r[2] < STUB then
+					a = r[2] - 0.01
+				end
+			end
+			out = out or table.clone(gaps or {})
+			table.insert(out, { a, b, "Gap" })
+		end
+	end
+	return out or gaps
+end
+
+-- Whether a post standing at p would be in the way of one of `gates`' arms.
+function LaneEnds.underGate(gates: any, p: any): boolean
+	for _, g in gates or {} do
+		local v = Vector3.new(g.b.X - g.a.X, 0, g.b.Z - g.a.Z)
+		local from = Vector3.new(p.X - g.a.X, 0, p.Z - g.a.Z)
+		if (from - v * math.clamp(from:Dot(v) / math.max(v:Dot(v), 1e-9), 0, 1)).Magnitude < g.room then
+			return true
+		end
+	end
+	return false
+end
 
 -- `ranges` as a strip reaching from lo to hi across the road (out to its right) is to be cut by: a crossing's where the
 -- first and the last of its width meet its paving. The same list where there's no crossing.

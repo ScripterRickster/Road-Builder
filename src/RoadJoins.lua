@@ -192,6 +192,12 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		end
 		return false
 	end
+	-- Junction j's approaches (see junctionApproaches); none where a road crosses another with only one side of it laid out (at too shallow an
+	-- angle on the other, or bending round inside it there): it'd stop at that one, the rest of it missing.
+	local function approachesOf(j: any): { any }
+		local laidOut = junctionApproaches(j)
+		return if j.kind == "X" and #laidOut == 1 then {} else laidOut
+	end
 	-- The approaches of roads aId and bId's junctions, worked out once.
 	function pairAps(aId: string, bId: string): { any }
 		local key = if aId < bId then aId .. "|" .. bId else bId .. "|" .. aId
@@ -234,7 +240,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 		for _, j in js do
 			if not covered(j) then
 				local n0 = #aps
-				for _, ap in junctionApproaches(j) do
+				for _, ap in approachesOf(j) do
 					table.insert(aps, ap)
 				end
 				-- (a meeting where no approach could be laid out - at too shallow an angle, or bending round inside the
@@ -397,7 +403,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				keys = { [c.rec.id] = keyB, [w.rec.id] = keyA },
 				turn = { [c.rec.id] = turnsAt(c.rec, keyB), [w.rec.id] = turnsAt(c.rec, keyA) },
 			}
-			for _, ap in junctionApproaches(j) do
+			for _, ap in approachesOf(j) do
 				table.insert(aps, ap)
 			end
 		end

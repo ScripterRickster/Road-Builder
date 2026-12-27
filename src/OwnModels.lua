@@ -21,6 +21,8 @@ local bounds = TemplateAnalysis.bounds
 local record = Templates.record
 
 local OwnModels: any = {}
+-- (what says a Model in what's built is a copy of one of the user's own)
+OwnModels.ATTR = "RoadBuilderOwn"
 
 local FOLDER, TURNED, PIVOT = "RoadBuilderModels", "RoadTurned", "RoadPivot"
 -- how far over a model's lowest point a part of it still counts as one of its feet; the names that say nothing of a model
@@ -455,6 +457,8 @@ function OwnModels.stand(parent: any, own: any, frame: any, o: any?): (any, numb
 	local src = if Mirror.active and not how.mirrored then flipped(own) else own.model
 	local copy = src:Clone()
 	copy.Name = own.name
+	-- (built as it is, whatever the rest is made of: see Materials.classes)
+	copy:SetAttribute(OwnModels.ATTR, true)
 	copy:PivotTo(frame * own.F:Inverse() * src:GetPivot())
 	if how.tall or how.ground then
 		local parts = partsOf(copy)

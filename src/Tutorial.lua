@@ -114,13 +114,8 @@ function PanelParts.tutorial(ui: any): any
 			if not (d:IsA("TextLabel") and d.Text == label and d.Parent) then
 				return false
 			end
-			-- (a row's own label, beside its field: not a heading of the same name, among the rows of a list)
-			for _, k in d.Parent:GetChildren() do
-				if k:IsA("UIListLayout") then
-					return false
-				end
-			end
-			return true
+			-- (a row's own label, beside its field: not a heading of the same name)
+			return d.Parent.Name ~= "Heading"
 		end)
 		return l and l.Parent
 	end
@@ -253,6 +248,10 @@ function PanelParts.tutorial(ui: any): any
 		end
 		local ok, list = pcall(step.targets)
 		T.mark(if ok and list then list else {})
+		-- (what it's about opened, where the user has folded that away)
+		for _, g in T.marked do
+			tabs.folds.reveal(g)
+		end
 		-- (the first tab's button among them in sight)
 		for _, g in T.marked do
 			if tabs.buttons[g.Name] == g then
@@ -382,7 +381,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "The Panel",
 			text = "Road Builder builds roads, ramps, roundabouts, bridges, tunnels, railways, tram lines and stops, from points you "
 				.. "place. Its settings are in tabs: each button along the top (outlined) shows one page (in a short panel they "
-				.. "scroll). A grey note under the settings says what they do in a line: More under it shows the rest. Messages "
+				.. "scroll). Click a section's heading to fold it away, and again to open it; Collapse All, over a tab with several, "
+				.. "folds them all. A grey note under the settings says what they do in a line: More under it shows the rest. Messages "
 				.. "show along the bottom. Next goes on; Quit Tutorial ends the tutorial at any step.",
 			targets = function()
 				return { tabs.bar }
@@ -805,10 +805,12 @@ function PanelParts.tutorial(ui: any): any
 			generated = true,
 			text = "Banked Curves (outlined) lean the road into its curves, like a racetrack's: its outside raised, everything "
 				.. "along it leaning with it, level again at intersections, ramps and its ends. Bank By sets how steeply: Design "
-				.. "Speed (tighter curves bank more, up to Max Bank Angle) or Fixed Angle (each by all of it). Show Banking "
+				.. "Speed (tighter curves bank more, up to Max Bank Angle) or Fixed Angle (each by all of it). They take many more "
+				.. "parts than level ones: Banked Curves Built From makes them " .. (if Config.CLOUD_PLUGIN then "unions" else "unions or meshes")
+				.. ", the rest of the road staying as it is. Show Banking "
 				.. "Preview shows a sample curve; Apply Banking To Selected Roads changes roads you've built.",
 			targets = function()
-				return T.rows("Road", { "Banked Curves", "Bank By", "Max Bank Angle (degrees)" })
+				return T.rows("Road", { "Banked Curves", "Bank By", "Max Bank Angle (degrees)", "Banked Curves Built From" })
 			end,
 		},
 		{
@@ -851,7 +853,9 @@ function PanelParts.tutorial(ui: any): any
 			text = "Center Line, Lane Lines and Edge Lines (outlined) set each line's style (dashed, solid, double, a passing "
 				.. "pair dashed on one side, double double, or none); "
 				.. "Line Width, Dash Length, Gap Length and Line Color their look. Markings As: Parts, or Texture (painted onto "
-				.. "the road: no parts for its lines at all, but no intersections or ramps either). Show Markings Preview "
+				.. "the road: no parts for its lines at all, but no intersections or ramps either"
+				.. (if Config.CLOUD_PLUGIN then "" else "; press Create Marking Texture first, and the line under it says when there's one")
+				.. "). Show Markings Preview "
 				.. "opens a window showing a sample road's lines as these settings paint them (point at a Center Line or Lane "
 				.. "Lines choice to see that one).",
 			targets = function()
@@ -1143,7 +1147,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (your own model). Auto Bridges gives every road "
 				.. "a bridge wherever it runs high over the ground. Bridge Templates fill in every bridge setting at once "
 				.. "(Golden Gate Style, a railway truss, ...), and you can save your own. Each type's settings (tower height, "
-				.. "suspension lines, truss pattern, arch rise, ...) show for the type chosen; piers stand on the ground below. "
+				.. "suspension lines, truss pattern, arch rise, ...) show for the type chosen. Piers and towers stand clear of the roads, "
+				.. "tracks and crossing gates below, ones you build later too. "
 				.. "Show Bridge Preview opens a window with a sample bridge as the settings build one; pointing at a choice "
 				.. "in a bridge list, or at a template, shows that one.",
 			targets = function()
@@ -1243,8 +1248,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Wires / Signals",
 			text = "What stands beside your tracks, each off until you turn it on (outlined): Overhead Wires, on masts beside the "
 				.. "tracks, between them or as portals; Rail Signals in five looks, which can work by themselves in your game (Working "
-				.. "Signals); and Buffer Stops at the end of the line. They keep off roads, crossings and platforms. The Apply buttons "
-				.. "give them to tracks you've built.",
+				.. "Signals); and Buffer Stops at the end of the line. They keep off roads, crossings and platforms, and make way for "
+				.. "what you build there later. The Apply buttons give them to tracks you've built.",
 			targets = function()
 				return T.each(T.row("Wires / Signals", "Overhead Wires"), T.row("Wires / Signals", "Masts"),
 					T.row("Wires / Signals", "Rail Signals"), T.row("Wires / Signals", "Signal Style"),
@@ -1319,11 +1324,12 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Unions / MeshParts",
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
-				.. "into unions after it's built (Union; with every kind set to Union, every part is merged) or plain "
-				.. "MeshParts (outlined). Set All To ... sets every kind. Road Uses Custom Mesh and Lines Use Custom Mesh "
-				.. "build them from a mesh of your own instead.",
+				.. "into unions after it's built (Union: the fewest instances) or plain "
+				.. "MeshParts (outlined), and so can tracks, tram lines, wires, signals, crossing gates and stops, under Rails, Trams And "
+				.. "Stops (each on its own tab too: Part, Union Or MeshPart there). Set All To ... sets every kind. Road Uses Custom Mesh "
+				.. "and Lines Use Custom Mesh build them from a mesh of your own instead.",
 			targets = function()
-				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"),
+				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"), T.row("Unions / MeshParts", "Railway Tracks"),
 					T.button("Unions / MeshParts", "^Set All To Union"),
 					T.button("Unions / MeshParts", "^Set All To MeshPart"),
 					T.row("Unions / MeshParts", "Road Uses Custom Mesh"))
@@ -1333,14 +1339,14 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Unions / MeshParts",
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
-				.. "into unions after it's built (Union; with every kind set to Union, every part is merged), plain MeshParts "
-				.. "(outlined) or "
+				.. "into unions after it's built (Union: the fewest instances), plain MeshParts (outlined) or "
 				.. "Generated Mesh: its parts made into meshes after each build and uploaded to Roblox (a warning shows what "
 				.. "can go wrong first: uploads to your account, upload limits; Generated Mesh Collision keeps the parts "
-				.. "underneath for collision or lets the meshes collide). Set All To ... sets every kind. Road Uses Custom Mesh "
-				.. "and Lines Use Custom Mesh build them from a mesh of your own instead.",
+				.. "underneath for collision or lets the meshes collide). So can tracks, tram lines, wires, signals, crossing gates and "
+				.. "stops, under Rails, Trams And Stops (each on its own tab too: Part, Union Or Mesh there). Set All To ... sets every kind. "
+				.. "Road Uses Custom Mesh and Lines Use Custom Mesh build them from a mesh of your own instead.",
 			targets = function()
-				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"),
+				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"), T.row("Unions / MeshParts", "Railway Tracks"),
 					T.button("Unions / MeshParts", "^Set All To Generated Mesh"),
 					T.button("Unions / MeshParts", "^Set All To Union"),
 					T.button("Unions / MeshParts", "^Set All To MeshPart"),

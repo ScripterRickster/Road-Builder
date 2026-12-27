@@ -3,8 +3,9 @@
 	there). A line is a record of its own (see AddOns), laid on the roads as they're built: its rails flush in whatever surface
 	is there, a hair over the road's markings, found by raycast; a groove along each rail's inner side; paving of its own under
 	them (Track Paving); and overhead wires (Tram Wires), hung from spans between poles on both sides of the street, from arms on
-	poles along one side, or on poles between the tracks, and held out round turns by wires to poles at the corners. None of it
-	collides: traffic drives on the road under it. Laid again whenever a road it runs along is built again.
+	poles along one side, or on poles between the tracks, and held out round turns by wires to poles at the corners; beside a
+	bridge a pole stands on a bracket off its side. None of it collides: traffic drives on the road under it. Laid again
+	whenever a road it runs along is built again.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -16,6 +17,7 @@ local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
+local Stands = require(script.Parent.Stands)
 local TramRoutes = require(script.Parent.TramRoutes)
 local Wires = require(script.Parent.Wires)
 
@@ -33,6 +35,14 @@ local Trams: any = {}
 -- how far past its rails a track's paving reaches; how far apart the surface is looked for along a rail
 local RAIL, GROOVE, PAVED, WIDE, BESIDE, STEP = 0.12, 0.108, 0.05, 0.16, 1.1, 4
 local TRAM = TramRoutes.TRAM
+-- what stands along a bridge's deck: no pole goes up among it
+local BESIDE_DECK = { BridgeTruss = true, BridgeTower = true, BridgeArch = true, BridgeBracing = true }
+-- a pole beside a bridge: the ground this far down or more, the bridge holds it instead, by one of these; how far off that, and how far at
+-- the most
+local HOLDS = { BridgeDeck = true, BridgeTruss = true, BridgeArch = true, BridgeAbutment = true }
+local DROP, HELD_OFF, HELD_MOST = 6, 1.15, 4
+-- (a place itself, and either side of it)
+local AROUND = { Vector3.zero, Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis }
 -- what lies on a road and is never what a rail lies on: its markings, what stands on it, and other lines' rails
 local NEVER = {}
 for _, name in {
@@ -73,21 +83,21 @@ function Trams.ground(): any
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
 	params.FilterDescendantsInstances = if folder then { folder } else {}
 	params.IgnoreWater = true
-	-- (what a part is of: a road of a Model Template, paved in parts of any name; another line, or a stop)
+	-- (what a part is of: a road of a Model Template, paved in parts of any name; another line, or a stop; and that one's id)
 	local kinds: { [Instance]: string } = {}
-	local function of(inst: any): string
+	local function of(inst: any): (string, string?)
 		local m = inst
 		while m and m ~= folder and not (m:GetAttribute(RoadData.DATA_ATTR) or m:GetAttribute(AddOns.ATTR)) do
 			m = m.Parent
 		end
 		if not m or m == folder then
-			return ""
+			return "", nil
 		end
 		if kinds[m] == nil then
 			local rec = if m:GetAttribute(AddOns.ATTR) then nil else RoadData.readRoad(m)
 			kinds[m] = if not rec then "add-on" elseif rec.settings.Style == "Model Template" then "template" else "road"
 		end
-		return kinds[m]
+		return kinds[m], m:GetAttribute(RoadData.ID_ATTR)
 	end
 	local gap = Config.deckGap()
 	function G.at(q: any, y: number, up: number?): (number?, any, boolean)
@@ -101,13 +111,17 @@ function Trams.ground(): any
 				break
 			end
 			local inst: any = hit.Instance
-			local kind = if inst.CanCollide and not NEVER[inst.Name] then of(inst) else "add-on"
-			if kind ~= "add-on" then
+			local kind: string, id: string? = "add-on", nil
+			if inst.CanCollide and not NEVER[inst.Name] then
+				kind, id = of(inst)
+			end
+			-- (what carries that other level is a part of it)
+			if kind ~= "add-on" and not (over and over[4] == id and string.sub(inst.Name, 1, 6) == "Bridge") then
 				local paved = PAVEMENT[inst.Name] == true or (kind == "template" and hit.Position.Y - y < 1.2)
 				if hit.Position.Y - y <= gap then
 					return hit.Position.Y, inst, paved
 				end
-				over = over or { hit.Position.Y, inst, paved }
+				over = over or { hit.Position.Y, inst, paved, id }
 			end
 			-- (on from inside it: a raycast never finds what it starts in)
 			from = Vector3.new(q.X, hit.Position.Y - 0.01, q.Z)
@@ -120,9 +134,34 @@ function Trams.ground(): any
 		end
 		return nil, nil, false
 	end
+	-- (whether a part is a road's or a track's, or a line's or a stop's)
+	function G.built(inst: any): boolean
+		return folder ~= nil and inst:IsDescendantOf(folder)
+	end
 	function G.paved(q: any): boolean
 		local _, _, paved = G.at(q, q.Y)
 		return paved
+	end
+	-- (how high over q what's carried over it there, a road or a track, comes down to, if that's within `up` studs; and its id)
+	function G.over(q: any, up: number): (number?, string?)
+		local from = q
+		for _ = 1, 8 do
+			local hit = workspace:Raycast(from, Vector3.new(0, q.Y + up - from.Y, 0), params)
+			if not hit then
+				break
+			end
+			local inst: any = hit.Instance
+			local kind, id = of(inst)
+			if inst.CanCollide and not NEVER[inst.Name] and kind ~= "add-on" and not inst:FindFirstAncestor("OverheadWires")
+				and not inst:FindFirstAncestor("RailSignals") then
+				return hit.Position.Y - q.Y, id
+			end
+			from = hit.Position + Vector3.new(0, 0.01, 0)
+			if from.Y >= q.Y + up then
+				break
+			end
+		end
+		return nil
 	end
 	-- (what stands in the way of a tram at q, r to its right: looked for straight down, every stud or so across it; under its
 	-- wheels, a curb too; a post, thinner than that, by its box)
@@ -131,9 +170,25 @@ function Trams.ground(): any
 	boxes.FilterDescendantsInstances = params.FilterDescendantsInstances
 	function G.stands(q: any, r: any, gauge: number): string?
 		local at = CFrame.fromMatrix(q + Vector3.new(0, 2, 0), r, Vector3.yAxis)
-		for _, p in workspace:GetPartBoundsInBox(at, Vector3.new(2 * TRAM * gauge, 2, 1.6), boxes) do
-			if (p.Name == "LanePost" or p.Name == "BikePost") and p:IsA("Part") then
+		local across = 2 * TRAM * gauge
+		for _, p in workspace:GetPartBoundsInBox(at, Vector3.new(across, 2, 1.6), boxes) do
+			if p.Name ~= "LanePost" and p.Name ~= "BikePost" then
+				continue
+			elseif p:IsA("Part") then
 				return STANDS[p.Name]
+			end
+			-- (many of them made one, a union or a mesh: its box takes in all of them, so by itself, close enough together to meet one)
+			local alone = RaycastParams.new()
+			alone.FilterType = Enum.RaycastFilterType.Include
+			alone.FilterDescendantsInstances = { p }
+			local along = r:Cross(Vector3.yAxis)
+			for i = 0, math.ceil(across / 0.28) do
+				for j = -3, 3 do
+					local from = q + r * (i * 0.28 - across / 2) + along * (j * 0.26) + Vector3.new(0, 6, 0)
+					if workspace:Raycast(from, Vector3.new(0, 0.75 - 6, 0), alone) then
+						return STANDS[p.Name]
+					end
+				end
 			end
 		end
 		local n = math.ceil(2 * TRAM * gauge / 1.2)
@@ -146,6 +201,15 @@ function Trams.ground(): any
 			end
 		end
 		return nil
+	end
+	-- (whether a barrier or a post of a road's is there, where a pole might be)
+	function G.taken(q: any): boolean
+		for _, p in workspace:GetPartBoundsInBox(CFrame.new(q + Vector3.new(0, 1.5, 0)), Vector3.new(0.7, 2, 0.7), boxes) do
+			if p:IsA("Part") and STANDS[p.Name] then
+				return true
+			end
+		end
+		return false
 	end
 	return G
 end
@@ -307,11 +371,11 @@ end
 --------------------------------------------------------------------------------
 
 -- The wires over tracks W.tracks (each its line laid on the road: line), hung along roads W.legs, into parent. Returns the
--- part count.
-local function wires(parent: any, W: any, G: any, set: any): number
+-- part count, what stands on the ground of them: their poles (see Stands), and the ids of what's over them that they hang from.
+local function wires(parent: any, W: any, G: any, set: any): (number, { any }, { string })
 	local kind = get(set, "TramWires")
 	if kind == "None" then
-		return 0
+		return 0, {}, {}
 	end
 	local K = Wires.kit(parent, set)
 	local height = math.max(tonumber(get(set, "TramWireHeight")) or 18, 6)
@@ -319,31 +383,181 @@ local function wires(parent: any, W: any, G: any, set: any): number
 	local R = W.R
 	local gauge = math.max(tonumber(get(set, "TramGauge")) or 5, 1)
 	local poles: { any } = {}
-	-- (a pole at q, standing on what's there: its foot; one within `near` studs taken instead; toward: what it holds is that way)
+	local posts = if G.posts then G.posts(W.id) else {}
+	-- (the ground beside a street: never what lines or stops have standing there, this one's own before it among them)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = AddOns.models()
+	-- (q, by a track about as high as that: as high as the street lies there, on it or right beside it; a banked one's edges stand well
+	-- over or under its middle)
+	local function level(q: any): any
+		local y, least = q.Y, math.huge
+		for _, l in W.legs do
+			local c = R.ctx(l.id)
+			local set = c.rec.settings
+			local walk = if set.LeftSidewalk == true or set.RightSidewalk == true then tonumber(get(set, "SidewalkWidth")) or 0 else 0
+			local reach = c.W / 2 + walk
+			local h, off = R.height(l.id, q, reach)
+			if h and off < math.min(reach + HELD_MOST + 1, least) then
+				y, least = h, off
+			end
+		end
+		return Vector3.new(q.X, y, q.Z)
+	end
+	-- (what a pole at q, as high as the street there, stands on: how high that is, nil where there's nothing to; beside a bridge, which
+	-- holds it out there on a bracket, { way (to it), gap (how far off it is) }; and whether it's down on the ground instead)
+	local function footing(q: any): (number?, any, boolean)
+		local y = G.at(q, q.Y, 3) or (if G.ground then G.ground(q) else nil)
+		if y then
+			return y, nil, false
+		end
+		local hit = workspace:Raycast(Vector3.new(q.X, q.Y + 1, q.Z), Vector3.new(0, -31, 0), params)
+		local low = if hit then hit.Position.Y else nil
+		-- (not on a pier's cap)
+		if hit and low > q.Y - DROP and not (G.built and G.built(hit.Instance)) then
+			return low, nil, true
+		end
+		local way, least = nil, math.huge
+		for _, t in W.tracks do
+			local v = flat((along(t.line, (nearestOn(t.line, q)))) - q)
+			if v.Magnitude > 0.1 and v.Magnitude < least then
+				way, least = v.Unit, v.Magnitude
+			end
+		end
+		local bridge = false
+		for d = 1.25, 4.75, 0.5 do
+			local from = q - Vector3.new(0, d, 0)
+			local by = if way and G.built then workspace:Raycast(from, way * least, params) else nil
+			if by and HOLDS[by.Instance.Name] and G.built(by.Instance) then
+				bridge = true
+				local gap = (by.Position - from).Magnitude
+				if gap <= HELD_MOST then
+					return from.Y + 0.25, { way = way, gap = gap }, false
+				end
+			end
+		end
+		-- (too far over the ground, by a bridge: nothing; by a road that's in the air itself, as high as that)
+		return low or (if bridge then nil else q.Y - 1), nil, true
+	end
+	-- (a pole at q, standing on what's there, by a street about y high: its foot; one within `near` studs taken instead; toward: what it
+	-- holds is that way)
 	local function poleAt(q: any, y: number, near: number, toward: any): any
 		for _, p in poles do
 			if flat(p.q - q).Magnitude < near then
 				return p
 			end
 		end
-		local foot = G.at(q, y, 3) or (if G.ground then G.ground(q) else nil)
-		local hit = nil
-		if not foot then
-			local params = RaycastParams.new()
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { parent }
-			hit = workspace:Raycast(Vector3.new(q.X, y + 1, q.Z), Vector3.new(0, -30, 0), params)
-		end
-		local p = { q = q, foot = foot or (if hit then hit.Position.Y else y - 1), top = 0, toward = toward }
+		local foot, by = footing(level(Vector3.new(q.X, y, q.Z)))
+		local p = { q = q, foot = foot or y - 1, top = 0, toward = toward, by = by }
 		table.insert(poles, p)
 		return p
 	end
-	-- (whether a pole may stand at q: off every road's pavement and driveways, and out of every tram's way)
-	local function clear(q: any, ownRoad: boolean?): boolean
+	-- under a road or track carried over the street too low for poles, each track's wire hangs from that, lower there if it has to be: each
+	-- track's own { from, to (how far along it), height (its wire's there) }
+	local decks: { { any } }, shut: { { any } } = {}, {}
+	local by: { [string]: boolean } = {}
+	for i, t in W.tracks do
+		decks[i], shut[i] = {}, {}
+		local L = t.line
+		-- (from over a tram up to a pole's top)
+		local function over(u: number): number?
+			if not G.over then
+				return nil
+			end
+			local h, id = G.over((along(L, u)) + Vector3.new(0, 6, 0), height - 2.4)
+			if h and id then
+				by[id] = true
+			end
+			return if h then h + 6 else nil
+		end
+		local from: number?, least = nil, math.huge
+		local n = math.max(math.ceil(L.total / 1.5), 1)
+		-- (where it begins or ends, between a, under it, and b)
+		local function edge(a: number, b: number): number
+			for _ = 1, 5 do
+				local mid = (a + b) / 2
+				if over(mid) then
+					a = mid
+				else
+					b = mid
+				end
+			end
+			return a
+		end
+		for k = 0, n + 1 do
+			local u = L.total * k / n
+			local h = if k <= n then over(u) else nil
+			if h then
+				from = from or (if k == 0 then 0 else edge(u, u - L.total / n))
+				least = math.min(least, h)
+			elseif from then
+				-- (too low for any wire: none hangs from it, nor stands by it)
+				local low = Wires.lowered(height, least)
+				table.insert((if low then decks else shut)[i], { from = from, to = if k > n then L.total else edge(u - L.total / n, u), height = low, over = over })
+				from, least = nil, math.huge
+			end
+		end
+	end
+	local function byDeck(q: any): boolean
+		for i, t in W.tracks do
+			local u = if #decks[i] + #shut[i] > 0 then nearestOn(t.line, q) else 0
+			for _, each in { decks[i], shut[i] } do
+				for _, d in each do
+					if u > d.from - Wires.OFF_DECK and u < d.to + Wires.OFF_DECK then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+	-- (whether a pole may stand at q: off every road's pavement and driveways, out from under what's over it, and out of every tram's way)
+	local function clear(beside: any, ownRoad: boolean?): boolean
+		local q = level(beside)
+		if G.over then
+			-- (nor up through a bridge's truss or tower)
+			local up, on = G.at(q, q.Y, 8)
+			if up and on and BESIDE_DECK[on.Name] and up > q.Y - 0.5 then
+				return false
+			end
+			local low = q.Y + 3
+			for _, d in AROUND do
+				if G.over(Vector3.new(q.X, low, q.Z) + d * 0.5, q.Y + height + 4.6 - low) then
+					return false
+				end
+			end
+		end
+		local foot, by, down = footing(q)
+		if not foot then
+			return false
+		end
+		-- (nor on a road or a track down there, where it stands on the ground)
+		for _, d in if down and G.built and not ownRoad then AROUND else {} do
+			local hit = workspace:Raycast(q + d * 0.7 + Vector3.new(0, 1, 0), Vector3.new(0, -30, 0), params)
+			if hit and G.built(hit.Instance) then
+				return false
+			end
+		end
+		local own = Stands.new(q, Vector3.xAxis, 0.55, 0.55, if by then foot - 0.5 else q.Y - (if down then 30 else 1), q.Y + height + 3.4)
+		for _, post in posts do
+			if Stands.touch(own, post) then
+				return false
+			end
+		end
+		if not ownRoad and G.taken and G.taken(q) then
+			return false
+		end
 		if not ownRoad then
-			for _, d in { Vector3.zero, Vector3.xAxis * 0.7, Vector3.xAxis * -0.7, Vector3.zAxis * 0.7, Vector3.zAxis * -0.7 } do
-				local _, inst, paved = G.at(q + d, q.Y)
-				if paved or (inst and inst:FindFirstAncestor(Driveways.NAME)) then
+			local here = false
+			for i, d in AROUND do
+				-- (one held beside a bridge: by its own thickness)
+				local _, inst, paved = G.at(q + d * (if by then 0.35 else 0.7), q.Y)
+				if paved or (inst and (inst.Name == "CurbRamp" or inst:FindFirstAncestor(Driveways.NAME))) then
+					return false
+				end
+				-- (nor down past the edge of a deck level with the street)
+				here = here or (i == 1 and inst ~= nil)
+				if inst and not here then
 					return false
 				end
 			end
@@ -402,14 +616,40 @@ local function wires(parent: any, W: any, G: any, set: any): number
 				for _, z in shut do
 					open = open and math.abs(s - z[1]) > z[2] - (if kind == "Center Poles" then 0 else 5)
 				end
-				if not open then
+				if not open or byDeck((c.hp.point(s))) then
 					continue
 				end
 				local p, sg = c.hp.point(s)
 				local r = flat(sg.r).Unit
 				local y = R.height(l.id, p) or surfaceHeight(c, p)
-				local function edge(side: number): any
-					return p + r * (side * (c.W / 2 + 1))
+				local function edge(side: number): (any, boolean)
+					local x = c.W / 2 + 1
+					-- (on the low side of a banked road, out past the top of a barrier, which leans that way)
+					local low = y - (R.height(l.id, p + r * (side * x)) or y)
+					if low > 0 then
+						local tall = math.max(tonumber(get(c.rec.settings, "BarrierHeight")) or 0, tonumber(get(c.rec.settings, "GuardrailHeight")) or 0)
+						x += math.max(tall * low / math.sqrt(low * low + x * x) - 0.4, 0)
+					end
+					local q = p + r * (side * x)
+					if clear(q) then
+						return q, true
+					end
+					-- (a bridge's truss stands there: outside that, if what the pole holds goes over it, or between its members)
+					local _, on = G.at(q, y, 8)
+					for more = 1.5, if on and BESIDE_DECK[on.Name] then 3.5 else 0 do
+						local out = q + r * (side * more)
+						local open = clear(out)
+						for _, up in if open then { 0.8, 1.4, 2.2, 3.2 } else {} do
+							for _, d in { -0.3, 0.3 } do
+								local from = Vector3.new(out.X, y + height + up, out.Z) + r:Cross(Vector3.yAxis) * d
+								open = open and not workspace:Raycast(from, r * (-side * (more + 2)), params)
+							end
+						end
+						if open then
+							return out, true
+						end
+					end
+					return q, false
 				end
 				-- (the tracks there, from the left)
 				local list = {}
@@ -460,19 +700,19 @@ local function wires(parent: any, W: any, G: any, set: any): number
 					end
 					local fits = true
 					for _, g in groups do
-						if not clear(edge(g.side)) then
-							if #groups == 1 and clear(edge(-g.side)) then
-								g.side = -g.side
-							else
-								fits = false
-							end
+						local open: boolean
+						g.q, open = edge(g.side)
+						if not open and #groups == 1 then
+							g.side = -g.side
+							g.q, open = edge(g.side)
 						end
+						fits = fits and open
 					end
 					if not fits then
 						continue
 					end
 					for _, g in groups do
-						local q = edge(g.side)
+						local q = g.q
 						local pole = poleAt(q, y, 2, r * -g.side)
 						pole.top = math.max(pole.top, y + height + 3.4)
 						local far = if g.side > 0 then g.list[1] else g.list[#g.list]
@@ -486,8 +726,9 @@ local function wires(parent: any, W: any, G: any, set: any): number
 					end
 					break
 				else
-					local a, b = edge(-1), edge(1)
-					if not (clear(a) and clear(b)) then
+					local a, openA = edge(-1)
+					local b, openB = edge(1)
+					if not (openA and openB) then
 						continue
 					end
 					local pa, pb = poleAt(a, y, 2, r), poleAt(b, y, 2, -r)
@@ -531,7 +772,7 @@ local function wires(parent: any, W: any, G: any, set: any): number
 			for _, h in held[i] do
 				near = near or math.abs(h.u - u) < 0.55 * gap
 			end
-			if not near then
+			if not near and not byDeck((along(L, u))) then
 				local p, d = along(L, u)
 				-- (away from the middle of the bend: to its right where it turns left)
 				local out = flat(d).Unit:Cross(Vector3.yAxis) * (if bend > 0 then 1 else -1)
@@ -567,7 +808,10 @@ local function wires(parent: any, W: any, G: any, set: any): number
 						end
 					end
 					if new then
-						best = poleAt(new, p.Y, 3, -out)
+						-- (beside a bridge: as near its deck as any other)
+						local _, by = footing(level(new))
+						local close = if by then new + by.way * (by.gap - HELD_OFF) else new
+						best = poleAt(if by and clear(close) then close else new, p.Y, 3, -out)
 					end
 				end
 				if best then
@@ -585,11 +829,39 @@ local function wires(parent: any, W: any, G: any, set: any): number
 		end
 	end
 
+	-- under what's over it: from that, at its edges and as often as need be between
+	for i, t in W.tracks do
+		for _, d in decks[i] do
+			local len = d.to - d.from
+			-- (closer round a bend: how far it turns under there)
+			local _, a = along(t.line, d.from)
+			local _, b = along(t.line, d.to)
+			local turns = math.acos(math.clamp(flat(a).Unit:Dot(flat(b).Unit), -1, 1))
+			local n = if len < 4 then 0 else math.max(math.ceil((len - 0.6) / Wires.HELD), math.ceil(turns / 0.35), 1)
+			for k = 0, n do
+				local u = if n == 0 then (d.from + d.to) / 2 else d.from + 0.3 + (len - 0.6) * k / n
+				local at = along(t.line, u) + Vector3.new(0, d.height, 0)
+				local room = (d.over(u) or d.height + 1) - d.height
+				table.insert(held[i], { u = u, at = at })
+				Wires.hanger(K, at, Vector3.yAxis, room, math.min(0.45 * room, 0.5), "TramPole")
+			end
+		end
+	end
+
 	-- the poles, and each track's wire from one place it's held to the next, out to its ends
 	local own = OwnModels.of("TramPole", set)
+	local stands = {}
 	for _, p in poles do
 		if p.top > p.foot + 2 then
 			Wires.pole(K, p.q, p.foot, p.top, get(set, "TramPoleStyle"), own, p.toward)
+			if p.by then
+				-- (from just inside the deck to past the pole)
+				local long = p.by.gap + 0.7
+				local mid = p.q + p.by.way * (long / 2 - 0.6)
+				Wires.part(K, "PoleBracket", Vector3.new(long, 0.5, 1.2),
+					CFrame.fromMatrix(Vector3.new(mid.X, p.foot - 0.25, mid.Z), p.by.way, Vector3.yAxis), "TramPole")
+			end
+			table.insert(stands, Stands.new(p.q, Vector3.xAxis, 0.55, 0.55, p.foot, p.top))
 		end
 	end
 	for i, t in W.tracks do
@@ -603,14 +875,24 @@ local function wires(parent: any, W: any, G: any, set: any): number
 			end
 		end
 		for _, e in if #list > 0 then { 1, #list } else {} do
-			local tip = (if e == 1 then t.line.pts[1] else t.line.pts[#t.line.pts]) + Vector3.new(0, height, 0)
+			-- (an end under a deck: as low as it's held there)
+			local high = height
+			for _, d in decks[i] do
+				high = if (if e == 1 then d.from < 1 else d.to > t.line.total - 1) then d.height else high
+			end
+			local tip = (if e == 1 then t.line.pts[1] else t.line.pts[#t.line.pts]) + Vector3.new(0, high, 0)
 			if (tip - list[e].at).Magnitude > 1 then
 				Wires.wire(K, "ContactWire", list[e].at, tip, Wires.THICK)
 			end
 		end
 	end
 	Wires.tieRopes(K)
-	return K.made
+	local from = {}
+	for id in by do
+		table.insert(from, id)
+	end
+	table.sort(from)
+	return K.made, stands, from
 end
 
 --------------------------------------------------------------------------------
@@ -627,6 +909,7 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 	if not W then
 		return nil, why, nil
 	end
+	W.id = rec.id
 	rec.at, rec.moved = W.at, nil
 	local under, seen, length = {}, {}, 0
 	for _, l in W.legs do
@@ -637,7 +920,7 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 		end
 	end
 	rec.on, W.length = under, length
-	rec.level = Trams.level(rec, lines)
+	rec.level, rec.stands, rec.held = Trams.level(rec, lines), nil, nil
 	local model = Instance.new("Model")
 	model.Name = "TramLine"
 	local stats: any = { rail = 0, groove = 0, paving = 0, wires = 0, total = 0 }
@@ -723,7 +1006,7 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 		if S.TramWires ~= "None" then
 			local holder = Instance.new("Model")
 			holder.Name = "OverheadWires"
-			stats.wires = wires(holder, W, G, rec.settings)
+			stats.wires, rec.stands, rec.held = wires(holder, W, G, rec.settings)
 			if stats.wires > 0 then
 				holder.Parent = model
 			end
@@ -774,25 +1057,7 @@ end
 
 -- Settings `set` as a tram line keeps them: a copy.
 function Trams.settings(set: any): any
-	local out = {}
-	for _, k in Config.RAIL.TRAM_KEYS do
-		local v = set[k]
-		if v == nil then
-			v = DEFAULTS[k]
-		end
-		out[k] = if type(v) == "table" then table.clone(v) else v
-	end
-	return out
-end
-
--- Union Parts, for a line whose rails are to be merged (see Materials.unionFilter).
-function Trams.unite(model: any, set: any): (number, number)
-	if get(set, "TracksAs") ~= "Union" then
-		return 0, 0
-	end
-	return Materials.unionModel(model, nil, function(p: any): boolean
-		return p.Name == "TramRail" or p.Name == "TramGroove" or p.Name == "TramPaving"
-	end)
+	return Config.RAIL.keep(set, Config.RAIL.TRAM_KEYS)
 end
 
 return Trams

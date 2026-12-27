@@ -410,6 +410,8 @@ function RoadSplit.plan(ask: any): any
 	right.place = rec.model.Parent
 	for _, half in { left, right } do
 		half.lead, half.linked, half.halves, half.turnsBy, half.turnsTaken = nil, nil, nil, nil, nil
+		-- (what stood under the whole of it goes: neither keeps clear of that)
+		half.stands, half.spans, half.held = nil, nil, nil
 	end
 	-- What it's joined to at its ends, and what's joined to those.
 	local links = rec.links or {}

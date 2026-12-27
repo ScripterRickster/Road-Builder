@@ -62,9 +62,11 @@ local function pathHelper(pd: any): any
 	-- (round the outside of a sharp bend, past both pieces' ends at its corner and as far from either, as far out as the
 	-- further of the lines they run along: so offsets from it meet at that corner mitred, as the road's edges do there,
 	-- rather than jumping where the nearer piece changes)
-	local function project(q)
+	-- (first, last: the only pieces to look at; nil: all of them)
+	local function project(q, first: number?, last: number?)
 		local best = { s = 0, lateral = 0, dist = math.huge }
-		for i, sg in segs do
+		for i = first or 1, last or count do
+			local sg = segs[i]
 			local fx, fz = sg.d.X, sg.d.Z
 			local fl2 = fx * fx + fz * fz
 			if fl2 > 1e-12 then
@@ -395,9 +397,9 @@ local function roadPoint(ctx: any, s: number): (any, any)
 end
 
 -- The top of road ctx's surface at plan point q (past its edge: level with the edge beside it). ctx may be any
--- { pd (laid out by roadSurface), hp, W }.
-local function surfaceHeight(ctx: any, q: any): number
-	local pr = ctx.hp.project(q)
+-- { pd (laid out by roadSurface), hp, W }. (first, last: the only pieces of it q can be by; nil: any)
+local function surfaceHeight(ctx: any, q: any, first: number?, last: number?): number
+	local pr = ctx.hp.project(q, first, last)
 	local sg = ctx.pd.segs[pr.seg or 1]
 	local raise = if sg.quad then 0 else sg.raise or 0
 	if math.abs(pr.lateral) <= ctx.W / 2 then

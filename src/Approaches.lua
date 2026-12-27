@@ -21,11 +21,15 @@ local roadPoint = RoadContext.roadPoint
 local surfaceHeight = RoadContext.surfaceHeight
 local Plan2 = PlanGeometry.Plan2
 
+-- how far off the road's own line its run straight into a junction may lie, at the most, as a share of the road's width
+local STRAY = 0.4
+
 -- The ways junction j's minor road comes in: an X has two (going forward along the minor, dirIn = 1, and back), a T
 -- one. Each { j, minor, major, dirIn, side (of the major it comes in on), cut (distance along the minor where its
 -- centerline meets that edge), e (where it ends, at the major's surface), along (the plan direction its end lies
 -- along), dIn (the minor's plan direction going in), sinA, sJ (distance along the major), corners (see corners below),
--- mouth (plan triangles filling from its end to the major's edge) }; shallow ones left out.
+-- mouth (plan triangles filling from its end to the major's edge) }; shallow ones left out, and those a bend right by the junction leaves no
+-- room for (see strays).
 -- Where the major road curves, its edge isn't straight across the mouth: the minor's end lies along the chord between
 -- where its edges meet the major's, moved out until it clears that edge, and `mouth` fills the rest up to the edge; the
 -- curb returns meet the edge where it actually runs, and each corner's pavement follows it out to there.
@@ -966,8 +970,9 @@ local function junctionApproaches(j: any): { any }
 					local function fitFrom(from: number): (any?, any)
 						local note: any = { noRoad = noRoad }
 						local run = d - from
+						-- (mid, back: where the junction's middle is, and how far from it the lanes' length starts, the marks passed)
 						if run >= wanted - 1e-3 then
-							return { w = w, length = length, ratio = ratio, lanes = lanes }, note
+							return { w = w, length = length, ratio = ratio, lanes = lanes, mid = mid, back = from + zone }, note
 						end
 						local spare = run - (zone + most + 2)
 						local floor = math.min(8, length)
@@ -982,7 +987,7 @@ local function junctionApproaches(j: any): { any }
 						note.toEnd = not J.hp.closed and d >= limit - 1
 						if l2 >= floor - 1e-6 then
 							note.short = true
-							return { w = w, length = l2, ratio = r2, lanes = lanes }, note
+							return { w = w, length = l2, ratio = r2, lanes = lanes, mid = mid, back = from + zone }, note
 						end
 						return nil, note
 					end
@@ -1375,6 +1380,22 @@ local function junctionApproaches(j: any): { any }
 							fitCorners(ap)
 						end
 					end
+					-- Whether that run lies too far off the road's own line. (Where the road turns right by the junction a longer run
+					-- comes in at more of a slant, which takes a longer one still: it never settles, and would cut straight across
+					-- the bend, all of a loop's far side even.)
+					local function strays(): boolean
+						local room = if m.hp.closed then ap.room else math.min(ap.room, if dirIn > 0 then cut else m.hp.total - cut)
+						local far = flat((roadPoint(m, cut - dirIn * room)))
+						local way = flatUnit(base - far)
+						local across = Vector3.new(-way.Z, 0, way.X)
+						local n = math.clamp(math.ceil(room / 4), 4, 60)
+						for k = 1, n - 1 do
+							if math.abs((flat((roadPoint(m, cut - dirIn * room * k / n))) - far):Dot(across)) > STRAY * m.W then
+								return true
+							end
+						end
+						return false
+					end
 					-- How far from the junction (up to `most`) what widens the road out to `out` from its centerline, turn lanes
 					-- added round its bends (ap.bayFollow), can go on past a straight run `from` long, as they'll be laid (see
 					-- stretchPath and its bayClear, buildGenerated's flarePieces): the run along the chord to the road's own point
@@ -1588,7 +1609,7 @@ local function junctionApproaches(j: any): { any }
 						end
 					end
 					ap.mouth = mouthOf(ap)
-					if ap.sinA >= joinSin then
+					if ap.sinA >= joinSin and not strays() then
 						table.insert(out, ap)
 					end
 				end

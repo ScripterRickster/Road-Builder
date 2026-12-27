@@ -158,7 +158,8 @@ local function prepareSources(rises: boolean?): any
 			-- (a copy from the Creator Store can't make the image: see Config.CLOUD_PLUGIN)
 			error(if Config.CLOUD_PLUGIN
 				then "No marking texture: paste an image's ID in Marking Texture ID (Markings tab)."
-				else "No marking texture for these settings yet: press 'Create Marking Texture' or paste a texture ID.", 0)
+				else "There's no marking texture for these settings yet: press Create Marking Texture (Markings tab), wait till it says "
+					.. "Uploaded, then build again. Or set Markings As to Parts there.", 0)
 		end
 		local tex: any = Instance.new("Texture")
 		tex.Name = "Markings"
@@ -176,7 +177,8 @@ local function prepareSources(rises: boolean?): any
 		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
 			local symbolsUri: string? = cachedMarkingTexture(bw, mbw, true)
 			if not symbolsUri then
-				error("No bike symbol texture for these settings yet: press 'Create Marking Texture' (Markings tab).", 0)
+				error("There's no bike symbol texture for these settings yet: press Create Marking Texture (Markings tab), wait till it says "
+					.. "Uploaded, then build again.", 0)
 			end
 			local sym: any = Instance.new("Texture")
 			sym.Name = "BikeSymbols"

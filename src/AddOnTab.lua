@@ -35,16 +35,14 @@ function AddOnTab.tramsTab(ui: any)
 				error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
 			end
 			local said = {}
-			ui.record("Lay Tram Tracks", function()
+			local made = AddOnBuild.several(ui, "Lay Tram Tracks", function()
 				for _, rec in roads do
 					-- (Rebuild Last Road builds the last of them)
 					ui.built(AddOnBuild.tram(ui, { rec.points[1], rec.points[#rec.points] }, rec.id, nil))
 					table.insert(said, ui.status())
 				end
 			end)
-			if #roads > 1 then
-				ui.setStatus(string.format("Laid a tram line along each of %d roads. %s", #roads, said[#said]))
-			end
+			ui.setStatus((if #roads > 1 then string.format("Laid a tram line along each of %d roads. %s", #roads, said[#said]) else said[1]) .. made)
 		end)
 	end)
 	ui.note(
@@ -82,11 +80,15 @@ function AddOnTab.tramsTab(ui: any)
 		"None (the default). Span Wires: hung from wires across the street between poles on both sidewalks. Side Poles: from arms "
 			.. "on poles along one side (both, where the tracks run along the curbs). Center Poles: from poles between the two "
 			.. "tracks, or beside them where there's no room between (or only one). Round turns the wires are held out to poles at the corners. Poles stand beside the road, "
-			.. "clear of the streets it meets. Wires As and Wire Color are on the Wires / Signals tab.",
+			.. "clear of the streets it meets; beside a bridge with no sidewalk, on brackets off its side. Wires As and Wire Color are on the "
+			.. "Wires / Signals tab.",
 		"Overhead wires for trams: across the street, on side arms, or on poles between the tracks. None until picked."
 	)
 
 	ModelFields.section(ui, "Trams")
+
+	ui.pieces(ui.section, { { "Tram Rails Built From", "TracksAs" }, { "Tram Wires Built From", "TracksideAs" } },
+		"a tram line's rails, paving, wires and poles are", "Railway tracks go by the same two.")
 
 	ui.section("Built Tram Lines")
 	ui.button("Apply Tram Settings To Selected Tram Lines", function()
@@ -95,7 +97,7 @@ function AddOnTab.tramsTab(ui: any)
 			if #list == 0 then
 				error("Select a built tram line (any part of one) first.", 0)
 			end
-			-- (this tab's: what their rails and wires are made of is set elsewhere)
+			-- (this tab's: Wires As and Wire Color are on another)
 			AddOnBuild.again(ui, list, function(rec: any): any
 				local set = table.clone(rec.settings)
 				for _, k in RAIL.TRAM_KEYS do
@@ -109,10 +111,8 @@ function AddOnTab.tramsTab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Gives the selected tram lines (any part of each) the settings on this tab, laying them again where they run. What their "
-			.. "rails are built from (Parts, Unions, MeshParts" .. (if Config.CLOUD_PLUGIN then "" else ": Generated Mesh leaves a "
-				.. "tram line's as Parts") .. ") is on the Unions / MeshParts tab: Railway Tracks; Rebuild Selected Roads (current "
-			.. "settings), Build tab, gives them that too.",
+		"Gives the selected tram lines (any part of each) the settings on this tab, laying them again where they run. Rebuild Selected "
+			.. "Roads (current settings), Build tab, gives them Wires As and Wire Color (Wires / Signals tab) too.",
 		"Give the selected tram lines these settings, laying them again."
 	)
 end
@@ -198,6 +198,8 @@ function AddOnTab.stopsTab(ui: any)
 	ModelFields.section(ui, "Stops")
 	ui.choiceField("Building Side", "StationBuildingSide", RAIL.BUILDING_SIDES)
 	ui.note("Building Side: which side of its track a station's building (Piece: Station Building) is on, where it has platforms on both.")
+
+	ui.pieces(ui.section, { { "Stops Built From", "StopsAs" } }, "stations, tram stops and bus stops are")
 
 	ui.section("Built Stops")
 	ui.button("Apply Stop Settings To Selected Stops", function()

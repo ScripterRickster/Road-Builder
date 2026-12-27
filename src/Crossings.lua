@@ -14,6 +14,7 @@
 local Config = require(script.Parent.Config)
 local Banking = require(script.Parent.Banking)
 local Lanes = require(script.Parent.Lanes)
+local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
@@ -43,8 +44,9 @@ local LEAST_SIN = math.sin(math.rad(20))
 local GENTLE, SHORTEST, CRAMPED = 18, 6, 5
 -- how far before the paving, along the road, signs, lights and gates stand, and how much further before those a stop line
 -- begins; how near another crossing's paving may lie before it for traffic to wait there for both; how far out past the road's
--- edge (or its sidewalk's) they stand
-local GEAR, STOP, TOGETHER = 8, 2.5, 40
+-- edge (or its sidewalk's) they stand; how much room a gate has along the road either side of it, of anything standing its arm comes
+-- down over (past what a model of your own takes)
+local GEAR, STOP, TOGETHER, ROOM = 8, 2.5, 40, 1.2
 Crossings.POST = 2.5
 
 -- The settings of track's crossing with `road` at p: the track's own, or those this one has of its own, and which of
@@ -589,19 +591,57 @@ function Crossings.ways(ctx: any, c: any): { any }
 	return out
 end
 
+-- The gates of crossing c on road ctx for its traffic coming up the way w says (see Crossings.ways): { side (of the road each stands on),
+-- s (where along it), post (how far out from the road's middle), to (as far out as its arm reaches in to), room (how much it has along
+-- the road, either side) }. Each arm in to where its half of the road ends: the center line, or the median; on a one-way road all the
+-- way across (short of a barrier along its far edge), or from both sides where that's far.
+function Crossings.gates(ctx: any, c: any, w: any): { any }
+	local out = {}
+	if c.set.CrossingGates ~= true then
+		return out
+	end
+	local own = OwnModels.of("Gate", c.set)
+	local deep = if own then math.max(-own.lo.Z, own.hi.Z, 1) else 1
+	-- (each where the track's slant leaves its own arm clear of it)
+	local function stand(side: number, to: number)
+		local post = side * (reachOf(ctx, side) + Crossings.POST)
+		table.insert(out, {
+			side = side, post = post, to = to, room = deep + ROOM,
+			s = if side == w.side then w.gear else w.s - w.dir * Crossings.gearAt(ctx, c, w.dir, math.min(post, to), math.max(post, to)),
+		})
+	end
+	local layout = ctx.layout
+	local middle, full = layout.center, c.set.CrossingGateType == "Full Gates"
+	if ctx.twoWay then
+		stand(w.side, middle + w.side * (layout.median + 0.4))
+		if full then
+			stand(-w.side, middle - w.side * (layout.median + 0.4))
+		end
+	elseif full or ctx.W > 30 then
+		stand(1, middle + 0.4)
+		stand(-1, middle - 0.4)
+	else
+		local wall = if ctx.barrier[-1] and not ctx.sidewalk[-1] and ctx.bt then ctx.bt.width + 0.35 else 0.5
+		stand(1, wall - ctx.W / 2)
+	end
+	return out
+end
+
 -- Where along road ctx, by side of it, the signs, lights and gates of its crossings `list` stand, on to the track: { [1], [-1] }, each
 -- a list of { from, to } (no driveway goes there: see Driveways.open). The sign on the way up to one stands clear of those itself.
 function Crossings.standing(ctx: any, list: { any }): any
 	local out: any = { [1] = {}, [-1] = {} }
 	for _, c in list do
 		local set = c.set
-		local gates = set.CrossingGates == true
-		if gates or set.CrossingSigns == true or set.CrossingLights == true then
-			local both = gates and (set.CrossingGateType == "Full Gates" or (not ctx.twoWay and ctx.W > 30))
-			for _, w in Crossings.ways(ctx, c) do
-				for _, side in if both then { w.side, -w.side } else { w.side } do
-					table.insert(out[side], { math.min(w.gear, w.s) - 1.5, math.max(w.gear, w.s) + 1.5 })
-				end
+		for _, w in Crossings.ways(ctx, c) do
+			local function stands(side: number, s: number)
+				table.insert(out[side], { math.min(s, w.s) - 1.5, math.max(s, w.s) + 1.5 })
+			end
+			if set.CrossingSigns == true or set.CrossingLights == true then
+				stands(w.side, w.gear)
+			end
+			for _, g in Crossings.gates(ctx, c, w) do
+				stands(g.side, g.s)
 			end
 		end
 	end
@@ -611,7 +651,8 @@ end
 -- What of road ctx opens for its crossings: added to `opts` (see buildGenerated's), by distance along it. Its lines stop
 -- either side of the paving, at the track's slant, those between lanes coming up to it at their stop line (Crossing Stop
 -- Lines), and the paint of its lanes runs right up to it (see LaneEnds); its barriers, median and what stands on it stop a
--- little before; its sidewalks where their ramps begin (see onRoad).
+-- little before; its sidewalks where their ramps begin (see onRoad). gates: where its gates' arms come down, { from, to, "Gap", lo, hi
+-- (across it), a, b (in plan, from its post to its tip), room }: nothing stands there (see LaneEnds.forGates).
 function Crossings.openings(ctx: any, list: { any }, opts: any)
 	local function add(field: string, side: number?, range: any)
 		opts[field] = opts[field] or {}
@@ -652,9 +693,17 @@ function Crossings.openings(ctx: any, list: { any }, opts: any)
 		end
 		-- (on back to the stop line of the lanes coming up to it on `side`)
 		local stops = {}
-		for _, w in if c.set.CrossingStopLines == true then Crossings.ways(ctx, c) else {} do
-			if w.to then
+		for _, w in Crossings.ways(ctx, c) do
+			if w.to and c.set.CrossingStopLines == true then
 				stops[w.dir] = w.to - w.dir * 0.3
+			end
+			for _, g in Crossings.gates(ctx, c, w) do
+				local p, sg = ctx.hp.point(g.s)
+				local right = flatUnit(sg.d):Cross(Vector3.yAxis)
+				add("gates", nil, {
+					g.s - g.room, g.s + g.room, "Gap", lo = math.min(g.post, g.to), hi = math.max(g.post, g.to), room = g.room,
+					a = p + right * g.post, b = p + right * g.to,
+				})
 			end
 		end
 		local function toStop(r: any, side: number): any

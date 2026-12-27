@@ -41,8 +41,10 @@ local RoadContext = require(script.Parent.RoadContext)
 local Stretches = require(script.Parent.Stretches)
 local PieceTemplates = require(script.Parent.PieceTemplates)
 local Lanes = require(script.Parent.Lanes)
+local Stands = require(script.Parent.Stands)
 
 local S = Config.S
+local DEFAULTS = Config.DEFAULTS
 local toColor = Config.toColor
 local MAX_PART = Config.MAX_PART
 local Materials = CustomMaterials.Materials
@@ -73,26 +75,14 @@ local function headroom(): (number, number)
 	return clear, math.min(WALK_CLEAR, clear)
 end
 
--- What one bridge is built with: the road's path (hp), the model it goes in, and its deck's cross-section (x across, + =
--- right of the road; y up from its surface): outer[side] = how far the deck reaches out that side (sidewalk, platform
--- overhang), deckBottom = the bottom of the road (or its platform), girderBottom = Deck Depth under that; edge girders
--- from xi[side] to xo[side] out from the middle, their middle xc[side] (where a truss, cables and hangers stand).
--- exclude = what the ground is never looked for on; others = the other roads built with this one ({ hp = its path, reach =
--- how far it reaches either side of it }), not in the Workspace yet (or left out of raycasts): their surfaces count as
--- ground (a road's) too, as do this road's own other levels (see cellsOf).
-local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }): any
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = exclude
-	params.IgnoreWater = true
+-- A bridge's deck's cross-section, by the settings in force (x across, + = right of the road; y up from its surface): halfW, half the
+-- road's Width; outer[side] = how far the deck reaches out that side (sidewalk, platform overhang), deckBottom = the bottom of the road (or
+-- its platform), girderBottom = Deck Depth under that; edge girders, ew wide, from xi[side] to xo[side] out from the middle, their middle
+-- xc[side] (where a truss, cables and hangers stand); mid, deckW: its own middle and width.
+local function section(): any
 	local halfW = S.Width / 2
 	local over = if S.Platform then math.max(S.PlatformOverhang, 0) else 0
 	local b: any = {
-		hp = pathHelper(pd),
-		parent = parent,
-		made = 0,
-		params = params,
-		roads = workspace:FindFirstChild(Config.ROADS_FOLDER),
 		halfW = halfW,
 		outer = {
 			[1] = halfW + (if S.RightSidewalk then S.SidewalkWidth else 0) + over,
@@ -103,10 +93,35 @@ local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }
 		-- (wide enough for what stands on it: a cable, a truss's members, a Through or Tied arch's ribs)
 		ew = math.max(1.2, S.CableThickness + 0.4, S.MemberWidth + 0.2,
 			if S.BridgeType == "Arch" and (S.ArchStyle == "Through" or S.ArchStyle == "Tied") then math.max(S.ArchWidth, 0.5) + 0.2 else 0),
-		-- (Cables As: Rope Constraints: the cables and hangers to make ropes of, see makeRopes)
-		ropes = if S.CablesAs == "Parts" then nil else {},
 	}
 	b.girderBottom = b.deckBottom - b.depth
+	b.mid = (b.outer[1] - b.outer[-1]) / 2
+	b.deckW = b.outer[1] + b.outer[-1]
+	b.xi, b.xo, b.xc = {}, {}, {}
+	for _, side in { 1, -1 } do
+		b.xi[side] = b.outer[side] - 0.25
+		b.xo[side] = b.xi[side] + b.ew
+		b.xc[side] = b.xi[side] + b.ew / 2
+	end
+	return b
+end
+
+-- What one bridge is built with: the road's path (hp), the model it goes in, and its deck's cross-section (see section).
+-- exclude = what the ground is never looked for on; others = the other roads built with this one ({ hp = its path, reach =
+-- how far it reaches either side of it, U = all it takes up: see Stands }), not in the Workspace yet (or left out of raycasts): their
+-- surfaces count as ground (a road's) too, as do this road's own other levels (see cellsOf). posts (optional): what stands by other
+-- roads and tracks (see Stands), for its piers to keep clear of. stands: what of it stands on the ground besides its piers and towers;
+-- blocked: how many of its towers (or arch's feet) are in the way of what's under it all the same (see clearOf).
+local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }, posts: { any }?): any
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	params.IgnoreWater = true
+	local b = section()
+	b.hp, b.parent, b.made, b.params = pathHelper(pd), parent, 0, params
+	b.roads = workspace:FindFirstChild(Config.ROADS_FOLDER)
+	-- (Cables As: Rope Constraints: the cables and hangers to make ropes of, see makeRopes)
+	b.ropes = if S.CablesAs == "Parts" then nil else {}
 	-- (what lies flush with the ground found under a point: the roads only, less those never looked at, see ground)
 	b.flushParams = RaycastParams.new()
 	b.flushParams.FilterType = Enum.RaycastFilterType.Include
@@ -120,17 +135,14 @@ local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }
 		end
 		return false
 	end
-	b.mid = (b.outer[1] - b.outer[-1]) / 2
-	b.deckW = b.outer[1] + b.outer[-1]
-	b.xi, b.xo, b.xc = {}, {}, {}
-	for _, side in { 1, -1 } do
-		b.xi[side] = b.outer[side] - 0.25
-		b.xo[side] = b.xi[side] + b.ew
-		b.xc[side] = b.xi[side] + b.ew / 2
-	end
 	-- (its own surface near a point under it is this level's, not another: within `near` along it, see cellsOf)
 	b.near = 2 * math.max(b.outer[1], b.outer[-1]) + 16
 	b.cells = {}
+	local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+	for _, sg in b.hp.segs do
+		x0, x1 = math.min(x0, sg.a.X - b.near, sg.b.X - b.near), math.max(x1, sg.a.X + b.near, sg.b.X + b.near)
+		z0, z1 = math.min(z0, sg.a.Z - b.near, sg.b.Z - b.near), math.max(z1, sg.a.Z + b.near, sg.b.Z + b.near)
+	end
 	local function add(hp: any, reach: number, own: boolean)
 		for i, sg in hp.segs do
 			local fx, fz = sg.b.X - sg.a.X, sg.b.Z - sg.a.Z
@@ -155,8 +167,39 @@ local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }
 		end
 	end
 	add(b.hp, math.max(b.outer[1], b.outer[-1]) + 0.5, true)
+	-- (what they take up, and half a stud past it: by their surfaces alone, as one level with the bridge is in no pier's way, though what
+	-- carries it is)
+	-- (trains: the way of those on the tracks among them)
+	b.under, b.trains = {}, {}
 	for _, o in others do
 		add(o.hp, o.reach, false)
+		local U = o.U
+		for _, one in if U then (if U.deck ~= U then { U, U.deck } else { U }) else {} do
+			table.insert(b.under, {
+				hp = one.hp, lo = one.lo - 0.5, hi = one.hi + 0.5, under = 0, more = one.more, most = one.most, corners = one.corners,
+			})
+		end
+		if U and U.trains then
+			table.insert(b.trains, U.trains)
+		end
+	end
+	b.stands, b.blocked = {}, 0
+	b.posts = {}
+	-- (those anywhere near it)
+	local function stands(list: { any })
+		for _, post in list do
+			local reach = post[4] + post[5]
+			if post[1] > x0 - reach and post[1] < x1 + reach and post[2] > z0 - reach and post[2] < z1 + reach then
+				table.insert(b.posts, post)
+			end
+		end
+	end
+	stands(posts or {})
+	-- (and the signs and gates of the level crossings on roads by it)
+	for _, o in others do
+		if o.U and o.U.gear then
+			stands(o.U.gear())
+		end
 	end
 	return b
 end
@@ -661,11 +704,121 @@ local function trackDeck(b: any, deck: any, s0: number, s1: number)
 	end
 end
 
+-- Whether what stands so (list: see Stands) is in the way of what's under the bridge: 2, on a road or track there; 1, in what stands by
+-- those (b.posts); 0, clear of both.
+local function inWay(b: any, list: { any }): number
+	local worst = 0
+	for _, st in list do
+		for _, U in b.under do
+			if Stands.inWay(st, U) then
+				return 2
+			end
+		end
+		for _, post in if worst == 0 then b.posts else {} do
+			if Stands.touch(st, post) then
+				worst = 1
+				break
+			end
+		end
+	end
+	return worst
+end
+
+-- Whether what fn(a bridge like b) builds near s along it would be in the way of what's under b (see inWay), or on a road in the place all
+-- the same (its intersections' corners, say): it's built apart, and goes again. (Its piers stand where they're put then, whatever's there:
+-- anywhere.)
+local function meets(b: any, s: number, fn: (any) -> ()): number
+	if #b.under == 0 and #b.posts == 0 then
+		return 0
+	end
+	local t: any = setmetatable({
+		parent = Instance.new("Model"), made = 0, ropes = if b.ropes then {} else nil, stands = {}, anywhere = true,
+	}, { __index = b })
+	fn(t)
+	local list = Stands.ofBridge(t.parent)
+	table.move(t.stands, 1, #t.stands, #list + 1, list)
+	t.parent:Destroy()
+	local worst = inWay(b, list)
+	local deck = topAt(b, s) + b.deckBottom
+	for _, st in if worst < 2 then list else {} do
+		local c, n = math.cos(st[3]), math.sin(st[3])
+		for _, k in { { 0, 0 }, { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } } do
+			local x, z = st[4] * k[1], st[5] * k[2]
+			local _, onRoad = ground(b, Vector3.new(st[1] + x * c + z * n, math.min(st[7], deck) - 0.05, st[2] - x * n + z * c), s)
+			if onRoad then
+				return 2
+			end
+		end
+	end
+	return worst
+end
+
+-- Where the towers (or an arch's feet) that would be at `list` along a bridge, in order, can stand clear of what's under it: as they are; or
+-- moved out from its middle, or in toward it, all alike; or each by itself. By no more than `room`, none past lo or hi; one that's on a
+-- road all the same stays where it is (b.blocked). build(t, s, i): builds the i-th at s, for t (see meets).
+local function clearOf(b: any, list: { number }, lo: number, hi: number, room: number, build: (any, number, number) -> ()): { number }
+	local known: { [string]: number } = {}
+	local function at(i: number, s: number): number
+		local key = string.format("%d %.3f", i, s)
+		known[key] = known[key] or meets(b, s, function(t: any)
+			build(t, s, i)
+		end)
+		return known[key]
+	end
+	local n = #list
+	local mid, half = (list[1] + list[n]) / 2, (list[n] - list[1]) / 2
+	local tries = 2 * math.floor(math.max(room, 0) / 2)
+	local function step(try: number): number
+		return (if try % 2 == 1 then 2 else -2) * math.ceil(try / 2)
+	end
+	-- (the nearest place for one, by itself)
+	local function near(i: number, most: number): number?
+		for try = 0, tries do
+			local s = list[i] + step(try)
+			if s >= lo and s <= hi and at(i, s) <= most then
+				return s
+			end
+		end
+		return nil
+	end
+	-- (clear of everything; else of the roads and tracks at least)
+	for most = 0, 1 do
+		for try = 0, if n > 1 then tries else 0 do
+			local out, ok = {}, true
+			for i, s in list do
+				out[i] = if try == 0 then s else mid + (s - mid) * (half + step(try)) / half
+				ok = ok and out[i] >= lo and out[i] <= hi and at(i, out[i]) <= most
+			end
+			if ok then
+				return out
+			end
+		end
+		local out, ok = {}, true
+		for i in list do
+			out[i] = near(i, most)
+			ok = ok and out[i] ~= nil
+		end
+		if ok then
+			return out
+		end
+	end
+	local out = {}
+	for i, s in list do
+		local found = near(i, 1)
+		out[i] = found or s
+		b.blocked += if found then 0 else 1
+	end
+	return out
+end
+
 -- Where a pier's columns can stand near s (its top topRel up from the road's surface): moved along the road by up to
--- `room` either way (never past lo..hi) off any road under it. feet: each column's footing, { x = its middle across, ax,
--- az = half its width across and along the road }, the ground looked for under its corners and middle. Returns where,
--- and the lowest ground under each column; nil where nothing is clear, or there's no ground (or the road is on it).
-local function pierSite(b: any, s: number, feet: { any }, topRel: number, lo: number, hi: number, room: number): (number?, { number }?)
+-- `room` either way (never past lo..hi) off any road under it, and clear of what stands there (b.posts: masts, signals, other
+-- bridges' piers). feet: each column's footing, { x = its middle across, ax, az = half its width across and along the road }, the
+-- ground looked for under its corners and middle. cap (optional): what's across their tops, { wide, along, deep }: over a track, that
+-- clears its trains, if there's a place where it does. Returns where, and the lowest ground under each column; nil where nothing is
+-- clear, or there's no ground (or the road is on it). (b.anywhere: right there, whatever it's on: see meets)
+local function pierSite(b: any, s: number, feet: { any }, topRel: number, lo: number, hi: number, room: number, cap: any?): (number?, { number }?)
+	local second: number?, below: { number }? = nil, nil
 	for try = 0, 2 * math.floor(room / 2) do
 		local s2 = s + (if try % 2 == 1 then 1 else -1) * 2 * math.ceil(try / 2)
 		if s2 >= lo - 1e-6 and s2 <= hi + 1e-6 then
@@ -678,23 +831,36 @@ local function pierSite(b: any, s: number, feet: { any }, topRel: number, lo: nu
 					local q = p + r * (foot.x + c[1] * foot.ax) + f * (c[2] * foot.az)
 						+ Vector3.new(0, topRel - 0.05 + k * (foot.x + c[1] * foot.ax), 0)
 					local g, onRoad = ground(b, q, s2)
-					if not g or onRoad or p.Y + topRel + k * foot.x - g < 0.5 then
+					if not g or (onRoad and not b.anywhere) or p.Y + topRel + k * foot.x - g < 0.5 then
 						ok = false
 						break
 					end
 					low = math.min(low, g)
+				end
+				if ok and not b.anywhere then
+					ok = inWay(b, { Stands.new(p + r * foot.x, r, foot.ax, foot.az, low, p.Y + topRel) }) == 0
 				end
 				if not ok then
 					break
 				end
 				grounds[i] = low
 			end
-			if ok then
+			local low = false
+			if ok and cap and not b.anywhere then
+				local top = p.Y + topRel + k * b.mid
+				local st = Stands.new(p + r * b.mid, r, cap.wide / 2, cap.along / 2, top - cap.deep - math.abs(k) * cap.wide / 2, top)
+				for _, way in b.trains do
+					low = low or Stands.inWay(st, way)
+				end
+			end
+			if ok and not low then
 				return s2, grounds
+			elseif ok and not second then
+				second, below = s2, grounds
 			end
 		end
 	end
-	return nil, nil
+	return second, below
 end
 
 -- A pier (Pier Style, Pier Width) near s under the deck, its top topRel up from the road's surface, down to the ground:
@@ -714,7 +880,10 @@ local function pier(b: any, s: number, topRel: number, lo: number, hi: number, r
 	for i, x in xs do
 		feet[i] = { x = x, ax = across / 2 + 0.75, az = w / 2 + 0.75 }
 	end
-	local site, grounds = pierSite(b, s, feet, topRel, lo, hi, room)
+	local capDepth = math.clamp(w * 0.5, 1.5, 3)
+	local capW = if style == "Hammerhead" then b.deckW * 0.9 else 2 * spread + w + 1
+	local site, grounds = pierSite(b, s, feet, topRel, lo, hi, room,
+		if style == "Wall" then nil else { wide = capW, along = w + 0.5, deep = capDepth })
 	if not site or not grounds then
 		return
 	end
@@ -739,8 +908,6 @@ local function pier(b: any, s: number, topRel: number, lo: number, hi: number, r
 		post(b.mid, g - 1, g + 0.5, wallW + 1.5, w + 1.5)
 		return
 	end
-	local capDepth = math.clamp(w * 0.5, 1.5, 3)
-	local capW = if style == "Hammerhead" then b.deckW * 0.9 else 2 * spread + w + 1
 	local c0 = p + r * (b.mid - capW / 2) + Vector3.new(0, topRel - capDepth / 2 + lean * (b.mid - capW / 2), 0)
 	local c1 = p + r * (b.mid + capW / 2) + Vector3.new(0, topRel - capDepth / 2 + lean * (b.mid + capW / 2), 0)
 	block(b, "BridgePier", "Pier", c0, c1, w + 0.5, capDepth, f)
@@ -789,6 +956,20 @@ local function solidPier(b: any, s: number, topRel: number, x0: number, x1: numb
 	end
 	local q = p + r * ((x0 + x1) / 2)
 	block(b, "BridgePier", "Pier", Vector3.new(q.X, low - 1, q.Z), Vector3.new(q.X, top, q.Z), x1 - x0, along, r)
+end
+
+-- Whether a solid pier like that would stand on a road or track under the bridge, or in what stands there (b.posts).
+local function pierMeets(b: any, s: number, topRel: number, x0: number, x1: number, along: number): boolean
+	local p, f, r = frameAt(b, s)
+	for k = 0, 4 do
+		for _, d in { -along / 2 - 0.3, 0, along / 2 + 0.3 } do
+			local g, onRoad = ground(b, p + r * (x0 + (x1 - x0) * k / 4) + f * d + Vector3.new(0, topRel - 0.05, 0), s)
+			if g and onRoad then
+				return true
+			end
+		end
+	end
+	return inWay(b, { Stands.new(p + r * ((x0 + x1) / 2), r, (x1 - x0) / 2, along / 2, p.Y + topRel - DROP, p.Y + topRel) }) > 0
 end
 
 -- s moved d along the road: round a loop as far as it likes, else no further than its ends.
@@ -927,11 +1108,40 @@ local function trussSpan(b: any, a: number, c: number, deck: boolean, heightOf: 
 	end
 end
 
--- Truss: a truss span between each two piers (one span with Pier Style None).
+-- How many spans, about `ideal`, a bridge from s0 to s1 has: that many, or a few more or fewer where one of the piers between them would stand
+-- in the way of what's under it (bad(s, c): whether one at s would, c apart); as near as can be, where one always does. least: the shortest a
+-- span may be. Returns that, and how many of those piers still do.
+local function spansFor(s0: number, s1: number, ideal: number, least: number, bad: (number, number) -> boolean): (number, number)
+	local L = s1 - s0
+	local best, fewest = ideal, math.huge
+	for try = 0, 2 * math.clamp(math.ceil(ideal * 0.4), 1, 6) do
+		local count = ideal + (if try % 2 == 1 then 1 else -1) * math.ceil(try / 2)
+		if fewest > 0 and count >= 1 and (count == ideal or L / count >= least) then
+			local n = 0
+			for i = 1, count - 1 do
+				n += if bad(s0 + L * i / count, L / count) then 1 else 0
+			end
+			if n < fewest then
+				best, fewest = count, n
+			end
+		end
+	end
+	return best, fewest
+end
+
+-- Truss: a truss span between each two piers (one span with Pier Style None); a few more or fewer where one would stand on a road.
 local function truss(b: any, s0: number, s1: number)
 	local deck = S.TrussPosition == "Deck"
 	local L = s1 - s0
-	local count = if S.PierStyle == "None" then 1 else math.max(1, math.round(L / math.max(S.PierSpacing, 8)))
+	-- (under a deck truss, up to its chord at the deck)
+	local top = if deck then b.deckBottom - math.max(S.MemberWidth, 0.2) * 1.3 else b.girderBottom
+	local count = if S.PierStyle == "None"
+		then 1
+		else spansFor(s0, s1, math.max(1, math.round(L / math.max(S.PierSpacing, 8))), 16, function(s: number): boolean
+			return meets(b, s, function(t: any)
+				pier(t, s, top, s, s, 0)
+			end) > 0
+		end)
 	if not deck then
 		local strips = {}
 		deckStrips(b, strips)
@@ -946,15 +1156,14 @@ local function truss(b: any, s0: number, s1: number)
 		local a, c = s0 + L * (i - 1) / count, s0 + L * i / count
 		trussSpan(b, a, c, deck, height, S.TrussPosition == "Through", nil, i > 1)
 		if i > 1 then
-			-- (under a deck truss, up to its chord at the deck)
-			pier(b, a, if deck then b.deckBottom - math.max(S.MemberWidth, 0.2) * 1.3 else b.girderBottom, a, a, 0)
+			pier(b, a, top, a, a, 0)
 		end
 	end
 end
 
 -- Cantilever: one truss the bridge's length, Truss Height at its ends and over the middle of its main span, rising to
--- Cantilever Height over two main piers (on panel points, Main Span apart): straight up from each end to them, and down
--- from them over a cantilever arm 35% of the main span long each way.
+-- Cantilever Height over two main piers (on panel points, Main Span apart; the nearest where neither would stand on a road): straight up
+-- from each end to them, and down from them over a cantilever arm 35% of the main span long each way.
 local function cantilever(b: any, s0: number, s1: number)
 	local L = s1 - s0
 	local deck = S.TrussPosition == "Deck"
@@ -964,10 +1173,24 @@ local function cantilever(b: any, s0: number, s1: number)
 	end
 	local step = L / n
 	local share = math.clamp(S.MainSpan, 20, 90) / 100
-	local k1 = math.clamp(math.round(n * (1 - share) / 2), 1, n / 2 - 1)
-	local t1, t2 = s0 + step * k1, s1 - step * k1
 	local lo = math.max(S.TrussHeight, 3)
 	local hi = math.max(S.CantileverHeight, lo + 2)
+	local top = if deck then b.deckBottom - hi else b.girderBottom
+	local k1 = math.clamp(math.round(n * (1 - share) / 2), 1, n / 2 - 1)
+	local set = k1
+	local function clear(s: number): boolean
+		return meets(b, s, function(t: any)
+			pier(t, s, top, s, s, 0)
+		end) == 0
+	end
+	for try = 0, math.ceil(0.8 * set) do
+		local k = set + (if try % 2 == 1 then 1 else -1) * math.ceil(try / 2)
+		if k >= 1 and k <= n / 2 - 1 and clear(s0 + step * k) and clear(s1 - step * k) then
+			k1 = k
+			break
+		end
+	end
+	local t1, t2 = s0 + step * k1, s1 - step * k1
 	local arm = math.max(0.35 * (t2 - t1), step)
 	local function heightOf(s: number): number
 		if s <= t1 then
@@ -985,39 +1208,125 @@ local function cantilever(b: any, s0: number, s1: number)
 	end
 	trussSpan(b, s0, s1, deck, heightOf, not deck, n)
 	for _, t in { t1, t2 } do
-		pier(b, t, if deck then b.deckBottom - hi else b.girderBottom, t, t, 0)
+		pier(b, t, top, t, t, 0)
 	end
 end
 
 -- Viaduct: a stone arch between every two piers (Pier Spacing apart, Pier Width thick): a barrel as wide as the deck,
 -- semicircular (or Arch Rise high) under a cornice along the deck, Arch Thickness deep, the spandrels over it filled
--- solid up to the cornice; all in the piers' look.
+-- solid up to the cornice; all in the piers' look. A few arches more or fewer where one of its piers would stand on a road; where one
+-- always would, that one moved along, or left out, one wider arch over the road, no higher than the rest.
 local function viaduct(b: any, s0: number, s1: number)
 	local L = s1 - s0
-	local n = math.max(1, math.round(L / math.max(S.PierSpacing, 8)))
-	local c = L / n
 	local pt = math.max(S.PierWidth, 2)
 	local ad = math.max(S.ArchWidth, 0.5)
 	local bw = math.max(b.deckW - 0.6, 1)
 	local cornice = b.deckBottom - 0.8
-	sweep(b, s0, s1, { { "BridgeDeck", "Pier", -b.outer[-1] - 0.3, b.outer[1] + 0.3, b.deckBottom + 0.1, cornice } })
-	for i = 1, n - 1 do
-		solidPier(b, s0 + c * i, cornice + 0.4, b.mid - bw / 2 - 0.15, b.mid + bw / 2 + 0.15, pt)
+	-- (how far out from its face, at s, the arches on a pier come down as low as the road there, the piers c apart: they stand there too)
+	local function flank(s: number, c: number): (number, number?)
+		local p, _, r = frameAt(b, s)
+		local q = p + r * b.mid
+		local g = ground(b, Vector3.new(q.X, p.Y + cornice, q.Z), s)
+		local cl = c - pt
+		local h = if S.ArchRise > 0 then math.min(S.ArchRise, cl / 2) else cl / 2
+		local foot = p.Y + cornice - ad - h
+		if not g or cl <= 2 or foot >= g + 0.8 then
+			return 0, g
+		end
+		local R = (cl * cl / 4 + h * h) / (2 * h)
+		local K = math.clamp(math.round(cl / 4), 6, 24)
+		local y0 = foot
+		for j = 1, K // 2 do
+			local d = cl * j / K
+			local y = foot + h - R + math.sqrt(math.max(R * R - (cl / 2 - d) ^ 2, 0))
+			if y >= g + 0.8 then
+				return d - cl / K * (y - g - 0.8) / math.max(y - y0, 1e-6), g
+			end
+			y0 = y
+		end
+		return cl / 2, g
 	end
+	local function bad(s: number, c: number): boolean
+		return pierMeets(b, s, cornice + 0.4, b.mid - bw / 2 - 0.15, b.mid + bw / 2 + 0.15, pt + 2 * flank(s, c))
+	end
+	local short = math.max(8, pt + 4)
+	local count, still = spansFor(s0, s1, math.max(1, math.round(L / math.max(S.PierSpacing, 8))), short, bad)
+	local c = L / count
+	short = math.min(short, c)
+	-- (its piers, along it: evenly; else each that's in the way as near by as it isn't)
+	local piers = {}
+	for i = 1, count - 1 do
+		local s = s0 + c * i
+		local before, after = piers[#piers] or s0, s + c
+		for try = 0, if still == 0 then 0 else 2 * math.floor(0.4 * c) do
+			local at = s + (if try % 2 == 1 then 1 else -1) * math.ceil(try / 2)
+			if still == 0 or (at - before > short - 0.01 and after - at > short - 0.01 and not bad(at, c)) then
+				table.insert(piers, at)
+				break
+			end
+		end
+	end
+	local n = #piers + 1
+	piers[0], piers[n] = s0, s1
+	sweep(b, s0, s1, { { "BridgeDeck", "Pier", -b.outer[-1] - 0.3, b.outer[1] + 0.3, b.deckBottom + 0.1, cornice } })
+	-- (where the arches either side of s come down, `along` past it)
+	local function comesDown(s: number, along: number)
+		local out, g = flank(s, c)
+		if g and out > 0 then
+			local p, _, r = frameAt(b, s)
+			table.insert(b.stands, Stands.new(p + r * b.mid, r, bw / 2 + 0.15, along + out, g - 1, g + 1))
+		end
+	end
+	for i = 1, n - 1 do
+		solidPier(b, piers[i], cornice + 0.4, b.mid - bw / 2 - 0.15, b.mid + bw / 2 + 0.15, pt)
+		comesDown(piers[i], pt / 2)
+	end
+	comesDown(s0 + 3, 0)
+	comesDown(s1 - 3, 0)
 	for i = 1, n do
-		local a = s0 + c * (i - 1) + (if i == 1 then 3 else pt / 2)
-		local e = s0 + c * i - (if i == n then 3 else pt / 2)
+		local a = piers[i - 1] + (if i == 1 then 3 else pt / 2)
+		local e = piers[i] - (if i == n then 3 else pt / 2)
 		local cl = e - a
 		if cl > 2 then
 			local m = (a + e) / 2
 			local yci = topAt(b, m) + cornice - ad
 			local h = if S.ArchRise > 0 then math.min(S.ArchRise, cl / 2) else cl / 2
+			-- (a wider one, no taller than the rest, and up off the road it's over; so where one would come down on a road at the bridge's end)
+			local up = piers[i] - piers[i - 1] > c + 0.01
+			for _, s in { if i == 1 then a else false, if i == n then e else false } do
+				up = up or (s ~= false and pierMeets(b, s :: any, cornice + 0.4, b.mid - bw / 2 - 0.15, b.mid + bw / 2 + 0.15, 1 + 2 * flank(s :: any, c)))
+			end
+			if up then
+				local low = -math.huge
+				for _, s in { a, e } do
+					local _, g = flank(s, c)
+					low = math.max(low, g or low)
+				end
+				h = math.min(h, math.max(c - pt, 2) / 2, math.max(yci - low - 5, 3))
+			end
 			local R = (cl * cl / 4 + h * h) / (2 * h)
 			local cy = yci - R
 			-- the underside's height at s (a circle through both springings and the crown)
 			local function under(s: number): number
 				local dx = s - m
 				return cy + math.sqrt(math.max(R * R - dx * dx, 0))
+			end
+			-- (what stands under it - a signal, a mast - stands clear of it as high as that is: either side of it, a few studs of its height at a
+			-- time; well over a road under it, that's none of these)
+			for _, side in { -1, 1 } do
+				local foot, face = 0, m + side * cl / 2
+				local p, _, r = frameAt(b, face)
+				local g = ground(b, Vector3.new(p.X + r.X * b.mid, p.Y + cornice, p.Z + r.Z * b.mid), face)
+				foot = math.max((g or yci - h) + 9.2, yci - h)
+				while foot < yci - 0.5 do
+					local top = math.min(foot + 4, yci)
+					local far = cl / 2 - math.sqrt(math.max(R * R - (top - cy) ^ 2, 0))
+					if far > 0.2 then
+						local q, _, rq = frameAt(b, face - side * far / 2)
+						table.insert(b.stands, Stands.new(q + rq * b.mid, rq, bw / 2 + 0.15, far / 2, foot, top))
+					end
+					foot = top
+				end
 			end
 			local K = math.clamp(math.round(cl / 4), 6, 24)
 			local pts, ext = {}, {}
@@ -1068,7 +1377,7 @@ end
 -- with its edge girders, hangers down to them every Hanger Spacing, a Through arch's feet below the deck (columns up to
 -- it where under it) on wide piers, a Tied arch's on the deck; Deck: under the deck, its crown up under the girders, its
 -- feet on the ground (or Arch Rise below the crown, on blocks down to it), columns up to the deck. Braced between the
--- ribs where that clears traffic (under the deck, always).
+-- ribs where that clears traffic (under the deck, always). A little longer or shorter where its feet would stand on a road (see clearOf).
 local function arch(b: any, s0: number, s1: number)
 	local style = S.ArchStyle
 	if style == "Viaduct" then
@@ -1082,31 +1391,70 @@ local function arch(b: any, s0: number, s1: number)
 		beam(b, s0, s1)
 		return
 	end
+	local deck = style == "Deck"
+	local ad = math.max(S.ArchWidth, 0.5)
+	local xr: { [number]: number } = {}
+	local along = math.max(S.PierWidth, ad * 2)
+	if deck then
+		local half = math.max(b.deckW / 2 - 2.5, 1.5)
+		xr[1], xr[-1] = b.mid + half, b.mid - half
+	else
+		xr[1], xr[-1] = b.xc[1], -b.xc[-1]
+	end
+	local x0, x1 = xr[-1] - ad, xr[1] + ad
+	-- (a deck arch's rib at its foot, at s, to where it's well over what runs under it, on the way `dir` to its crown, `half` a span off: it
+	-- stands there too)
+	local function rib(b: any, s: number, dir: number, half: number, side: number, y: number, crown: number)
+		local far = half * (1 - math.sqrt(math.clamp(1 - 9 / math.max(crown - y, 0.1), 0, 1)))
+		local _, _, r = frameAt(b, s + dir * far / 2)
+		table.insert(b.stands, Stands.new(atY(b, s + dir * far / 2, xr[side], y), r, ad / 2, (far + ad) / 2, y - 0.5, y + 9))
+	end
+	-- where one of its feet stands under rib `side` at s, its crown at height `crown`: how high, and the ground there
+	local function footAt(b: any, s: number, side: number, crown: number, span: number): (number, number?, any)
+		local q = atY(b, s, xr[side], 0)
+		local g = ground(b, Vector3.new(q.X, topAt(b, s) + b.girderBottom - 0.1, q.Z), s)
+		return (if S.ArchRise > 0 then crown - S.ArchRise elseif g and g < crown - 4 then g + 0.3 else crown - 0.25 * span), g, q
+	end
+	do
+		local at0, at1 = a0, a1
+		local crown = topAt(b, (at0 + at1) / 2) + b.girderBottom - ad * 0.65
+		local room = 0.5 * math.min((at1 - at0) / 2, math.max(at0 - s0, 12))
+		local held = clearOf(b, { at0, at1 }, s0, s1, room, function(t: any, s: number, i: number)
+			if not deck then
+				solidPier(t, s, b.girderBottom, x0, x1, along)
+				return
+			end
+			for _, side in { 1, -1 } do
+				local y, g, q = footAt(t, s, side, crown, at1 - at0)
+				rib(t, s, if i == 1 then 1 else -1, (at1 - at0) / 2, side, y, crown)
+				if g and y - g > 0.5 then
+					block(t, "BridgePier", "Pier", Vector3.new(q.X, g - 1, q.Z), Vector3.new(q.X, y + ad * 0.4, q.Z), ad * 1.6, ad * 2,
+						(select(3, frameAt(t, s))))
+				end
+			end
+			pier(t, s, b.girderBottom, s, s, 0)
+		end)
+		a0, a1 = held[1], held[2]
+	end
 	local strips = {}
 	deckStrips(b, strips)
 	sweep(b, s0, s1, strips)
 	piersAlong(b, s0, a0, b.girderBottom)
 	piersAlong(b, a1, s1, b.girderBottom)
-	local deck = style == "Deck"
-	local ad = math.max(S.ArchWidth, 0.5)
 	local span = a1 - a0
 	local m = (a0 + a1) / 2
 	local K = math.max(8, math.round(span / math.max(S.HangerSpacing, 2)))
-	local xr: { [number]: number } = {}
 	local yc: number
 	-- each rib's feet: their heights (world), per side
 	local feet: { [number]: { number } } = {}
 	if deck then
-		local half = math.max(b.deckW / 2 - 2.5, 1.5)
-		xr[1], xr[-1] = b.mid + half, b.mid - half
 		yc = topAt(b, m) + b.girderBottom - ad * 0.65
 		for _, side in { 1, -1 } do
 			feet[side] = {}
 			for i, s in { a0, a1 } do
-				local q = atY(b, s, xr[side], 0)
-				local g = ground(b, Vector3.new(q.X, topAt(b, s) + b.girderBottom - 0.1, q.Z), s)
-				local y = if S.ArchRise > 0 then yc - S.ArchRise elseif g and g < yc - 4 then g + 0.3 else yc - 0.25 * span
+				local y, g, q = footAt(b, s, side, yc, span)
 				feet[side][i] = y
+				rib(b, s, if i == 1 then 1 else -1, span / 2, side, y, yc)
 				-- (on a block down to the ground, where it stands over it)
 				if g and y - g > 0.5 then
 					block(b, "BridgePier", "Pier", Vector3.new(q.X, g - 1, q.Z), Vector3.new(q.X, y + ad * 0.4, q.Z), ad * 1.6,
@@ -1120,7 +1468,6 @@ local function arch(b: any, s0: number, s1: number)
 		local e = {}
 		edgeStrips(b, e)
 		sweep(b, a0, a1, e)
-		xr[1], xr[-1] = b.xc[1], -b.xc[-1]
 		local R = if S.ArchRise > 0 then S.ArchRise else math.clamp(0.2 * span, 14, 150)
 		yc = topAt(b, m) + R
 		for _, side in { 1, -1 } do
@@ -1137,8 +1484,6 @@ local function arch(b: any, s0: number, s1: number)
 				feet[side][i] = y
 			end
 		end
-		local along = math.max(S.PierWidth, ad * 2)
-		local x0, x1 = xr[-1] - ad, xr[1] + ad
 		solidPier(b, a0, b.girderBottom, x0, x1, along)
 		solidPier(b, a1, b.girderBottom, x0, x1, along)
 	end
@@ -1258,7 +1603,8 @@ end
 -- ends (no anchorages on the ground) and hanging from the tower's top to them, dipping to Shortest Suspension Line where
 -- they hang lowest (or lowest at the deck's end, where that's higher). Lines (Hanger Thickness) down to the edge girders
 -- every Hanger Spacing: upright, or (Inclined) in a zigzag, every other station hanging two, leaning down to the deck
--- under the stations either side. Too short a bridge (under 80 studs) is a Beam bridge.
+-- under the stations either side. Its towers further out or in where they'd stand on a road (see clearOf). Too short a bridge (under 80
+-- studs) is a Beam bridge.
 local function suspension(b: any, s0: number, s1: number)
 	local L = s1 - s0
 	if L < 80 then
@@ -1271,6 +1617,10 @@ local function suspension(b: any, s0: number, s1: number)
 		then { if share > 0.5 then s0 + L * (1 - share) else (s0 + s1) / 2 }
 		else { s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2 }
 	local H = math.max(S.TowerHeight, headroom() + 8)
+	local room = 0.6 * math.min(towers[1] - s0, if single then s1 - towers[1] else (towers[2] - towers[1]) / 2)
+	towers = clearOf(b, towers, s0, s1, room, function(t: any, s: number)
+		hTower(t, s, H, S.TowerStyle)
+	end)
 	local tw = math.max(S.TowerWidth, 1)
 	local cr = math.max(S.CableThickness, 0.2) / 2
 	local strips = {}
@@ -1599,28 +1949,9 @@ local function stays(b: any, t: number, dir: number, reach: number, lo: number, 
 	end
 end
 
--- Cable-Stayed: one pylon in the middle (Pylon Count 1), two at the ends of the middle Main Span, or more (up to 8)
--- spread evenly from one end of it to the other (no closer together than 40 studs: fewer, where they would be), each
--- with stays both ways: halfway to the next pylon, or to the bridge's end. Under 50 studs, a Beam bridge.
-local function cableStayed(b: any, s0: number, s1: number)
-	local L = s1 - s0
-	if L < 50 then
-		beam(b, s0, s1)
-		return
-	end
-	local share = math.clamp(S.MainSpan, 20, 90) / 100
-	local count = math.clamp(math.round(S.PylonCount), 1, 8)
-	local towers = { (s0 + s1) / 2 }
-	if count >= 2 then
-		local a, c = s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2
-		if count >= 3 then
-			count = math.max(2, math.min(count, 1 + math.floor((c - a) / 40)))
-		end
-		towers = {}
-		for i = 0, count - 1 do
-			table.insert(towers, a + (c - a) * i / (count - 1))
-		end
-	end
+-- What a cable-stayed bridge's pylons are, on deck b (its layout, for a mast in the median): their style, how high they stand, how high their
+-- legs meet (apex), and a Single Mast's place (see medianMast). The deck's edge girders are moved out as far as their stays need.
+local function pylonOf(b: any): (string, number, number, any?)
 	local clear, walkClear = headroom()
 	local H = math.max(S.TowerHeight, clear + 8)
 	local style = S.PylonStyle
@@ -1690,6 +2021,37 @@ local function cableStayed(b: any, s0: number, s1: number)
 			end
 		end
 	end
+	return style, H, apex, mast
+end
+
+-- Cable-Stayed: one pylon in the middle (Pylon Count 1), two at the ends of the middle Main Span, or more (up to 8)
+-- spread evenly from one end of it to the other (no closer together than 40 studs: fewer, where they would be; moved along a little where
+-- one would stand on a road, see clearOf), each with stays both ways: halfway to the next pylon, or to the bridge's end. Under 50 studs, a
+-- Beam bridge.
+local function cableStayed(b: any, s0: number, s1: number)
+	local L = s1 - s0
+	if L < 50 then
+		beam(b, s0, s1)
+		return
+	end
+	local share = math.clamp(S.MainSpan, 20, 90) / 100
+	local count = math.clamp(math.round(S.PylonCount), 1, 8)
+	local towers = { (s0 + s1) / 2 }
+	if count >= 2 then
+		local a, c = s0 + L * (1 - share) / 2, s1 - L * (1 - share) / 2
+		if count >= 3 then
+			count = math.max(2, math.min(count, 1 + math.floor((c - a) / 40)))
+		end
+		towers = {}
+		for i = 0, count - 1 do
+			table.insert(towers, a + (c - a) * i / (count - 1))
+		end
+	end
+	local style, H, apex, mast = pylonOf(b)
+	local room = 0.45 * math.min(towers[1] - s0, if #towers > 1 then towers[2] - towers[1] else s1 - towers[1])
+	towers = clearOf(b, towers, s0, s1, room, function(t: any, s: number)
+		pylon(t, s, H, style, apex, mast)
+	end)
 	local strips = {}
 	deckStrips(b, strips)
 	edgeStrips(b, strips)
@@ -2113,7 +2475,7 @@ local function standsBeside(): boolean
 end
 
 -- (Bridges.build's bridge, the road's settings in force)
-local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number, { any }?)
+local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?, posts: { any }?): (any, number, number, { any }?, { any }?, number?)
 	if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
 		return nil, 0, 0
 	end
@@ -2130,7 +2492,7 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 	end
 	local model = Instance.new("Model")
 	model.Name = "Bridge"
-	local b = newBridge(pd, model, list, others or {})
+	local b = newBridge(pd, model, list, others or {}, posts)
 	-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
 	b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
 	-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
@@ -2222,20 +2584,120 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 	if b.made == 0 then
 		return nil, 0, 0
 	end
-	return model, b.made, #pieces, pieces
+	local stands = Stands.ofBridge(model)
+	table.move(b.stands, 1, #b.stands, #stands + 1, stands)
+	return model, b.made, #pieces, pieces, stands, b.blocked
+end
+
+-- Whether bridges with settings `set` have edge girders beside their deck, for what stands on those.
+local function edged(set: any): boolean
+	local kind, over = set.BridgeType or DEFAULTS.BridgeType, set.TrussPosition or DEFAULTS.TrussPosition
+	local style = set.ArchStyle or DEFAULTS.ArchStyle
+	return kind == "Suspension" or kind == "Cable-Stayed" or ((kind == "Truss" or kind == "Cantilever") and over ~= "Deck")
+		or (kind == "Arch" and (style == "Through" or style == "Tied"))
+end
+
+-- How far past the edges of a road with settings `set` those reach, to its right [1] and its left [-1]; nil where it has none.
+function Bridges.past(set: any): any
+	if Bridges.depth(set) == 0 or not edged(set) then
+		return nil
+	end
+	return withSettings(set, function(): any
+		local b = section()
+		if S.BridgeType == "Cable-Stayed" then
+			local ok, layout = pcall(function(): any
+				return laneLayout(barrierWidths())
+			end)
+			b.layout = if ok then layout else nil
+			pylonOf(b)
+		end
+		return { [1] = b.xo[1] - b.outer[1], [-1] = b.xo[-1] - b.outer[-1] }
+	end)
+end
+
+-- How far under a road (its platform too) what carries it on bridges with settings `set` reaches: the deck, and a truss under that; 0
+-- where they ask for none. out (optional): how far that does `out` to the road's right, its deck lying from lo to hi: beside a box
+-- girder, and between I-beams, no lower than their slab (see deckStrips); an edge girder, all the way.
+function Bridges.depth(set: any, out: number?, lo: number?, hi: number?): number
+	local function get(key: string): any
+		local v = set[key]
+		return if v == nil then DEFAULTS[key] else v
+	end
+	if get("BridgeWhole") ~= true and get("AutoBridges") ~= true then
+		return 0
+	end
+	local depth = math.max(tonumber(get("DeckDepth")) or 0, 0.5)
+	if out and lo and hi then
+		local slab = if get("Platform") == true then 0 else math.clamp(depth * DECK_SLAB, 0.5, 1.5)
+		local wide, near = hi - lo, get("DeckStyle") == "Slab" or depth - slab < 0.25 or ((out > hi - 0.25 or out < lo + 0.25) and edged(set))
+		if get("DeckStyle") == "I-Beams" then
+			local count = math.max(2, math.floor(wide / 7) + 1)
+			for i = 0, count - 1 do
+				local x = lo + 1.5 + (wide - 3) * i / (count - 1)
+				near = near or math.abs(out - x) < math.clamp(0.35 * depth + 0.5, 0.6, 1.6) / 2 + 0.1
+			end
+		else
+			near = near or math.abs(out - (lo + hi) / 2) < math.max(wide * 0.7, 2) / 2 + 0.05
+		end
+		return if near then depth else slab
+	end
+	local kind = get("BridgeType")
+	if (kind == "Truss" or kind == "Cantilever") and get("TrussPosition") == "Deck" then
+		depth += math.max(tonumber(get(if kind == "Truss" then "TrussHeight" else "CantileverHeight")) or 0, 0)
+	end
+	return depth
+end
+
+-- How much further down than its deck the caps of such a bridge's piers come (see pier).
+function Bridges.cap(set: any): number
+	local style = set.PierStyle or DEFAULTS.PierStyle
+	if Bridges.depth(set) == 0 or style == "None" or style == "Wall" then
+		return 0
+	end
+	return math.clamp((tonumber(set.PierWidth) or DEFAULTS.PierWidth) * 0.5, 1.5, 3)
+end
+-- Where road or track rec's bridges run, as kept with it (see RoadData): pieces as Bridges.build gives them. Nil where its settings ask
+-- for none.
+function Bridges.kept(rec: any, pieces: { any }?): { any }?
+	if Bridges.depth(rec.settings) == 0 then
+		return nil
+	end
+	local out = {}
+	for i, pc in pieces or {} do
+		out[i] = { math.round(pc[1] * 10) / 10 + 0, math.round(pc[2] * 10) / 10 + 0 }
+	end
+	return out
+end
+-- Whether one of them runs at s along it, its path being hp (as far as that's known).
+function Bridges.runs(rec: any, hp: any, s: number): boolean
+	if not rec.spans then
+		return true
+	end
+	for _, pc in rec.spans do
+		if type(pc) == "table" and type(pc[1]) == "number" and type(pc[2]) == "number" then
+			-- (round a loop, on past its end)
+			for _, lap in if hp.closed then { 0, hp.total, -hp.total } else { 0 } do
+				if s + lap > pc[1] - 0.5 and s + lap < pc[2] + 0.5 then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 -- The bridge under (and over) road rec (built with ctx, opts and joins: see buildNetwork's emitRoad), with its own
 -- settings: a Model named Bridge (unparented), the parts in it, and how many pieces it spans; nil (and 0) where it has
 -- none. exclude = what the ground is never looked for on (what this build replaces); others = the other roads (and
 -- ramps) this build makes ({ hp = its path, reach = how far it reaches either side of it }): not in the Workspace yet,
--- their surfaces count as ground (a road's) all the same. Along each piece (see spansOf) the bridge is of its Bridge
+-- their surfaces count as ground (a road's) all the same. posts (optional): see newBridge. Then come the pieces it spans, what
+-- of it stands on the ground (see Stands), and how many of its towers are in the way of what's under it (see clearOf). Along each piece (see spansOf) the bridge is of its Bridge
 -- Type, but plain girders (Beam, on a pier where it changes) where nothing may stand beside the deck, for a bridge with
 -- something there: round an intersection's curb returns, where a ramp leaves or joins.
-function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?): (any, number, number, { any }?)
-	return withSettings(rec.settings, function(): (any, number, number, { any }?)
+function Bridges.build(rec: any, ctx: any, opts: any, joins: any, exclude: { any }, others: { any }?, posts: { any }?): (any, number, number, { any }?, { any }?, number?)
+	return withSettings(rec.settings, function(): (any, number, number, { any }?, { any }?, number?)
 		-- (its girders leaning with the road where that's banked: see Banking)
-		return Banking.over(ctx and ctx.pd, buildOf, rec, ctx, opts, joins, exclude, others)
+		return Banking.over(ctx and ctx.pd, buildOf, rec, ctx, opts, joins, exclude, others, posts)
 	end)
 end
 

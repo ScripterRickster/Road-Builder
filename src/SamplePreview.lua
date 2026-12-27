@@ -114,10 +114,12 @@ function SamplePreview.new(spec: any): any
 		end
 		set.Style, set.AutoBridges, set.AutoTunnels = "Generated", false, false
 		set.CablesAs, set.WiresAs, set.MarkingStyle, set.RoadMesh, set.MarkingMesh = "Parts", "Parts", "Parts", false, false
-		for _, k in Config.PIECE_KEYS do
-			set[k] = "Part"
+		for _, list in { Config.PIECE_KEYS, Config.OTHER_PIECE_KEYS } do
+			for _, k in list do
+				set[k] = "Part"
+			end
 		end
-		set.TracksAs = "Part"
+		set.BankedAs = Config.BANKED_AS[1]
 		spec.adjust(set, changes)
 		return set
 	end

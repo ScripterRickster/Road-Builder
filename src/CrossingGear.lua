@@ -26,8 +26,10 @@ local OwnModels = require(script.Parent.OwnModels)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
 local Sources = require(script.Parent.Sources)
+local Stands = require(script.Parent.Stands)
 
 local S = Config.S
+local DEFAULTS = Config.DEFAULTS
 local toColor = Config.toColor
 local Materials = CustomMaterials.Materials
 local Tuning = Config.Tuning
@@ -122,22 +124,39 @@ end
 
 CrossingGear.kit = kit
 
--- Text across the front of block p.
-local function lettering(p: any, text: string, color: any)
+-- Text across the front of block p, as big as fits a little in from its edges. second (optional): another word, on the other half of it: each in the middle of its own half,
+-- `clear` studs or more from p's middle (where another board crosses in front of it), both `high` studs high (a line of it).
+local PIXELS = 50
+local function lettering(p: any, text: string, color: any, second: string?, clear: number?, high: number?)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Text"
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 50
+	gui.PixelsPerStud = PIXELS
 	gui.LightInfluence = 1
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.SourceSansBold
-	label.TextScaled = true
-	label.TextColor3 = toColor(color)
-	label.Text = text
-	label.Parent = gui
+	local function put(word: string): any
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.SourceSansBold
+		label.TextColor3 = toColor(color)
+		label.Text = word
+		label.Parent = gui
+		return label
+	end
+	if second and clear and high then
+		local half = 0.5 - clear / p.Size.X
+		for i, word in { text, second } do
+			local label = put(word)
+			label.Size = UDim2.fromScale(half, 1)
+			label.Position = UDim2.fromScale(if i == 1 then 0 else 1 - half, 0)
+			label.TextSize = math.floor(high * PIXELS)
+		end
+	else
+		local label = put(text)
+		label.Size, label.Position = UDim2.fromScale(0.92, 0.92), UDim2.fromScale(0.04, 0.04)
+		label.TextScaled = true
+	end
 	gui.Parent = p
 end
 
@@ -152,10 +171,12 @@ local STYLES: any = {}
 STYLES["United States"] = {
 	post = { color = STEEL, high = 12.5, thick = 0.5 },
 	cross = function(K: any, x: number, tracks: number)
-		-- (a crossbuck: RAILROAD CROSSING, and how many tracks where there's more than one)
-		for i, arm in { { 45, "RAIL      ROAD", -0.42 }, { -45, "CROSS     ING", -0.33 } } do
-			local p = K.block("CrossingSign", x, 11, arm[3], 4.5, 0.86, 0.08, WHITE, PLASTIC, roll(arm[1]))
-			lettering(p, arm[2], BLACK)
+		-- (a crossbuck: RAILROAD CROSSING, no letter of it where its boards cross, the one over the other; and how many tracks where
+		-- there's more than one)
+		local wide = 0.86
+		for i, arm in { { 45, "RAIL", "ROAD", -0.42 }, { -45, "CROSS", "ING", -0.33 } } do
+			local p = K.block("CrossingSign", x, 11, arm[4], 4.9, wide, 0.08, WHITE, PLASTIC, roll(arm[1]))
+			lettering(p, arm[2], BLACK, arm[3], wide / 2, 0.73)
 			p:SetAttribute("Arm", i)
 		end
 		if tracks > 1 then
@@ -343,6 +364,40 @@ local function gate(parent: any, frame: any, style: any, length: number, lowered
 end
 CrossingGear.gate = gate
 
+-- How far back the road is its own from where the gear of crossing c stands, for its traffic coming the way `w` says (see Crossings.ways).
+local function roomFor(c: any, w: any): number
+	return (if w.dir > 0 then c.s - c.lo else c.hi - c.s) - math.abs(w.gear - w.s) - 1
+end
+-- How far out from the road's edge, past where a gate stands, a crossing's sign does (own: the model of your own it is): clear of a gate's
+-- arm standing up by it.
+local function signOut(own: any, gates: boolean): number
+	if not gates then
+		return 0
+	end
+	return if own then math.max((if Mirror.active then -own.lo.X else own.hi.X) + 0.6, 3) else 3
+end
+-- How far before the gear of a crossing its warning sign stands on the way up, w and room as there: clear of a driveway, further back past
+-- it, or nearer. Nil where the road isn't its own far enough.
+local function aheadAt(ctx: any, w: any, room: number): number?
+	local ahead = math.min(AHEAD, room)
+	if ahead < LEAST_AHEAD then
+		return nil
+	end
+	local taken = Driveways.taken(ctx, w.side)
+	for _ = 1, #taken do
+		for _, d in taken do
+			for lap = if ctx.hp.closed then -1 else 0, if ctx.hp.closed then 1 else 0 do
+				local a, b = (w.gear - d[1] + lap * ctx.hp.total) * w.dir, (w.gear - d[2] + lap * ctx.hp.total) * w.dir
+				local near, far = math.min(a, b) - 1.5, math.max(a, b) + 1.5
+				if ahead > near and ahead < far then
+					ahead = if far <= room then far elseif near > 5 then near else ahead
+				end
+			end
+		end
+	end
+	return ahead
+end
+
 -- What stands beside road ctx for its traffic coming up to crossing c the way `w` says (see Crossings.ways), into parent. room:
 -- how far back the road is its own, for a warning sign on the way up. Returns the part count.
 local function beside(parent: any, ctx: any, c: any, w: any, room: number): number
@@ -374,13 +429,10 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 	local frame, down = placeAt(w.gear, w.side, w.dir)
 	local own = if signs or lights then OwnModels.of("CrossingSign", set) else nil
 	if own then
-		-- (clear of the gate)
-		local x = if gates then math.min((if Mirror.active then own.lo.X else -own.hi.X) - 0.6, -3) else 0
-		made += OwnGear.sign(parent, own, frame * CFrame.new(x, 0, 0), down, lights, lit, LAMPS)
+		made += OwnGear.sign(parent, own, frame * CFrame.new(-signOut(own, gates), 0, 0), down, lights, lit, LAMPS)
 	elseif signs or lights then
 		local K = kit(parent, frame)
-		-- (clear of a gate's arm standing up by it)
-		local x = if gates then -3 else 0
+		local x = -signOut(nil, gates)
 		local post = style.post
 		footing(K, x, 1.5, down)
 		K.rod("SignalPost", x, post.high / 2, 0, post.thick, post.high, post.color, METAL)
@@ -398,55 +450,23 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 		made += K.made
 	end
 	if gates then
-		-- (each arm in to where its half of the road ends: the center line, or the median; on a one-way road all the way
-		-- across, or from both sides where that's far)
-		local layout = ctx.layout
 		local barrier = OwnModels.of("Gate", set)
-		-- (each where the track's slant leaves its own arm clear of it)
-		local function stand(side: number, to: number)
-			local post = side * (Crossings.reach(ctx, side) + Crossings.POST)
-			local at = if side == w.side
-				then w.gear
-				else w.s - w.dir * Crossings.gearAt(ctx, c, w.dir, math.min(post, to), math.max(post, to))
-			local fr, deep = placeAt(at, side, w.dir)
+		for _, g in Crossings.gates(ctx, c, w) do
+			local fr, deep = placeAt(g.s, g.side, w.dir)
+			local length = math.max(math.abs(g.post - g.to), 3)
 			if barrier then
-				made += OwnGear.gate(parent, barrier, fr, deep, math.max(math.abs(post - to), 3), lowered, RAISED, LAMPS)
-				return
+				made += OwnGear.gate(parent, barrier, fr, deep, length, lowered, RAISED, LAMPS)
+			else
+				local K = kit(parent, fr)
+				footing(K, 0, 2, deep)
+				made += K.made + gate(parent, fr, style, length, lowered)
 			end
-			local K = kit(parent, fr)
-			footing(K, 0, 2, deep)
-			made += K.made + gate(parent, fr, style, math.max(math.abs(post - to), 3), lowered)
-		end
-		local middle = layout.center
-		if ctx.twoWay then
-			stand(w.side, middle + w.side * (layout.median + 0.4))
-			if set.CrossingGateType == "Full Gates" then
-				stand(-w.side, middle - w.side * (layout.median + 0.4))
-			end
-		elseif set.CrossingGateType == "Full Gates" or ctx.W > 30 then
-			stand(1, middle + 0.4)
-			stand(-1, middle - 0.4)
-		else
-			stand(1, -ctx.W / 2 + 0.5)
 		end
 	end
 	-- (a warning sign on the way up to it, where the road runs on far enough)
 	if signs then
-		local ahead = math.min(AHEAD, room)
-		if ahead >= LEAST_AHEAD then
-			-- (clear of a driveway: further back past it, or nearer)
-			local taken = Driveways.taken(ctx, w.side)
-			for _ = 1, #taken do
-				for _, d in taken do
-					for lap = if ctx.hp.closed then -1 else 0, if ctx.hp.closed then 1 else 0 do
-						local a, b = (w.gear - d[1] + lap * ctx.hp.total) * w.dir, (w.gear - d[2] + lap * ctx.hp.total) * w.dir
-						local near, far = math.min(a, b) - 1.5, math.max(a, b) + 1.5
-						if ahead > near and ahead < far then
-							ahead = if far <= room then far elseif near > 5 then near else ahead
-						end
-					end
-				end
-			end
+		local ahead = aheadAt(ctx, w, room)
+		if ahead then
 			local fr, deep = placeAt(w.gear - w.dir * ahead, w.side, w.dir)
 			local board = OwnModels.of("AheadSign", set)
 			if board then
@@ -461,6 +481,37 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 		end
 	end
 	return made
+end
+
+-- Where what stands beside road ctx for its crossings `list` does, as it's built (see Stands): signs and gates, and the signs on the way up.
+function CrossingGear.stands(ctx: any, list: { any }): { any }
+	local out = {}
+	for _, c in list do
+		local set = c.set
+		local signs, gates = set.CrossingSigns == true, set.CrossingGates == true
+		local sign = OwnModels.of("CrossingSign", set)
+		local barrier, board = OwnModels.of("Gate", set), OwnModels.of("AheadSign", set)
+		for _, w in Crossings.ways(ctx, c) do
+			local function stand(s: number, side: number, more: number, own: any?, least: number)
+				local p, sg = ctx.hp.point(s)
+				local right = Vector3.new(sg.d.X, 0, sg.d.Z).Unit:Cross(Vector3.yAxis)
+				local wide = if own then math.max(-own.lo.X, own.hi.X, -own.lo.Z, own.hi.Z, least) else least
+				table.insert(out, Stands.new(p + right * (side * (Crossings.reach(ctx, side) + Crossings.POST + more)), right, wide, wide, p.Y - 2, p.Y + 14))
+			end
+			if signs or set.CrossingLights == true then
+				stand(w.gear, w.side, signOut(sign, gates), sign, 0.75)
+			end
+			for _, g in Crossings.gates(ctx, c, w) do
+				-- (of its own model, what stands by the road: its arm reaches in over that)
+				stand(g.s, g.side, 0, nil, if barrier then 1.5 else 1)
+			end
+			local ahead = if signs then aheadAt(ctx, w, roomFor(c, w)) else nil
+			if ahead then
+				stand(w.gear - w.dir * ahead, w.side, 0, board, 0.6)
+			end
+		end
+	end
+	return out
 end
 
 -- Paint on road ctx: strip(a, b, width, name, level) from a to b (each { s, l }: along the road, across it), its top a
@@ -706,10 +757,13 @@ local function build(parent: any, ctx: any, list: { any }): (number, string?)
 		local holder = Instance.new("Model")
 		holder.Name = "LevelCrossing"
 		Crossings.tag(holder, c)
+		-- (the track's own to say, of what's built with the road: see Materials.classes)
+		if set.CrossingsAs ~= nil and set.CrossingsAs ~= DEFAULTS.CrossingsAs then
+			holder:SetAttribute(Materials.FROM, set.CrossingsAs)
+		end
 		local white = painter(parent, ctx, S.MarkingColor)
 		for _, w in ways do
-			-- (how far back the road is its own from there)
-			local room = (if w.dir > 0 then c.s - c.lo else c.hi - c.s) - math.abs(w.gear - w.s) - 1
+			local room = roomFor(c, w)
 			made += beside(holder, ctx, c, w, room)
 			if set.CrossingStopLines == true and w.to then
 				local _, _, l0, l1 = laneSpan(ctx, w)
