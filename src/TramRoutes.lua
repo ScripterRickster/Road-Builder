@@ -145,9 +145,10 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		return ctxs[id] or nil
 	end
 
-	-- How high the surface of road id lies at plan point q, leaning as it's built (see BankLevels); nil where it isn't banked.
+	-- How high the surface of road id lies at plan point q, leaning as it's built (see BankLevels), and how far off its middle q is;
+	-- nil where it isn't banked. reach (optional): how far out it leans on: past that, as high as there.
 	local leaning: { [string]: any } = {}
-	function R.height(id: string, q: any): number?
+	function R.height(id: string, q: any, reach: number?): (number?, number?)
 		if leaning[id] == nil then
 			local rec = recs[id]
 			local level = if levelsOf and rec and #rec.points >= 2 and BankLevels.wanted(rec) then levelsOf(id) else nil
@@ -160,11 +161,11 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 		local hp = leaning[id]
 		local pr = if hp then hp.project(q) else nil
 		if not pr or not pr.seg then
-			return nil
+			return nil, nil
 		end
 		local sg = hp.segs[pr.seg]
 		local k = if sg.k0 then sg.k0 + (sg.k1 - sg.k0) * (pr.s - hp.cum[pr.seg]) / math.max(sg.len, 1e-9) else 0
-		return pr.foot.Y + k * pr.lateral
+		return pr.foot.Y + k * (if reach then math.clamp(pr.lateral, -reach, reach) else pr.lateral), math.abs(pr.lateral)
 	end
 	-- Points pts along road id, as high as it leans there, with more of them between to follow that.
 	local function raised(id: string, pts: { any }): { any }

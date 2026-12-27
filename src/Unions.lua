@@ -1,15 +1,19 @@
 --[[
-	Unions: Merging a road's plain parts into unions (Materials.unionModel), and which kinds of piece are built as what
-	(Materials.KINDS, Materials.unionFilter).
+	Unions: Which kinds of piece what's built is made of (Materials.KINDS), and what each part is to be built from (Materials.classes); merging
+	plain parts into unions (Materials.unionModel, unionFilter), and MeshPart bricks for those whose makers lay plain parts
+	(Materials.bricks). Generated Meshes: see GeneratedMeshes.
 ]]
 
 local Config = require(script.Parent.Config)
+local Banking = require(script.Parent.Banking)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local OwnModels = require(script.Parent.OwnModels)
 
 local DEFAULTS = Config.DEFAULTS
 local Materials = CustomMaterials.Materials
 
--- What stands beside a road or a track, each in a Model of its own, stays as it was built (gates to turn, lamps to light).
+-- What stands beside a road or a track, each in a Model of its own, stays as it was built (gates to turn, lamps to light), but for what
+-- `keep` takes (see Materials.unionModel).
 local APART = {
 	LevelCrossing = true, OverheadWires = true, RailSignals = true, BufferStops = true, SwitchGear = true, StopFurniture = true,
 }
@@ -33,7 +37,6 @@ function Materials.unionModel(model: any, op: any?, keep: any?): (number, number
 		local groups: { [string]: { any } } = {}
 		for _, c in container:GetChildren() do
 			if c:IsA("Model") or c:IsA("Folder") then
-				-- (a track's paving over a level crossing goes by its kind)
 				if not APART[c.Name] or keep then
 					visit(c)
 				end
@@ -98,26 +101,32 @@ end
 
 -- The kinds of piece a Generated road is built of, each by its setting ("Part", "Union", "MeshPart" or "Generated Mesh",
 -- see RoadAs): the names of the parts it's made of. The road (and intersections, ramps; a sharp corner's fill keeps the
--- name Part; speed bumps and raised crosswalks on it), its markings (bike symbols too), barriers, sidewalks and curbs (a
--- raised median's, along its sides, go with the median: see Materials.kindFilter), the median (its paved ends too, see
--- Median End), custom emergency lanes, bike lanes' paint, the platform (and the fill under banked curves, see Banking) and a
--- bridge's parts (see Bridges); a railway track's, with its paving over the roads it crosses (see Rails, Crossings). What's no
--- kind's (islands, bike lane separators, manhole covers and storm drains, a roundabout's apron, a custom barrier's or custom
--- bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
+-- name Part), its markings (bike symbols too), barriers (posts and curbs between lanes too), sidewalks and curbs (a
+-- raised median's, along its sides, go with the median: see Materials.classes; driveways too), the median (its paved ends too, see
+-- Median End; roundabouts', cul-de-sacs' and slip lanes' islands), custom emergency lanes, bike lanes' paint, the platform (and the fill
+-- under banked curves, see Banking), what's placed along it (speed bumps, raised crosswalks, manhole covers, storm drains) and a
+-- bridge's parts (see Bridges); a railway track's, with its paving over the roads it crosses (see Rails, Crossings), and a tram line's; a
+-- station's or a stop's. What stands beside a track, or at a level crossing, goes by where it is (see PLACES). What's no
+-- kind's (a custom barrier's or custom bridge's own parts) is merged only with every kind set to Union (see Materials.unionFilter).
 Materials.KINDS = {
-	RoadAs = { "Road", "RoadTaper", "Part", "SpeedBump", "RaisedCrosswalk" },
+	RoadAs = { "Road", "RoadTaper", "Part" },
 	LinesAs = {
 		"Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "BikeSymbol", "ParkingLine", "LaneText",
 		"LaneSymbol", "BoxLine", "BumpMarking",
 	},
-	BarriersAs = { "Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier" },
+	BarriersAs = {
+		"Barrier", "Guardrail", "Post", "Blockout", "Bracket", "EndMarker", "LaneBarrier", "LanePost", "BikePost", "Separator",
+	},
 	SidewalksAs = { "Sidewalk", "Curb", "CurbRamp", "TactilePaving", "Driveway" },
-	MedianAs = { "Median", "Refuge" },
+	MedianAs = { "Median", "Refuge", "Island", "IslandCurb", "Apron" },
 	ShouldersAs = { "Shoulder" },
 	BikeLanesAs = { "BikeLane" },
 	ParkingAs = { "Parking", "WheelStop" },
 	TransitLanesAs = { "TransitLane", "HOVLane" },
 	PlatformAs = { "Platform", "BankFill" },
+	StreetAs = {
+		"SpeedBump", "RaisedCrosswalk", "ManholeCover", "ManholeFrame", "DrainCover", "DrainGrate", "DrainOpening", "DrainSlot",
+	},
 	BridgesAs = {
 		"BridgeDeck", "BridgePier", "BridgeAbutment", "BridgeTower", "BridgeTruss", "BridgeArch", "BridgeBracing", "BridgeCable",
 		"BridgeHanger", "BridgeRailing",
@@ -125,70 +134,94 @@ Materials.KINDS = {
 	TunnelsAs = {},
 	TracksAs = { "Rail", "Sleeper", "TrackBed", "TrackBeam", "CrossingPanel", "Flangeway", "CheckRail", "TramRail",
 		"TramGroove", "TramPaving" },
+	StopsAs = {
+		"Bench", "CanopyBeam", "CanopyPost", "CanopyRoof", "LampHead", "LampPost", "NameBoard", "NamePost", "RoofEdge", "RoofPanel",
+		"ShelterName", "ShelterPost", "ShelterRail", "ShelterRoof", "ShelterWall", "StopBase", "StopColumn", "StopEdge", "StopPlatform",
+		"StopPole", "StopPost", "StopRail", "StopRamp", "StopSign", "StopStep",
+	},
 }
 -- (a tunnel's parts, by role: each role's name is a setting, see Config.TUNNEL_ROLES: these are their defaults, a
--- road's own names besides, see kindFilter)
+-- road's own names besides, see Materials.classes)
 for _, r in Config.TUNNEL_ROLES do
 	table.insert(Materials.KINDS.TunnelsAs, r.default)
 end
-
--- Whether part p is one of a tunnel's: in the Model named Tunnel a road's model holds (see Tunnels.build), not one of
--- the road's own pieces (its model is the first one up with a RoadBuilderId, see RoadData).
-local function inTunnel(p: any): boolean
-	local a = p.Parent
-	while a and a ~= workspace do
-		if a:IsA("Model") and a.Name == "Tunnel" then
-			return true
-		elseif a:GetAttribute("RoadBuilderId") ~= nil then
-			return false
+-- (what stands beside a track or a tram line, in Models of these names: all of it by this setting)
+local PLACES = { OverheadWires = "TracksideAs", RailSignals = "TracksideAs", BufferStops = "TracksideAs", SwitchGear = "TracksideAs" }
+-- (a level crossing's signs, lights and gates are built with the road, but as its track says: kept on their Model, LevelCrossing, by this
+-- attribute; none: plain parts)
+Materials.FROM = "BuiltFrom"
+-- (those by name whose makers know no MeshPart bricks: see Materials.bricks)
+local PLAIN = { LanePost = true, BikePost = true, Separator = true, Island = true, IslandCurb = true, Apron = true }
+-- (a bus stop's box and words on the road: its own)
+local STOP_PAINT = { BoxLine = true, LaneText = true }
+-- (the kinds that lie along a road and lean with it)
+local ALONG: { [string]: boolean } = {}
+for key, names in Materials.KINDS do
+	if table.find(Config.PIECE_KEYS, key) and key ~= "BridgesAs" and key ~= "TunnelsAs" then
+		for _, name in names do
+			ALONG[name] = true
 		end
-		a = a.Parent
 	end
-	return false
 end
 
--- Which of a Generated road's parts are of the kinds of piece set to `as` ("Union", "Generated Mesh") in the settings
--- set it was built with: a function of the part (see Materials.KINDS), or nil where none is. A tunnel's parts go by its
--- names alone and the road's own by theirs, so one named as the other's are (a tunnel's Wall Parts named WheelStop,
--- say) goes with its own kind.
-function Materials.kindFilter(set: any, as: string): any
-	if (set.Style or DEFAULTS.Style) ~= "Generated" then
-		return nil
+-- What each part of a model built with settings `set` is to be built from: a function of the part, giving "Part", "Union", "MeshPart" or
+-- "Generated Mesh"; "" where it stays as it was built, whatever the rest is (what moves or lights up by itself, the user's own models); nil
+-- for one that's no kind's. And whether that isn't by its name alone, as its maker takes it. A part goes by its name (see Materials.KINDS);
+-- a tunnel's by its names alone and the road's own by theirs, so one named as the other's are (a tunnel's Wall Parts named WheelStop,
+-- say) goes with its own kind; what stands beside a track or at a crossing by where it is (see PLACES, Materials.FROM); what lies on a
+-- banked curve by Banked Curves, where that's set apart from the rest (see Banking.mark). whole ("StopsAs"): a stop's, all by that.
+function Materials.classes(set: any, whole: string?): (any) -> (string?, boolean?)
+	local function get(key: string): string
+		return set[key] or DEFAULTS[key]
 	end
-	local chosen: { [string]: boolean } = {}
-	local tunnel: { [string]: boolean } = {}
+	local byName: { [string]: string } = {}
+	local tunnel: { [string]: string } = {}
 	for key, names in Materials.KINDS do
-		if set[key] == as then
-			local into = if key == "TunnelsAs" then tunnel else chosen
-			for _, name in names do
-				into[name] = true
-			end
+		local into = if key == "TunnelsAs" then tunnel else byName
+		for _, name in names do
+			into[name] = get(key)
 		end
 	end
 	-- (a tunnel's parts by the names that road gave them, see Config.TUNNEL_ROLES)
-	if set.TunnelsAs == as then
-		for _, r in Config.TUNNEL_ROLES do
-			local name = set[r.key]
-			if type(name) == "string" and name:match("%S") then
-				tunnel[name] = true
-			end
+	for _, r in Config.TUNNEL_ROLES do
+		local name = set[r.key]
+		if type(name) == "string" and name:match("%S") then
+			tunnel[name] = get("TunnelsAs")
 		end
 	end
-	if not next(chosen) and not next(tunnel) then
-		return nil
+	local banked = get("BankedAs")
+	local leaning = if banked ~= Config.BANKED_AS[1] then Banking.leaning else {}
+	-- (each model's place: { own, key, gear (what a crossing's is built from), tunnel }, found once; up to the road's or the track's
+	-- own model, the first one up with a RoadBuilderId, see RoadData)
+	local places: { [any]: any } = {}
+	local function placeOf(c: any): any
+		if not places[c] then
+			local at: any = {}
+			local a = c
+			while a and a ~= workspace do
+				if a:GetAttribute(OwnModels.ATTR) then
+					at.own = true
+				elseif a:IsA("Model") and PLACES[a.Name] then
+					at.key = PLACES[a.Name]
+				elseif a:IsA("Model") and a.Name == "LevelCrossing" then
+					at.gear = a:GetAttribute(Materials.FROM) or DEFAULTS.CrossingsAs
+				elseif a:IsA("Model") and a.Name == "Tunnel" then
+					at.tunnel = true
+				elseif a:GetAttribute("RoadBuilderId") == nil then
+					a = a.Parent
+					continue
+				end
+				break
+			end
+			places[c] = at
+		end
+		return places[c]
 	end
 	-- a raised median's curbs (named Curb, as a sidewalk's are) go with the median: told apart by the Median part each
 	-- runs beside (in the same run, lying along it, as far across from its middle as half their widths together);
 	-- medians: each container's Median parts, found once
-	local median = set.MedianAs == as
 	local medians: { [any]: { any } } = {}
-	return function(p: any): boolean
-		if inTunnel(p) then
-			return tunnel[p.Name] == true
-		end
-		if p.Name ~= "Curb" or median == (chosen.Curb == true) then
-			return chosen[p.Name] == true
-		end
+	local function byMedian(p: any): boolean
 		local list = medians[p.Parent]
 		if not list then
 			list = {}
@@ -204,28 +237,116 @@ function Materials.kindFilter(set: any, as: string): any
 			if math.abs(p.CFrame.LookVector:Dot(m.CFrame.LookVector)) > 0.999 and math.abs(q.Z) <= (m.Size.Z + p.Size.Z) / 2
 				and math.abs(q.X) <= (m.Size.X + p.Size.X) / 2 + 0.01
 			then
-				return median
+				return true
 			end
 		end
-		return chosen.Curb == true
+		return false
+	end
+	return function(p: any): (string?, boolean?)
+		local c = p.Parent
+		local at = placeOf(c)
+		if at.own then
+			return "", true
+		elseif at.tunnel then
+			return tunnel[p.Name], false
+		elseif at.key or whole or (at.gear and not byName[p.Name]) then
+			-- (a lamp the scripts light up, by its attribute; what a gate or a signal's arm turns on)
+			if p:GetAttribute("Lamp") ~= nil or p:GetAttribute("Aspect") ~= nil or (c:IsA("Model") and c.PrimaryPart == p) then
+				return "", true
+			elseif at.key then
+				return get(at.key), true
+			elseif whole then
+				return if table.find(Materials.KINDS[whole], p.Name) or STOP_PAINT[p.Name] then get(whole) else "", true
+			end
+			return at.gear, true
+		elseif leaning[p] and ALONG[p.Name] then
+			return banked, true
+		elseif p.Name == "Curb" and get("MedianAs") ~= get("SidewalksAs") and byMedian(p) then
+			return get("MedianAs"), false
+		end
+		return byName[p.Name], PLAIN[p.Name] == true
 	end
 end
 
--- Which of a road's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
--- it was built with: on a Generated road every one (true: those no kind's too) with every kind of piece set to "Union",
--- else those of the kinds set to it (a function of the part, see Materials.kindFilter); on a Model Template road every
--- one with Union Parts (TemplateUnionParts); or none (nil).
-function Materials.unionFilter(set: any): any
+-- Whether any of a model's parts may be built from `as`, by the settings `set` it was built with (see Materials.classes).
+local function asks(set: any, as: string, model: any, whole: string?): boolean
+	for key in Materials.KINDS do
+		if (set[key] or DEFAULTS[key]) == as and (whole == nil or key == whole) then
+			return true
+		end
+	end
+	if not whole and ((set.TracksideAs or DEFAULTS.TracksideAs) == as or (set.BankedAs == as and next(Banking.leaning) ~= nil)) then
+		return true
+	end
+	for _, c in if whole then {} else model:GetChildren() do
+		if c.Name == "LevelCrossing" and c:GetAttribute(Materials.FROM) == as then
+			return true
+		end
+	end
+	return false
+end
+
+-- Which of model's parts are to be built from `as` ("Union", "Generated Mesh"), by the settings `set` it was built with: a function of the
+-- part (see Materials.classes), or nil where none is. whole: see there.
+function Materials.kindFilter(set: any, as: string, model: any, whole: string?): any
+	if (set.Style or DEFAULTS.Style) ~= "Generated" or not asks(set, as, model, whole) then
+		return nil
+	end
+	local class = Materials.classes(set, whole)
+	return function(p: any): boolean
+		return class(p) == as
+	end
+end
+
+-- Which of model's plain parts are merged into unions once it's built (see Materials.unionModel), by the settings set
+-- it was built with: on a Generated road those of the kinds set to "Union" (a function of the part, see Materials.kindFilter), and what's
+-- no kind's too with every one of a road's kinds set so; on a Model Template road every
+-- one with Union Parts (TemplateUnionParts: true); or none (nil).
+function Materials.unionFilter(set: any, model: any, whole: string?): any
 	if (set.Style or DEFAULTS.Style) ~= "Generated" then
 		return if set.TemplateUnionParts == true then true else nil
 	end
-	for key in Materials.KINDS do
-		-- (a road keeps none of a railway track's settings: see Config.RAIL)
-		if key ~= "TracksAs" and (set[key] or DEFAULTS[key]) ~= "Union" then
-			return Materials.kindFilter(set, "Union")
+	for _, key in Config.PIECE_KEYS do
+		if (set[key] or DEFAULTS[key]) ~= "Union" then
+			return Materials.kindFilter(set, "Union", model, whole)
 		end
 	end
-	return true
+	local class = Materials.classes(set, whole)
+	return function(p: any): boolean
+		local as = class(p)
+		return as == "Union" or as == nil
+	end
+end
+
+-- Swaps model's plain blocks for MeshPart bricks (no mesh of their own), or bricks for plain blocks, where that's what they're to be built
+-- from by the settings `set` it was built with and what laid them doesn't see to it (see Materials.classes).
+function Materials.bricks(model: any, set: any, whole: string?)
+	if (set.Style or DEFAULTS.Style) ~= "Generated" or not asks(set, "MeshPart", model, whole) then
+		return
+	end
+	local class = Materials.classes(set, whole)
+	for _, p in model:GetDescendants() do
+		local brick = p.ClassName == "MeshPart" and p.MeshId == ""
+		if not (brick or (p.ClassName == "Part" and p.Shape == Enum.PartType.Block)) or #p:GetChildren() > 0 then
+			continue
+		end
+		local as, apart = class(p)
+		if apart and as and as ~= "" and (as == "MeshPart") ~= brick then
+			local q: any = Instance.new(if brick then "Part" else "MeshPart")
+			for _, k in {
+				"Name", "Anchored", "CanCollide", "CanTouch", "CanQuery", "CastShadow", "TopSurface", "BottomSurface", "Material", "MaterialVariant",
+				"Color", "Transparency", "Reflectance", "Size", "CFrame",
+			} do
+				q[k] = p[k]
+			end
+			for k, v in p:GetAttributes() do
+				q:SetAttribute(k, v)
+			end
+			Banking.leaning[q], Banking.leaning[p] = Banking.leaning[p], nil
+			q.Parent = p.Parent
+			p:Destroy()
+		end
+	end
 end
 
 return {}

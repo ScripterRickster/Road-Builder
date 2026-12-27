@@ -20,7 +20,6 @@ local StopSites = require(script.Parent.StopSites)
 local TramRoutes = require(script.Parent.TramRoutes)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 
-local DEFAULTS = Config.DEFAULTS
 local RAIL = Config.RAIL
 local S = Config.S
 local toColor = Config.toColor
@@ -45,15 +44,7 @@ Stops.KINDS = {
 
 -- Settings `set` as a stop of kind `what` keeps them: a copy.
 function Stops.settings(what: string, set: any): any
-	local out = {}
-	for _, k in Stops.KINDS[what].keys do
-		local v = set[k]
-		if v == nil then
-			v = DEFAULTS[k]
-		end
-		out[k] = if type(v) == "table" then table.clone(v) else v
-	end
-	return out
+	return RAIL.keep(set, Stops.KINDS[what].keys)
 end
 
 local function flat(v: any): any
@@ -329,15 +320,18 @@ local function furnish(parent: any, p: any, look: any, o: any): number
 		-- (a roof all along it, on columns)
 		local n = math.max(math.ceil((L.total - 8) / 24), 1)
 		local x = at(if both then 0 else math.min(wide * 0.3, 4))
+		local a, b = p.x0 + e * 1, if both then p.x1 - e * 1 else p.x1 + e * 0.3
 		for i = 0, n do
 			local d = 4 + (L.total - 8) * i / n
 			local K = StopParts.kit(parent, frame(d, x))
 			K.rod("CanopyPost", 0, CANOPY / 2, 0, 0.6, CANOPY, look.frame, METAL)
-			K.block("CanopyBeam", 0, CANOPY - 0.2, 0, wide - 2.2, 0.4, 0.4, look.frame, METAL)
+			made += K.made
+			-- (a beam under all of the roof, not out past it)
+			K = StopParts.kit(parent, frame(d, (a + b) / 2))
+			K.block("CanopyBeam", 0, CANOPY - 0.2, 0, math.abs(b - a) - 0.4, 0.4, 0.4, look.frame, METAL)
 			made += K.made
 			place.at(d, 0.8, x, 0.6)
 		end
-		local a, b = p.x0 + e * 1, if both then p.x1 - e * 1 else p.x1 + e * 0.3
 		made += Rails.sweep(parent, p.line, false, { strip("CanopyRoof", look.roof, METAL, a, b, CANOPY + 0.35, CANOPY) }, true)
 		for _, edgeAt in { a, b } do
 			local out = if edgeAt == a then -e else e

@@ -523,7 +523,10 @@ concern, contact:
 	    defaults; how the points become a path: Height Offset, Smooth Curves, Simplify, Smooth Climbing Bends, Closed
 	    Loop; then the fine tuning), are on Advanced. Every field picking one of three or more (choices, materials,
 	    templates, what to build) is a dropdown: click it for the list, click one to pick it. One picking one of two (as
-	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Grey notes
+	    Road Style or Drive On, shown "< value >") switches to the other when clicked (left or right click). Each section
+	    folds away under its heading at a click, and opens again at another, and so do the smaller groups in some; Collapse
+	    All, over a tab with three sections or more, folds all of them (Expand All opens them); what's folded stays so on this
+	    computer. Grey notes
 	    under the settings describe them: each in a line ("More" under it shows the rest, "Less" folds it again), or
 	    every one in full with "Descriptions: Full" (Advanced tab; kept for this computer). Preview windows (3D views,
 	    each opened by its "Show ... Preview" button or by opening one of its lists, and closed again with the list that
@@ -543,14 +546,17 @@ concern, contact:
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
 	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, parking, transit and HOV lanes,
-	    platform) Parts merged into unions after it's built (Union; every kind set to Union merges every plain part), or
+	    platform, street features; bridges and tunnels; tracks and tram rails, wires, signals and buffer stops, crossing signs,
+	    lights and gates, stations and stops) Parts merged into unions after it's built (Union), or
 	    plain MeshParts, a MeshPart brick in place of
-	    each block part (Unions / MeshParts tab; wedges and cylinders stay parts), or Generated Mesh: its parts made into
+	    each block part (Unions / MeshParts tab, the newer kinds' on their own tabs too; wedges and cylinders stay parts), or
+	    Generated Mesh: its parts made into
 	    meshes after it's built, uploaded to Roblox and put in as MeshParts (a warning window first says what can go
 	    wrong: the uploads go to your account, Roblox limits how many you can upload, builds take longer; whatever can't
 	    be uploaded stays as parts; and only if you give the roads to other people, the meshes must allow it: with Asset
 	    Privacy on, uploads are Restricted until set to Open Use or shared on each mesh's Permissions page in the Creator
-	    Dashboard), or for the road and its lines a custom mesh.
+	    Dashboard), or for the road and its lines a custom mesh. What moves, lights up or has text on it (a gate's hinge, lamps,
+	    name boards) stays a part of its own whatever the rest is, and so do models of your own.
 	  * Model Template: a template Model (a built-in preset, or your own) is swept along the path. The path runs
 	    through the model's pivot along its -Z axis (or X). Parts spanning the whole template length are stretched
 	    once per bend (tiled instead if they carry a Decal or a textured mesh); shorter parts and nested Models
@@ -884,7 +890,9 @@ concern, contact:
 	(0: as long as its raised edge takes to climb gently; a length set is kept to at least half of that). Banked Around:
 	what stays where the level road lay, its Inside Edge (the default: the outside rises, nothing sinks into the ground),
 	its Centerline or its Outside Edge. Fill Under Raised Side (on by default) is a wall from under the raised side down to
-	where the level road would lie (parts named BankFill, in the Fill look, of the platform's kind of piece). The road lies
+	where the level road would lie (parts named BankFill, in the Fill look, of the platform's kind of piece). A banked curve
+	is mostly wedges, many more parts than a level one: Banked Curves Built From makes all of it Parts, Unions, MeshParts or a
+	Generated Mesh, whatever the rest of the road is built from (Same As The Rest, the default: as that is). The road lies
 	level where it meets other roads, where ramps leave or join it, at its ends (and where it carries on into another road),
 	round corners over the Miter Limit and bends so tight for its width that its inside folds over itself, through tunnels
 	and over any bridge but plain girders (Beam, which lean with it on piers and abutments shaped to fit), easing out of its
@@ -904,6 +912,12 @@ concern, contact:
 	come out as you made them. Roads that meet keep to one side: building a road rebuilds the roads it meets for its
 	side (the status says how many changed). Texture markings take an image made for each side (Create Marking Texture).
 
+	Markings As: Texture (Markings tab) puts the lines on as an image: press Create Marking Texture once for the settings you
+	build with (the line under it says whether there's one for them), and it's made and uploaded to your account. Studio lets
+	no local plugin upload till File > Studio Settings > Allow Local Plugins To Create Assets is on (type "create assets" in
+	its search box): refused for that, the texture is made by itself at the next road you build once it's on. Or paste an
+	image of your own in Marking Texture ID.
+
 	Bridges (Generated; Bridges tab, see Bridges): set "Build" to Bridge and place a road's points (or select them): the
 	whole road is a bridge of the Bridge Type; started and finished on two roads' ends, it carries both on end to end
 	(its bridge settings keep it a road of its own), spanning the gap between them. With "Auto Bridges" (off by default)
@@ -917,8 +931,11 @@ concern, contact:
 	under a road without a platform, a box girder or I-beams hang from a slab all across the deck, out under the
 	sidewalks, so no thin sheet of road shows from below),
 	piers every Pier Spacing (Hammerhead, Twin or Round Columns, Wall, or None, Pier Width thick, each on a footing) down
-	to the ground below by raycast (moved along the road off any road under them, left out where none is clear), and an
-	abutment at each end. Bridge Type: Beam (just that); Truss (Through, braced overhead where it clears traffic; Pony;
+	to the ground below by raycast (moved along the road off any road, track, mast, signal, or crossing sign or gate under
+	them, left out where none is clear, and moved again when you build one there later), and an abutment at each end.
+	Towers, pylons and an arch's ends move along too, the span between them with them, as far as the bridge allows; the
+	status says where one has no clear place. Bridge Type: Beam (just that); Truss (Through, braced overhead where it clears
+	traffic; Pony;
 	or Deck: under the deck; Warren, Warren With Verticals, Pratt or Howe; Truss Height, Panel Length, Member Width; a
 	span between each two piers); Arch (Through, its ribs over the deck and feet below it on wide piers; Tied, its feet
 	on the deck; Deck, under the deck on columns; Arch Rise, Arch Thickness, hangers every Hanger Spacing, over the
@@ -943,7 +960,7 @@ concern, contact:
 	or at a template in Template shows that one instead (opening such a list opens it). Drag in it to turn the bridge,
 	scroll to zoom; its cables are parts there (ropes don't show in it; Preview Windows, Advanced tab, turns it off). "Make Selected Roads Bridges",
 	"Apply Bridge Settings To Selected Roads" and "Remove Bridges From Selected Roads" change roads built already.
-	Bridge parts are named by role (BridgeDeck, BridgePier, ...) and built from what Bridges As sets (Part, Union,
+	Bridge parts are named by role (BridgeDeck, BridgePier, ...) and built from what Bridges Built From sets (Part, Union,
 	MeshPart or Generated Mesh), in their own looks (deck, piers, towers, steel, cables). Cables, suspension lines,
 	hangers and stays are built as Cables As sets (Suspension, Cable-Stayed and Arch settings): Rope Constraints (the
 	default: RopeConstraints in the Cable Color on one invisible part per bridge, BridgeRopes, no part each) or Parts (a
@@ -986,7 +1003,7 @@ concern, contact:
 	Tunnels", "Apply Tunnel Settings To Selected Roads" and "Remove Tunnels From Selected Roads" change roads built
 	already. Tunnel parts are named by role (TunnelWall, TunnelRoof, TunnelFloor, TunnelTile, TunnelPortal,
 	TunnelWalkway, TunnelRailing, TunnelPillar, TunnelLight, TunnelFan; each name can be changed under Tunnel Part
-	Names, for a game's scripts that look for them) and built from what Tunnels As sets (Part, Union, MeshPart or
+	Names, for a game's scripts that look for them) and built from what Tunnels Built From sets (Part, Union, MeshPart or
 	Generated Mesh), in their own looks (Tunnel Looks: lining, tiles, portals, walkways, railings, pillars, fixtures).
 
 	Railway tracks (Rails tab, see Rails): set "Build" to Railway and place a track's points as a road's (or select them),
@@ -997,7 +1014,7 @@ concern, contact:
 	grass) or None (sleepers on the ground), each in a look of its own till you pick another. Smooth Curves and the rest of
 	Path (Advanced tab) shape it as a road; Banked Track leans its curves in as its Track Design Speed takes, up to Max
 	Track Bank. A track is a Model named Track in the Roads folder, its parts named Rail, Sleeper, TrackBed and TrackBeam,
-	built of what Railway Tracks (Unions / MeshParts tab) sets. It keeps the settings of the Rails and Level Crossings tabs,
+	built from what Tracks Built From (Railway Tracks on the Unions / MeshParts tab) sets. It keeps the settings of the Rails and Level Crossings tabs,
 	and no road does. "Show Rail Preview" opens a window with a piece of track as set; "Apply Rail Settings To Selected
 	Tracks" rebuilds the selected ones with the tab's.
 
@@ -1019,8 +1036,11 @@ concern, contact:
 	What stands beside a track (Wires / Signals tab, see Trackside), each off until turned on. Overhead Wires: a contact wire
 	Wire Height over the rails, with Catenary a second one carrying it by droppers, on masts (Side, Between Tracks or Portals;
 	H-Beam, Lattice, Round Pole or Concrete) Mast Spacing apart at most, closer round curves; ropes, or parts (Wires As). They
-	stand on a bridge's deck, behind a station's platforms under a beam, and off roads, crossings and other tracks; in a tunnel
-	the contact wire hangs from its roof. Bridges and tunnels leave room for them. Rail Signals: one every Signal Spacing for
+	stand on a bridge's deck, behind a station's platforms under a beam, and off roads, crossings, other tracks and what
+	stands by those; in a tunnel the contact wire hangs from its roof, and under a road or track carried over it too low for the
+	rest, from that, lower there if it has to be. Masts and signals make way for what you build there later: whatever is in
+	the way of a new road or track is laid again with it, in the same undo step (see Stands). Bridges and tunnels leave room for
+	them. Rail Signals: one every Signal Spacing for
 	the trains each way, in the look of the United States, the United Kingdom, Europe, Japan, or semaphores, on the side of the
 	track that country has them; Working Signals puts a script in each (Studio asks whether Road Builder may write scripts):
 	red while anything tagged Train Tag is between it and the next, yellow while one is in the stretch after that. Buffer
@@ -1032,7 +1052,8 @@ concern, contact:
 	Along the inner lanes, the outer ones, or the middle (over a flat median), their rails flush in the road over its markings,
 	turning as wide as Turn Radius asks and the pavement leaves room for. They keep clear of what stands between lanes (a
 	barrier, posts, curbs), shifted over a little where that's needed; where there's no room, the status says so. Track Paving (None by default) lays a strip under
-	them; Tram Wires (None by default) hangs wires from spans across the street, side poles, or poles between the tracks. A line
+	them; Tram Wires (None by default) hangs wires from spans across the street, side poles, or poles between the tracks (from
+	what's carried over the street, under that); beside a bridge with no sidewalk, poles are held off its side. A line
 	is a Model named TramLine in the Roads folder, kept apart from the roads: deleting it leaves them whole, and building a road
 	it runs along again lays it again on that. To leave the street, start a railway on a line's end (Build: Railway; Track Bed:
 	Grass or Street, say): it goes on from there, its gauge and spacing the line's.
@@ -1052,7 +1073,8 @@ concern, contact:
 	Length (0: gently by itself; less where an intersection, a ramp or a bridge leaves less room), lies in their plane
 	across them and is paved round them in Crossing Surface (Concrete or Rubber Panels, Timber or Asphalt), walls under its
 	raised sides (Fill Under Raised Side, Road tab) and its sidewalks ramped down and carried over; its medians and barriers
-	open for the rails, and its lines and the paint of its bike, transit, HOV, emergency and parking lanes run right up to the
+	open for the rails (its barriers, and barriers and posts between lanes, before its gates too, so that no arm comes down
+	over one), and its lines and the paint of its bike, transit, HOV, emergency and parking lanes run right up to the
 	paving, cut along it however slanted the track lies (see LaneEnds). Whichever is built or moved, the other is built
 	again with it. Two crossings close together have what follows only before the first of them each way. That's all there is
 	until more is turned on, each on its own: Warning Signs (a cross at the crossing, a
@@ -1103,8 +1125,8 @@ concern, contact:
 	Road Builder writes in Studio's Output, each on or off - "Errors" (on: an action that failed, with where it
 	happened; the status says what went wrong either way), "Warnings" (on: something built otherwise than set, as a
 	custom material that can't be found) and "General Logs" (off: a line for what each action did, and for each check
-	for updates) - (all kept for this computer, apart from the settings: no road keeps them, and Reset All Settings
-	leaves them); then the
+	for updates) - (all kept for this computer, as what's folded away is, apart from the settings: no road keeps them, and
+	Reset All Settings leaves them); then the
 	presets - "Detail Preset: Simple / Standard / Detailed" set how much
 	detail roads are built with, several settings at once (sidewalk style and ramps, tactile paving, crosswalk style,
 	bike symbols, corner segments, how finely curves are cut: see Config.DETAIL_PRESETS) - then Advanced Settings:
@@ -1170,6 +1192,7 @@ concern, contact:
 	    goes back to its height. Pieces that collide keep their parts underneath, invisible (Generated Mesh Collision: Invisible Parts),
 	    made fewer where nothing they collide with changes (a bend's wedges run over by the pieces either side, a
 	    sidewalk's tiles one slab: see Colliders), unless set to Mesh (the meshes collide, Roblox approximating them).
+	    Tracks, tram lines and stops are made into meshes the same way, a gate's or a signal's arm on its own.
 	    Roblox's upload limit reached, the build waits
 	    and tries again (5, 15, 30 seconds), then leaves what wasn't uploaded as parts.
 	  * Barriers are stretched along each straight run: one part per bend (guardrail posts add one each).
@@ -1211,6 +1234,7 @@ require(script.Banking)
 require(script.OffsetPath)
 require(script.Emit)
 require(script.Barrier)
+require(script.Stands)
 require(script.RoadData)
 require(script.Driveways)
 require(script.Lanes)
@@ -1224,6 +1248,7 @@ require(script.StreetParts)
 require(script.BuildGenerated)
 require(script.Templates)
 require(script.TemplateAnalysis)
+require(script.OwnModels)
 require(script.PieceTemplates)
 require(script.TemplateRoads)
 require(script.Unions)
@@ -1252,7 +1277,6 @@ require(script.Bridges)
 require(script.Tunnels)
 require(script.Joints)
 require(script.BankLevels)
-require(script.OwnModels)
 require(script.OwnTrack)
 require(script.OwnGear)
 require(script.Rails)
@@ -1293,6 +1317,7 @@ require(script.CrossingPreview)
 require(script.StopPreview)
 require(script.DrivewayPreview)
 require(script.StreetPreview)
+require(script.Sections)
 require(script.ModelFields)
 require(script.SettingTemplates)
 require(script.BridgeTab)

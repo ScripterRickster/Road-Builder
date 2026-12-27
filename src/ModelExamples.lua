@@ -49,7 +49,10 @@ local function plainSettings(own: { { string } }): any
 		out[info.key] = ""
 	end
 	StopSamples.plain(out)
-	out.DriveOn, out.TracksAs = "Right", "Part"
+	out.DriveOn = "Right"
+	for _, k in Config.OTHER_PIECE_KEYS do
+		out[k] = "Part"
+	end
 	return out
 end
 

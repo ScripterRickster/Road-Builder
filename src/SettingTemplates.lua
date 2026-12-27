@@ -120,7 +120,7 @@ KINDS.Rail = {
 }
 KINDS.Crossing = {
 	noun = "level crossing", key = "RoadBuilder_CrossingTemplates_v1", preview = CrossingPreview,
-	keys = keysOf({ RAIL.CROSSING_KEYS }, { "LevelCrossings" }),
+	keys = keysOf({ RAIL.CROSSING_KEYS }, { "LevelCrossings", "CrossingsAs" }),
 	keep = { CrossingWorking = true, CrossingTrainTag = true, CrossingWarning = true, CrossingBellId = true, CrossingApproach = true },
 	presets = {
 		{ name = "Farm Track", values = { CrossingSurface = "Timber", CrossingMaterial = "WoodPlanks", CrossingColor = { 105, 82, 62 }, CrossingSigns = true } },
@@ -153,7 +153,7 @@ KINDS.Crossing = {
 }
 KINDS.Tram = {
 	noun = "tram line", key = "RoadBuilder_TramTemplates_v1", preview = StopPreview["Tram Line"],
-	keys = keysOf({ RAIL.TRAM_KEYS }, { "TracksAs", "WiresAs", "WireColor" }), keep = {},
+	keys = keysOf({ RAIL.TRAM_KEYS }, { "TracksAs", "TracksideAs", "WiresAs", "WireColor" }), keep = {},
 	presets = {
 		{ name = "Plain Tracks", values = {} },
 		{ name = "Modern Tramway", values = { TramPaving = "Under Each Track", TramWires = "Span Wires", TramPoleColor = { 92, 98, 102 } } },
@@ -169,7 +169,7 @@ KINDS.Tram = {
 	},
 }
 KINDS.Station = {
-	noun = "station", key = "RoadBuilder_StationTemplates_v1", preview = StopPreview.Station, keys = keysOf({ RAIL.STATION_KEYS }, { "StationName" }), keep = {},
+	noun = "station", key = "RoadBuilder_StationTemplates_v1", preview = StopPreview.Station, keys = keysOf({ RAIL.STATION_KEYS }, { "StationName", "StopsAs" }), keep = {},
 	presets = {
 		{
 			name = "Country Halt",
@@ -197,7 +197,7 @@ KINDS.Station = {
 	},
 }
 KINDS["Tram Stop"] = {
-	noun = "tram stop", key = "RoadBuilder_TramStopTemplates_v1", preview = StopPreview["Tram Stop"], keys = keysOf({ RAIL.TRAM_STOP_KEYS }, { "TramStopName" }), keep = {},
+	noun = "tram stop", key = "RoadBuilder_TramStopTemplates_v1", preview = StopPreview["Tram Stop"], keys = keysOf({ RAIL.TRAM_STOP_KEYS }, { "TramStopName", "StopsAs" }), keep = {},
 	presets = {
 		{ name = "Street Stop", values = {} },
 		{ name = "Low Kerb", values = { TramStopHeight = 0.6, TramStopLength = 40, TramStopWidth = 6, TramStopShelter = false, TramStopRailing = false, TramStopEdge = "White Line" } },
@@ -205,7 +205,7 @@ KINDS["Tram Stop"] = {
 	},
 }
 KINDS["Bus Stop"] = {
-	noun = "bus stop", key = "RoadBuilder_BusStopTemplates_v1", preview = StopPreview["Bus Stop"], keys = keysOf({ RAIL.BUS_STOP_KEYS }, { "BusStopName" }), keep = {},
+	noun = "bus stop", key = "RoadBuilder_BusStopTemplates_v1", preview = StopPreview["Bus Stop"], keys = keysOf({ RAIL.BUS_STOP_KEYS }, { "BusStopName", "StopsAs" }), keep = {},
 	presets = {
 		{ name = "Just A Sign", values = { BusStopShelter = false, BusStopBench = false, BusStopLength = 24 } },
 		{ name = "Suburban", values = {} },

@@ -311,14 +311,22 @@ local function missing(set: any): { string }
 	return gone
 end
 
+-- The last step there is to undo, by its name; nil where there's none, or Studio doesn't say.
+local function lastStep(): string?
+	local ok, can, name = pcall(ChangeHistoryService.GetCanUndo, ChangeHistoryService)
+	return if ok and can == true and type(name) == "string" and name ~= "" then name else nil
+end
+
 -- Wraps fn in one undo step; a failed fn is rolled back (one Studio stopped part way too: see Config.during). Inside
--- another recording (as when the examples build several roads as one step) it's part of that one.
-local function record(name, fn)
+-- another recording (as when the examples build several roads as one step) it's part of that one. onto: part of the step of that name (what
+-- that was still waiting for: see lastStep), as long as that's the last one still; one of its own otherwise.
+local function record(name, fn, onto: string?)
 	local okNested, nested = pcall(ChangeHistoryService.IsRecordingInProgress, ChangeHistoryService)
 	if okNested and nested == true then
 		fn()
 		return
 	end
+	local part = onto ~= nil and lastStep() == onto
 	local okBegin, id = pcall(ChangeHistoryService.TryBeginRecording, ChangeHistoryService, name)
 	if not okBegin then
 		id = nil
@@ -336,7 +344,7 @@ local function record(name, fn)
 	end, function()
 		fn()
 		if id then
-			finish(Enum.FinishRecordingOperation.Commit)
+			finish(if part then Enum.FinishRecordingOperation.Append else Enum.FinishRecordingOperation.Commit)
 		else
 			ChangeHistoryService:SetWaypoint(name)
 		end
@@ -399,6 +407,7 @@ return {
 	presetPart = presetPart,
 	getTemplate = getTemplate,
 	record = record,
+	lastStep = lastStep,
 	setTemplate = setTemplate,
 	ownOf = ownOf,
 	NO_OWN = NO_OWN,

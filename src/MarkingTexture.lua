@@ -1,6 +1,7 @@
 --[[
 	MarkingTexture: Markings As: Texture: the marking image, baked into an EditableImage and uploaded once (cached by what it
-	shows).
+	shows). One asked for that couldn't be uploaded is owed: made before the next road that needs it (makeOwed). state: whether there's
+	one for some settings, for the panel to say.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -23,6 +24,8 @@ local ARROW_STROKES = Lanes.BIKE_ARROW
 local barrierWidths = PieceTemplates.barrierWidths
 
 local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
+-- the images asked for and not made yet, by their settings' keys
+local owed: { [string]: boolean } = {}
 
 -- What a marking texture shows across the road (see bakeMarkingImage): bands { lo, hi (lateral offsets, + right), color,
 -- dashed }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw, mbw as for laneLayout.
@@ -286,7 +289,11 @@ local function uploadImage(job: any, progress: (string) -> ()): string
 			return tostring(idOrError)
 		end
 		local why = if ok then tostring(result) .. ": " .. tostring(idOrError) else tostring(result)
-		if ok and result == Enum.CreateAssetResult.PermissionDenied then
+		local barred = Config.uploadBarred(why)
+		if barred then
+			error("No marking texture was made. " .. barred .. ". Then build your road, or press Create Marking Texture again: it's made "
+				.. "either way.", 0)
+		elseif ok and result == Enum.CreateAssetResult.PermissionDenied then
 			error("Upload failed: Roblox refused it (" .. why .. "). You can paste your own texture ID instead.", 0)
 		elseif Config.uploadLimited(why) then
 			waits += 1
@@ -309,40 +316,121 @@ local function uploadImage(job: any, progress: (string) -> ()): string
 	end
 end
 
--- Bakes and uploads the marking texture for the settings (and, with bike symbols painted in, theirs too), keeping each
--- by its settings' key, as the build looks for it (see uploadImage; progress, optional, told of each wait). Returns
--- their asset URIs.
-local function uploadMarkingTexture(progress: ((string) -> ())?): (string, string?)
+-- The images the settings take: { key, symbols } of each, the lines' first.
+local function wanted(): { any }
+	local bw, mbw = barrierWidths()
+	local list: { any } = { { key = markingTextureKey(bw, mbw) } }
+	if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
+		table.insert(list, { key = markingTextureKey(bw, mbw, true), symbols = true })
+	end
+	return list
+end
+
+-- Bakes and uploads the marking texture for the settings (or settings `set`; and, with bike symbols painted in, theirs too), keeping
+-- each by its settings' key, as the build looks for it (see uploadImage; progress, optional, told of each wait). Where one of them was
+-- asked for before and couldn't be made, that alone: the other's there. Returns their asset URIs.
+local function uploadMarkingTexture(progress: ((string) -> ())?, set: any?): (string, string?)
 	-- (baked and keyed before anything uploads, which waits: the settings as the build sees them only meanwhile)
-	local jobs = asBuilt(function(): any
-		local bw, mbw = barrierWidths()
-		local list = { { key = markingTextureKey(bw, mbw), img = bakeMarkingImage(bw, mbw) } }
-		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
-			table.insert(list, { key = markingTextureKey(bw, mbw, true), img = bakeMarkingImage(bw, mbw, true), symbols = true })
-		end
-		return list
-	end)
-	local uris = {}
+	local function bake(): any
+		return asBuilt(function(): any
+			local bw, mbw = barrierWidths()
+			local list = wanted()
+			local some = false
+			for _, job in list do
+				some = some or owed[job.key] == true
+			end
+			for _, job in list do
+				if owed[job.key] or not some then
+					job.img = bakeMarkingImage(bw, mbw, job.symbols)
+					owed[job.key] = true
+				end
+			end
+			return list
+		end)
+	end
+	local jobs = if set then RoadData.withSettings(set, bake) else bake()
+	local function kept(): any
+		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
+		return if type(cache) == "table" then cache else {}
+	end
 	local done, why = pcall(function()
 		for _, job in jobs do
-			local uri = "rbxassetid://" .. uploadImage(job, progress or function() end)
-			local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-			cache = if type(cache) == "table" then cache else {}
-			cache[job.key] = uri
-			plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
-			table.insert(uris, uri)
+			if job.img then
+				local uri = "rbxassetid://" .. uploadImage(job, progress or function() end)
+				local cache = kept()
+				cache[job.key] = uri
+				plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
+				owed[job.key] = nil
+			end
 		end
 	end)
 	for _, job in jobs do
-		job.img:Destroy()
+		if job.img then
+			job.img:Destroy()
+		end
 	end
 	if not done then
 		error(why, 0)
 	end
-	return uris[1], uris[2]
+	local cache = kept()
+	return cache[jobs[1].key], jobs[2] and cache[jobs[2].key]
+end
+
+-- Whether a road with settings `set` takes a marking texture of the plugin's making (none with one pasted, or lines as parts).
+local function takes(set: any): boolean
+	return (set.Style or DEFAULTS.Style) == "Generated" and set.MarkingStyle == "Texture" and (set.MarkingTextureId or "") == ""
+		and not Config.CLOUD_PLUGIN
+end
+
+-- Makes the images a road about to be built with settings `set` takes that were asked for and couldn't be made (see uploadMarkingTexture), if
+-- any: what stood in the way may be out of it by now. (It waits for Roblox.)
+local function makeOwed(set: any, progress: (string) -> ())
+	if next(owed) == nil or not takes(set) then
+		return
+	end
+	-- (settings that can't be built from as they are: the build says why)
+	local ok, due = pcall(RoadData.withSettings, set, function(): any
+		return asBuilt(function(): any
+			for _, one in wanted() do
+				if owed[one.key] then
+					return true
+				end
+			end
+			return false
+		end)
+	end)
+	if ok and due then
+		progress("Making the marking texture you asked for first...")
+		uploadMarkingTexture(progress, set)
+	end
+end
+
+-- What there is for the panel's settings as they are: "parts" (no texture wanted), "pasted", "made" or "none"; "unset", and why, where no road
+-- can be built with them yet (barriers of your own, say, with no model chosen).
+local function state(): (string, string?)
+	if (S.Style or DEFAULTS.Style) ~= "Generated" or S.MarkingStyle ~= "Texture" then
+		return "parts"
+	elseif not takes(S) then
+		return if S.MarkingTextureId ~= "" then "pasted" else "none"
+	end
+	local ok, found = pcall(asBuilt, function(): any
+		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
+		for _, one in wanted() do
+			if type(cache) ~= "table" or type(cache[one.key]) ~= "string" then
+				return "none"
+			end
+		end
+		return "made"
+	end)
+	if not ok then
+		return "unset", tostring(found)
+	end
+	return found
 end
 
 return {
 	cachedMarkingTexture = cachedMarkingTexture,
 	uploadMarkingTexture = uploadMarkingTexture,
+	makeOwed = makeOwed,
+	state = state,
 }

@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.21.0"
+local VERSION = "1.22.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -227,11 +227,15 @@ local PIECE_CLASSES = { "Part", "Union", "MeshPart" }
 if not CLOUD_PLUGIN then
 	table.insert(PIECE_CLASSES, "Generated Mesh")
 end
--- the settings of what each kind of piece is built from (one of PIECE_CLASSES; see Materials.KINDS)
+-- the settings of what each kind of piece is built from (one of PIECE_CLASSES; see Materials.KINDS): a road's; and those of what's laid
+-- along and by roads (tracks, tram lines' too; what stands beside them; what stands at level crossings; stations and stops). And what's on a
+-- road's banked curves: as its kind of piece is, or something else than the rest of the road (Banked Curves)
 local PIECE_KEYS = {
 	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "ParkingAs", "TransitLanesAs",
-	"PlatformAs", "BridgesAs", "TunnelsAs",
+	"PlatformAs", "BridgesAs", "TunnelsAs", "StreetAs",
 }
+local OTHER_PIECE_KEYS = { "TracksAs", "TracksideAs", "CrossingsAs", "StopsAs" }
+local BANKED_AS = { "Same As The Rest", table.unpack(PIECE_CLASSES) }
 -- railway tracks (Build: Railway, see Rails) and the level crossings where they cross roads (see Crossings): what a track
 -- lies on (Ballast: sleepers in a bed of stones; Concrete Slab: rails fixed to a slab; Street: rails flush in paving, as a
 -- tram's; Grass: flush in grass; None: sleepers on the ground), its rails' shape (a head, web and foot, or one block), what a
@@ -396,10 +400,15 @@ local standIns: { (any) -> () } = {}
 -- Mesh are Part, and Bike Lanes In Texture, whose symbols need an image made, is off)
 local function noUploads(set: any)
 	if CLOUD_PLUGIN then
-		for _, k in { "TracksAs", table.unpack(PIECE_KEYS) } do
-			if set[k] == "Generated Mesh" then
-				set[k] = "Part"
+		for _, list in { PIECE_KEYS, OTHER_PIECE_KEYS } do
+			for _, k in list do
+				if set[k] == "Generated Mesh" then
+					set[k] = "Part"
+				end
 			end
+		end
+		if set.BankedAs == "Generated Mesh" then
+			set.BankedAs = BANKED_AS[1]
 		end
 		if set.BikeLanesInTexture ~= nil then
 			set.BikeLanesInTexture = false
@@ -451,6 +460,9 @@ local DEFAULTS = {
 	BankFill = true,
 	BankFillMaterial = "Concrete",
 	BankFillColor = { 165, 165, 160 },
+	-- what's on its banked curves is built from (BANKED_AS): as the rest of the road's pieces are, each kind's own way (see RoadAs), or
+	-- all of it one way: a banked curve is mostly wedges, many more parts than a level one
+	BankedAs = BANKED_AS[1],
 	CornerFill = true,
 	MiterLimit = 50,
 	RoadShadows = false,
@@ -498,6 +510,7 @@ local DEFAULTS = {
 	ParkingAs = "Part",
 	TransitLanesAs = "Part",
 	PlatformAs = "Part",
+	StreetAs = "Part",
 	-- what a Generated Mesh of pieces that collide (road, sidewalks, barriers, ...) collides with: "Invisible Parts" (its
 	-- parts stay underneath, invisible: just as before, exactly) or "Mesh" (the mesh itself, its parts gone: Roblox's
 	-- convex pieces only come close)
@@ -1021,6 +1034,8 @@ local DEFAULTS = {
 	TrackModel = "",
 	SwitchGearModel = "",
 	TracksAs = "Part",
+	-- (and what stands beside them: masts, poles and wires, signals, buffer stops, switch gear)
+	TracksideAs = "Part",
 	-- what stands beside a track, each off until asked for (Wires / Signals tab, see Trackside). Overhead wires: a contact
 	-- wire Wire Height over its rails, held by masts Mast Spacing apart (closer round curves), with a messenger wire and
 	-- droppers over it (Catenary). Signals, every Signal Spacing, their heads Signal Height over the rails; Working Signals: a
@@ -1123,6 +1138,7 @@ local DEFAULTS = {
 	StopBenchModel = "",
 	StopLightModel = "",
 	StopSignModel = "",
+	StopsAs = "Part",
 	StopBoardModel = "",
 	-- level crossings (Level Crossings tab, see Crossings): on, a track crossing a Generated road on its level makes one: the
 	-- road eases up (or down) to the rails over Approach Length (0: as gently as a car needs) and is paved round them in
@@ -1152,6 +1168,8 @@ local DEFAULTS = {
 	CrossingSignModel = "",
 	CrossingGateModel = "",
 	CrossingAheadModel = "",
+	-- (what stands there: signs, lights, gates; its paving goes with the track, its sidewalks and markings with the road)
+	CrossingsAs = "Part",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -1207,7 +1225,7 @@ local BIKE_KEYS = {
 -- The banked curve settings (Road tab): what Apply Banking To Selected Roads gives a built road.
 local BANK_KEYS = {
 	"BankedCurves", "BankBy", "BankAngle", "BankSpeed", "BankWidest", "BankTransition", "BankPivot", "BankFill",
-	"BankFillMaterial", "BankFillColor",
+	"BankFillMaterial", "BankFillColor", "BankedAs",
 }
 -- The parking settings (the Parking tab's): what Apply Parking Settings To Selected Roads gives a built road.
 local PARKING_KEYS = {
@@ -1243,7 +1261,7 @@ RAIL.CROSSING_KEYS = {
 	"LevelCrossings", "CrossingSurface", "CrossingMaterial", "CrossingColor", "CrossingApproach", "CrossingStyle",
 	"CrossingSigns", "CrossingLights", "CrossingGates", "CrossingGateType", "CrossingGatePose", "CrossingStopLines",
 	"CrossingMarkings", "CrossingBox", "CrossingTactile", "CrossingWorking", "CrossingTrainTag", "CrossingWarning",
-	"CrossingBellId", "CrossingSignModel", "CrossingGateModel", "CrossingAheadModel",
+	"CrossingBellId", "CrossingSignModel", "CrossingGateModel", "CrossingAheadModel", "CrossingsAs",
 }
 RAIL.PATH_KEYS = {
 	"HeightOffset", "Smooth", "CurveTolerance", "SlopeTolerance", "SmoothSlopes", "SmoothAngle", "Simplify", "SimplifyAngle",
@@ -1260,16 +1278,17 @@ RAIL.SIGNAL_KEYS = {
 	"SignalTrainTag", "SignalModel",
 }
 RAIL.BUFFER_KEYS = { "BufferStops", "BufferEnds", "BufferStopModel" }
+RAIL.GEAR_KEYS = { "TracksideAs" }
 -- (a tram line's, the Trams tab's and what it shares with railway tracks)
 RAIL.TRAM_KEYS = {
 	"TramTracks", "TramPosition", "TramGauge", "TramRailWidth", "TramTurnRadius", "TramRailMaterial", "TramRailColor", "TramPaving",
 	"TramPavingMaterial", "TramPavingColor", "TramWires", "TramWireHeight", "TramPoleSpacing", "TramPoleStyle", "TramPoleMaterial",
-	"TramPoleColor", "TracksAs", "WiresAs", "WireColor", "TramPoleModel",
+	"TramPoleColor", "TracksAs", "TracksideAs", "WiresAs", "WireColor", "TramPoleModel",
 }
 -- (each kind of stop's, the Stations / Stops tab's: its own, and those all share)
 local STOP_LOOK = {
 	"StopSign", "StopSignColor", "StopShelterStyle", "StopShelterLength", "StopFrameColor", "StopRoofColor", "StopWallColor",
-	"StopFloorMaterial", "StopFloorColor", "StopShelterModel", "StopBenchModel", "StopSignModel",
+	"StopFloorMaterial", "StopFloorColor", "StopShelterModel", "StopBenchModel", "StopSignModel", "StopsAs",
 }
 RAIL.STATION_KEYS = {
 	"StationSides", "StationName", "StationLength", "StationWidth", "StationHeight", "StationEnds", "StationEdge", "StationRailing",
@@ -1287,7 +1306,7 @@ RAIL.BUS_STOP_KEYS = {
 -- cul-de-sac's alone: no road keeps it)
 RAIL.OWN = {}
 for _, list in {
-	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
+	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
 	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
 	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" },
 } do
@@ -1297,13 +1316,27 @@ for _, list in {
 end
 -- (TRACKS[key]: whether it's one a railway track keeps)
 RAIL.TRACKS = {}
-for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS } do
+for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS } do
 	for _, k in list do
 		RAIL.TRACKS[k] = true
 	end
 end
--- (kept by tracks and tram lines alike, but set on other tabs than theirs: what Apply on theirs leaves alone)
-RAIL.ELSEWHERE = { TracksAs = true, WiresAs = true, WireColor = true }
+-- (kept by tram lines too, but set on another tab than theirs: what Apply on theirs leaves alone)
+RAIL.ELSEWHERE = { WiresAs = true, WireColor = true }
+-- Settings `set` as a tram line or a stop keeps them: a copy with those of `keys`, and how what's made meshes of it collides.
+function RAIL.keep(set: any, keys: { string }): any
+	local out = {}
+	for _, list in { keys, { "GeneratedMeshCollision" } } do
+		for _, k in list do
+			local v = set[k]
+			if v == nil then
+				v = DEFAULTS[k]
+			end
+			out[k] = if type(v) == "table" then table.clone(v) else v
+		end
+	end
+	return out
+end
 -- Settings `set` as a road keeps them, and as a track does: copies.
 function RAIL.forRoad(set: any): any
 	local out = {}
@@ -1318,6 +1351,7 @@ function RAIL.forTrack(set: any): any
 	local out = {}
 	for _, list in {
 		RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.PATH_KEYS, RAIL.WORKS_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS,
+		RAIL.GEAR_KEYS,
 	} do
 		for _, k in list do
 			local v = set[k]
@@ -1684,6 +1718,10 @@ do
 		if saved.GuardrailHeight == nil then
 			S.GuardrailHeight = S.BarrierHeight
 		end
+		-- (saved before speed bumps and raised crosswalks had a kind of their own: as the road's were)
+		if saved.StreetAs == nil and saved.RoadAs ~= nil then
+			S.StreetAs = S.RoadAs
+		end
 		-- (saved with Union Parts on, before it went: every kind of piece built as parts merged into unions, as it merged
 		-- them, and a template road's too)
 		if saved.UnionParts == true then
@@ -1915,6 +1953,14 @@ local function uploadLimited(why: string): boolean
 	end
 	return false
 end
+-- What an upload refused as Studio lets no plugin of this computer's make assets (a setting of Studio's, off till it's turned on) takes: what
+-- to turn on, and where. nil for any other refusal.
+local UPLOAD_SETTING = "Allow Local Plugins To Create Assets"
+local function uploadBarred(why: string): string?
+	return if why:find(UPLOAD_SETTING, 1, true)
+		then "Studio lets no plugin upload yet: turn on " .. UPLOAD_SETTING .. " in File > Studio Settings (type \"create assets\" in its search box)"
+		else nil
+end
 
 return {
 	ChangeHistoryService = ChangeHistoryService,
@@ -1975,6 +2021,8 @@ return {
 	CLOUD_PLUGIN = CLOUD_PLUGIN,
 	PIECE_CLASSES = PIECE_CLASSES,
 	PIECE_KEYS = PIECE_KEYS,
+	OTHER_PIECE_KEYS = OTHER_PIECE_KEYS,
+	BANKED_AS = BANKED_AS,
 	RAIL = RAIL,
 	MESH_COLLISIONS = MESH_COLLISIONS,
 	BRIDGE_TYPES = BRIDGE_TYPES,
@@ -2040,5 +2088,6 @@ return {
 	UPLOAD_WAITS = UPLOAD_WAITS,
 	UPLOAD_RETRY = UPLOAD_RETRY,
 	uploadLimited = uploadLimited,
+	uploadBarred = uploadBarred,
 	Tuning = Tuning,
 }

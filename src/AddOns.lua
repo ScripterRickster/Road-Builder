@@ -7,6 +7,7 @@
 
 local Config = require(script.Parent.Config)
 local RoadData = require(script.Parent.RoadData)
+local Stands = require(script.Parent.Stands)
 
 local HttpService = RoadData.HttpService
 local ID_ATTR = RoadData.ID_ATTR
@@ -16,8 +17,9 @@ local AddOns: any = {}
 
 local ATTR = "RoadBuilderAddOn"
 AddOns.ATTR = ATTR
--- what of a record is kept, besides its points and settings
-local KEPT = { "kind", "on", "whole", "level", "side", "at", "host", "name", "ends" }
+-- what of a record is kept, besides its points and settings (stands: a tram line's poles, see Stands; held: the ids of the roads and tracks
+-- over it that its wires hang from)
+local KEPT = { "kind", "on", "whole", "level", "side", "at", "host", "name", "ends", "stands", "held" }
 
 -- The record kept with `model`: { id, model, kind, points, settings, moved, ... (see KEPT) }, its points where they now are (it
 -- may have been moved: moved); nil for anything else.
@@ -59,6 +61,7 @@ function AddOns.read(model: any): any
 		end
 		rec.ends = ends
 	end
+	rec.stands = Stands.read(rec.stands, moved)
 	return rec
 end
 

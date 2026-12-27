@@ -3,6 +3,7 @@
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
+local Sections = require(script.Parent.Sections)
 local Config = require(script.Parent.Config)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
@@ -428,28 +429,25 @@ local function buildPanel()
 		return l
 	end
 
-	local function header(text)
-		local l = newLabel(text, true)
-		l.Size = UDim2.new(1, 0, 0, 28)
-		l.TextYAlignment = Enum.TextYAlignment.Bottom
-		return add(l)
-	end
-
-	-- Starts a group of rows that can be shown or hidden together, on the tab being laid out (see tabs.open).
+	-- Starts a section on the tab being laid out (see tabs.open): the rows laid out next, which can be shown or hidden together, and
+	-- folded away under its heading by the user (see Sections). Returns it.
+	tabs.folds = Sections.new({ tabs = tabs, theme = theme, newLabel = newLabel, C = C })
 	local function section(title)
-		local f = Instance.new("Frame")
-		f.BackgroundTransparency = 1
-		f.Size = UDim2.new(1, 0, 0, 0)
-		f.AutomaticSize = Enum.AutomaticSize.Y
-		local layout = Instance.new("UIListLayout")
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.Padding = UDim.new(0, 4)
-		layout.Parent = f
 		container = tabs.at
+		local f, rows = tabs.folds.add(title)
 		add(f)
-		container = f
-		header(title)
+		container, tabs.rows = rows, rows
 		return f
+	end
+	-- A group of rows in it under a smaller heading of its own, folding likewise: up to the next one, or tabs.ungroup.
+	local function header(text)
+		tabs.ungroup()
+		local f, rows = tabs.folds.add(text, true)
+		add(f)
+		container = rows
+	end
+	function tabs.ungroup()
+		container = tabs.rows
 	end
 
 	-- The notes under the fields (their descriptions), Short or Full (Descriptions, Advanced tab: this computer's own
@@ -542,7 +540,7 @@ local function buildPanel()
 	local refreshField = {}
 	-- (what fields and buttons show of the place itself, which materials and models of yours it has: each a function showing it
 	-- as it now is, all called as that may have changed: undone, a tab opened, a material added or taken away)
-	tabs.shows = {}
+	tabs.shows = { tabs.folds.paint }
 	function tabs.fresh()
 		for _, show in tabs.shows do
 			show()
@@ -1607,7 +1605,7 @@ local function buildPanel()
 
 	-- Several builds as one undo step (see Templates.record), by the panel as it is now: failing (or stopped part way by Studio),
 	-- the last road built, and what's selected, are what they were too.
-	local function batch(name: string, fn: () -> ())
+	local function batch(name: string, fn: () -> (), onto: string?)
 		local last, picked, done, before = lastBuild, Selection:Get(), false, frozen
 		Config.during(function()
 			frozen = before
@@ -1617,7 +1615,7 @@ local function buildPanel()
 			end
 		end, function()
 			frozen = frozen or settingsSnapshot()
-			record(name, fn)
+			record(name, fn, onto)
 			done = true
 		end)
 	end
@@ -1746,11 +1744,15 @@ local function buildPanel()
 		local panel = frozen or settingsSnapshot()
 		-- (whether what it's to replace is there now, before it can be deleted in one)
 		local present = rebuild ~= nil and rebuild.model ~= nil and rebuild.model.Parent ~= nil
+		local own = rebuild ~= nil and rebuild.settings ~= nil and not rebuild.last
+		local using = if rebuild and rebuild.settings then RoadData.wholeSettings(rebuild.settings) else panel
+		if not track then
+			-- (a marking texture asked for that Roblox refused then: see MarkingTexture)
+			MarkingTexture.makeOwed(using, setStatus)
+		end
 		recs = recs or storedRoads()
 		Connect.resolve(recs)
 		breathe()
-		local own = rebuild ~= nil and rebuild.settings ~= nil and not rebuild.last
-		local using = if rebuild and rebuild.settings then RoadData.wholeSettings(rebuild.settings) else panel
 		if ring then
 			-- (as the panel has them, or ring: a table of them as Ring.settings gives, sized to fit, see buildRing)
 			using = if type(ring) == "table" then ring else Ring.settings(panel)
@@ -1901,9 +1903,10 @@ local function buildPanel()
 		table.move(stacked, 1, #stacked, #taken + 1, taken)
 		-- (the roads it takes in go with this build: no bridge stands on them, see Bridges)
 		if #taken > 0 then
-			target.retired = {}
+			target.retired, target.took = {}, {}
 			for _, rec in taken do
 				table.insert(target.retired, rec.model)
+				target.took[rec.id] = true
 			end
 		end
 		-- (no wider where it carries on half of a two-way road than that half)
@@ -1930,9 +1933,14 @@ local function buildPanel()
 		end
 		local split = rebuild and rebuild.split
 		target.also = if split then { split.right.id } else nil
+		table.clear(Banking.leaning)
 		local built: any, overlaps: number, converted: number = buildNetwork(target, recs, if split then split.tracks else tracks)
 		if rebuild and rebuild.check then
 			rebuild.check(built)
+		end
+		-- (what's to be of MeshPart bricks and isn't laid so: see Materials.bricks)
+		for _, b in built do
+			Materials.bricks(b.model, b.rec.settings)
 		end
 		-- (Generated Mesh: those kinds of piece made into meshes, uploaded, now: the undo step after only swaps the roads in;
 		-- see GeneratedMeshes)
@@ -1950,6 +1958,7 @@ local function buildPanel()
 		-- stops laid again, and why any weren't)
 		local unitedParts, unions = 0, 0
 		local relaid, unlaid: string? = 0, nil
+		local along: { any } = {}
 		-- (Keep Road Points: whether its points were left as they are, changed since they were saved)
 		local edited = false
 		record(if rampParams
@@ -2025,11 +2034,15 @@ local function buildPanel()
 				end
 				ids[rec.id] = target.id
 			end
-			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns)
-			relaid, unlaid = AddOnBuild.follow(ids, split and split.follow)
+			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns; and the lines whose poles or wires are in
+			-- their way)
+			for on in AddOnBuild.inWay(built, ids) do
+				ids[on] = true
+			end
+			relaid, unlaid, along = AddOnBuild.follow(ids, split and split.follow)
 			for _, b in built do
 				-- (as each was built: every plain part, or those of some kinds of piece, see Materials.unionFilter)
-				local keep = b.rec.settings and Materials.unionFilter(b.rec.settings)
+				local keep = b.rec.settings and Materials.unionFilter(b.rec.settings, b.model)
 				if keep then
 					local p, u = Materials.unionModel(b.model, nil, if keep == true then nil else keep)
 					unitedParts += p
@@ -2077,6 +2090,8 @@ local function buildPanel()
 				SavedPoints.split(kept, id, split.right.id, split.follow.past)
 			end
 		end)
+		table.clear(Banking.leaning)
+		local relaidMeshes = AddOnBuild.made({ record = batch, setStatus = setStatus }, along)
 		local main = built[1]
 		if not own or (lastBuild and lastBuild.id == target.id) then
 			local carried: any = if own then lastBuild.carried else {}
@@ -2105,16 +2120,31 @@ local function buildPanel()
 		end
 		local others = ""
 		do
-			local rails = 0
+			local rails, clear = 0, 0
 			for i = 2, #built do
-				rails += if built[i].rec.track then 1 else 0
+				if built[i].madeWay then
+					clear += 1
+				elseif built[i].rec.track then
+					rails += 1
+				end
 			end
-			local roads = #built - 1 - rails
+			local roads = #built - 1 - rails - clear
 			if roads > 0 then
 				others = string.format(if track then " Updated %d road(s) it crosses." else " Updated %d connected road(s)/ramp(s).", roads)
 			end
 			if rails > 0 then
 				others ..= string.format(" Updated %d railway track(s).", rails)
+			end
+			if clear > 0 then
+				others ..= string.format(" Built %d other road(s) or track(s) again: their piers, masts, signals and wires keep clear of it.", clear)
+			end
+			local blocked = 0
+			for _, b in built do
+				blocked += tonumber(b.stats.blocked) or 0
+			end
+			if blocked > 0 then
+				others ..= string.format(" %d bridge tower(s) or arch end(s) here stand on a road or track under them, with no clear place near by: "
+					.. "change Main Span (Bridges tab), or move the road under them.", blocked)
 			end
 			if (tonumber(st.switches) or 0) > 0 then
 				others ..= if st.switches > 1
@@ -2215,8 +2245,8 @@ local function buildPanel()
 		end
 		if unjoined > 0 then
 			joined ..= " Roads here meet at too shallow an angle for an intersection (under Min Intersection Angle, Advanced "
-				.. "tab), or one bends round inside the other, so they overlap there: have them meet more squarely, any bend "
-				.. "outside the other road."
+				.. "tab), or one bends too sharply right there, so they overlap: have them meet more squarely, any bend further "
+				.. "from where they do."
 		end
 		if (overlaps or 0) > 0 then
 			joined ..= string.format(" It crosses (or ends on) %d road(s) with no intersection there, so they overlap and show "
@@ -2298,6 +2328,9 @@ local function buildPanel()
 		end
 		if meshed then
 			joined ..= GeneratedMeshes.describe(meshed)
+		end
+		if relaidMeshes ~= "" then
+			joined ..= " What's laid along it:" .. relaidMeshes
 		end
 		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams
 				then "ramp, "
@@ -2576,6 +2609,42 @@ local function buildPanel()
 		end
 	end
 	plugin.Deactivation:Connect(tabs.stopPlacing)
+
+	-- What a kind of piece is built from (one of PIECE_CLASSES, or of `options`), as a field: set to Generated Mesh once its warning is accepted,
+	-- nothing built so, or kept, before (see tabs.meshWarning).
+	function tabs.pieceField(label: string, key: string, options: { string }?)
+		choiceField(label, key, options or PIECE_CLASSES, nil, function(name, go)
+			if name ~= "Generated Mesh" then
+				tabs.meshWarning.drop()
+				return false
+			end
+			tabs.meshWarning.ask(function(yes)
+				if yes then
+					go()
+				else
+					setStatus(string.format("%s: still built from %s (Generated Mesh cancelled).", label, tostring(S[key])))
+				end
+			end)
+			return true
+		end)
+	end
+	-- Those of the tab being laid out, in a section of its own that `begin` starts (see section): fields { { label, key } }; what: what they are, and
+	-- `more` to say of it.
+	function tabs.pieces(begin: (string) -> any, fields: { { string } }, what: string, more: string?)
+		begin(if CLOUD_PLUGIN then "Part, Union Or MeshPart" else "Part, Union Or Mesh")
+		for _, f in fields do
+			tabs.pieceField(f[1], f[2])
+		end
+		note(
+			"What " .. what .. " built from. Part (the default): plain parts, the easiest to edit. Union: parts of one look merged, about 40 to "
+				.. "a union, each keeping its color: far fewer instances. MeshPart: a MeshPart brick for each block (wedges and "
+				.. "cylinders stay parts)." .. (if CLOUD_PLUGIN then "" else " Generated Mesh: made into meshes, uploaded to your account (a warning "
+				.. "first); what collides keeps its parts underneath, invisible, unless Generated Mesh Collision (Unions / MeshParts tab) is Mesh.")
+				.. " What moves, lights up or has text on it stays a part of its own, and so do models of your own. "
+				.. (if more then more .. " " else "") .. "The Unions / MeshParts tab has these for every kind of piece together.",
+			"What " .. what .. " built from: parts, unions" .. (if CLOUD_PLUGIN then " or MeshParts." else ", MeshParts or uploaded meshes.")
+		)
+	end
 
 	local generatedSections = {}
 	-- A button opening a preview window (see SamplePreview), unless the preview windows are off: kept open as a dropdown
@@ -3227,12 +3296,7 @@ local function buildPanel()
 		-- (Advanced Settings: every setting on every tab back to its default; how the points become a path; then the fine
 		-- tuning, each under a heading of its own)
 		section("Advanced Settings")
-		tabs.subheading = function(text: string)
-			local l = header(text)
-			l.TextSize = 15
-			l.Size = UDim2.new(1, 0, 0, 22)
-		end
-		tabs.subheading("Reset Everything")
+		header("Reset Everything")
 		-- (pressed twice within 4 seconds, so one stray click changes nothing)
 		local armed, arming = false, 0
 		local resetAll: any
@@ -3260,7 +3324,7 @@ local function buildPanel()
 		end)
 		note("Reset All Settings: every setting on every tab back to its default (press it twice). Roads built already "
 			.. "keep their own settings.")
-		tabs.subheading("Path")
+		header("Path")
 		numberField("Height Offset", "HeightOffset", -100, 100)
 		toggleField("Smooth Curves", "Smooth", updatePoints)
 		numberField("Curve Tolerance (studs)", "CurveTolerance", 0.01, 10, nil, updatePoints)
@@ -3292,7 +3356,7 @@ local function buildPanel()
 				.. "rounder (10 is close to realistic on tight curves), a larger one saves more parts.",
 			"Simplify Curves & Inclines: far fewer parts on curves and slopes, a little less round."
 		)
-		tabs.subheading("Fine Tuning")
+		header("Fine Tuning")
 		note(
 			"Fine tuning, kept with each road like its other settings (a road rebuilds with its own). The defaults "
 				.. "suit nearly every road."
@@ -3363,6 +3427,7 @@ local function buildPanel()
 				.. "sharp corner reaches at most Max Curb Return corner radii along each edge.",
 			"Roads meeting at a shallower angle don't join; a sharp corner's curb return is capped."
 		)
+		tabs.ungroup()
 		button("Reset Advanced Settings", function()
 			for _, key in ADVANCED_KEYS do
 				S[key] = DEFAULTS[key]
@@ -3757,7 +3822,7 @@ local function buildPanel()
 				local function take(set: any, takes: (string) -> boolean)
 					for k, v in RoadData.wholeSettings(set) do
 						if takes(k) and v == "Generated Mesh" and S[k] ~= v and not CLOUD_PLUGIN
-							and (k == "TracksAs" or table.find(Config.PIECE_KEYS, k)) then
+							and (k == "BankedAs" or table.find(Config.OTHER_PIECE_KEYS, k) or table.find(Config.PIECE_KEYS, k)) then
 							table.insert(meshed, k)
 						elseif takes(k) then
 							S[k] = v
@@ -4159,12 +4224,19 @@ local function buildPanel()
 	toggleField("Fill Under Raised Side", "BankFill")
 	materialField("Fill Material", "BankFillMaterial", MATERIALS)
 	colorField("Fill Color", "BankFillColor")
+	tabs.pieceField("Banked Curves Built From", "BankedAs", Config.BANKED_AS)
+	note(
+		"Banked Curves Built From: what everything on a banked curve is built from, its road, lines, sidewalks, barriers and all. Same As The "
+			.. "Rest (the default): each kind as the rest of the road's is (Unions / MeshParts tab). A banked curve is mostly wedges, many "
+			.. "more parts than a level one: Union merges them, about 40 to a union" .. (if CLOUD_PLUGIN then "" else ", and Generated Mesh makes "
+			.. "meshes of them, uploaded to your account") .. ", the rest of the road staying as it is. MeshPart: its blocks only, wedges stay parts.",
+		"Make banked curves unions" .. (if CLOUD_PLUGIN then "" else " or uploaded meshes") .. ", whatever the rest of the road is made of."
+	)
 	previewButton("Banking Preview", BankPreview)
 	note(
 		"Fill Under Raised Side: a wall from under a banked curve's raised side down to where the level road would lie, so "
 			.. "you never see under it (none where the road runs on a bridge); the same under a road rising to a railway track "
-			.. "(Level Crossings tab). It goes with the Platform's kind of piece (Unions / "
-			.. "MeshParts tab). The road is level where it meets other roads, where ramps leave or join it, at its ends, "
+			.. "(Level Crossings tab). The road is level where it meets other roads, where ramps leave or join it, at its ends, "
 			.. "round bends sharper than the Miter Limit or too tight for its width, through tunnels and over any bridge but "
 			.. "plain girders (Beam), easing out of its bank before them: a curve with "
 			.. "an intersection in its middle banks either side of it. A ramp takes the banking of the road it joins, on its own "
@@ -4227,7 +4299,24 @@ local function buildPanel()
 				setStatus("Uploaded " .. uri .. (if symbolsUri then " (and the bike symbols, " .. symbolsUri .. ")" else "")
 					.. " for these settings. New images can take a minute to appear while Roblox reviews them.")
 			end)
+			tabs.texture()
 		end)
+		-- (whether there's one for the settings as they are: Markings As Texture alone)
+		local there = note("")
+		local SAY = {
+			none = "No texture for these settings yet: press Create Marking Texture, then build.",
+			made = "Ready: there's a texture for these settings.", pasted = "Using the image in Marking Texture ID.",
+		}
+		function tabs.texture()
+			if tabs.current == "Markings" then
+				local now, why = MarkingTexture.state()
+				local say = if now == "unset" then "No texture for these settings yet. " .. tostring(why) else SAY[now]
+				there.Visible, there.Text = say ~= nil, say or ""
+			end
+		end
+		there.Name, there.Visible = "TextureState", false
+		table.insert(tabs.shows, tabs.texture)
+		table.insert(Config.onSave, tabs.texture)
 	end
 	note(
 		"One-way roads (Two-Way off): every lane runs the way the road was placed, the left edge line in Left Edge Line's "
@@ -4947,6 +5036,7 @@ local function buildPanel()
 		"Each approach can have its own bike lane design (Intersections tab), and a separator style."
 	)
 	-- (the panel's bike lane settings onto each selected road's, see RoadData.rebuildSelected)
+	tabs.ungroup()
 	button("Apply Bike Lane Settings To Selected Roads", function()
 		RoadData.rebuildSelected({
 			run = run, build = build, setStatus = setStatus, record = batch,
@@ -5027,6 +5117,7 @@ local function buildPanel()
 			.. "zoom.",
 		"The parking lane's own surface, and a preview of it all."
 	)
+	tabs.ungroup()
 	button("Apply Parking Settings To Selected Roads", function()
 		applyKeys(Config.PARKING_KEYS, "Rebuilt %d road(s) with the panel's parking settings.",
 			"parking lanes are built on Generated roads.")
@@ -5131,7 +5222,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, materialField = materialField, colorField = colorField,
 		templateButton = templateButton, refreshField = refreshField, run = run, setStatus = setStatus, build = build,
-		list = pickers.list, record = batch,
+		list = pickers.list, record = batch, pieces = tabs.pieces,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -5142,7 +5233,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
 		colorField = colorField, templateButton = templateButton, refreshField = refreshField, run = run,
-		setStatus = setStatus, build = build, list = pickers.list, record = batch,
+		setStatus = setStatus, build = build, list = pickers.list, record = batch, pieces = tabs.pieces,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -5261,6 +5352,7 @@ local function buildPanel()
 			.. "every arrow's left turn round it, in whichever lane (the outer lane's too, where it can go on round to the "
 			.. "left; Lane Use, Fish-Hook). Off by default.",
 			"Arrows in each lane coming in: a right turn, the exits it leads to, or fish-hooks. Off by default.")
+		tabs.ungroup()
 		note(
 			"Roads crossing a roundabout or ending on it join it (Auto Intersections on): each stops at its edge with a curb "
 				.. "return each side, and a road crossing its middle loses the part inside. Its ring also takes the other "
@@ -5284,7 +5376,7 @@ local function buildPanel()
 			status = function(): string
 				return statusLabel.Text
 			end,
-			track = tabs.trackAgain, row = row, control = control, list = pickers.list, shows = tabs.shows,
+			track = tabs.trackAgain, row = row, control = control, list = pickers.list, shows = tabs.shows, pieces = tabs.pieces,
 			-- (a tram line laid from there: the last thing built)
 			built = function(rec: any)
 				lastBuild = { addOn = rec }
@@ -5306,9 +5398,10 @@ local function buildPanel()
 			statusLabel.Text = text
 		end
 		DrivewayTab.section(walks)
+		tabs.pieces(walks.section, { { "Sidewalks, Curbs, Driveways", "SidewalksAs" } }, "sidewalks, their curbs and driveways are")
 		-- (speed bumps, crosswalks, covers and drains along a road: for Generated roads alone too)
 		tabs.open("Street Features")
-		walks.applyTab = applyTab
+		walks.applyTab, walks.applyKeys = applyTab, applyKeys
 		StreetTab.tab(walks)
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
@@ -5473,12 +5566,12 @@ local function buildPanel()
 		end
 
 		local KINDS_NOTE = "What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that "
-			.. "kind's plain parts of one look, about 40 to a union, each keeping its colors; with every kind set to Union, "
-			.. "every plain part is merged, those no kind's too); %splain MeshParts (a MeshPart brick, no mesh "
+			.. "kind's plain parts of one look, about 40 to a union, each keeping its colors); %splain MeshParts (a MeshPart brick, no mesh "
 			.. "of its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
-			.. "bends, sharp corners, corner fills, roundabout islands) stay parts)%s. A raised median's curbs go with the "
-			.. "median; a custom barrier keeps its own parts, and islands, bike lane separators and a roundabout's apron "
-			.. "are no kind's (merged only with every kind set to Union)."
+			.. "bends, sharp corners, corner fills, roundabout islands) stay parts)%s. Posts and curbs between lanes go with the barriers, "
+			.. "driveways with the sidewalks, and a raised median's curbs, roundabouts' and cul-de-sacs' islands with the median. "
+			.. "Models of your own, and a custom barrier or bridge, keep their own parts. Banked curves can be built from "
+			.. "something else than the rest (Road tab)."
 		note(if CLOUD_PLUGIN
 			then string.format(KINDS_NOTE, "or ", "")
 			else string.format(KINDS_NOTE, "", "; or Generated Mesh: that kind's plain parts made into meshes after each "
@@ -5494,31 +5587,16 @@ local function buildPanel()
 			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
 			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" },
 			{ "Parking (custom surface, wheel stops)", "ParkingAs" }, { "Transit / HOV Lanes (painted)", "TransitLanesAs" },
-			{ "Platform", "PlatformAs" },
-			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" }, { "Railway Tracks", "TracksAs" },
+			{ "Platform", "PlatformAs" }, { "Street Features (bumps, manholes, drains)", "StreetAs" },
+			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" },
 		}
-		local function pieceField(piece: any)
-			local key = piece[2]
-			-- (set to Generated Mesh once the warning is accepted: nothing is built so, or kept, before)
-			choiceField(piece[1], key, PIECE_CLASSES, nil, function(name, go)
-				if name ~= "Generated Mesh" then
-					warning.drop()
-					return false
-				end
-				warning.ask(function(yes)
-					if yes then
-						go()
-					else
-						setStatus(string.format("%s stays built from %s (Generated Mesh cancelled).", piece[1], tostring(S[key])))
-					end
-				end)
-				return true
-			end)
-		end
+		-- (for whatever Road Style: see below)
+		local OTHERS = {
+			{ "Railway Tracks", "TracksAs" }, { "Wires, Signals, Buffer Stops", "TracksideAs" }, { "Crossing Signs, Lights, Gates", "CrossingsAs" },
+			{ "Stations And Stops", "StopsAs" },
+		}
 		for _, piece in PIECES do
-			if piece[2] ~= "TracksAs" then
-				pieceField(piece)
-			end
+			tabs.pieceField(piece[1], piece[2])
 		end
 		for _, class in { "Generated Mesh", "MeshPart", "Union", "Part" } do
 			if not table.find(PIECE_CLASSES, class) then
@@ -5526,10 +5604,15 @@ local function buildPanel()
 			end
 			button("Set All To " .. class, function()
 				local function apply()
-					for _, piece in PIECES do
-						S[piece[2]] = class
-						refreshField[piece[2]]()
+					for _, list in { PIECES, OTHERS } do
+						for _, piece in list do
+							S[piece[2]] = class
+							refreshField[piece[2]]()
+						end
 					end
+					-- (its banked curves with the rest)
+					S.BankedAs = Config.BANKED_AS[1]
+					refreshField.BankedAs()
 					save()
 					setStatus(string.format("Every kind of piece is built from %s now. Rebuild Last Road (Build tab) to rebuild "
 						.. "with them.", if class == "Generated Mesh"
@@ -5568,11 +5651,18 @@ local function buildPanel()
 				warning.show()
 			end)
 		end
-		-- (tracks and tram lines, whatever Road Style says)
-		section("Railway Tracks And Tram Lines")
-		pieceField(PIECES[#PIECES])
-		note("What railway tracks and tram lines are built from."
-			.. (if CLOUD_PLUGIN then "" else " (A tram line's stay Parts with Generated Mesh.)"))
+		-- (what's laid along and by roads, whatever Road Style says)
+		section("Rails, Trams And Stops")
+		for _, piece in OTHERS do
+			tabs.pieceField(piece[1], piece[2])
+		end
+		note(
+			"Railway Tracks: rails, sleepers, bed and the paving over roads, and a tram line's rails and paving too. Wires, Signals, Buffer Stops: "
+				.. "masts and poles, wires built as parts (Wires As, Wires / Signals tab), signals, buffer stops, switch gear. Crossing Signs, "
+				.. "Lights, Gates: what stands at level crossings. Stations And Stops: platforms, shelters, benches, signs. Lamps, gate arms, signal "
+				.. "arms and what has text on it stay pieces of their own, so all of it still works. Each is on its own tab too.",
+			"The same for tracks, tram lines, what stands along them, and stops."
+		)
 	end
 	table.insert(generatedSections, section("Custom Meshes"))
 	toggleField("Road Uses Custom Mesh", "RoadMesh")
@@ -5620,6 +5710,7 @@ local function buildPanel()
 			"Emergency", "Platform", "Ramps", "Roundabouts" } do
 			tabs.buttons[name].Visible = generated
 		end
+		tabs.folds.paint()
 		if tabs.current and not tabs.buttons[tabs.current].Visible then
 			tabs.show("Road")
 		end

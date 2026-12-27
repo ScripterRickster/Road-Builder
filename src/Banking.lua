@@ -1026,6 +1026,29 @@ function Banking.slopeAt(p: any, r: any): number
 end
 local slopeAt = Banking.slopeAt
 
+-- What's built on the road's banked curves, where Banked Curves (what they're built from) is set apart from the rest: { [part] = true }, till the build
+-- that laid it is done (see Materials.classes, which goes by it).
+Banking.leaning = {} :: { [any]: boolean }
+-- Marks model's parts that lie where the road being built leans (their middles there; the top of a wall under it, whose middle may lie
+-- well down).
+function Banking.mark(model: any)
+	if not field or S.BankedAs == Config.BANKED_AS[1] then
+		return
+	end
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			local at = p.Position
+			if p.Name == "BankFill" then
+				local cf, h = p.CFrame, p.Size / 2
+				at += Vector3.new(0, math.abs(cf.XVector.Y) * h.X + math.abs(cf.YVector.Y) * h.Y + math.abs(cf.ZVector.Y) * h.Z, 0)
+			end
+			if math.abs((leanAt(at))) > 1e-4 then
+				Banking.leaning[p] = true
+			end
+		end
+	end
+end
+
 -- p at the height of the banked road being built there (its height a few studs out: carried on along a piece that leans on,
 -- past its end); p itself where the road isn't banked anywhere, or p lies clear of it.
 function Banking.onto(p: any): any

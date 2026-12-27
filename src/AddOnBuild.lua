@@ -1,23 +1,37 @@
 --[[
 	AddOnBuild: Building what's laid along roads and tracks (see AddOns) and putting it in the place: a tram line
 	(AddOnBuild.tram), a station, a tram stop or a bus stop (stop), and laying again whatever lies on roads or tracks just built
-	again (follow), in the same undo step.
+	again (follow), in the same undo step; of parts, bricks or unions, as its settings say (see Unions), and of meshes, once they're
+	uploaded (AddOnBuild.several, made).
 ]]
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local CustomMaterials = require(script.Parent.CustomMaterials)
+local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local RoadData = require(script.Parent.RoadData)
+local Stands = require(script.Parent.Stands)
 local Stops = require(script.Parent.Stops)
 local StopSites = require(script.Parent.StopSites)
+local Templates = require(script.Parent.Templates)
 local Trams = require(script.Parent.Trams)
 
 local ROADS_FOLDER = Config.ROADS_FOLDER
 local HttpService = RoadData.HttpService
+local Materials = CustomMaterials.Materials
 
 local AddOnBuild: any = {}
 
--- Puts `model` in the place, in the one it takes the place of (old).
-local function put(model: any, old: any, rec: any)
+-- (a stop's pieces all go by one setting: see Materials.classes)
+local function wholeOf(rec: any): string?
+	return if rec.kind == "stop" then "StopsAs" else nil
+end
+
+-- Puts `model` in the place, in the one it takes the place of (old). done: it's built of what it's to be built of already.
+local function put(model: any, old: any, rec: any, done: boolean?)
+	if not done then
+		Materials.bricks(model, rec.settings, wholeOf(rec))
+	end
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
 	if not folder then
 		folder = Instance.new("Folder")
@@ -34,17 +48,96 @@ local function put(model: any, old: any, rec: any)
 	RoadData.mine(model, true)
 	AddOns.write(model, rec)
 	rec.model = model
-	if rec.kind == "tram" then
-		Trams.unite(model, rec.settings)
+	local keep = if done then nil else Materials.unionFilter(rec.settings, model, wholeOf(rec))
+	if keep then
+		Materials.unionModel(model, nil, keep)
 	end
 end
 AddOnBuild.put = put
+
+-- Those of `list` (records just put in the place) with pieces that are to be Generated Meshes.
+local function meshed(list: { any }): { any }
+	local out = {}
+	for _, rec in list do
+		if rec.model and rec.model.Parent and Materials.kindFilter(rec.settings, "Generated Mesh", rec.model, wholeOf(rec)) then
+			table.insert(out, rec)
+		end
+	end
+	return out
+end
+
+-- Those records' pieces made into meshes: uploading waits for Roblox, so a copy of each is, and takes its place once it's done, in the undo
+-- step before (the one that built them), unless something else has been done since: then in one of its own. ui: record, setStatus. Returns
+-- what to say of it ("" for nothing).
+local function meshes(ui: any, list: { any }): string
+	local session: any = nil
+	local copies = {}
+	local step = Templates.lastStep()
+	for _, rec in meshed(list) do
+		local copy = rec.model:Clone()
+		session = GeneratedMeshes.convertModel(copy, rec.settings, wholeOf(rec), session, ui.setStatus)
+		table.insert(copies, { rec = rec, model = copy, of = rec.model })
+	end
+	if not session or session.parts + session.kept + session.asked + session.cloud == 0 then
+		return ""
+	end
+	-- (one deleted, or built again, meanwhile stays so)
+	local there = {}
+	for _, c in copies do
+		if c.of.Parent and c.rec.model == c.of then
+			table.insert(there, c)
+		end
+	end
+	if #there == 0 then
+		return ""
+	elseif session.parts > 0 then
+		ui.record("Build Meshes", function()
+			for _, c in there do
+				-- (and one moved, where it is now)
+				local at, name = c.of:GetPivot(), c.of.Name
+				put(c.model, c.of, c.rec, true)
+				c.model.Name = name
+				if c.model:GetPivot() ~= at then
+					c.model:PivotTo(at)
+				end
+			end
+		end, step)
+	end
+	return GeneratedMeshes.describe(session)
+end
+
+-- (what's been put in the place and is to be made into meshes, held back till the undo step it's part of is done: see several)
+local waiting: { any }? = nil
+-- What's just been laid again (list: records, see follow) made into meshes, once that undo step is done; held back for the one it's part of,
+-- if it is. Returns what to say of it.
+function AddOnBuild.made(ui: any, list: { any }): string
+	if waiting then
+		table.move(list, 1, #list, #waiting + 1, waiting)
+		return ""
+	end
+	return meshes(ui, list)
+end
+-- Runs fn, which builds one or more of these, as an undo step called `name`, their meshes made once it's done. Returns what to say of those.
+function AddOnBuild.several(ui: any, name: string, fn: () -> ()): string
+	if waiting then
+		ui.record(name, fn)
+		return ""
+	end
+	local mine: { any } = {}
+	waiting = mine
+	Config.during(function()
+		waiting = nil
+	end, function()
+		ui.record(name, fn)
+	end)
+	return meshes(ui, mine)
+end
 
 -- Lays rec (see AddOns) on what's there now: its model (unparented), part counts and way; nil and why not. world: what it's
 -- among, found once for several (see StopSites.world).
 local function lay(rec: any, world: any): (any, any, any)
 	if rec.kind == "tram" then
-		return Trams.build(rec, world.R, world.lines)
+		return Trams.build(rec, world.R, world.lines, world.G)
 	elseif Stops.KINDS[rec.name] then
 		return Stops.build(rec, world)
 	end
@@ -56,8 +149,8 @@ end
 -- it's on now, not by what it was laid on: it's laid again there where that's one of them, and else left alone. One that can't be
 -- (its road gone, no way left) stays as it was. split (optional): one of them was split in two (see RoadSplit): { id (the first
 -- half's), to (the second's), past(p) (whether what's at p goes with that), points (both halves', in order) }. Returns how many were,
--- and why any weren't.
-function AddOnBuild.follow(ids: any, split: any?): (number, string?)
+-- why any weren't, and their records (for AddOnBuild.made, once that recording is done).
+function AddOnBuild.follow(ids: any, split: any?): (number, string?, { any })
 	ids = table.clone(ids)
 	local list, world = AddOns.dependents(ids), nil :: any
 	local moved: { any } = {}
@@ -124,7 +217,7 @@ function AddOnBuild.follow(ids: any, split: any?): (number, string?)
 		list = kept
 	end
 	if #list == 0 then
-		return 0, nil
+		return 0, nil, {}
 	end
 	for _, rec in if split then list else {} do
 		-- (by where it lies from now on; one all along the road, along both)
@@ -157,11 +250,13 @@ function AddOnBuild.follow(ids: any, split: any?): (number, string?)
 	end
 	world = world or StopSites.world()
 	local count, failed = 0, nil
+	local laid = {}
 	for _, rec in list do
 		local ok, model, stats = pcall(lay, rec, world)
 		if ok and model then
 			put(model, rec.model, rec)
 			count += 1
+			table.insert(laid, rec)
 			if rec.kind == "tram" then
 				world.lines[rec.id] = rec
 			end
@@ -173,7 +268,94 @@ function AddOnBuild.follow(ids: any, split: any?): (number, string?)
 			end
 		end
 	end
-	return count, failed
+	return count, failed, laid
+end
+
+-- Tram lines whose poles or wires are in the way of what's just been built ({ { rec, model } }: roads and tracks, in the place), or reach up
+-- into it, and those whose wires hung from the deck of one that's been built again, or is gone: a road each is on, { [id] = true }, for it to
+-- be laid again too (see follow). ids: those that will be already.
+function AddOnBuild.inWay(built: { any }, ids: any): any
+	local out: { [string]: boolean } = {}
+	local boxes, models = {}, {}
+	for _, b in built do
+		local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+		for _, p in b.rec.points do
+			x0, z0, x1, z1 = math.min(x0, p.X), math.min(z0, p.Z), math.max(x1, p.X), math.max(z1, p.Z)
+		end
+		table.insert(boxes, { x0 - 80, z0 - 80, x1 + 80, z1 + 80 })
+		table.insert(models, b.model)
+	end
+	-- (what's in the place, by its id: found once)
+	local standing: { [string]: boolean }? = nil
+	local function there(id: string): boolean
+		if not standing then
+			local all = {}
+			local folder = workspace:FindFirstChild(ROADS_FOLDER)
+			for _, m in if folder then folder:GetDescendants() else {} do
+				local own = if m:IsA("Model") then m:GetAttribute(RoadData.ID_ATTR) else nil
+				if type(own) == "string" then
+					all[own] = true
+				end
+			end
+			standing = all
+		end
+		return (standing :: any)[id] == true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = models
+	local world: any = nil
+	for _, rec in AddOns.stored("tram") do
+		local again, on = false, rec.on or {}
+		for _, id in on do
+			again = again or ids[id] ~= nil or out[id] ~= nil
+		end
+		if again or rec.moved or #on == 0 or (rec.settings.TramWires or Config.DEFAULTS.TramWires) == "None" then
+			continue
+		end
+		local meets = false
+		for _, id in rec.held or {} do
+			meets = meets or ids[id] ~= nil or not there(id)
+		end
+		local at, size = rec.model:GetBoundingBox()
+		local near = false
+		for _, b in boxes do
+			near = near or (at.X - size.X / 2 < b[3] and at.X + size.X / 2 > b[1] and at.Z - size.Z / 2 < b[4] and at.Z + size.Z / 2 > b[2])
+		end
+		if not (meets or near) then
+			continue
+		end
+		-- (its poles: on it, or up into it, or in what stands by it; one laid before they were kept with it: as they stand)
+		for _, st in if meets then {} else rec.stands or Stands.found(rec.model) do
+			local foot = Vector3.new(st[1], st[6], st[2])
+			meets = meets or workspace:Raycast(foot + Vector3.new(0, 6, 0), Vector3.new(0, -7.5, 0), params) ~= nil
+				or workspace:Raycast(foot + Vector3.new(0, 3, 0), Vector3.new(0, st[7] - st[6] - 2.5, 0), params) ~= nil
+			for _, b in built do
+				for _, post in b.rec.stands or {} do
+					meets = meets or Stands.touch(st, post, 0)
+				end
+			end
+		end
+		if not meets then
+			world = world or StopSites.world()
+			local way = world.way(rec)
+			-- (as far up as they're hung from what's over them: see Trams)
+			local up = math.max(tonumber(rec.settings.TramWireHeight) or 18, 6) - 2.4
+			for _, t in if way then way.tracks else {} do
+				for k = 2, #t.pts do
+					local p, v = t.pts[k - 1], t.pts[k] - t.pts[k - 1]
+					local n = math.max(math.ceil(v.Magnitude / 3), 1)
+					for i = 0, n do
+						meets = meets or workspace:Raycast(p + v * (i / n) + Vector3.new(0, 6, 0), Vector3.new(0, up, 0), params) ~= nil
+					end
+				end
+			end
+		end
+		if meets then
+			out[on[1]] = true
+		end
+	end
+	return out
 end
 
 -- Those of `there` (stored records), the one a new one takes the place of first: { id, model } of that, as a rebuild (nil:
@@ -282,23 +464,28 @@ function AddOnBuild.tram(ui: any, points: { any }, whole: string?, rebuild: any,
 	end
 	rec.id = rec.id or HttpService:GenerateGUID(false)
 	ids[rec.id] = true
-	local model, stats, W = Trams.build(rec, world.R, world.lines)
+	local model, stats, W = Trams.build(rec, world.R, world.lines, world.G)
 	if not model then
 		error("The tram line can't be laid: " .. tostring(stats) .. ".", 0)
 	end
 	local followed, unlaid: string? = 0, nil
-	ui.record("Build Tram Line", function()
+	local made = AddOnBuild.several(ui, "Build Tram Line", function()
 		clear(others)
 		put(model, rec.model, rec)
-		followed, unlaid = AddOnBuild.follow(ids)
+		AddOnBuild.made(ui, { rec })
+		local along
+		followed, unlaid, along = AddOnBuild.follow(ids)
+		AddOnBuild.made(ui, along)
 		if onBuilt then
 			onBuilt()
 		end
 	end)
-	Config.Selection:Set({ model })
 	local said = string.format("Built tram line, %d parts: %d rail, %d groove%s%s. It runs %d studs along %d road(s).", stats.total,
 		stats.rail, stats.groove, if stats.paving > 0 then string.format(", %d track paving", stats.paving) else "",
 		if stats.wires > 0 then string.format(", %d overhead wire", stats.wires) else "", math.round(W.length), #rec.on)
+	if (rec.settings.TramWires or Config.DEFAULTS.TramWires) ~= "None" and stats.wires == 0 then
+		said ..= " There's no room for poles anywhere along it, so it has no wires."
+	end
 	if W.notes.tight < 20 then
 		said ..= string.format(" Its tightest turn is %d studs round, all the pavement there leaves room for (a wider Corner Radius, "
 			.. "Intersections tab, gives it more).", math.round(W.notes.tight))
@@ -318,7 +505,8 @@ function AddOnBuild.tram(ui: any, points: { any }, whole: string?, rebuild: any,
 	if unlaid then
 		said ..= " A stop along it stayed as it was: " .. unlaid .. "."
 	end
-	ui.setStatus(said)
+	Config.Selection:Set({ rec.model })
+	ui.setStatus(said .. made)
 	return rec
 end
 
@@ -359,9 +547,10 @@ function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: a
 	if not model then
 		error(string.format("The %s can't go there: %s.", string.lower(what), tostring(stats)), 0)
 	end
-	ui.record("Build " .. what, function()
+	local made = AddOnBuild.several(ui, "Build " .. what, function()
 		clear(others)
 		put(model, rec.model, rec)
+		AddOnBuild.made(ui, { rec })
 		local track = if what == "Station" then RoadData.storedTracks()[host] else nil
 		if track and gives(track) and ui.track then
 			-- (which lays the station again beside it)
@@ -375,8 +564,8 @@ function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: a
 		end
 	end
 	Config.Selection:Set({ rec.model })
-	ui.setStatus(string.format("Built %s, %d parts: %s.%s", string.lower(what), stats.total, stats.said,
-		if replaced then " It took the place of the one standing there." else ""))
+	ui.setStatus(string.format("Built %s, %d parts: %s.%s%s", string.lower(what), stats.total, stats.said,
+		if replaced then " It took the place of the one standing there." else "", made))
 	return rec
 end
 
@@ -394,7 +583,7 @@ function AddOnBuild.again(ui: any, list: { any }, settings: any?): { any }
 	for i, rec in list do
 		sets[i] = if type(settings) == "function" then settings(rec) elseif settings then table.clone(settings) else nil
 	end
-	ui.record("Rebuild Tram Lines And Stops", function()
+	local said = AddOnBuild.several(ui, "Rebuild Tram Lines And Stops", function()
 		for i, rec in list do
 			-- (as it now is, where it's still there: the model it had may have been replaced since, by an undo, or with the track or
 			-- street it's by)
@@ -415,6 +604,9 @@ function AddOnBuild.again(ui: any, list: { any }, settings: any?): { any }
 	end)
 	if #list > 1 then
 		ui.setStatus(string.format("Rebuilt %d tram lines or stops. %s", #list, ui.status()))
+	end
+	if said ~= "" then
+		ui.setStatus(ui.status() .. said)
 	end
 	return out
 end

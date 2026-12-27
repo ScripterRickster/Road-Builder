@@ -162,8 +162,9 @@ local function clearance(T: any, s0: number, s1: number): number
 end
 
 -- What stations (see StopSites.stations) stand along track T: { { from, to } } along it, their ramps with them, each with floor
--- ({ from, to }: their platforms alone) and sides ({ [1], [-1] }: how far out the back of the platform on that side of it is;
--- nil: none there).
+-- ({ from, to }: their platforms alone), sides ({ [1], [-1] }: how far out the back of the platform on that side of it is;
+-- nil: none there) and yours (its Model, where it's a model of yours, or its platforms' floor is: as straight as you made that, however
+-- the track bends).
 function StopSites.along(stations: { any }, T: any): { any }
 	local out = {}
 	for _, rec in stations do
@@ -172,12 +173,13 @@ function StopSites.along(stations: { any }, T: any): { any }
 			if s0 and s1 then
 				local which = get(rec.settings, "StationSides")
 				local hand = if Mirror.active then -1 else 1
-				local _, wide = sizes(rec.settings)
+				local _, wide, whole = sizes(rec.settings)
 				local far = T.L.centers[#T.L.centers] + clearance(T, s0, s1) + wide
 				-- (its ramps as they were built)
 				local was = type(rec.at) == "table" and rec.at[1] or {}
 				table.insert(out, {
 					s0 - 1 - (tonumber(was.before) or 0), s1 + 1 + (tonumber(was.after) or 0), floor = { s0 - 1, s1 + 1 },
+					yours = if whole or OwnStops.floor(rec.settings) then rec.model else nil,
 					sides = {
 						[hand] = if which == "Both Sides" or which == "Right Side" then far else nil,
 						[-hand] = if which == "Both Sides" or which == "Left Side" then far else nil,
@@ -237,6 +239,26 @@ function StopSites.world(): any
 	function W.tracks(): any
 		tracks = tracks or RoadData.storedTracks()
 		return tracks
+	end
+	-- (what stands by the roads and tracks, and other lines' poles, for those of line `id` to keep off: see Stands)
+	local posts: { any }? = nil
+	function W.G.posts(id: string): { any }
+		local function add(all: { any }, list: any, but: string?)
+			for of, rec in list do
+				if of ~= but and rec.stands then
+					table.move(rec.stands, 1, #rec.stands, #all + 1, all)
+				end
+			end
+		end
+		if not posts then
+			local all: { any } = {}
+			add(all, recs)
+			add(all, W.tracks())
+			posts = all
+		end
+		local all = table.clone(posts :: any)
+		add(all, W.lines, id)
+		return all
 	end
 	local function look()
 		if not X then

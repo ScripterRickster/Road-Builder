@@ -4,15 +4,16 @@
 	a contact wire Wire Height over the rails, and with Catenary a messenger wire over it that carries it by droppers. Masts
 	stand beside the tracks, each with an arm over one (Side), between two, an arm to either (Between Tracks), or either side
 	of them all under a beam (Portals, and along a station: behind its platforms); in a tunnel the contact wire alone hangs from
-	its roof. Where no mast can stand (a road, another track) it's moved along, or left out. A mast can be a model of your own
-	(see OwnGear).
+	its roof, and under a road or track carried over it too low for the rest, from that, lower there if it has to be. Where no mast
+	can stand (a road, another track) it's moved along, or left out. A mast can be a model of your own (see OwnGear).
 
 	Wires.build(parent, J) hangs them along one path, J: { hp (see pathHelper), centers (each track's middle, out to its
 	right), top (how high the rails' tops lie over it), gauge, beside (how far out from the middle a mast stands), set (the
 	settings), free(q, s, room, behind) (whether a mast can stand at q, by s along it: see Trackside.site), foot(q, s, x) (the
 	height its foot stands at, and whether on the ground), ceiling(s, x) (in a tunnel, how high over the path its roof is there;
-	nil outside), platforms (its stations': see StopSites.along), open ({ start, finish }: whether nothing goes on from there),
-	from, to (the stretch of it; all) }; heights over the path otherwise.
+	nil outside), decks(c, limit), under(q, s) (optional: what's carried over it, see Trackside.site), platforms (its stations': see
+	StopSites.along), open ({ start, finish }: whether nothing goes on from there), from, to (the stretch of it; all) }; heights over
+	the path otherwise.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -35,6 +36,9 @@ local SYSTEM, LEAST, DROPPER, STAGGER, OFF, SHORTEST = 4, 1.1, 9, 0.45, 1.1, 16
 -- (how high over its rails a train's top is, which leans out furthest where they're banked)
 local LEANS = 14.5
 local THICK, THIN = 0.12, 0.07
+-- (under a deck: how far below it the contact wire hangs, or at the least where a train only just fits under; how low over the rails it
+-- goes for one; how near a mast stands to one, and how far apart it's held there)
+local DROP, TIGHT, LOWEST, OFF_DECK, HELD = 1.1, 0.4, 11, 8, 24
 local INSULATOR = { 96, 62, 48 }
 local METAL = Enum.Material.Metal
 -- (a cylinder's own length runs along its x)
@@ -277,6 +281,21 @@ local function arm(K: any, mastAt: (number) -> any, C: any, M: any, out: any)
 	end
 end
 
+-- How high over the rails a contact wire hung at `height` elsewhere hangs under a deck that comes down to `room` over them; nil: that's
+-- too low for one at all.
+local function lowered(height: number, room: number): number?
+	local low = math.min(height, math.max(room - DROP, math.min(room - TIGHT, LEANS + 0.3)))
+	return if low >= LOWEST then low else nil
+end
+-- What holds a contact wire at C from `over` studs above it, straight up (half: how long its insulator is; deep: how far into what's
+-- there it goes).
+local function hanger(K: any, C: any, up: any, over: number, half: number, look: string, deep: number?)
+	local foot = C + up * half
+	tube(K, "WireArm", C + up * (over + (deep or 0.05)), foot, 0.14, look)
+	tube(K, "WireInsulator", foot + up * half, foot - up * 0.05, 0.34, nil, INSULATOR)
+	tube(K, "WireArm", foot, C + up * 0.05, 0.1, look)
+end
+
 -- What holds J's wires up at s, if anything can: { posts ({ x, q, foot, ground }), arms ({ post, j (which track) }), beam (from
 -- and to across), roof }; nil: nothing can stand there.
 local function supportAt(J: any, s: number): any
@@ -297,13 +316,17 @@ local function supportAt(J: any, s: number): any
 		end
 		return side * math.max(J.beside, J.centers[count] + 1.05 * J.gauge + out + 0.45)
 	end
-	local function post(x: number, behind: boolean?): any
-		local q = p + r * x
-		if not J.free(q, s, nil, behind) then
-			return nil
+	-- (more: how much further out it may stand, where it can't there)
+	local function post(x: number, behind: boolean?, more: number?): any
+		for out = 0, more or 0, 1.5 do
+			local at = if x < 0 then x - out else x + out
+			local q = p + r * at
+			if J.free(q, s, nil, behind) then
+				local foot, ground = J.foot(q, s, at)
+				return { x = at, q = q, foot = foot, ground = ground }
+			end
 		end
-		local foot, ground = J.foot(q, s, x)
-		return { x = x, q = q, foot = foot, ground = ground }
+		return nil
 	end
 	-- (a beam over all the tracks, on a post either side, or held out from one)
 	local function over(left: any, right: any): any
@@ -317,14 +340,17 @@ local function supportAt(J: any, s: number): any
 		if right then
 			table.insert(posts, right)
 		end
-		local reach = J.centers[count] + 1.5
+		-- (past where its last wire hangs from it)
+		local reach = J.centers[count] + 2.1
 		return { posts = posts, arms = {}, beam = { if left then left.x else -reach, if right then right.x else reach } }
 	end
-	-- (along a station: behind its platforms)
+	-- (along a station: behind its platforms; one that's a model of yours, as far out as that reaches there)
 	for _, pl in J.platforms or {} do
 		for _, lap in if J.hp.closed then { -J.hp.total, 0, J.hp.total } else { 0 } do
 			if s + lap > pl[1] - 1 and s + lap < pl[2] + 1 then
-				return over(post(if pl.sides[-1] then -pl.sides[-1] - 1 else beside(-1), true), post(if pl.sides[1] then pl.sides[1] + 1 else beside(1), true))
+				local more = if pl.yours then 15 else 0
+				return over(post(if pl.sides[-1] then -pl.sides[-1] - 1 else beside(-1), true, more),
+					post(if pl.sides[1] then pl.sides[1] + 1 else beside(1), true, more))
 			end
 		end
 	end
@@ -364,7 +390,7 @@ local function supportAt(J: any, s: number): any
 end
 
 -- (Wires.build's, J.set in force)
-local function hangAll(parent: any, J: any): (number, { number })
+local function hangAll(parent: any, J: any): (number, { number }, { any })
 	local set = J.set
 	local K = newKit(parent, set)
 	local height = math.max(tonumber(get(set, "WireHeight")) or 18, 6)
@@ -382,15 +408,56 @@ local function hangAll(parent: any, J: any): (number, { number })
 		first = from + math.min(if open.start then 2.5 else apartAt(hp, from + most / 4, most) / 2, (to - from) / 2)
 		last = to - math.min(if open.finish then 2.5 else apartAt(hp, to - most / 4, most) / 2, (to - from) / 2)
 	end
-	local held, stand = {}, {}
+	-- (what's carried over each track too low for its wires as they are: { from, to, height (its wire's there), at (its underside at s) };
+	-- shut: too low for any)
+	local decks: { { any } }, shut: { any } = {}, {}
+	for j, c in J.centers do
+		decks[j] = {}
+		for _, d in if J.decks then J.decks(c, J.top + height + system + 0.6) else {} do
+			local low = lowered(height, d[3] - J.top)
+			table.insert(if low then decks[j] else shut, { from = d[1], to = d[2], height = low, at = d[4] })
+		end
+	end
+	local function byDeck(s: number): boolean
+		for _, each in { shut, table.unpack(decks) } do
+			for _, d in each do
+				if s > d.from - OFF_DECK and s < d.to + OFF_DECK then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local held, stand, posts = {}, {}, {}
 	local list = stations(J, first, last, most)
 	for i, s in list do
 		local gap = if #list > 1 then (if i < #list then list[i + 1] - s else s - list[i - 1]) else most
 		-- (where nothing can stand there: as near by as something can)
 		for try = 0, 2 * math.floor(0.46 * gap / 1.5) do
 			local at = s + (if try % 2 == 1 then 1 else -1) * 1.5 * math.ceil(try / 2)
-			if closed or (at >= from + 0.5 and at <= to - 0.5) then
+			if (closed or (at >= from + 0.5 and at <= to - 0.5)) and not byDeck(at) then
 				local found = supportAt(J, at)
+				-- (nor its arms, or its beam, through the edge of what's carried over the track at a slant)
+				if found and J.under and not found.roof then
+					local p, r = frameAt(J, at)
+					local spans = {}
+					for _, one in found.arms do
+						-- (an arm reaches a little past the wire)
+						local x = J.centers[one.j]
+						table.insert(spans, { one.post.x, x + (if x > one.post.x then 1 else -1) })
+					end
+					if found.beam then
+						table.insert(spans, found.beam)
+					end
+					for _, span in spans do
+						local n = math.max(math.ceil(math.abs(span[2] - span[1]) / 1.5), 1)
+						for i = 0, n do
+							if found and J.under(p + r * (span[1] + (span[2] - span[1]) * i / n), at) then
+								found = nil
+							end
+						end
+					end
+				end
 				if found then
 					found.s = at
 					table.insert(held, found)
@@ -410,6 +477,23 @@ local function hangAll(parent: any, J: any): (number, { number })
 		end
 		table.insert(rows, h)
 	end
+	-- (each track's own under a deck, at its edges and as often as need be between)
+	for j, each in decks do
+		for _, d in each do
+			local len, apart = d.to - d.from, HELD
+			for s = d.from, d.to, 6 do
+				apart = math.min(apart, apartAt(hp, s, HELD))
+			end
+			local n = if len < 4 then 0 else math.max(math.ceil((len - 0.6) / apart), 1)
+			for i = 0, n do
+				local s = if n == 0 then (d.from + d.to) / 2 else d.from + 0.3 + (len - 0.6) * i / n
+				table.insert(rows, { s = s, roof = true, posts = {}, arms = {}, track = j, deck = d })
+			end
+		end
+	end
+	table.sort(rows, function(a: any, b: any): boolean
+		return a.s < b.s
+	end)
 	held = rows
 
 	-- where each holds each track's wires, and what does
@@ -430,23 +514,35 @@ local function hangAll(parent: any, J: any): (number, { number })
 		off += STAGGER * math.max(1 - math.abs(off) / 0.6, 0) * (if i % 2 == 0 then 1 else -1)
 		h.at = {}
 		for j, c in J.centers do
-			local mine = if #J.centers > 1 and j % 2 == 0 and math.abs(bend) < 1e-3 then -off else off
-			h.at[j] = { C = at(c + mine, height), M = if catenary and not h.roof then at(c + mine, height + system) else nil, up = up }
+			if h.track and h.track ~= j then
+				continue
+			end
+			local mine = if h.track then 0 elseif #J.centers > 1 and j % 2 == 0 and math.abs(bend) < 1e-3 then -off else off
+			h.at[j] = {
+				C = at(c + mine, if h.deck then h.deck.height else height), M = if catenary and not h.roof then at(c + mine, height + system) else nil,
+				up = up,
+			}
 		end
 		if h.roof then
 			for j, c in J.centers do
 				local w = h.at[j]
-				local roof = J.ceiling(h.s, c) or (J.top + height + 1.5)
-				local top = p + across * (c + (w.C - at(c, height)):Dot(across)) + up * math.max(roof, J.top + height + 0.6)
-				local foot = w.C + up * 0.5
-				tube(K, "WireArm", top + up * 0.05, foot, 0.14, "WireMast")
-				tube(K, "WireInsulator", foot + up * 0.5, foot - up * 0.05, 0.34, nil, INSULATOR)
-				tube(K, "WireArm", foot, w.C + up * 0.05, 0.1, "WireMast")
+				if not w then
+					continue
+				end
+				local over = if h.deck then h.deck.height else height
+				-- (a tunnel's roof right over where it hangs: a round one's higher toward its middle)
+				local out = c + (w.C - at(c, over)):Dot(across)
+				local room = ((if h.deck then h.deck.at(h.s) else J.ceiling(h.s, out)) or (J.top + over + 1.5)) - J.top - over
+				-- (its insulator as long as there's room for under a deck)
+				-- (well into a deck: a wide one's a little higher or lower round a bend than its middle says)
+				hanger(K, w.C, up, if h.deck then room else math.max(room, 0.6), if h.deck then math.min(0.45 * room, 0.5) else 0.5, "WireMast",
+					if h.deck then 0.3 else nil)
 			end
 			continue
 		end
 		local lift = J.top + height + system + (if h.beam then 2.4 else 1)
 		for _, post in h.posts do
+			table.insert(posts, { q = post.q, right = r, foot = post.foot, top = p.Y + k * post.x + lift })
 			if own then
 				-- (its front to the tracks: to the one on its left, between two)
 				local first = #J.centers > 1 and post.x < J.centers[1] or #J.centers == 1 and post.x < 0
@@ -527,28 +623,39 @@ local function hangAll(parent: any, J: any): (number, { number })
 		end
 	end
 	for j, c in J.centers do
-		for i = 1, #held - (if closed then 0 else 1) do
-			hang(held[i].at[j], held[i % #held + 1].at[j])
+		local at = {}
+		for _, h in held do
+			if h.at[j] then
+				table.insert(at, h.at[j])
+			end
 		end
-		if not closed and #held > 0 then
-			for e, w in { start = held[1].at[j], finish = held[#held].at[j] } do
+		for i = 1, #at - (if closed then 0 else 1) do
+			hang(at[i], at[i % #at + 1])
+		end
+		if not closed and #at > 0 then
+			for e, w in { start = at[1], finish = at[#at] } do
 				if not open[e] then
 					local s = if e == "start" then from else to
 					local p, _, across, up = frameAt(J, s)
-					local here = p + across * c + up * (J.top + height)
-					local roof = J.ceiling and J.ceiling(s, 0)
+					local roof, high = J.ceiling and J.ceiling(s, 0), height
+					for _, d in decks[j] do
+						if s > d.from - 0.5 and s < d.to + 0.5 then
+							roof, high = true, d.height
+						end
+					end
+					local here = p + across * c + up * (J.top + high)
 					hang(w, { C = here, M = if catenary and not roof then here + up * system else nil, up = up }, w.M ~= nil and not roof)
 				end
 			end
 		end
 	end
 	tieRopes(K)
-	return K.made, stand
+	return K.made, stand, posts
 end
--- Hangs the wires along J (see above) into parent. Returns the part count, and where along it anything stands (its masts, for
--- what else goes beside the track to keep clear of).
-function Wires.build(parent: any, J: any): (number, { number })
-	return RoadData.withSettings(J.set, function(): (number, { number })
+-- Hangs the wires along J (see above) into parent. Returns the part count, where along it anything stands (its masts, for
+-- what else goes beside the track to keep clear of), and those: { { q (in plan), foot, top (their heights) } }.
+function Wires.build(parent: any, J: any): (number, { number }, { any })
+	return RoadData.withSettings(J.set, function(): (number, { number }, { any })
 		return hangAll(parent, J)
 	end)
 end
@@ -565,5 +672,6 @@ function Wires.pole(K: any, q: any, foot: number, top: number, style: string, ow
 	part(K, "PoleBase", Vector3.new(0.5, 1.1, 1.1), CFrame.new(q.X, foot + 0.2, q.Z) * STANDING, "TramPole", nil, Enum.PartType.Cylinder)
 end
 Wires.SYSTEM, Wires.THICK, Wires.THIN, Wires.INSULATOR = SYSTEM, THICK, THIN, INSULATOR
+Wires.lowered, Wires.hanger, Wires.OFF_DECK, Wires.HELD = lowered, hanger, OFF_DECK, HELD
 
 return Wires

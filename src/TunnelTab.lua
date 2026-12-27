@@ -438,8 +438,7 @@ local function tunnelTab(ui: any): any
 	ui.note(
 		"Lining: the walls, roof and the kerbs beside the road. Wall Tiles (on by default): tiles on the walls from the "
 			.. "floor up to Tile Height, in their own look. Portal: headwalls, hoods and bevels. Pillar: the middle support, "
-			.. "a gallery's columns and beams. Fixture: jet fans. Tunnels As (Unions / MeshParts tab) sets what tunnels are "
-			.. "built from.",
+			.. "a gallery's columns and beams. Fixture: jet fans.",
 		"The look of each part of a tunnel."
 	)
 
@@ -465,6 +464,8 @@ local function tunnelTab(ui: any): any
 			.. "Selected Roads) to rename theirs.",
 		"What each kind of tunnel part is named (for scripts that find them by name)."
 	)
+
+	ui.pieces(ui.section, { { "Tunnels Built From", "TunnelsAs" } }, "tunnels, roads' and railways', are")
 
 	function tab.show()
 		local kind = S.TunnelType

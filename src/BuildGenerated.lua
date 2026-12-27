@@ -174,7 +174,8 @@ end
 -- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
 -- paint dash beside its dashes. parkingGaps[side] = where a parking lane is left out besides its emergency lane's gaps
 -- (up to a stop line with no crosswalk). driveways = the driveway entrances along it (see Driveways.placed), street = the speed
--- bumps, crosswalks, manhole covers and storm drains on it (see Street.placed).
+-- bumps, crosswalks, manhole covers and storm drains on it (see Street.placed), gates = where a level crossing's gates come down over
+-- it (see Crossings.openings).
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -2842,8 +2843,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			made += 1
 			return up
 		end
-		-- (a post standing at p, `base` up)
+		-- (a post standing at p, `base` up: none under a level crossing's gate)
 		local function post(p: any, up: any, base: number)
+			if LaneEnds.underGate(opts.gates, p) then
+				return
+			end
 			local across = up:Cross(Vector3.zAxis)
 			across = if across.Magnitude > 1e-3 then across.Unit else Vector3.xAxis
 			for _, piece in { { 0.7, 0.12, 0.04, { 45, 45, 48 } }, { 0.3, 3, 1.5, { 240, 240, 240 } },
@@ -3438,6 +3442,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			for _, g in if rl.curbside then Driveways.gaps(driveways, rl.side) else {} do
 				table.insert(ranges, g)
 			end
+			if barrier then
+				ranges = LaneEnds.forGates(ranges, opts.gates, off - w / 2, off + w / 2)
+			end
 			local pieces = if #ranges > 0 then splitLine(poly, lift, at, closed, total, "Solid", ranges) else nil
 			local runs: { any } = {}
 			if pieces then
@@ -3593,7 +3600,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 
 	if (bt or mbt) and not opts.noBarriers then
 		local function barrier(tpl: any, off: number, mirror: boolean, side: number?, raise: number?)
-			local gaps: any = if side then opts.barrierGaps and opts.barrierGaps[side] else opts.medianGaps
+			local gaps: any = LaneEnds.forGates(if side then opts.barrierGaps and opts.barrierGaps[side] else opts.medianGaps, opts.gates,
+				off - tpl.width / 2, off + tpl.width / 2)
 			-- (an edge barrier moves out with the edge, cut along the joint where the other road's stands there too)
 			local onWalk = side ~= nil and walk ~= nil and sidewalkOn(side)
 			stats.barrier += along(off, tpl.width, gaps, function(poly: any, lift: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
@@ -3677,9 +3685,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	return model, stats, { roundAt = roundAt, total = total, layout = layout, street = street }
 end
 
--- buildGenerated, all it lays leaning with the road where that's banked (pd.bank: see Banking).
+-- buildGenerated, all it lays leaning with the road where that's banked (pd.bank: see Banking), and known for it.
 local function buildLeaning(pd: any, src: any, opts: any): (any, any, any)
-	return Banking.over(pd, buildGenerated, pd, src, opts)
+	return Banking.over(pd, function(): (any, any, any)
+		local model, stats, more = buildGenerated(pd, src, opts)
+		Banking.mark(model)
+		return model, stats, more
+	end)
 end
 
 return {

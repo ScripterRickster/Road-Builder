@@ -55,7 +55,7 @@ end
 
 -- The Rails tab, laid out on the tab open (see tabs.open) with ui's field makers and actions (section, note, button,
 -- previewButton, choiceField, numberField, toggleField, materialField, colorField, refreshField, run, build, record,
--- setStatus, status).
+-- setStatus, status, pieces (see Panel)).
 function RailTab.railsTab(ui: any)
 	ui.section("Railway Tracks")
 	ui.numberField("Tracks (side by side)", "TrackCount", 1, 8, true)
@@ -151,6 +151,9 @@ function RailTab.railsTab(ui: any)
 
 	ModelFields.section(ui, "Rails")
 
+	ui.pieces(ui.section, { { "Tracks Built From", "TracksAs" } }, "tracks (rails, sleepers, bed, the paving where they cross roads) are",
+		"Tram rails go by it too.")
+
 	ui.section("Built Tracks")
 	ui.button("Apply Rail Settings To Selected Tracks", function()
 		rebuildTracks(ui, function(set: any)
@@ -163,8 +166,7 @@ function RailTab.railsTab(ui: any)
 	end)
 	ui.note(
 		"Gives the selected tracks (any part of each) the settings on this tab, their level crossings and all else staying as "
-			.. "built, and rebuilds them with the roads they cross. What their parts are built from (Parts, Unions, MeshParts) is on "
-			.. "the Unions / MeshParts tab: Railway Tracks, with an Apply button of its own there.",
+			.. "built, and rebuilds them with the roads they cross.",
 		"Give the selected tracks these settings, rebuilding them."
 	)
 end
@@ -242,6 +244,9 @@ function RailTab.crossingsTab(ui: any)
 	)
 
 	ModelFields.section(ui, "Crossings")
+
+	ui.pieces(ui.section, { { "Signs And Gates Built From", "CrossingsAs" } }, "a crossing's signs, lights and gates are",
+		"Gates still open and close, lamps still flash. A crossing's paving goes with the track (Rails tab).")
 
 	ui.section("Built Crossings")
 	ui.button("Apply To Selected Tracks (all their crossings)", function()
@@ -328,8 +333,9 @@ function RailTab.tracksideTab(ui: any)
 			.. "tracks (Side), one between every two with an arm to each (Between Tracks, where there's room for trains either side "
 			.. "of it), or on both sides under a beam (Portals; more than two tracks always have these). They stand Mast Spacing "
 			.. "apart, closer round curves so the wire stays over the track, and keep off roads, crossings, switches and other "
-			.. "tracks; on a bridge they stand on its deck. In a tunnel only the contact wire runs, hung from the roof; bridges and "
-			.. "tunnels built with wires leave room for them. Wires As: Rope Constraints take no parts; Parts are cylinders.",
+			.. "tracks, moving for one you build there later; on a bridge they stand on its deck. In a tunnel only the contact wire "
+			.. "runs, hung from the roof, and under a low bridge from that; bridges and tunnels built with wires leave room for them. "
+			.. "Wires As: Rope Constraints take no parts; Parts are cylinders.",
 		"Off until you turn it on: masts and wires over the tracks, through bridges and tunnels too."
 	)
 
@@ -365,6 +371,10 @@ function RailTab.tracksideTab(ui: any)
 	)
 
 	ModelFields.section(ui, "Trackside")
+
+	ui.pieces(ui.section, { { "Wires And Signals Built From", "TracksideAs" } }, "masts, poles, wires, signals, buffer stops and switch gear are",
+		"Wires built as ropes (Wires As) take no parts anyway. A tram line's wires and poles go by it too.")
+	apply("Apply This To Selected Tracks", RAIL.GEAR_KEYS, "Rebuilt %d railway track(s), what stands along them built from what this tab says.")
 end
 
 return RailTab
