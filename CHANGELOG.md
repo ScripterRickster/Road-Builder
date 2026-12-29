@@ -6,6 +6,13 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.23.1
+
+- Fixed: AI cars going straight on at wide, slanted or curved intersections could come out one lane over. They keep their lane now.
+- Fixed: where the lane beside theirs starts empty after an intersection, they move over into it past the intersection, not inside it.
+- Fixed: the arrows on traffic nodes pointed to the left of the way traffic goes.
+- For a place that has nodes already: press Make Traffic Nodes again (AI Traffic tab), or just build something.
+
 ## V 1.23
 
 - New AI Traffic tab: nodes along every lane, through intersections, roundabouts, ramps and joined roads, for AI cars to follow.
