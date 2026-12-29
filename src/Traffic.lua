@@ -9,7 +9,7 @@
 	lane's: Lane (1: next to the middle of the road, counting out), Direction ("Forward": along the road's points, "Backward"), Kind ("Car",
 	"Bus", "HOV"), RoadId, TurnLane ("Left", "Right": a lane only for turning). An intersection's: Junction. A way's through one: Junction,
 	Turn ("Straight", "Left", "Right", "UTurn"; "Enter", "Exit": a roundabout; "Merge", "Leave": a ramp, a slip lane; "Join": from one road on
-	into another). A node's: Id, Kind ("Lane", "Turn", "Stop": the last before an intersection, a merge or a level crossing, "Start", "End":
+	into another, or over into a lane that begins past the intersection). A node's: Id, Kind ("Lane", "Turn", "Stop": the last before an intersection, a merge or a level crossing, "Start", "End":
 	where nothing leads to it, or on from it), SpeedLimit (studs a second), and, for one traffic stops at, Junction, Control ("Stop": it has a
 	stop line, "Yield": it gives way, "Free": it needn't) and Crossing (before a level crossing). A game sets Stop on one to hold traffic there.
 	A node's front is the way traffic goes there, its top the road's surface's.
@@ -36,8 +36,9 @@ local Traffic: any = {}
 local MARK, SET = "RoadBuilderTraffic", "RoadBuilderTrafficSettings"
 -- what a folder of nodes was made of, so one that would come out the same is left as it is
 local MADE = "RoadBuilderMade"
--- the built-in arrows (white, tinted): pointing right, as a decal on a node's top shows it running forward
-local ARROW = "rbxasset://textures/ui/AvatarContextMenu_Arrow.png"
+-- the built-in arrow (white, tinted): pointing down, as a decal's bottom is at the front of a part it's on top of (a gui's right is: see
+-- LaneArrows); and the one nodes had in V 1.23, pointing right, which there is the part's left
+local ARROW, LEFT_ARROW = "rbxasset://textures/ui/Backpack/ScrollDownArrow.png", "rbxasset://textures/ui/AvatarContextMenu_Arrow.png"
 
 -- The settings nodes are laid with.
 local KEYS = {
@@ -260,6 +261,12 @@ local function layOut(folder: Instance, G: any, set: any)
 			end)
 			if f:GetAttribute(MADE) ~= one.made or #nodes ~= #one.nodes then
 				f, nodes = nil, {}
+			end
+			for _, c in nodes do
+				local arrow = c:FindFirstChild("Arrow")
+				if arrow and arrow:IsA("Decal") and arrow.Texture == LEFT_ARROW then
+					arrow.Texture = ARROW
+				end
 			end
 		end
 		local new = f == nil

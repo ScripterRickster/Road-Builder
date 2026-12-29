@@ -750,6 +750,13 @@ local function wayThrough(from: any, a: any, to: any, b: any, way: string): (any
 	if way == "Straight" and a.st.run.line == b.st.run.line then
 		-- (right on along the same lane)
 		return TrafficLines.part(a.st.run.line, a.st.u, b.st.u), nil
+	elseif way == "Straight" and a.lane == b.lane then
+		-- (the same lane, but it came to its stop line in a curve of its own: on along the lane from beside there)
+		local L = b.st.run.line
+		local u, off = TrafficLines.near(L, p0, 0, b.st.u)
+		if off < 0.75 and b.st.u - u > 1 then
+			return TrafficLines.part(L, u, b.st.u), nil
+		end
 	end
 	local by = turning(d0, d3)
 	local most: number? = nil
@@ -770,6 +777,65 @@ local function wayThrough(from: any, a: any, to: any, b: any, way: string): (any
 		end
 	end
 	return TrafficLines.bend(p0, d0, p3, d3, most)
+end
+
+-- Which of lanes `out` each of lanes `on`, going straight on, runs on into (both from the left as they're driven): its own, where its road
+-- runs on through; else the same one counting from the left, wherever they lie across from each other (at a slant or in a bend the next lane
+-- over is straight ahead). Where there aren't as many on either side: the row as far over as it's nearest, those past its ends into the last
+-- one there. own: the road's own lanes, without those added for turning.
+local function onInto(on: { any }, own: { any }, out: { any }): { [any]: any }
+	local over, least = 0, math.huge
+	if #own ~= #out then
+		for by = math.min(#out - #on, 0), math.max(#out - #on, 0) do
+			local far = 0
+			for i, a in on do
+				local p0, d0 = placeOf(a.st)
+				local p3, d3 = placeOf(out[math.clamp(i + by, 1, #out)].st)
+				local along = d0 + d3
+				far += if along.Magnitude > 1e-3 then math.abs(flat(p3 - p0):Dot(rightOf(along.Unit))) else 0
+			end
+			if far < least - 1e-3 then
+				over, least = by, far
+			end
+		end
+	end
+	local into: { [any]: any } = {}
+	for i, a in on do
+		local at = if #own ~= #out then i + over elseif a.role == "right" then #out else table.find(own, a) or 1
+		into[a] = out[math.clamp(at, 1, #out)]
+		for _, b in out do
+			if b.lane == a.lane then
+				into[a] = b
+			end
+		end
+	end
+	return into
+end
+
+-- Has those going into lane a out of place H go over into lane b beside it once they're through, along the road, b starting there. false:
+-- the road meets another too soon for that.
+local function moveOver(H: any, a: any, b: any): boolean
+	local r, q = a.st.run, b.st.run
+	local p, _, s = TrafficLines.at(r.line, a.st.u)
+	local u, by = TrafficLines.near(q.line, p, q.u0, q.u1)
+	local room = math.min(r.u1 - a.st.u, q.u1 - u)
+	local far = math.min(math.max(5 * by, 16), 0.6 * room)
+	if far < OVER * by then
+		return false
+	end
+	local to = stationAt(q, u + far, NEAR)
+	local _, _, s1 = TrafficLines.at(q.line, to.u)
+	local pts, n = {}, math.max(math.ceil(far / 4), 6)
+	for i = 0, n do
+		local at = s + (s1 - s) * i / n
+		local from, onto = TrafficLines.at(r.line, TrafficLines.of(r.line, at)), TrafficLines.at(q.line, TrafficLines.of(q.line, at))
+		pts[i + 1] = from:Lerp(onto, smooth(i / n))
+	end
+	tie(a.st, to, {
+		line = TrafficLines.new(pts), place = H, turn = "Join", height = heightAmong({ { geo = r.geo, s = (s + s1) / 2 - r.shift } }),
+		speed = math.min(a.lane.speed, b.lane.speed),
+	})
+	return true
 end
 
 -- Ties the lanes coming in to place H to those going out (H.legs: { road, ctx, dirIn (the way its traffic coming in goes along it), side
@@ -905,17 +971,19 @@ local function joinPlace(H: any)
 				end
 				local out = usable(e.leg.dep, a.lane.kind == "Bus")
 				if e.way == "Straight" then
-					-- (the lane it runs on into: the same, or the nearest across)
-					local p0, d0 = placeOf(a.st)
-					local best, least = out[1], math.huge
-					for _, b in out do
-						local p3 = placeOf(b.st)
-						local off = if b.st.run.line == a.st.run.line then -1 else math.abs(flat(p3 - p0):Dot(rightOf(d0)))
-						if off < least then
-							best, least = b, off
+					local bus = a.lane.kind == "Bus"
+					local on, all = {}, {}
+					for _, o in from.arr do
+						if (o.lane.kind == "Bus") == bus then
+							if ways[o].Straight then
+								table.insert(on, o)
+							end
+							if not o.role then
+								table.insert(all, o)
+							end
 						end
 					end
-					link(from, a, e.leg, best, "Straight")
+					link(from, a, e.leg, onInto(on, all, out)[a] or out[1], "Straight")
 				else
 					-- (each into its own, counting from the side it turns to; from a road of one lane, or onto a roundabout, the last of
 					-- them into any of those further over too: so it can get where only those go)
@@ -956,22 +1024,38 @@ local function joinPlace(H: any)
 			end
 			return b.st.fed
 		end
+		local empty: { number } = {}
 		for i, b in to.dep do
 			if not starts(b) then
-				local best: any, least = nil, math.huge
+				table.insert(empty, i)
+			end
+		end
+		-- (the nearest to one that is first: the next from there)
+		while #empty > 0 do
+			local best: any, which, least = nil, 1, math.huge
+			for k, i in empty do
+				local b = to.dep[i]
 				for _, f in fed do
 					if f.to == to and (f.b.lane.kind == "Bus") == (b.lane.kind == "Bus" and f.b.lane.kind == "Bus") then
 						local far = math.abs(f.at - i) + (if f.way == "Straight" then 0 else 0.5)
 						if far < least then
-							best, least = f, far
+							best, which, least = f, k, far
 						end
 					end
 				end
-				if best then
-					link(best.from, best.a, to, b, best.way)
-					starts(b)
-				end
 			end
+			if not best then
+				break
+			end
+			local i = table.remove(empty, which) :: number
+			local b = to.dep[i]
+			-- (going straight on, each keeps its lane till it's through)
+			if best.way == "Straight" and moveOver(H, best.b, b) then
+				table.insert(fed, { from = best.from, a = best.a, to = to, b = b, way = best.way, at = i })
+			else
+				link(best.from, best.a, to, b, best.way)
+			end
+			starts(b)
 		end
 	end
 end
@@ -1228,7 +1312,7 @@ local function layRoad(N: any, P: any, id: string)
 				L, u1 = upTo(L, u0, u1, Vector3.new(q.X, heightBy(geo, q, s1), q.Z), unit(sg.d) * lane.dir, s1 + st.s0)
 			end
 			local r = newRun(lane, L, u0, u1, height)
-			r.geo = geo
+			r.geo, r.shift = geo, st.s0
 			-- (at the very start of a loop's line, that's its end)
 			if st.loop and r.u1 <= r.u0 then
 				r.u1 = L.total
