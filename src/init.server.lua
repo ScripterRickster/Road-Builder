@@ -20,9 +20,10 @@ Road Builder is a Roblox Studio plugin that builds roads, intersections, highway
 ramps, roundabouts, railways and tram lines from points you place, out of as few
 parts as it can: lanes and markings, medians and barriers, sidewalks, driveways,
 speed bumps, crosswalks, cul-de-sacs, bike lanes, emergency lanes, bridges and
-tunnels, level crossings, stations and stops, all set up from its panel. The roads you build with it are yours to use,
-share or sell however you like, but the plugin itself can't be sold or claimed as
-your own (see Sections 3, 4 and 7 of the legal below).
+tunnels, level crossings, stations and stops, traffic lights and road signs, all
+set up from its panel. The roads you build with it are yours to use, share or
+sell however you like, but the plugin itself can't be sold or claimed as your own
+(see Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
 APPLIES TO YOU WHEN YOU COME IN TO POSSESSION OF THIS PLUGIN AND ITS RELATED
 ASSETS.
@@ -461,7 +462,7 @@ concern, contact:
 	  * A road keeps the settings it was built with: changing one on the panel changes no road till it's built again. Ctrl+Z
 	    undoes a build. "Rebuild Last Road (current settings)" builds the last one again where it is, with the panel's
 	    settings as they are now, and "Rebuild Selected Roads (current settings)" whatever is selected (roads, ramps,
-	    roundabouts, tracks, tram lines, stops). "Rebuild Selected Roads (their own settings)" builds them again as each was
+	    roundabouts, tracks, tram lines, stops, traffic lights, road signs). "Rebuild Selected Roads (their own settings)" builds them again as each was
 	    built: after you've moved one by hand, or deleted one it met (its intersection closes up; a road a track crossed
 	    lies level again). At the bottom of the tabs about roads, "Apply ... Settings To Selected Roads" gives the selected
 	    roads that tab's settings alone.
@@ -471,12 +472,14 @@ concern, contact:
 	    one of its kind stands. One along another through other points stays, and the status says they overlap; so does whatever
 	    is on a deck of its own over it.
 	  * Everything in a road's model is made anew whenever it's built again, so keep things of your own (lamps, signs) beside
-	    it, not grouped into it. Only other roads, tracks, tram lines and stops grouped in there are moved out, and stay.
+	    it, not grouped into it. Only other roads, tracks, tram lines, stops, traffic lights and road signs grouped in there are moved
+	    out, and stay.
 	  * "Insert Example Roads" (Build tab) builds a set of real roads round the camera's focus (past any roads already
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane, a
 	    roundabout, a driveway, a tram line with a stop, a bus stop, and a railway over two level crossings with wires, a
-	    station and a switch, signs (Workspace > Example Road Signs) saying what made each
+	    station and a switch, traffic lights, a stop sign, a speed limit sign and a speed reminder, and labels (Workspace > Example Road
+	    Signs) saying what made each
 	    (with Drive On: Left, all of it the mirror image, keeping left). Ctrl+Z takes them all away.
 	    "Use Selected Road's Settings" puts the settings any selected road (or ramp) was built with onto the panel, to
 	    build roads like it.
@@ -514,7 +517,7 @@ concern, contact:
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
 	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
-	    Wires / Signals, Trams, Stations / Stops, AI Traffic, Unions / MeshParts, Advanced): the buttons along its top
+	    Wires / Signals, Trams, Stations / Stops, Traffic Lights, Road Signs, AI Traffic, Unions / MeshParts, Advanced): the buttons along its top
 	    show one at a time (a few rows of them, that scroll, where the panel is short), and the status along its bottom shows
 	    whichever is open. The build buttons are on the Build tab
 	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail Tunnel, Tram Line,
@@ -540,15 +543,16 @@ concern, contact:
 	    Parking Style, Stall Markings) and the Transit / HOV Preview (Transit / HOV tab: their lines, separators and
 	    words), each with a street crossing its sample, the Rail Preview (Rails tab: Track Bed; Wires / Signals tab: its
 	    masts, signals and buffer stops), the Level Crossing
-	    Preview (Level Crossings tab: its surface, style and gates), the Tram Preview (Trams tab: tracks, paving and wires)
-	    and the Station, Tram Stop and Bus Stop Previews (Stations / Stops tab). (A setting with two choices switches between
+	    Preview (Level Crossings tab: its surface, style and gates), the Tram Preview (Trams tab: tracks, paving and wires),
+	    the Station, Tram Stop and Bus Stop Previews (Stations / Stops tab), the Traffic Light Preview (Traffic Lights tab: a crossroads with
+	    them) and the Road Sign Preview (Road Signs tab: the kind picked, beside a road). (A setting with two choices switches between
 	    them when clicked, a list of neither: open its preview first, with its Show button, to see what the other builds.)
 
 	Road styles:
 	  * Generated: road, corners and markings are built from parts using the panel settings: Parts, or for any kind
 	    of piece (road, lines, barriers, sidewalks, median, emergency lanes, bike lanes, parking, transit and HOV lanes,
 	    platform, street features; bridges and tunnels; tracks and tram rails, wires, signals and buffer stops, crossing signs,
-	    lights and gates, stations and stops) Parts merged into unions after it's built (Union), or
+	    lights and gates, stations and stops, traffic lights, road signs) Parts merged into unions after it's built (Union), or
 	    plain MeshParts, a MeshPart brick in place of
 	    each block part (Unions / MeshParts tab, the newer kinds' on their own tabs too; wedges and cylinders stay parts), or
 	    Generated Mesh: its parts made into
@@ -1091,10 +1095,42 @@ concern, contact:
 	meet the track at 20 degrees or more; a ramp, a roundabout, a Model Template road, and a road too near an intersection or
 	its own end can't have one (the status says why).
 
-	Your own models in place of what's built at stops, along tracks and at crossings (Your Own Models, on the Rails, Level
-	Crossings, Wires / Signals, Trams and Stations / Stops tabs; see OwnModels, ModelFields): pick what it's for in Piece (a whole
-	station, tram stop or bus stop; a platform, a station's roof or building, a shelter, bench, light, stop sign or name board;
-	track, switch gear; a wire mast, signal or buffer stop; a crossing's sign, gate or the sign ahead of it; a tram pole), select
+	Traffic lights (Traffic Lights tab, see TrafficLights, LightScript): press "Place Traffic Lights" and click an intersection, or select roads
+	and press "Put Traffic Lights On Selected Roads" for every one they have. It gets lights that fit its roads and lanes, on Mast Arms (a pole
+	at the corner, its arm out over the road), Posts beside the road or Span Wires across it (Lights On), Vertical or Horizontal, one for
+	Every Lane or two for Every Way In (How Many), the lowest of them Height Over Road up. Backplates, Visors, an Extra Light On The Pole, Lights On
+	The Near Side Too, Street Name Signs (the crossing road's Own Name, AI Traffic tab) and a Control Box are each on or off, and so are Pedestrian
+	Signals (off by default), with a Countdown and Push Buttons. Working Lights puts a script in each set, TrafficLightControl (Studio asks whether
+	Road Builder may write scripts: allow it), that works them while the game is played: On A Timer, or When Someone Waits at a red light (or
+	presses a button), the main road green till then (Main Road Stays Green); opposite ways together or one at a time (Which Go Together); lanes
+	that only turn across the other way on an arrow of their own (Turns Across Traffic); and as long as the times there say. AI cars stop at them.
+	A set is a Model named TrafficLights in the Roads folder, with settings of its own. It's laid again whenever one of its roads is built
+	again, moved or split; to delete it, select it and press Delete: the roads stay as they are. A roundabout can't have one.
+	  For a game's own scripts: that Model's attributes work it, and may be changed while the game runs. Working: false has every light flash red.
+	Hold: the number of a phase to stay in (nil: on it goes). Cycle, GreenTime, ArrowTime, YellowTime, AllRedTime, WalkTime: as set. RestPhase: the
+	phase it rests in while nobody waits (0: none). It says what it's doing in Phase (the number of the one it's in) and Showing (Green, Yellow
+	or Red). Plan lists the phases, as JSON: for each, go (which groups of lights are green), walk (across which ways people may walk) and
+	time (which of those times it lasts); each light's Group says which it's in. All of it is named as the SR Studios traffic light system
+	expects it (a Model for each way in, 1, 3, ... the main road's and 2, 4, ... the others', with lamps named red, yellow and green, or lgreen
+	and rgreen on an arrow; PSignals, DetectionParts, IntersectionRadius, CBox), so that system can work them instead: turn Working Lights off.
+
+	Road signs (Road Signs tab, see Signs, SignScript): pick a kind in "Sign" (stop, yield, speed limit, speed reminder, do not enter, one way), press
+	"Place Signs" and click the side of a road: it stands beside the road there, facing the traffic that comes along that side. "Put Signs At An
+	Intersection" (or "Put Signs At Selected Roads' Intersections") puts stop or yield signs by the stop lines there, on the side roads or on every
+	road (Signs For An Intersection). Every sign has a Sign Style (United States, United Kingdom, Europe or Japan), Sign Size, Sign Height, Distance
+	From Road, Sign Post and Post Color, and may stand On Both Sides Of The Road; the tab shows what the kind picked has besides: a text of its own,
+	an All Way Plate, or its speed (Studs Per Second For Each 1: with 2, 30 on the sign is 60 studs a second). A speed reminder shows whoever comes
+	toward it how fast they're going, and warns them when that's over its limit (Working Sign puts its script in). AI cars stop at stop signs, give
+	way at yield signs and keep to speed limit signs (AI Cars Go By It); where an intersection has signs, they go by those, not by its lines: the road
+	running through without one doesn't stop. A sign is a Model named RoadSign in the Roads folder, laid again and deleted as traffic lights are;
+	its attribute RoadBuilderSign is its kind, SpeedLimit the number on it, and a speed reminder (IsSLRS) has its parts named as the SR Studios
+	speed reminder system has them (in that system's folder, SpeedLimitReminderSigns, its own script leaves it to that).
+
+	Your own models in place of what's built at stops, along tracks, at crossings and beside roads (Your Own Models, on the Rails, Level
+	Crossings, Wires / Signals, Trams, Stations / Stops, Traffic Lights and Road Signs tabs; see OwnModels, ModelFields): pick what it's for
+	in Piece (a whole station, tram stop or bus stop; a platform, a station's roof or building, a shelter, bench, light, stop sign or name
+	board; track, switch gear; a wire mast, signal or buffer stop; a crossing's sign, gate or the sign ahead of it; a tram pole; a traffic
+	light, one with arrows, a pedestrian signal, a control box; each kind of road sign), select
 	the model and press "Use Selected Model": a copy is kept in the place (ServerStorage > RoadBuilderModels) and used from then
 	on, each thing built keeping the one it was built with. Model lists all the place has for that piece, and the built-in one. A
 	model stands on its lowest point, its pivot's front (-Z) facing the road, the track, the driver or the traffic ("Turn Model"
@@ -1106,12 +1142,16 @@ concern, contact:
 	a part or Model named Arm is what moves (a semaphore's, a gate's, that one made as long as the road asks for). {name} in a
 	TextLabel is the stop's name. "Insert Example Model" puts the built-in piece in Workspace > RoadTemplates as a model, labelled;
 	or change a built stop by hand, select it, and use that as a whole one. A model that's gone leaves the built-in piece, and the
-	status says so.
+	status says so. The Traffic Lights and Road Signs tabs have the same for theirs: a traffic light, an arrow light, a pedestrian signal, a control
+	box (their lamps named as the built-in ones': see above), and a whole sign of each kind. To give what's built with a model of yours that has
+	meshes to other people, allow them to use those meshes (each mesh's Permissions page in the Creator Dashboard).
 
-	Templates of settings (on the same tabs, driveways' on the Sidewalks tab, and the Street Features tab; see SettingTemplates): each fills in every setting
+	Templates of settings (on the same tabs, driveways' on the Sidewalks tab, and the Street Features, Traffic Lights and Road Signs tabs; see
+	SettingTemplates): each fills in every setting
 	of a kind at once - a railway's with what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram
 	line's, a station's, a tram stop's, a bus stop's, a driveway's (House, Dropped Kerb, Parking Lot, ...), and on the Street Features
-	tab each kind's there (Template For picks which: Rubber Bump, School Crossing, Cast Iron, Curb Inlet, Grass Island, ...). "Apply Template" gives
+	tab each kind's there (Template For picks which: Rubber Bump, School Crossing, Cast Iron, Curb Inlet, Grass Island, ...), traffic lights'
+	(United States, Japan, Simple, Pedestrian Friendly, ...) and those of all road signs together (United Kingdom, Highway, ...). "Apply Template" gives
 	the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
 	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
 	list shows it in the preview.
@@ -1127,13 +1167,15 @@ concern, contact:
 	in a script (ServerScriptService; Studio asks whether Road Builder may write scripts) that drives cars along the nodes while the
 	game is played: Cars At Once of them, at Car Speed, Gap Between Cars apart, waiting for players in their way. Each is made from one
 	of the models in the Car Models Folder (ServerStorage): example cars, or yours ("Use Selected Models As Cars"), the front of the
-	model's pivot the front of the car. A game's own traffic lights hold them by a stop node's attribute Stop. Nothing of it is in the
+	model's pivot the front of the car. They stop at the traffic lights there are, and go by stop, yield and speed limit signs. A game's own
+	traffic lights hold them by a stop node's attribute Stop. Nothing of it is in the
 	place until its button is pressed, and no road keeps the tab's settings.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
 	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Speed Bump, Crosswalk, Manhole, Storm
-	Drain, Cul-De-Sac, Rail, Level Crossing, Tram, Station and Stop Preview windows (3D views) stay closed and nothing is built for them,
+	Drain, Cul-De-Sac, Rail, Level Crossing, Tram, Station, Stop, Traffic Light and Road Sign Preview windows (3D views) stay closed and
+	nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
 	Updates Now"; and "Output Window": what
@@ -1311,10 +1353,18 @@ require(script.StopSites)
 require(script.Network)
 require(script.TrafficLines)
 require(script.TrafficGraph)
+require(script.JunctionSites)
+require(script.LightScript)
+require(script.LightParts)
+require(script.TrafficLights)
+require(script.SignScript)
+require(script.SignParts)
+require(script.Signs)
 require(script.Traffic)
 require(script.StopParts)
 require(script.Stops)
 require(script.StopSamples)
+require(script.RoadsideSamples)
 require(script.AddOnBuild)
 require(script.TrafficScript)
 require(script.TrafficCars)
@@ -1323,6 +1373,7 @@ require(script.LaneArrows)
 require(script.PlacedPoints)
 require(script.Examples)
 require(script.ModelExamples)
+require(script.PreviewText)
 require(script.SamplePreview)
 require(script.BridgePreview)
 require(script.GuardrailPreview)
@@ -1338,6 +1389,8 @@ require(script.CrossingPreview)
 require(script.StopPreview)
 require(script.DrivewayPreview)
 require(script.StreetPreview)
+require(script.LightPreview)
+require(script.SignPreview)
 require(script.Sections)
 require(script.ModelFields)
 require(script.SettingTemplates)
@@ -1347,6 +1400,8 @@ require(script.RailTab)
 require(script.AddOnTab)
 require(script.DrivewayTab)
 require(script.StreetTab)
+require(script.LightsTab)
+require(script.SignsTab)
 require(script.TrafficTab)
 require(script.RoadSplit)
 require(script.Tutorial)

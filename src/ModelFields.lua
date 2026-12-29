@@ -1,16 +1,18 @@
 --[[
-	ModelFields: The Your Own Models section of the rail tabs (section): for what's built there, a model of your own in place of
-	the built-in piece (see OwnModels). Piece picks what it's for and Model one of those the place has (each shown in the
-	preview as it's pointed at); buttons take in the selected model, turn it, put the example in the Workspace (see
-	ModelExamples), show it in the Explorer and take it out again.
+	ModelFields: The Your Own Models section of the rail tabs, the Traffic Lights tab and the Road Signs tab (section): for what's
+	built there, a model of your own in place of the built-in piece (see OwnModels). Piece picks what it's for and Model one of
+	those the place has (each shown in the preview as it's pointed at); buttons take in the selected model, turn it, put the
+	example in the Workspace (see ModelExamples), show it in the Explorer and take it out again.
 ]]
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CrossingPreview = require(script.Parent.CrossingPreview)
+local LightPreview = require(script.Parent.LightPreview)
 local ModelExamples = require(script.Parent.ModelExamples)
 local OwnModels = require(script.Parent.OwnModels)
 local RailPreview = require(script.Parent.RailPreview)
+local SignPreview = require(script.Parent.SignPreview)
 local StopPreview = require(script.Parent.StopPreview)
 local Stops = require(script.Parent.Stops)
 
@@ -20,10 +22,11 @@ local KINDS = OwnModels.KINDS
 
 local ModelFields: any = {}
 
--- For each piece: preview, the window it's seen in; say, what's worth knowing of a model for it; on(set), what has to be on for
--- it to be built, turned on: returns what that was, if it wasn't; apply, the button giving it to what's built.
+-- For each piece: preview, the window it's seen in, and as (optional), what that has to show to have it in; say, what's worth knowing of a
+-- model for it; on(set), what has to be on for it to be built, turned on: returns what that was, if it wasn't.
 local STATION, TRAM_STOP, BUS_STOP = StopPreview.Station, StopPreview["Tram Stop"], StopPreview["Bus Stop"]
 local NAME = " {name} in a TextLabel shows the stop's name."
+local SIGN = "All of a sign with its post, its front to the cars that are to read it."
 local function turnsOn(key: string, value: any, label: string, off: any?): (any) -> string?
 	return function(set: any): string?
 		if set[key] == value or (off ~= nil and set[key] ~= off) then
@@ -93,6 +96,27 @@ local PIECES: { [string]: any } = {
 		preview = StopPreview["Tram Line"], on = turnsOn("TramWires", "Side Poles", "Tram Wires", "None"),
 		say = "What holds a tram line's wires, its front to the tracks: made taller where it's too low.",
 	},
+	TrafficLight = {
+		preview = LightPreview,
+		say = "One light, its front to the cars that wait. Its lamps are the parts named red, yellow and green. Poles and arms are built by themselves.",
+	},
+	ArrowLight = {
+		preview = LightPreview, on = turnsOn("LightsTurns", "Automatic", "Turns Across Traffic", "Give Way"),
+		say = "A light with an arrow, for lanes that only turn. Its lamps are the parts named red, yellow and lgreen (left) or rgreen (right).",
+	},
+	WalkSignal = {
+		preview = LightPreview, on = turnsOn("LightsWalk", true, "Pedestrian Signals"),
+		say = "Its front to whoever waits to cross. What lights up are the parts named Walk and DWalk (don't walk).",
+	},
+	LightBox = {
+		preview = LightPreview, on = turnsOn("LightsBox", true, "Control Box"), say = "Beside the road at a corner, its front to the road.",
+	},
+	RoadStopSign = { preview = SignPreview, as = { SignKind = "Stop Sign" }, say = SIGN },
+	RoadYieldSign = { preview = SignPreview, as = { SignKind = "Yield Sign" }, say = SIGN },
+	RoadSpeedSign = { preview = SignPreview, as = { SignKind = "Speed Limit Sign" }, say = SIGN },
+	RoadReminderSign = { preview = SignPreview, as = { SignKind = "Speed Reminder Sign" }, say = SIGN },
+	RoadNoEntrySign = { preview = SignPreview, as = { SignKind = "Do Not Enter Sign" }, say = SIGN },
+	RoadOneWaySign = { preview = SignPreview, as = { SignKind = "One Way Sign" }, say = SIGN },
 }
 ModelFields.PIECES = PIECES
 
@@ -100,6 +124,7 @@ ModelFields.PIECES = PIECES
 local APPLY = {
 	Stops = "Apply Stop Settings To Selected Stops", Rails = "Apply Rail Settings To Selected Tracks",
 	Trackside = "the Apply buttons above", Crossings = "Apply To Selected Tracks", Trams = "Apply Tram Settings To Selected Lines",
+	Lights = "Apply Traffic Light Settings To Selected Lights", Signs = "Apply Sign Settings To Selected Signs",
 }
 
 -- The section for tab `tab` (see Config.RAIL.MODELS), laid out on the tab open with ui's field makers and actions (section, row,
@@ -167,7 +192,8 @@ function ModelFields.section(ui: any, tab: string)
 	-- (the piece in its preview window, with model `name`)
 	local function preview(kind: string, name: string)
 		local how = PIECES[kind]
-		local changes = { [KINDS[kind].key] = name }
+		local changes: any = if how.as then table.clone(how.as) else {}
+		changes[KINDS[kind].key] = name
 		if how.on and name ~= "" then
 			local was = table.clone(S)
 			how.on(was)
@@ -179,11 +205,15 @@ function ModelFields.section(ui: any, tab: string)
 		end
 		how.preview.show(changes, string.format("%s: %s", KINDS[kind].label, if name == "" then builtIn(KINDS[kind]) else name))
 	end
+	-- (the piece as it is now, while none is pointed at; open: the window opened for it)
+	local function idle(open: boolean?)
+		local how = PIECES[info.kind]
+		how.preview.show(how.as, if how.as then info.label else nil, open)
+	end
 	local openedIt = false
 	local function opened()
-		local window = PIECES[info.kind].preview
-		openedIt = not window.isOpen()
-		window.show(nil, nil, true)
+		openedIt = not PIECES[info.kind].preview.isOpen()
+		idle(true)
 	end
 	local function closed()
 		if openedIt then
@@ -241,7 +271,7 @@ function ModelFields.section(ui: any, tab: string)
 			preview(info.kind, if name == builtIn(info) then "" else name)
 		end,
 		leave = function()
-			PIECES[info.kind].preview.show()
+			idle()
 		end,
 		opened = opened, closed = closed,
 	})
@@ -301,6 +331,21 @@ function ModelFields.section(ui: any, tab: string)
 				.. "built again.", name, string.lower(info.label), if info.none then "none" else "the built-in one"))
 		end)
 	end)
+	if tab == "Lights" or tab == "Signs" then
+		ui.note(
+			"Your own models in place of the built-in ones. Pick what you have one for in Piece, select it in the Workspace (a Model, a part or a "
+				.. "mesh) and press Use Selected Model: a copy goes into the place's library (ServerStorage > RoadBuilderModels) and is used from "
+				.. "then on. Model lists all you've added for that piece, and goes back to the built-in one. Pointing at one shows it in the "
+				.. "preview. The front of a model is the front of its pivot (-Z): if it comes out facing the wrong way, Turn Model turns it a "
+				.. "quarter round. Insert Example Model puts the built-in one in the Workspace, labelled, to change or to measure by. Adding a "
+				.. "model again under the same name updates it. What you've built keeps the models it was built with. Does your model have meshes, "
+				.. "and is your game for other people too? Then allow them to use those meshes (each mesh's Permissions page in the Creator "
+				.. "Dashboard), or they won't see them.",
+			"Select your model, press Use Selected Model. Insert Example Model gives you one to edit."
+		)
+		show()
+		return
+	end
 	ui.note(
 		"Your own models in place of the built-in pieces. Pick what you have one for in Piece, select it in the Workspace (a Model, a "
 			.. "part or a mesh) and press Use Selected Model: a copy goes into the place's library (ServerStorage > RoadBuilderModels) and is "

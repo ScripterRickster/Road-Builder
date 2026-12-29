@@ -1,0 +1,753 @@
+--[[
+	LightScript: The script that works an intersection's traffic lights in a game (Working Lights, see TrafficLights): SOURCE is what it says,
+	install(model, set) puts one in their Model, with its settings on that as attributes. Studio asks before it lets a plugin write scripts
+	(Script Injection); without that, they stand as they were built, and install says so.
+]]
+
+local HttpService = game:GetService("HttpService")
+
+local LightScript: any = {}
+
+LightScript.NAME = "TrafficLightControl"
+
+LightScript.SOURCE = [==[
+--[[
+	Works these traffic lights, put here by Road Builder (Working Lights). They take turns, called phases: in each, some of them are green
+	together and all others are red. When a phase is over, those that aren't green in the next one go yellow, then red; for a moment all of
+	them are red, and then the next ones go green.
+
+	TO CHANGE HOW THEY WORK, set attributes of the model this script is in (at the bottom of the Properties window), in Studio (they stay as
+	you've set them when a road there is built again) or from another script while the game runs. All times are in seconds:
+		Working      false: every light flashes red, and AI cars go by the lines on the road, as if there were no lights; true: they work again
+		Cycle        "On A Timer": one phase after the other. "When Someone Waits": they stay as they are until a car or a player waits at a
+		             red light, or someone wants to walk across: then it's their turn. Phases nobody waits for are left out
+		GreenTime    how long a green light lasts. When Someone Waits: at least half of that, and no longer than that while others wait
+		ArrowTime    the same for a phase of green arrows
+		YellowTime   how long a light is yellow
+		AllRedTime   how long all of them are red after that
+		WalkTime     how long the pedestrian signals say walk. After that they flash for as long as it takes to get across (a second for
+		             every 4 studs), and count that down; the lights beside them stay green until it's over
+		RestPhase    When Someone Waits: the phase they go back to when nobody waits (its number); 0: they stay where they are
+		Hold         the number of a phase: they go to that one and stay there, as for a fire truck, until you take it away again (nil)
+		Plan         the phases, as JSON: go (which lights are green, by the Group attribute of each Light), walk (whose road one may walk
+		             across, by the Crosses attribute of each PSignal) and time (whose time it has: "Green", "Arrow" or "Walk")
+
+	TO KNOW WHAT THEY SHOW, read what the script sets there: Phase (the number of the phase they're at; 0: they flash) and Showing ("Green";
+	"Yellow", once it's over; "Red", while all of them are). Of one light, the lamp that's lit is the part whose Material is Neon.
+
+	TO WALK ACROSS: a part named Button in a pedestrian signal can be pushed (it gets a prompt) or clicked. Its attribute Pushed is true from
+	then until the signal says walk; set it from a script of your own for characters that aren't players. A signal without a button
+	counts who stands beside it for a second.
+
+	AI CARS of Road Builder stop at them: where a lane ends, the traffic node has the attribute Stop: true unless its light is green.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+
+local lights = script.Parent
+local COLORS = {
+	Red = { off = Color3.fromRGB(74, 14, 17), on = Color3.fromRGB(255, 45, 40) },
+	Yellow = { off = Color3.fromRGB(92, 70, 12), on = Color3.fromRGB(255, 196, 40) },
+	Green = { off = Color3.fromRGB(10, 60, 38), on = Color3.fromRGB(60, 255, 150) },
+}
+-- (which color a lamp has by its name, in a light none of whose parts have the attribute Lamp)
+local NAMES = { red = "Red", yellow = "Yellow", green = "Green", lgreen = "Green", rgreen = "Green" }
+-- How often it looks at its settings, for who waits, and for traffic nodes; how long a flashing light is lit, and dark (seconds)
+local LOOK, WATCH, NODES, FLASH = 0.25, 0.5, 5, 0.5
+-- How near to the end of a lane its traffic node is, how far one walks in a second, and how near one stands to a signal (studs)
+local NEAR, PACE, BESIDE = 6, 4, 8
+local SOON = 1e-3 -- (what's due that soon is done now)
+local TRAFFIC = "RoadBuilderTraffic"
+
+local function seconds(name, default, least)
+	local value = lights:GetAttribute(name)
+	return if type(value) == "number" and value == value then math.clamp(value, least, 86400) else default
+end
+
+-------------------- What there is --------------------
+
+-- What's on and off with something: the lights and guis in it.
+local function glowIn(inst)
+	local list = {}
+	for _, d in inst:GetDescendants() do
+		if d:IsA("Light") or d:IsA("LayerCollector") then
+			table.insert(list, d)
+		end
+	end
+	return list
+end
+
+-- The groups: lights that show the same, by the attribute Group on them and on the lanes they're for: { lamps = { { part, color, on, glow } },
+-- shows (which color is lit), since (when that began), stop (what the traffic nodes of its lanes are told), lanes (how many it has) }.
+local groups = {}
+local function groupOf(name)
+	name = tostring(name)
+	groups[name] = groups[name] or { lamps = {}, shows = "?", since = 0, stop = nil, lanes = 0 }
+	return groups[name]
+end
+
+local function findLamps(light)
+	local group, marked = groupOf(light:GetAttribute("Group")), {}
+	for _, byName in { false, true } do
+		for _, d in if #marked > 0 then {} else light:GetDescendants() do
+			local color = if byName then NAMES[string.lower(d.Name)] else d:GetAttribute("Lamp")
+			if d:IsA("BasePart") and COLORS[color or ""] then
+				table.insert(marked, d)
+				table.insert(group.lamps, { part = d, color = color, on = nil, glow = glowIn(d) })
+			end
+		end
+	end
+end
+
+-- The roads one can walk across, by the number of the way whose road it is: { signals (their models), walk, dont (what says walk, and don't
+-- walk: guis and lights, or parts without any), timers = { { gui, label } }, buttons = { { part, prompt } }, takes (how long it takes to
+-- get across), pushed (whether somebody wants to), stands (since when someone stands there) }, and what it shows: says, hand, left.
+local crossings = {}
+local function findSignal(model, way)
+	local crossing = crossings[way] or { signals = {}, walk = {}, dont = {}, timers = {}, buttons = {}, takes = 8, pushed = false, left = 0 }
+	crossings[way] = crossing
+	table.insert(crossing.signals, model)
+	for _, d in model:GetDescendants() do
+		if d.Name == "Walk" or d.Name == "DWalk" then
+			local list = if d.Name == "Walk" then crossing.walk else crossing.dont
+			local before = #list
+			for _, glow in glowIn(d) do
+				if glow.Name ~= "PTimer" then
+					table.insert(list, glow)
+				end
+			end
+			if #list == before and d:IsA("BasePart") then
+				table.insert(list, d)
+			end
+		elseif d.Name == "PTimer" and d:IsA("LayerCollector") then
+			local label = d:FindFirstChild("TimeRemaining", true)
+			table.insert(crossing.timers, { gui = d, label = if label and label:IsA("TextLabel") then label else nil })
+		elseif d.Name == "Button" and d:IsA("BasePart") then
+			table.insert(crossing.buttons, { part = d })
+		end
+	end
+	for _, other in crossing.signals do
+		local far = (other:GetPivot().Position - model:GetPivot().Position).Magnitude
+		if far > PACE then
+			crossing.takes = math.clamp(math.ceil(far / PACE), if #crossing.signals > 2 then crossing.takes else 3, 60)
+		end
+	end
+end
+
+for _, d in lights:GetDescendants() do
+	if d:IsA("Model") and d:GetAttribute("Group") ~= nil then
+		findLamps(d)
+	elseif d:IsA("Model") and tonumber(d:GetAttribute("Crosses")) then
+		findSignal(d, tonumber(d:GetAttribute("Crosses")))
+	end
+end
+
+-- Where traffic comes in: { box (the part it waits in), lanes = { { at (where it stops), group, also (another one it may go by: an arrow, where those
+-- who turn share the lane) } } }.
+local ways = {}
+local boxes = lights:FindFirstChild("DetectionParts")
+for _, box in if boxes then boxes:GetChildren() else {} do
+	local way = { box = box, lanes = {} }
+	for _, d in if box:IsA("BasePart") then box:GetDescendants() else {} do
+		if d:IsA("Attachment") and d:GetAttribute("Group") ~= nil then
+			local group, also = groupOf(d:GetAttribute("Group")), d:GetAttribute("Also")
+			group.lanes += 1
+			table.insert(way.lanes, { at = d, group = group, also = if also ~= nil then groupOf(also) else nil })
+		end
+	end
+	if #way.lanes > 0 then
+		table.insert(ways, way)
+	end
+end
+
+-------------------- AI traffic --------------------
+
+-- What all traffic lights in the game look for, one of them for all: { nodes (where cars stop, on every road: { inst, at (on the road), look }),
+-- top (the folder they're in), cars (the one cars are in), looked, read (when it looked for those, and for the nodes in there), lost (whether
+-- one of them misses some), by (which script tells each node when to stop: cars don't go by one that's gone) }.
+local function traffic(now, lost)
+	local all = shared.RoadBuilderLights or { nodes = {}, looked = -math.huge, read = -math.huge, by = {} }
+	shared.RoadBuilderLights = all
+	all.lost = all.lost or lost
+	if now - all.looked < NODES - LOOK then
+		return all
+	end
+	all.looked = now
+	local top = nil
+	for _, d in CollectionService:GetTagged(TRAFFIC) do
+		if not top and d:GetAttribute(TRAFFIC) == 1 and d:IsDescendantOf(workspace) and not d:IsA("LuaSourceContainer") then
+			top = d
+		end
+	end
+	if not top or not all.cars or all.cars.Parent ~= workspace then
+		all.cars = nil
+		for _, d in workspace:GetChildren() do
+			if d:GetAttribute("RoadBuilderCars") then
+				all.cars = d
+			elseif not top and d:GetAttribute(TRAFFIC) == 1 and not d:IsA("LuaSourceContainer") then
+				top = d
+			end
+		end
+	end
+	if top ~= all.top or (all.lost and now - all.read > 6 * NODES) then
+		all.top, all.read, all.lost, all.nodes = top, now, false, {}
+		for inst in all.by do
+			if not inst:IsDescendantOf(workspace) then
+				all.by[inst] = nil
+			end
+		end
+		local height = if top then top:GetAttribute("NodeHeight") or 0 else 0
+		for _, d in if top then top:GetDescendants() else {} do
+			if d:GetAttribute("Kind") == "Stop" and not d:GetAttribute("Crossing") and (d:IsA("BasePart") or d:IsA("Attachment")) then
+				local frame = if d:IsA("BasePart") then d.CFrame else d.WorldCFrame
+				table.insert(all.nodes, { inst = d, at = frame.Position - frame.UpVector * height, look = frame.LookVector })
+			end
+		end
+	end
+	return all
+end
+
+-- The traffic nodes at these lights: which group each goes by. (among, around: what they were found among, and where the lights were)
+local mine, among, around, nextNodes = {}, nil, nil, 0
+local function free(inst)
+	inst:SetAttribute("Stop", nil)
+	local all = shared.RoadBuilderLights
+	if all and all.by[inst] == script then
+		all.by[inst] = nil
+	end
+end
+local function letGo()
+	for inst in mine do
+		free(inst)
+	end
+	mine, among, nextNodes = {}, nil, 0
+end
+local function findNodes(now)
+	if now < nextNodes then
+		return
+	end
+	nextNodes = now + NODES
+	local frames, middle, count, lost = {}, Vector3.zero, 0, false
+	for _, way in ways do
+		for _, lane in way.lanes do
+			frames[lane] = lane.at.WorldCFrame
+			middle += frames[lane].Position
+			count += 1
+		end
+	end
+	middle /= math.max(count, 1)
+	for inst in mine do
+		if not inst:IsDescendantOf(workspace) then
+			lost, count = true, count + 1
+		end
+		count -= 1
+	end
+	local all = traffic(now, count > 0)
+	if lost then
+		all.read = -math.huge
+	elseif all.nodes == among and (middle - around).Magnitude < 0.1 then
+		for inst, group in mine do
+			all.by[inst] = script
+			if inst:GetAttribute("Stop") ~= group.stop then -- (somebody else has told it something)
+				inst:SetAttribute("Stop", group.stop)
+			end
+		end
+		return
+	end
+	local reach, found = 0, {}
+	for _, frame in frames do
+		reach = math.max(reach, (frame.Position - middle).Magnitude + NEAR)
+	end
+	for _, node in all.nodes do
+		local best, least = nil, NEAR
+		for lane, frame in if (node.at - middle).Magnitude < reach then frames else {} do
+			local off = node.at - frame.Position
+			local away = math.sqrt(off.X ^ 2 + off.Z ^ 2)
+			if away < least and math.abs(off.Y) < NEAR and frame.LookVector:Dot(node.look) > 0.7 then
+				best, least = lane.group, away
+			end
+		end
+		found[node.inst] = best
+	end
+	for inst in mine do
+		if not found[inst] then
+			free(inst)
+		end
+	end
+	for inst, group in found do
+		inst:SetAttribute("Stop", group.stop)
+		all.by[inst] = script
+	end
+	mine, among, around = found, all.nodes, middle
+end
+
+-------------------- What they show --------------------
+
+-- Lights the lamps of one color in a group ("None": none of them); stop: what the traffic nodes there are told (nil: nothing).
+local function show(group, color, stop, now)
+	group.since = now
+	if group.shows ~= color then
+		group.shows = color
+		for _, lamp in group.lamps do
+			local on = lamp.color == color
+			if lamp.on ~= on then
+				lamp.on = on
+				lamp.part.Color = if on then COLORS[lamp.color].on else COLORS[lamp.color].off
+				lamp.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				for _, glow in lamp.glow do
+					glow.Enabled = on
+				end
+			end
+		end
+	end
+	if group.stop ~= stop then
+		group.stop = stop
+		for inst, of in mine do
+			if of == group then
+				inst:SetAttribute("Stop", stop)
+			end
+		end
+	end
+end
+
+local function turn(list, on)
+	for _, d in list do
+		if d:IsA("BasePart") then
+			d.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		else
+			d.Enabled = on
+		end
+	end
+end
+
+-- Shows on a crossing's signals whether one may walk (says), the hand or red person (hand), and how many seconds are left (left; nil: none).
+local function signal(crossing, says, hand, left)
+	if crossing.says ~= says then
+		crossing.says = says
+		turn(crossing.walk, says)
+	end
+	if crossing.hand ~= hand then
+		crossing.hand = hand
+		turn(crossing.dont, hand)
+	end
+	if crossing.left ~= left then
+		for _, timer in crossing.timers do
+			if left and timer.label then
+				timer.label.Text = string.format("%02d", left)
+			end
+			if left == nil or crossing.left == nil then
+				timer.gui.Enabled = left ~= nil
+			end
+		end
+		crossing.left = left
+	end
+end
+
+-- Whether someone wants to walk across there: until they may.
+local function push(crossing, wanted)
+	if crossing.pushed ~= wanted then
+		crossing.pushed = wanted
+		for _, button in crossing.buttons do
+			button.part:SetAttribute("Pushed", if wanted then true else nil)
+			button.prompt.Enabled = not wanted
+		end
+	end
+end
+for _, crossing in crossings do
+	for _, button in crossing.buttons do
+		local prompt = button.part:FindFirstChildOfClass("ProximityPrompt") or Instance.new("ProximityPrompt")
+		local click = button.part:FindFirstChildOfClass("ClickDetector") or Instance.new("ClickDetector")
+		prompt.ActionText, prompt.MaxActivationDistance, prompt.RequiresLineOfSight = "Press to cross", 8, false
+		click.MaxActivationDistance = 12
+		button.prompt, prompt.Parent, click.Parent = prompt, button.part, button.part
+		for _, event in { prompt.Triggered, click.MouseClick } do
+			event:Connect(function()
+				push(crossing, not crossing.says)
+			end)
+		end
+	end
+end
+
+-------------------- The phases --------------------
+
+-- Each { go = { [group's name] = true }, walk = { crossing }, time }; nil if the Plan can't be read. phase: the number of the one they're at (0:
+-- none), since when; target: the one they're changing to, if they are; showing: see above. walk: who may walk across, or is still on the way
+-- ({ list = { crossing }, from (since when), cut (when they were told to hurry, if they had to be) }).
+local phases, plan, phase, since, target, showing = nil, false, 0, 0, nil, "Red"
+local walk = { list = {}, from = 0, cut = nil }
+
+local function readPlan()
+	local text = lights:GetAttribute("Plan")
+	if text == plan then
+		return
+	end
+	local ok, list = pcall(HttpService.JSONDecode, HttpService, text)
+	local read, any = {}, false
+	for i, one in if ok and type(list) == "table" then list else {} do
+		if type(i) ~= "number" or type(one) ~= "table" or type(one.go) ~= "table" then
+			any = false
+			break
+		end
+		read[i] = { go = {}, walk = {}, time = one.time }
+		for _, name in one.go do
+			groupOf(name)
+			read[i].go[tostring(name)], any = true, true
+		end
+		for _, way in if type(one.walk) == "table" then one.walk else {} do
+			table.insert(read[i].walk, crossings[tonumber(way) or 0])
+		end
+	end
+	if not any and phases ~= false then
+		warn("Traffic lights at " .. tostring(lights:GetPivot().Position) .. ": their attribute Plan can't be read, so they flash red. "
+			.. "Build them again with Road Builder")
+	end
+	-- (another one: from the phase they're at, if it has that many)
+	plan, phases = text, if any then read else false
+	target = if any and phase > 0 then (if read[phase] then phase else 1) else nil
+end
+
+-- When those who walk now are over, and when their signals begin to flash.
+local function walkOver()
+	local flash, over = walk.cut or walk.from + seconds("WalkTime", 8, 1), walk.from
+	for _, crossing in walk.list do
+		over = math.max(over, flash + crossing.takes)
+	end
+	return over, flash
+end
+
+-- The signals as they have to be now; returns when that changes.
+local function signals(now)
+	local _, flash = walkOver()
+	local again = math.huge
+	for _, crossing in crossings do
+		local over = if table.find(walk.list, crossing) then flash + crossing.takes else -math.huge
+		for _, button in crossing.buttons do
+			if button.part:GetAttribute("Pushed") == true then
+				push(crossing, true)
+			end
+		end
+		if over > 0 and now < flash - SOON then
+			signal(crossing, true, false, nil)
+			push(crossing, false)
+			again = math.min(again, flash)
+		elseif now < over - SOON then
+			local half = math.floor((now - flash + SOON) / FLASH)
+			signal(crossing, false, half % 2 == 0, math.ceil(over - now - SOON))
+			again = math.min(again, flash + (half + 1) * FLASH)
+		else
+			signal(crossing, false, true, nil)
+		end
+	end
+	return again
+end
+
+-- Everything flashing red (without a Plan, or while they don't work).
+local function flashing(now)
+	local half = math.floor((now + SOON) / FLASH)
+	for _, group in groups do
+		show(group, if half % 2 == 0 then "Red" else "None", nil, now)
+	end
+	for _, crossing in crossings do
+		signal(crossing, false, false, nil)
+	end
+	phase, target, showing = 0, nil, "Red"
+	return (half + 1) * FLASH
+end
+
+-- One look at how far they've come on the way to phase `target`: what's green and won't be then goes yellow, what's been yellow long enough red;
+-- and when all of those have been red long enough, and nobody walks any more, it begins. Returns when to look again.
+local function change(now)
+	local go, yellow, red = phases[target].go, seconds("YellowTime", 3, 0), seconds("AllRedTime", 1.5, 0)
+	local over, flash = walkOver()
+	if now < flash and #walk.list > 0 then
+		walk.cut = now
+		over = walkOver()
+	end
+	local ready, again = if #walk.list > 0 then over + red else 0, math.huge
+	for name, group in groups do
+		if group.shows == "Green" and not go[name] then
+			show(group, "Yellow", true, now)
+		end
+		if group.shows == "Yellow" and now >= group.since + yellow - SOON then
+			show(group, "Red", true, now)
+		end
+		if group.shows == "Yellow" then
+			again = math.min(again, group.since + yellow)
+		elseif group.shows ~= "Green" then
+			ready = math.max(ready, group.since + red)
+		end
+	end
+	if again < math.huge then
+		showing = "Yellow"
+		return again
+	elseif now < ready - SOON then
+		showing = "Red"
+		return ready
+	end
+	for name in go do
+		if groups[name].shows ~= "Green" then
+			show(groups[name], "Green", false, now)
+		end
+	end
+	phase, since, target, showing = target, now, nil, "Green"
+	walk.list, walk.from, walk.cut = phases[phase].walk, now, nil
+	return now
+end
+
+-------------------- Who waits --------------------
+
+-- Which groups somebody is at the light of, as it was at the last look (where there's nothing to see that by: always).
+local there, watched = {}, -math.huge
+local function watch(now)
+	if now - watched < WATCH - SOON then
+		return
+	end
+	watched = now
+	table.clear(there)
+	local cars = traffic(now, false).cars
+	for _, group in groups do
+		group.seen = false
+	end
+	for _, way in ways do
+		local box = way.box
+		local found = if box:IsDescendantOf(lights) then workspace:GetPartBoundsInBox(box.CFrame * CFrame.new(0, 1, 0),
+			Vector3.new(box.Size.X, math.max(box.Size.Y - 2, 1), box.Size.Z)) else nil
+		for _, lane in if found then way.lanes else {} do
+			lane.group.seen = true
+			if lane.also then
+				lane.also.seen = true
+			end
+			lane.frame = lane.at.WorldCFrame
+		end
+		-- (what's anchored, or joined to something that is, stands there for good; a car's in the lane whose middle it's nearest to)
+		for _, part in found or {} do
+			if not (part.AssemblyRootPart or part).Anchored or (cars and part:IsDescendantOf(cars)) then
+				local best, least = nil, math.huge
+				for _, lane in way.lanes do
+					local off = math.abs(lane.frame:PointToObjectSpace(part.Position).X)
+					if off < least then
+						best, least = lane, off
+					end
+				end
+				there[best.group] = true
+				if best.also then
+					there[best.also] = true
+				end
+			end
+		end
+	end
+	for _, group in groups do
+		if not group.seen then
+			there[group] = true
+		end
+	end
+	-- (those on foot beside a signal that has no button)
+	local people = {}
+	for _, player in if next(crossings) then Players:GetPlayers() else {} do
+		local character = player.Character
+		local root = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if root and not (humanoid and humanoid.SeatPart) then
+			table.insert(people, root.Position)
+		end
+	end
+	for _, crossing in crossings do
+		local near = false
+		for _, model in if #crossing.buttons == 0 and #people > 0 then crossing.signals else {} do
+			local at = model:GetPivot().Position
+			for _, p in people do
+				near = near or ((p.X - at.X) ^ 2 + (p.Z - at.Z) ^ 2 < BESIDE ^ 2 and math.abs(p.Y - at.Y) < 20)
+			end
+		end
+		crossing.stands = if near then crossing.stands or now else nil
+		if near and now - crossing.stands >= 1 - SOON then
+			push(crossing, not crossing.says)
+		end
+	end
+end
+
+-- Whether somebody waits for phase i, at a red light or to walk across.
+local function wanted(i)
+	for name in phases[i].go do
+		if there[groups[name]] and groups[name].shows ~= "Green" then
+			return true
+		end
+	end
+	for _, crossing in phases[i].walk do
+		if crossing.pushed then
+			return true
+		end
+	end
+	return false
+end
+
+-- The phase that comes next, once it's time for it (nil: not yet); and when to look again.
+local function nextPhase(now)
+	local own, over = phases[phase], walkOver()
+	local full = if own.time == "Walk" then 0 elseif own.time == "Arrow" then seconds("ArrowTime", 6, 1) else seconds("GreenTime", 15, 1)
+	if own.time == "Walk" and #walk.list == 0 then
+		full = seconds("WalkTime", 8, 1) + 8
+	end
+	if #phases == 1 then
+		walk.from = now -- (nothing ever stops them)
+		return nil, math.huge
+	elseif lights:GetAttribute("Cycle") ~= "When Someone Waits" then
+		local due = math.max(since + full, over)
+		return if now >= due - SOON then phase % #phases + 1 else nil, due
+	elseif now < math.max(since + full / 2, over) - SOON then
+		return nil, math.max(since + full / 2, over)
+	end
+	watch(now)
+	local used = false
+	for name in own.go do
+		used = used or there[groups[name]] == true
+	end
+	-- (the first one after this that somebody waits for; but while more are coming through here, the whole of its time)
+	for k = 1, #phases - 1 do
+		local i = (phase + k - 1) % #phases + 1
+		if wanted(i) then
+			return if used and now < since + full - SOON then nil else i, since + full
+		end
+	end
+	for _, crossing in own.walk do
+		if crossing.pushed then
+			walk.from, walk.cut = now, nil
+			return nil, now
+		end
+	end
+	local rest = lights:GetAttribute("RestPhase")
+	return if phases[rest] and rest ~= phase and not used then rest else nil, math.huge
+end
+
+-------------------- At work --------------------
+
+local said = {}
+local function tell(name, value)
+	if said[name] ~= value then
+		said[name] = value
+		lights:SetAttribute(name, value)
+	end
+end
+
+-- One look at everything; returns when to look again.
+local function work(now)
+	if not lights:IsDescendantOf(workspace) then
+		letGo()
+		phase, target = 0, nil
+		return now + LOOK
+	end
+	readPlan()
+	local again = math.huge
+	if lights:GetAttribute("Working") == false or not phases then
+		again = flashing(now)
+	else
+		local hold = lights:GetAttribute("Hold")
+		hold = if phases[hold] then hold else nil
+		if phase == 0 and not target then
+			-- (they begin: all red, then the first)
+			local rest = if lights:GetAttribute("Cycle") == "When Someone Waits" then lights:GetAttribute("RestPhase") else nil
+			for _, group in groups do
+				show(group, "Red", true, now)
+			end
+			target, walk.list = hold or (if phases[rest] then rest else 1), {}
+		end
+		findNodes(now)
+		if hold and hold ~= (target or phase) then
+			target = hold
+		elseif not target and not hold then
+			target, again = nextPhase(now)
+		end
+		if target then
+			again = change(now)
+		end
+		again = math.min(again, signals(now))
+	end
+	tell("Phase", phase)
+	tell("Showing", showing)
+	return again
+end
+
+local gone, warned = false, false
+script.Destroying:Connect(function()
+	gone = true
+	letGo()
+end)
+local spread = math.random() * LOOK -- (so that not all the lights in a game look at once)
+while not gone do
+	local ok, again = pcall(work, os.clock())
+	if not ok and not warned then
+		warned = true
+		warn("Traffic lights: something went wrong: " .. tostring(again))
+	end
+	task.wait(if ok then math.clamp(again - os.clock(), 0, LOOK - spread) else 1)
+	spread = 0
+end
+]==]
+
+-- The phase they rest in where the main road stays green: the first one that's green for a main way (those have odd numbers), rather one with
+-- all of Green Time than one of arrows. 0: there's none.
+local function restPhase(model: any): number
+	local ok, phases = pcall(HttpService.JSONDecode, HttpService, model:GetAttribute("Plan"))
+	local arrow = 0
+	for i, one in if ok and type(phases) == "table" then phases else {} do
+		for _, name in if type(one) == "table" and type(one.go) == "table" then one.go else {} do
+			local way = tonumber(string.match(tostring(name), "^%d+"))
+			if way and way % 2 == 1 then
+				if one.time ~= "Arrow" then
+					return i
+				end
+				arrow = if arrow == 0 then i else arrow
+			end
+		end
+	end
+	return arrow
+end
+
+-- What was set by hand on `old`, a set of traffic lights with settings `set`, and is no setting, goes on to `model`, which takes its place: that they
+-- don't work, the phase they hold, and the one they rest in.
+function LightScript.carry(old: any, model: any, set: any)
+	if old:GetAttribute("Working") == false then
+		model:SetAttribute("Working", false)
+	end
+	local ok, phases = pcall(HttpService.JSONDecode, HttpService, model:GetAttribute("Plan"))
+	local count = if ok and type(phases) == "table" then #phases else 0
+	local hold, rest = old:GetAttribute("Hold"), old:GetAttribute("RestPhase")
+	if type(hold) == "number" and hold <= count then
+		model:SetAttribute("Hold", hold)
+	end
+	if type(rest) == "number" and rest <= count and rest ~= (if set.LightsMainRoad then restPhase(old) else 0) then
+		model:SetAttribute("RestPhase", rest)
+	end
+end
+
+-- Puts the script into `model`, a set of traffic lights (see TrafficLights) whose Plan is on it, and settings `set` as its attributes, in place of
+-- the one that was in there. Returns why it couldn't be, if it couldn't.
+function LightScript.install(model: any, set: any): string?
+	for name, value in {
+		Working = true, Cycle = set.LightsCycle, GreenTime = set.LightsGreen, ArrowTime = set.LightsArrow, YellowTime = set.LightsYellow,
+		AllRedTime = set.LightsAllRed, WalkTime = set.LightsWalkTime, RestPhase = if set.LightsMainRoad then restPhase(model) else 0,
+	} :: { [string]: any } do
+		model:SetAttribute(name, value)
+	end
+	for _, d in model:GetChildren() do
+		if d.Name == LightScript.NAME and d:IsA("Script") then
+			d:Destroy()
+		end
+	end
+	local control = Instance.new("Script")
+	control.Name = LightScript.NAME
+	local ok = pcall(function()
+		(control :: any).Source = LightScript.SOURCE
+	end)
+	if not ok then
+		control:Destroy()
+		return "Studio didn't let Road Builder write the script that works the traffic lights: allow Script Injection for it "
+			.. "(Plugins tab > Manage Plugins), then build again"
+	end
+	control.Parent = model
+	return nil
+end
+
+return LightScript

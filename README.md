@@ -114,7 +114,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tunnels` | The tunnel round a Generated road: where it runs (`Tunnels.plan`: all along a road built as a tunnel, or with Auto Tunnels wherever terrain or parts lie at least Min Cover over its roof, by voxel reads and part queries, a cut with sloping sides where something only stands in the way), the road's sidewalks opened for raised walkways (`Tunnels.openSidewalks`), its structure by type (`Tunnels.build`): box, arch (a double arch round a middle wall), horseshoe, circular, gallery, rock (unlined) or a custom tunnel model, fitted round the road for Tunnel Clearance, with walkways and railings, pillars or a wall down the middle, portals (headwall, hood, bevelled), lights (SurfaceLights optional), jet fans and wall tiles, each part named by its role (names are settings); and what's cleared out of its way: terrain carved (`Tunnels.apply`), parts in the way cut out by solid modeling (`Tunnels.prepare`, outside the undo recording: `GeometryService:SubtractAsync`, or `BasePart:SubtractAsync` where that fails; one part cut once for every road built with it; a part that can't be cut removed where it reaches into a tunnel) or removed. |
 | `Joints` | Where two roads joined end to end meet on a bridge (one pier for both) or in a tunnel (no portals). |
 | `BankLevels` | Where a banked road stays level (`BankLevels.new`): where it meets other roads, where ramps leave or join it, where it carries on into another road, through tunnels and over bridges other than plain girders. |
-| `OwnModels` | Models of your own for what's built at stops, along tracks and at level crossings: the ones the place has (ServerStorage > RoadBuilderModels), taking one in, turning and removing it, how one is laid out (`of`), and putting one in the place: standing (`stand`) or swept (`sweep`). |
+| `OwnModels` | Models of your own for what's built at stops, along tracks, at level crossings, and for traffic lights and road signs: the ones the place has (ServerStorage > RoadBuilderModels), taking one in, turning and removing it, how one is laid out (`of`), and putting one in the place: standing (`stand`) or swept (`sweep`). |
 | `OwnTrack` | Track laid with a model of your own: its rails, bed and sleepers told apart, its layout taken from them, and laying it. |
 | `OwnGear` | Models of your own beside tracks and at crossings: masts, signals and their lamps and arms, buffer stops, crossing signs, gates. |
 | `Rails` | Railway tracks: how one is laid out across by its Track Bed (`layout`), its path (`trackContext`), and what it's built of (`build`): rails, sleepers and the bed under them. |
@@ -128,16 +128,24 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `CrossingScript` | The script that works a level crossing's lights and gates in a game, as text, and putting it in (`install`). |
 | `CrossingGear` | What a level crossing has besides its paving, where it's turned on: signs, flashing lights and gates in four countries' styles, stop lines, approach markings, a yellow box and tactile paving; and where its signs and gates stand, for a bridge's piers to keep off (`stands`). |
 | `LaneEnds` | Wide paint along a road (bike, transit, HOV and emergency lanes, parking) brought right up to a level crossing's paving, cut along it however slanted the track lies; and barriers and posts kept out from under its gates (`forGates`, `underGate`). |
-| `AddOns` | What's laid along built roads and tracks, each a record of its own: tram lines and stops (`read`, `write`, `stored`), and which of them lie on what (`dependents`). |
+| `AddOns` | What's laid along built roads and tracks, each a record of its own: tram lines, stops, traffic lights and road signs (`read`, `write`, `stored`), and which of them lie on what (`dependents`). |
 | `TramRoutes` | Where a tram line runs along the built roads: the way from each of its points to the next (`route`), its lanes, clear of what stands between them (`lane`), and each track's own line, turning as wide as stays on the pavement (`lines`). |
 | `Trams` | Tram lines as built: rails and grooves flush in whatever surface is there, their paving, and their wires, on poles beside the street or held off a bridge's side. |
 | `StopSites` | Where a station, a tram stop or a bus stop can stand, or why it can't, looked at on what's built; and what a station means for its track (where it lies level, where nothing else stands). |
 | `StopParts` | What stands on a stop: shelters, benches, lamps, name boards, signs, railings. |
 | `Stops` | Stations, tram stops and bus stops as built (`build`): platforms with their walls or columns, ramps, stairs and edges, a canopy, their furniture placed clear of one another, a bus stop's box on the road. |
 | `StopSamples` | A stop or a tram line on a sample street or track alone, for the previews and the example models. |
-| `AddOnBuild` | Building a tram line or a stop and putting it in the place, and laying again whatever lies on roads or tracks just built again (`follow`), in the same undo step; their meshes made once that's done, and joined to it (`several`, `made`). |
+| `JunctionSites` | The intersections there are, as what stands at them needs to know them: every way in, where its lanes stop and which way each goes, and where the edges of the pavement lie (`all`, `at`). |
+| `TrafficLights` | The traffic lights of an intersection as built (`build`): what they hang from, a light for each lane or way in, pedestrian signals, and the plan they change by. |
+| `LightParts` | What traffic lights are made of: poles, arms and cables, the lights and arrow lights, pedestrian signals and their push buttons, signs with the roads' names and the control box; your own models in place of them. |
+| `LightScript` | The script that works an intersection's traffic lights in a game, as text, and putting it in (`install`). |
+| `Signs` | Road signs as built (`build`), beside a road or by a stop line: stop, yield, speed limit, speed reminder, do not enter and one way signs, in four countries' styles. |
+| `SignParts` | What a road sign is made of: its post and each kind's plate, lettering, display, warning lights and solar panel, in each country's style. |
+| `SignScript` | The script that works a speed reminder sign in a game, as text, and putting it in (`install`). |
+| `RoadsideSamples` | Traffic lights at a sample crossroads, or a sign beside a sample road, for the previews and the example models. |
+| `AddOnBuild` | Building a tram line, a stop, traffic lights (`light`, `lights`) or road signs (`sign`, `signs`) and putting it in the place, and laying again whatever lies on roads or tracks just built again (`follow`), in the same undo step; their meshes made once that's done, and joined to it (`several`, `made`). |
 | `TrafficLines` | Lines for traffic to drive along: down the middle of a lane wherever it moves over (`lane`), round from one lane into another (`bend`), and where nodes go on one, closer together in bends (`sample`). |
-| `TrafficGraph` | Traffic, as worked out from the stored roads alone (`new`): which lanes there are, and which leads into which, through intersections, roundabouts, ramps and joined roads. |
+| `TrafficGraph` | Traffic, as worked out from the stored roads alone (`new`): which lanes there are, and which leads into which, through intersections, roundabouts, ramps and joined roads; and what each intersection is like for what stands there (`sites`, see `JunctionSites`). |
 | `Traffic` | The traffic nodes as built along those lanes, Parts or Attachments: their names, links and arrows (`make`), finding them (`found`), making them again as roads change (`follow`), what a road has of its own (`give`), and taking them away (`remove`). |
 | `TrafficScript` | The script that drives cars along the nodes in a game, as text, and putting it in (`add`). |
 | `TrafficCars` | The models that script makes its cars from: their folder, taking in your own (`use`), and the example cars (`example`). |
@@ -149,12 +157,15 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
 | `ModelExamples` | The example models of Your Own Models: each built-in piece as a labelled model to change (`make`, `insert`). |
 | `SamplePreview` | The panel's 3D preview windows: a sample built with the panel's settings (or a choice or template pointed at), apart from the Workspace, in a view you turn and zoom; kept up to date as the settings change. |
+| `PreviewText` | What signs and displays say, drawn as thin blocks in the preview windows, which don't show the lettering itself (`draw`). |
 | `BankPreview` | The Banking Preview window (a `SamplePreview`): a sample road round a curve, banked as set. |
 | `RailPreview` | The Rail Preview window (a `SamplePreview`): a short piece of railway track, with its wires, signals and buffer stops where they're on. |
 | `CrossingPreview` | The Level Crossing Preview window (a `SamplePreview`): a track crossing a road. |
 | `StopPreview` | The Station, Tram Stop, Bus Stop and Tram Preview windows (each a `SamplePreview`): one beside a short track or street, as set. |
 | `DrivewayPreview` | The Driveway Preview window (a `SamplePreview`): a sample road 110 studs long with a driveway through its right sidewalk. |
 | `StreetPreview` | The Speed Bump, Crosswalk, Manhole, Storm Drain and Cul-De-Sac Preview windows (each a `SamplePreview`). |
+| `LightPreview` | The Traffic Light Preview window (a `SamplePreview`): a crossroads, two lanes each way and a turn lane on one road, a lane each way on the other, with traffic lights as set. |
+| `SignPreview` | The Road Sign Preview window (a `SamplePreview`): the kind of sign picked, close up beside a short piece of road. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
 | `GuardrailPreview` | The Guardrail Preview window (a `SamplePreview`): a sample guardrail along the edge of a short road, its ends open. |
@@ -166,12 +177,14 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `BridgeTab` | The panel's Bridges tab: bridge type and settings, the Bridge Preview, bridge templates (built-in, your own, custom models) and the buttons for built roads. |
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `Sections` | The panel's sections and the groups in them, folding away under their headings (`add`), Collapse All, what's folded kept, and opening what the tutorial points at (`reveal`). |
-| `ModelFields` | The Your Own Models section of the rail tabs. |
-| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and the Street Features tab's: the built-in ones, and yours saved with the plugin. |
+| `ModelFields` | The Your Own Models section of the rail tabs, the Traffic Lights tab and the Road Signs tab. |
+| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and those of the Street Features, Traffic Lights and Road Signs tabs: the built-in ones, and yours saved with the plugin. |
 | `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
 | `DrivewayTab` | The Sidewalks tab's driveways: their settings, preview and templates, placing them by two clicks on a sidewalk (what lies between marked meanwhile), picking a built one, and giving those selected the panel's settings or taking them out. |
 | `StreetTab` | The panel's Street Features tab: each kind's settings, preview and templates, placing them with a click or all along the selected roads, picking a placed one, and changing or removing those selected. |
+| `LightsTab` | The panel's Traffic Lights tab: putting traffic lights at an intersection with a click, or at every one the selected roads have; their settings, preview, templates and your own models for them; and changing or removing built ones. |
+| `SignsTab` | The panel's Road Signs tab: placing the kind of sign picked with a click beside a road, or stop or yield signs at whole intersections; the settings of every sign and of each kind, their preview, templates and your own models for them; and changing built ones. |
 | `TrafficTab` | The panel's AI Traffic tab: what the traffic nodes are like and called, making them on all roads or the selected ones, a name and a speed limit of their own for roads, and putting in the script that drives cars along them, with example cars or yours. |
 | `RoadSplit` | Splitting a road in two where it's clicked (`plan`): where it can be cut, each half's points, and which half everything on it goes with; the Build tab's button for it. |
 | `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |

@@ -1,0 +1,229 @@
+--[[
+	LightsTab: The Traffic Lights tab (LightsTab.tab), built apart from buildPanel (at the type checker's budget): traffic lights put at an
+	intersection by a click, or at every one the selected roads have (see AddOnBuild.light, lights); what they look like, the pedestrian
+	signals with them and how they change in a game (see TrafficLights, LightScript); their templates (see SettingTemplates) and models of your
+	own for them (see ModelFields); giving built ones the panel's settings, and taking them away.
+]]
+
+local Config = require(script.Parent.Config)
+local AddOnBuild = require(script.Parent.AddOnBuild)
+local AddOns = require(script.Parent.AddOns)
+local LightPreview = require(script.Parent.LightPreview)
+local ModelFields = require(script.Parent.ModelFields)
+local RoadData = require(script.Parent.RoadData)
+local SettingTemplates = require(script.Parent.SettingTemplates)
+
+local S = Config.S
+local LIGHTS = Config.LIGHTS
+local Selection = Config.Selection
+
+-- (count: how many intersections have been given lights since the plugin loaded, for the tutorial)
+local LightsTab: any = { count = 0 }
+
+local PLACE, STOP = "Place Traffic Lights (click an intersection)", "Stop Placing Traffic Lights"
+local APPLY = "Apply Traffic Light Settings To Selected Lights"
+local MODE = "lights"
+
+-- Where a click on an intersection counts: on traffic lights or a sign that stand there already (their tops are high over it), where those do.
+function LightsTab.at(hit: any): any
+	local there = AddOns.selected({ hit.Instance }, "light")[1] or AddOns.selected({ hit.Instance }, "sign")[1]
+	return if there and there.points[1] then there.points[1] else hit.Position
+end
+
+-- The field laid out last in section `part` made `by` pixels wider, its label as much narrower: for one whose choices are long.
+function LightsTab.wider(part: any, by: number)
+	local rows = part:FindFirstChild("Rows"):GetChildren()
+	for _, c in rows[#rows]:GetChildren() do
+		if c:IsA("TextButton") then
+			c.Size, c.Position = c.Size + UDim2.fromOffset(by, 0), c.Position - UDim2.fromOffset(by, 0)
+		elseif c:IsA("TextLabel") then
+			c.Size -= UDim2.fromOffset(by, 0)
+		end
+	end
+end
+
+-- The tab open laid out with ui's field makers and actions (see StreetTab.tab).
+function LightsTab.tab(ui: any)
+	SettingTemplates.section(ui, "Traffic Light Templates", { "Traffic Lights" }, APPLY)
+
+	--------------------------------------------------------------------------------
+	ui.section("Traffic Lights")
+	ui.previewButton("Traffic Light Preview", LightPreview)
+	local place: any = nil
+	ui.modes[MODE] = {
+		click = function(hit: any)
+			AddOnBuild.light(ui, LightsTab.at(hit))
+			LightsTab.count += 1
+			ui.setStatus(string.format("%s Click the next intersection, or press %s.", ui.status(), STOP))
+		end,
+		ended = function()
+			place.Text = PLACE
+		end,
+	}
+	place = ui.button(PLACE, function()
+		if ui.placing() == MODE then
+			ui.setPlacing(nil)
+			ui.setStatus("Stopped placing traffic lights.")
+			return
+		end
+		ui.setPlacing(MODE)
+		place.Text = STOP
+		ui.setStatus("Click an intersection: where two of your roads meet.")
+	end)
+	ui.button("Put Traffic Lights On Selected Roads", function()
+		ui.run(function()
+			local ids = {}
+			for _, rec in RoadData.selectedRoads(Selection:Get()) do
+				ids[rec.id] = true
+			end
+			if not next(ids) then
+				error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
+			end
+			local done, left, why = AddOnBuild.lights(ui, ids)
+			if done == 0 then
+				error(if left > 0
+					then string.format("None of the %d intersection(s) there can have traffic lights: %s.", left, tostring(why))
+					else "What you've selected meets no other road, so there's no intersection for traffic lights.", 0)
+			end
+			LightsTab.count += done
+			if left > 0 then
+				ui.setStatus(string.format("%s %d more can't have any: %s.", ui.status(), left, tostring(why)))
+			end
+		end)
+	end)
+	ui.note(
+		"Press Place Traffic Lights, then click an intersection: it gets traffic lights that fit its roads and lanes. Click the next one, or "
+			.. "press Stop Placing Traffic Lights. Or select roads (any part of each) and press Put Traffic Lights On Selected Roads: every "
+			.. "intersection they have gets some. One that has lights already gets new ones, as set here. They work by themselves while your "
+			.. "game is played: Studio asks once whether Road Builder may write scripts, so allow it. They follow their roads: when a road is "
+			.. "built again wider, moved or split, its lights move with it. To delete a set, select it and press Delete. Roundabouts can't have "
+			.. "any.",
+		"Press Place Traffic Lights and click an intersection. They fit its lanes and work by themselves in your game."
+	)
+	ui.header("What They Look Like")
+	ui.choiceField("Lights On", "LightsOn", LIGHTS.HOLDERS)
+	ui.choiceField("Light Heads", "LightsHeads", LIGHTS.HEADS)
+	ui.choiceField("How Many", "LightsEach", LIGHTS.EACH)
+	ui.numberField("Height Over Road", "LightsHeight", 8, 60)
+	ui.toggleField("Backplates", "LightsBackplates")
+	ui.toggleField("Visors", "LightsVisors")
+	ui.toggleField("Extra Light On The Pole", "LightsPoleLight")
+	ui.toggleField("Lights On The Near Side Too", "LightsNearSide")
+	ui.materialField("Pole Material", "LightsPoleMaterial", LIGHTS.POLE_MATERIALS)
+	ui.colorField("Pole Color", "LightsPoleColor")
+	ui.colorField("Light Head Color", "LightsHeadColor")
+	ui.toggleField("Street Name Signs", "LightsNames")
+	ui.toggleField("Control Box", "LightsBox")
+	ui.note(
+		"Lights On: Mast Arms (a pole at the corner with an arm out over the road), Posts (poles beside the road, but an arm over three lanes or "
+			.. "more, unless How Many is Every Way In) or Span Wires (cables across it). Light Heads: the lamps one over the other, or side by "
+			.. "side. How Many: Every Lane gives each lane a light of its own, Every Way In gives each road coming in two (one, where it has a "
+			.. "single lane). Height Over Road: how far over the road the lowest light "
+			.. "hangs, in studs. Backplates: a dark board behind each light. Visors: a hood over each lamp. Extra Light On The Pole: one more, "
+			.. "lower down. Lights On The Near Side Too: more of them right where cars stop. Street Name Signs: the name of the road that "
+			.. "crosses, for roads you've given one (Own Name, AI Traffic tab). Control Box: the metal box beside the road that works real ones. "
+			.. "The fewer of these are on, the fewer parts there are.",
+		"What the lights hang from, how many there are and what's on them. Show Traffic Light Preview shows it."
+	)
+
+	--------------------------------------------------------------------------------
+	ui.section("Pedestrian Signals")
+	ui.toggleField("Pedestrian Signals", "LightsWalk")
+	ui.choiceField("Pedestrian Signal Style", "LightsWalkStyle", LIGHTS.WALKS)
+	ui.toggleField("Countdown", "LightsWalkTimer")
+	ui.toggleField("Push Buttons", "LightsWalkButtons")
+	ui.note(
+		"Signals for people crossing the road, off until you turn on Pedestrian Signals. They stand where the intersection has crosswalks "
+			.. "(Intersections tab). Pedestrian Signal Style: a hand and a walking person, or a red person and a green one. Countdown: how many "
+			.. "seconds are left to cross. Push Buttons: a button by each crosswalk for players to press; with Lights Change set to When Someone "
+			.. "Waits, the lights change for whoever presses one.",
+		"Signals for people crossing the road, where there are crosswalks. Off until you turn them on."
+	)
+
+	--------------------------------------------------------------------------------
+	local changing = ui.section("How They Change")
+	ui.toggleField("Working Lights", "LightsWorking")
+	ui.choiceField("Lights Change", "LightsCycle", LIGHTS.CYCLES)
+	ui.toggleField("Main Road Stays Green", "LightsMainRoad")
+	ui.choiceField("Which Go Together", "LightsOrder", LIGHTS.ORDERS)
+	LightsTab.wider(changing, 10)
+	ui.choiceField("Turns Across Traffic", "LightsTurns", LIGHTS.TURNS)
+	ui.numberField("Green Time (seconds)", "LightsGreen", 1, 600)
+	ui.numberField("Green Arrow Time (seconds)", "LightsArrow", 1, 600)
+	ui.numberField("Yellow Time (seconds)", "LightsYellow", 0.5, 60)
+	ui.numberField("All Red Time (seconds)", "LightsAllRed", 0, 60)
+	ui.numberField("Walk Time (seconds)", "LightsWalkTime", 1, 600)
+	ui.note(
+		"Working Lights: a script in each set changes its lights while your game is played. Off, they never change. Lights Change: On A Timer, "
+			.. "each road gets its turn, over and over. When Someone Waits, the lights stay as they are until a car or a player waits at a red "
+			.. "one, or a player presses a button. Main Road Stays Green is for that: while nobody waits, the main road has green. Which Go "
+			.. "Together: Opposite Ways Together, as at most intersections, or One Way At A Time. Turns Across Traffic (left turns, or right "
+			.. "turns where you drive on the left): with Give Way, cars turn when nobody is coming. Automatic: lanes that only turn get a green "
+			.. "arrow of their own (Turn Lanes, Intersections tab). On Their Own Arrow: a road without such a lane gets an arrow too, and has "
+			.. "green all by itself then. The times are how long each light lasts. All Red Time: how long everyone has red between one green "
+			.. "and the next. Walk Time: how long people have to start crossing. AI cars (AI Traffic tab) stop at red by themselves. Scripts of "
+			.. "your own can change all of this during the game: the top of the script in the lights says how.",
+		"What makes the lights change while your game is played, and how long each one lasts."
+	)
+
+	--------------------------------------------------------------------------------
+	ModelFields.section(ui, "Lights")
+
+	ui.pieces(ui.section, { { "Traffic Lights Built From", "LightsAs" } }, "traffic lights, their poles and pedestrian signals are")
+
+	ui.section("Built Traffic Lights")
+	ui.button(APPLY, function()
+		ui.run(function()
+			local list = AddOns.selected(Selection:Get(), "light")
+			if #list == 0 then
+				error("Select traffic lights you've built (any part of a set) first.", 0)
+			end
+			AddOnBuild.again(ui, list, S)
+			ui.setStatus(string.format("Rebuilt %d set(s) of traffic lights with the panel's settings. %s", #list, ui.status()))
+		end)
+	end)
+	ui.button("Remove Traffic Lights From Selected Roads", function()
+		ui.run(function()
+			-- (those of the roads selected, and any selected themselves)
+			local ids, models = {}, {}
+			for _, rec in RoadData.selectedRoads(Selection:Get()) do
+				ids[rec.id] = true
+				table.insert(models, rec.model)
+			end
+			local list, has = {}, {}
+			for _, rec in AddOns.selected(Selection:Get(), "light") do
+				has[rec.model] = true
+				table.insert(list, rec)
+			end
+			if #models + #list == 0 then
+				error("Select a road with traffic lights (any part of it) first.", 0)
+			end
+			for _, rec in AddOnBuild.lightsOn(ids) do
+				if not has[rec.model] then
+					table.insert(list, rec)
+				end
+			end
+			if #list == 0 then
+				error("There are no traffic lights on what you've selected.", 0)
+			end
+			ui.record("Remove Traffic Lights", function()
+				for _, rec in list do
+					if rec.model.Parent then
+						RoadData.rescue(rec.model, rec.model.Parent)
+					end
+					rec.model.Parent = nil
+				end
+			end)
+			Selection:Set(models)
+			ui.setStatus(string.format("Removed the traffic lights of %d intersection(s). Ctrl+Z brings them back.", #list))
+		end)
+	end)
+	ui.note(
+		"Traffic lights keep the settings they were built with. To change some, change the settings on this tab, select the lights (any part of "
+			.. "each set) and press " .. APPLY .. ". Remove Traffic Lights From Selected Roads takes away those of every road you've selected. "
+			.. "To see what a set was built with, select it and press Use Selected Road's Settings (Build tab): this tab shows it then.",
+		"Select lights you've built to give them these settings, or roads to take their lights away."
+	)
+end
+
+return LightsTab

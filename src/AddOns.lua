@@ -1,8 +1,9 @@
 --[[
 	AddOns: What's laid along built roads and railway tracks, each a record of its own in the Roads folder (AddOns.read, write,
-	stored): tram lines (kind "tram": see Trams) and stops (kind "stop": see Stops). They're kept apart from the roads' (an
-	attribute of their own), so no road meets one; deleting one leaves what it lay on as it was. What each lies on (on: the ids
-	of roads, tracks and tram lines) is built without it, and it's laid again on that whenever that is (AddOns.dependents).
+	stored): tram lines (kind "tram": see Trams), stops (kind "stop": see Stops), the traffic lights of an intersection (kind "light":
+	see TrafficLights) and road signs (kind "sign": see Signs). They're kept apart from the roads' (an attribute of their own), so no
+	road meets one; deleting one leaves what it lay on as it was. What each lies on (on: the ids of roads, tracks and tram lines) is
+	built without it, and it's laid again on that whenever that is (AddOns.dependents).
 ]]
 
 local Config = require(script.Parent.Config)
@@ -21,8 +22,17 @@ AddOns.ATTR = ATTR
 -- over it that its wires hang from)
 local KEPT = { "kind", "on", "whole", "level", "side", "at", "host", "name", "ends", "stands", "held" }
 
+-- in what order they're laid: a tram line before the stops along it, whatever stands beside a road after those
+local ORDER = { tram = 1, stop = 2, light = 3, sign = 4 }
+function AddOns.before(a: any, b: any): boolean
+	if a.kind ~= b.kind then
+		return (ORDER[a.kind] or 9) < (ORDER[b.kind] or 9)
+	end
+	return a.id < b.id
+end
+
 -- The record kept with `model`: { id, model, kind, points, settings, moved, ... (see KEPT) }, its points where they now are (it
--- may have been moved: moved); nil for anything else.
+-- may have been moved: moved; turned: from where it was built to where it is); nil for anything else.
 function AddOns.read(model: any): any
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
@@ -49,6 +59,7 @@ function AddOns.read(model: any): any
 	-- (moved since it was built)
 	local off = moved.Position
 	rec.moved = off.Magnitude > 0.05 or moved.XVector:Dot(Vector3.xAxis) < 0.9999
+	rec.turned = moved
 	for _, k in KEPT do
 		rec[k] = data[k]
 	end
@@ -180,12 +191,7 @@ function AddOns.dependents(ids: any): { any }
 			end
 		end
 	end
-	table.sort(found, function(a: any, b: any): boolean
-		if a.kind ~= b.kind then
-			return a.kind == "tram"
-		end
-		return a.id < b.id
-	end)
+	table.sort(found, AddOns.before)
 	return found
 end
 

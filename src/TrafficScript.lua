@@ -30,9 +30,10 @@ TrafficScript.SOURCE = [==[
 		Braking          how hard they brake when they have to (both in studs a second, every second)
 		HideNodes        whether the nodes are invisible while the game runs
 
-	TRAFFIC LIGHTS of your own: the nodes at stop lines have the attribute Kind = "Stop". Set an attribute named Stop on one: true
-	holds its lane (red), false lets it go (green: nobody stops at the line first). Without that attribute cars go by what's painted:
-	they stop at a stop line, give way at a yield line, and go first where there's neither.
+	TRAFFIC LIGHTS that Road Builder made (Traffic Lights tab) hold cars by themselves. For lights of your own: the nodes at stop lines
+	have the attribute Kind = "Stop". Set an attribute named Stop on one: true holds its lane (red), false lets it go (green: nobody
+	stops at the line first). Without that attribute cars go by what's painted: they stop at a stop line, give way at a yield line,
+	and go first where there's neither.
 
 	HOW IT WORKS: the nodes are read once, as the game starts, and joined into ways: a piece of a lane, or one way through an
 	intersection. Where two ways cross or run together, cars on both would hit each other: a car takes that place before it drives in,
@@ -380,32 +381,9 @@ local function key(size, other)
 	return size * 2 + other - 2
 end
 
--- Finds where two ways come so near one another that cars on both would touch, and gives each of them its meet.
-local function compare(a, b)
-	local row = if a.first == b.first then "start" elseif a.last == b.last then "end" else nil
-	if row == "end" and a.turn and b.turn and a.first.kind == "Stop" and b.first.kind == "Stop" then
-		row = nil -- (through an intersection: one, then the other)
-	end
-	-- (how far to either side of its way a car reaches: half its width, and more in a bend, where its middle cuts the corner)
-	local function reach(way, i, size)
-		return sizes[size].width / 2 + sizes[size].length ^ 2 * (if way.turn then way.sharpest else way.bend[i]) / 16
-	end
-	local near = {}
-	for i, p in a.at do
-		local close = (p:Min(b.hi):Max(b.lo) - p).Magnitude < 24
-			and (a.turn or b.turn or a.far[i] > a.length - 150 or (row == "start" and a.far[i] < 150))
-		for j, q in if close then b.at else {} do
-			local away = (p.X - q.X) ^ 2 + (p.Z - q.Z) ^ 2
-			for k = 0, if away < 24 ^ 2 and math.abs(p.Y - q.Y) < LEVEL then #sizes * #sizes - 1 else -1 do
-				local size, other = k // #sizes + 1, k % #sizes + 1
-				if away < (reach(a, i, size) + reach(b, j, other) + 0.5) ^ 2 then
-					local found = near[k] or { size = { size, other }, low = { i, j }, high = { i, j } }
-					near[k], found.high[1] = found, i
-					found.low[2], found.high[2] = math.min(found.low[2], j), math.max(found.high[2], j)
-				end
-			end
-		end
-	end
+-- Gives each of two ways its meet, where cars on both would touch: near = { [cars' sizes] = { size, low, high (from where to where on a and b) } };
+-- whole: it goes on to where they end, if that's at one node.
+local function meetAt(a, b, near, row, whole)
 	local twin = nil
 	for side, way in if next(near) then { a, b } else {} do
 		local other, gate = if side == 1 then b else a, if way.turn then way.gates[1] else nil
@@ -418,7 +396,7 @@ local function compare(a, b)
 			local size, from, to = found.size[side], way.far[found.low[side]] - 1.5, way.far[found.high[side]] + 1.5
 			meet.clash[key(size, found.size[3 - side])] = true
 			meet.first[size] = math.max(math.min(meet.first[size] or from, from), 0)
-			meet.last[size] = if way.last == other.last then way.length else math.min(math.max(meet.last[size] or to, to), way.length)
+			meet.last[size] = if whole and way.last == other.last then way.length else math.min(math.max(meet.last[size] or to, to), way.length)
 			gate.at[size] = math.min(gate.at[size] or meet.first[size], meet.first[size])
 			gate.past[size] = if way.turn then way.length else meet.last[size]
 		end
@@ -432,6 +410,52 @@ local function compare(a, b)
 		end
 		twin = meet
 	end
+end
+
+-- Finds where two ways come so near one another that cars on both would touch, and gives each of them its meet.
+local function compare(a, b)
+	local row = if a.first == b.first then "start" elseif a.last == b.last then "end" else nil
+	if row == "end" and a.turn and b.turn and a.first.kind == "Stop" and b.first.kind == "Stop" then
+		row = nil -- (through an intersection: one, then the other)
+	end
+	-- (how far to either side of its way a car reaches: half its width, and more in a bend, where its middle cuts the corner)
+	local function reach(way, i, size)
+		return sizes[size].width / 2 + sizes[size].length ^ 2 * (if way.turn then way.sharpest else way.bend[i]) / 16
+	end
+	local near = {} -- (by the cars' sizes; if they begin or end at one node, a list: once they've parted, they may yet cross)
+	for i, p in a.at do
+		local close = (p:Min(b.hi):Max(b.lo) - p).Magnitude < 24
+			and (a.turn or b.turn or a.far[i] > a.length - 150 or (row == "start" and a.far[i] < 150))
+		for j, q in if close then b.at else {} do
+			local away = (p.X - q.X) ^ 2 + (p.Z - q.Z) ^ 2
+			for k = 0, if away < 24 ^ 2 and math.abs(p.Y - q.Y) < LEVEL then #sizes * #sizes - 1 else -1 do
+				local size, other = k // #sizes + 1, k % #sizes + 1
+				if away < (reach(a, i, size) + reach(b, j, other) + 0.5) ^ 2 then
+					local list = near[k] or {}
+					local found = list[#list]
+					if not found or (row and i > found.high[1] + 1) then
+						found = { size = { size, other }, low = { i, j }, high = { i, j } }
+						table.insert(list, found)
+					end
+					near[k], found.high[1] = list, i
+					found.low[2], found.high[2] = math.min(found.low[2], j), math.max(found.high[2], j)
+				end
+			end
+		end
+	end
+	local own, besides = {}, {}
+	for k, list in near do
+		own[k] = table.remove(list, if row == "end" then #list else 1)
+		for _, found in list do
+			local all = besides[k] or found
+			besides[k] = all
+			for side = 1, 2 do
+				all.low[side], all.high[side] = math.min(all.low[side], found.low[side]), math.max(all.high[side], found.high[side])
+			end
+		end
+	end
+	meetAt(a, b, own, row, true)
+	meetAt(a, b, besides, nil, false)
 end
 
 local foundFor = "" -- (how big the cars were the last time)
@@ -507,7 +531,16 @@ local function lightAt(node)
 			return true
 		end
 	end
-	return node.inst:GetAttribute("Stop")
+	local stop = node.inst:GetAttribute("Stop")
+	-- (left there by traffic lights that are gone, or whose script was turned off: one that's destroyed can't always tidy up)
+	local all = if stop ~= nil then shared.RoadBuilderLights else nil
+	local by = all and all.by and all.by[node.inst]
+	if by and not (by.Enabled and by:IsDescendantOf(workspace)) then
+		all.by[node.inst] = nil
+		node.inst:SetAttribute("Stop", nil)
+		return nil
+	end
+	return stop
 end
 
 -------------------- The cars --------------------
@@ -740,6 +773,8 @@ local function isFree(car, leg, meet, since)
 				first = it.waits == rival and (car.waits ~= gate or it.since < car.since) -- (first come, first served)
 			elseif its and (it.waits == rival or its >= CONTROL.Stop) then
 				first = it.waits == rival
+			elseif its and it.speed < 0.5 and left < LINE + 3 and lightAt(rival.node) == false then
+				first = true -- (its light has just turned green)
 			end
 			if first and left >= 0 then
 				return false
@@ -758,7 +793,7 @@ local function mayPass(car, leg, gate, lead, gap)
 	if place > clear then
 		return false
 	elseif car.waits ~= gate and car.speed < 0.5 and place < LINE + 3 then
-		car.waits, car.since = gate, now - car.stood
+		car.waits, car.since = gate, math.max(now - car.stood, car.red or 0)
 	end
 	local waited = if car.waits == gate then now - car.since else 0
 	if gate.node and waited < 0.5 and rank(gate) >= CONTROL.Stop then
@@ -781,13 +816,17 @@ local function mayPass(car, leg, gate, lead, gap)
 	end
 	-- (room: even if none of those in front gets on any further than it may now)
 	local since, room = waitedSince(car), past + car.length + set.Gap
+	if now - since < 0.5 and gate.node and lightAt(gate.node) == false then
+		since = now -- (one that has just stopped behind it at a light is no reason to go first)
+	end
 	local due = since < now
 	car.full, on = false, car.head
 	while crossed and on and on.from < room do
 		local its = nextOn(on)
 		local it, front = if its then its.car else car, on.from + (if its then along(its) else 0)
 		local off = its and front > on.to and not (on.next and its.next and on.next.way == its.next.way) -- (it turned off)
-		car.full = car.full or (it ~= car and not off and front + math.min(it.reach - it.odo, it.speed * 4) - it.length < room)
+		local fills = it ~= car and not off and front + math.min(it.reach - it.odo, it.speed * 4) - it.length < room
+		car.full, car.cause = car.full or fills, car.cause or (fills and it.cause) -- (one that waits at a red light, say, further on)
 		on = on.next
 	end
 	-- (claims: whether others are to let it in; into a lane only on and off, as they may have to go on before there's room for it, and into a
@@ -809,7 +848,8 @@ local function mayPass(car, leg, gate, lead, gap)
 			claim(ring, car, since)
 		end
 	end
-	free = free and (not car.full or (waited > (if gate.node then 2.5 * PATIENCE else PATIENCE / 2) and not gate.joins))
+	local patience = if not gate.node then PATIENCE / 2 elseif car.cause then 9 * PATIENCE else 2.5 * PATIENCE
+	free = free and (not car.full or (waited > patience and not gate.joins))
 	for _, hold in wanted do
 		if claims then
 			claim(hold.meet, car, since)
@@ -875,6 +915,9 @@ local function drive(car, dt)
 				if held or not (leg.took[gate] or (asks and mayPass(car, leg, gate, lead, gap))) then
 					stop, car.open, car.line = place - LINE, odo + place, if gate.node then gate else nil
 					car.cause = car.cause or (held and place < far)
+					if held then -- (a red light is no waiting for others, nor for room after the crossing)
+						car.red, car.since, car.full = now, if car.waits == gate then car.since + dt else car.since, false
+					end
 					car.asks = if asks then now + 0.1 else car.asks -- (it asks again ten times a second)
 				end
 			end

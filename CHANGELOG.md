@@ -6,6 +6,15 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.24
+
+- New Traffic Lights tab: click an intersection and it gets lights that fit its lanes, on mast arms, posts or wires. They work by themselves in your game.
+- On a timer or when someone waits, with turn arrows, walk signals and push buttons if you like.
+- New Road Signs tab: stop, yield, speed limit, do not enter and one way signs, and speed reminders that show drivers their speed.
+- AI cars stop at the lights and go by the signs.
+- Lights and signs follow their roads. Both tabs have templates and Your Own Models.
+- Fixed: AI cars swerved into a turn lane that starts right after a side street.
+
 ## V 1.23.1
 
 - Fixed: AI cars going straight on at wide, slanted or curved intersections could come out one lane over. They keep their lane now.

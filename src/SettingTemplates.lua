@@ -1,7 +1,8 @@
 --[[
-	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Street Features tab
-	(section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a station's, a tram stop's, a bus
-	stop's, a driveway's, a speed bump's, a crosswalk's, a manhole's, a storm drain's, a cul-de-sac's - from a built-in one or one of
+	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Street Features, Traffic
+	Lights and Road Signs tabs (section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a
+	station's, a tram stop's, a bus stop's, a driveway's, a speed bump's, a crosswalk's, a manhole's, a storm drain's, a cul-de-sac's, those of
+	traffic lights, those of every kind of road sign together - from a built-in one or one of
 	your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see
 	BridgeTab), one pointed at in the list shows in the preview window. Models of your own (see OwnModels) are kept by name: a place
 	without them has the built-in ones.
@@ -11,7 +12,9 @@ local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local CrossingPreview = require(script.Parent.CrossingPreview)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
+local LightPreview = require(script.Parent.LightPreview)
 local RailPreview = require(script.Parent.RailPreview)
+local SignPreview = require(script.Parent.SignPreview)
 local StopPreview = require(script.Parent.StopPreview)
 local StreetPreview = require(script.Parent.StreetPreview)
 
@@ -20,6 +23,8 @@ local S = Config.S
 local DEFAULTS = Config.DEFAULTS
 local RAIL = Config.RAIL
 local STREET = Config.STREET
+local LIGHTS = Config.LIGHTS
+local SIGNS = Config.SIGNS
 local save = Config.save
 
 local SettingTemplates: any = {}
@@ -38,6 +43,8 @@ local CHOICES = {
 	BumpStyle = STREET.BUMP_STYLES, BumpAcross = STREET.BUMP_ACROSS, BumpMarks = STREET.BUMP_MARKS, BumpLook = STREET.LOOKS,
 	MidblockStyle = STREET.WALK_STYLES, MidblockLines = STREET.WALK_LINES, MidblockLook = STREET.LOOKS, ManholeShape = STREET.MANHOLE_SHAPES,
 	DrainStyle = STREET.DRAIN_STYLES,
+	LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
+	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
 }
 
 -- Lists of settings joined, but those in `out`.
@@ -60,8 +67,8 @@ end
 local CONCRETE, DARK_GREEN = { 168, 165, 158 }, { 44, 72, 58 }
 
 -- Each kind: noun, what it's called; key, where yours are kept; keys, the settings one holds (never what a stop is called, nor
--- what things are built from); keep, those a built-in one leaves as they are (what works by itself, and how); preview; and the
--- built-in ones ({ name, values: the rest go back to their defaults }).
+-- what things are built from); keep, those a built-in one leaves as they are (what works by itself, and how); say, what else to know of
+-- them (nil: as for the rail tabs'); preview; and the built-in ones ({ name, values: the rest go back to their defaults }).
 local KINDS: { [string]: any } = {}
 SettingTemplates.KINDS = KINDS
 
@@ -315,6 +322,72 @@ KINDS["Cul-De-Sac"] = {
 	},
 }
 
+-- (a country's look, the times staying as they are: Pedestrian Friendly alone has some of its own)
+local MODELS = " Models of your own in use are remembered by name: a place without them builds the built-in ones."
+KINDS["Traffic Lights"] = {
+	noun = "traffic light", key = "RoadBuilder_TrafficLightTemplates_v1", preview = LightPreview, keys = keysOf({ LIGHTS.KEYS }, { "LightsAs" }),
+	keep = {
+		LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsYellow = true, LightsAllRed = true, LightsWalkTime = true,
+	},
+	say = " Working Lights and the times stay as they are with a built-in one." .. MODELS,
+	presets = {
+		{ name = "United States", values = {} },
+		{
+			name = "United Kingdom",
+			values = {
+				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsPoleColor = { 98, 102, 106 },
+				LightsHeadColor = { 32, 33, 35 }, LightsWalkStyle = "Red And Green Person",
+			},
+		},
+		{
+			name = "Europe",
+			values = {
+				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsBackplates = false,
+				LightsPoleColor = { 150, 153, 156 }, LightsHeadColor = { 44, 62, 54 }, LightsWalkStyle = "Red And Green Person",
+			},
+		},
+		{
+			name = "Japan",
+			values = {
+				LightsHeads = "Horizontal", LightsEach = "Every Way In", LightsBackplates = false, LightsPoleColor = { 196, 198, 196 },
+				LightsHeadColor = { 188, 191, 190 }, LightsWalkStyle = "Red And Green Person",
+			},
+		},
+		{ name = "Simple", values = { LightsEach = "Every Way In", LightsBackplates = false, LightsVisors = false } },
+		{
+			name = "Pedestrian Friendly",
+			values = {
+				LightsWalk = true, LightsWalkTimer = true, LightsWalkButtons = true, LightsCycle = "When Someone Waits", LightsWalkTime = 12,
+			},
+		},
+	},
+}
+-- (every kind's at once: signs that stand along the same roads look alike)
+KINDS["Road Signs"] = {
+	noun = "road sign", key = "RoadBuilder_RoadSignTemplates_v1", preview = SignPreview,
+	keys = keysOf({
+		SIGNS.KEYS, SIGNS.OWN["Stop Sign"], SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"],
+		SIGNS.OWN["Do Not Enter Sign"], SIGNS.OWN["One Way Sign"],
+	}, { "SignsAs" }),
+	keep = { SignTraffic = true, ReminderWorking = true },
+	say = " One template is for every kind of sign. AI Cars Go By It and Working Sign stay as they are with a built-in one." .. MODELS,
+	presets = {
+		{ name = "United States", values = {} },
+		{ name = "United Kingdom", values = { SignStyle = "United Kingdom", SignPostColor = { 122, 126, 130 } } },
+		{ name = "Europe", values = { SignStyle = "Europe", SignUnit = "km/h", SignSpeed = 50, SignStuds = 1.25 } },
+		{
+			name = "Japan",
+			values = { SignStyle = "Japan", SignUnit = "km/h", SignSpeed = 40, SignStuds = 1.25, SignPostColor = { 226, 228, 226 } },
+		},
+		{ name = "Highway", values = { SignSize = 5, SignHeight = 8, SignGap = 5, SignBothSides = true, SignSpeed = 65, ReminderRange = 250 } },
+		{ name = "School Zone", values = { SignSpeed = 20, SignHeight = 6, ReminderRange = 90 } },
+		{
+			name = "Country Lane",
+			values = { SignPost = "Wood", SignPostColor = { 122, 96, 70 }, SignSize = 2.5, SignHeight = 5, SignGap = 3 },
+		},
+	},
+}
+
 -- Yours for kind `how`: { { name, values } }, in the order saved.
 local function saved(how: any): { any }
 	local out = {}
@@ -508,7 +581,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 		"A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
 			.. "Apply Template. Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
 			.. "(a name you've used updates that one), with the plugin, for every place. Delete Template deletes the one picked (only your "
-			.. "own)." .. (if table.find(names, "Driveway") or table.find(names, "Speed Bump") then ""
+			.. "own)." .. (if how.say then how.say elseif table.find(names, "Driveway") or table.find(names, "Speed Bump") then ""
 				else " A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
 					.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones."),
 		"Fill in every setting at once, or save the panel's as a template of your own."

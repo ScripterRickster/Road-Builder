@@ -140,6 +140,7 @@ Materials.KINDS = {
 		"StopPole", "StopPost", "StopRail", "StopRamp", "StopSign", "StopStep",
 	},
 }
+Materials.KINDS.LightsAs, Materials.KINDS.SignsAs = Config.LIGHTS.PIECES, Config.SIGNS.PIECES
 -- (a tunnel's parts, by role: each role's name is a setting, see Config.TUNNEL_ROLES: these are their defaults, a
 -- road's own names besides, see Materials.classes)
 for _, r in Config.TUNNEL_ROLES do
@@ -169,7 +170,8 @@ end
 -- for one that's no kind's. And whether that isn't by its name alone, as its maker takes it. A part goes by its name (see Materials.KINDS);
 -- a tunnel's by its names alone and the road's own by theirs, so one named as the other's are (a tunnel's Wall Parts named WheelStop,
 -- say) goes with its own kind; what stands beside a track or at a crossing by where it is (see PLACES, Materials.FROM); what lies on a
--- banked curve by Banked Curves, where that's set apart from the rest (see Banking.mark). whole ("StopsAs"): a stop's, all by that.
+-- banked curve by Banked Curves, where that's set apart from the rest (see Banking.mark). whole ("StopsAs", "LightsAs", "SignsAs"): a stop's, traffic
+-- lights' or a sign's, all by that.
 function Materials.classes(set: any, whole: string?): (any) -> (string?, boolean?)
 	local function get(key: string): string
 		return set[key] or DEFAULTS[key]
@@ -177,8 +179,9 @@ function Materials.classes(set: any, whole: string?): (any) -> (string?, boolean
 	local byName: { [string]: string } = {}
 	local tunnel: { [string]: string } = {}
 	for key, names in Materials.KINDS do
+		-- (traffic lights' and signs' go by their own model alone, see whole: a level crossing has a SignPost too)
 		local into = if key == "TunnelsAs" then tunnel else byName
-		for _, name in names do
+		for _, name in if key == "LightsAs" or key == "SignsAs" then {} else names do
 			into[name] = get(key)
 		end
 	end
