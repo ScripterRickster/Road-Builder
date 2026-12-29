@@ -433,7 +433,8 @@ concern, contact:
 	  * Select waypoint parts in order (Ctrl+Click), or a single Model/Folder whose parts are numbered,
 	    then press "Build Road From Selection".
 	  * Or press "Place Road Points", click in the viewport, then press "Build Road From Placed Points". Placed
-	    points show as bars as wide as the road, lying across it there ("Show Placed Points As": or spheres).
+	    points show as bars as wide as the road, lying across it there ("Show Placed Points As": or spheres). With "Lane
+	    Arrows On Points" on, those bars are white with an arrow on every lane, the way its traffic will go.
 	  * To connect roads, place a road's first (or last) point on a built road. On its end the point snaps onto it and the
 	    new road carries that road on: with the same settings it becomes part of it (one seamless road, the fewest
 	    parts), otherwise the two are joined end to end, meeting straight on with nothing stopping short at the joint
@@ -513,7 +514,7 @@ concern, contact:
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
 	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
-	    Wires / Signals, Trams, Stations / Stops, Unions / MeshParts, Advanced): the buttons along its top
+	    Wires / Signals, Trams, Stations / Stops, AI Traffic, Unions / MeshParts, Advanced): the buttons along its top
 	    show one at a time (a few rows of them, that scroll, where the panel is short), and the status along its bottom shows
 	    whichever is open. The build buttons are on the Build tab
 	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail Tunnel, Tram Line,
@@ -1115,6 +1116,20 @@ concern, contact:
 	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
 	list shows it in the preview.
 
+	AI traffic (AI Traffic tab, see Traffic, TrafficGraph, TrafficScript, TrafficCars): "Make Traffic Nodes On All Roads" (or On
+	Selected Roads) puts traffic nodes on roads already built: small markers along the middle of every lane, each facing the way its
+	traffic goes and leading to the next, through intersections, roundabouts, ramps and joined roads. They're Parts or Attachments,
+	Node Spacing apart (closer in bends), in a folder in the Workspace with one in it for each road, lane and intersection, all called
+	what you like (Names): a number at the end, or where {n} is; {lane}, {road} and {kind} stand for the lane's number, the road's
+	name and what the node is. Link Nodes By is how each says which can come next: an ObjectValue for each of them, one attribute with
+	their Ids, or not at all. With "Auto Update Nodes" on, they're made again as you build. "Apply To Selected Roads" gives
+	roads a name or a speed limit of their own, and "Keep Traffic Off Selected Roads" does that. "Add Traffic Script" puts
+	in a script (ServerScriptService; Studio asks whether Road Builder may write scripts) that drives cars along the nodes while the
+	game is played: Cars At Once of them, at Car Speed, Gap Between Cars apart, waiting for players in their way. Each is made from one
+	of the models in the Car Models Folder (ServerStorage): example cars, or yours ("Use Selected Models As Cars"), the front of the
+	model's pivot the front of the car. A game's own traffic lights hold them by a stop node's attribute Stop. Nothing of it is in the
+	place until its button is pressed, and no road keeps the tab's settings.
+
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
 	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Speed Bump, Crosswalk, Manhole, Storm
@@ -1294,11 +1309,17 @@ require(script.TramRoutes)
 require(script.Trams)
 require(script.StopSites)
 require(script.Network)
+require(script.TrafficLines)
+require(script.TrafficGraph)
+require(script.Traffic)
 require(script.StopParts)
 require(script.Stops)
 require(script.StopSamples)
 require(script.AddOnBuild)
+require(script.TrafficScript)
+require(script.TrafficCars)
 require(script.RampChecks)
+require(script.LaneArrows)
 require(script.PlacedPoints)
 require(script.Examples)
 require(script.ModelExamples)
@@ -1326,6 +1347,7 @@ require(script.RailTab)
 require(script.AddOnTab)
 require(script.DrivewayTab)
 require(script.StreetTab)
+require(script.TrafficTab)
 require(script.RoadSplit)
 require(script.Tutorial)
 require(script.BuildKinds)

@@ -10,6 +10,8 @@ local TemplateRoads = require(script.Parent.TemplateRoads)
 local RoadData = require(script.Parent.RoadData)
 local Connections = require(script.Parent.Connections)
 local RampChecks = require(script.Parent.RampChecks)
+local LaneArrows = require(script.Parent.LaneArrows)
+local Mirror = require(script.Parent.Mirror)
 
 local S = Config.S
 local computePath = Path.computePath
@@ -174,6 +176,7 @@ function SavedPoints.save(models: { any }, parent: any, build: any?): ({ any }, 
 					local data = dataOf(folder)
 					data.driveways = carried(rec.driveways, rec.points, savedAt(data))
 					data.street = carried(rec.street, rec.points, savedAt(data))
+					data.traffic = rec.traffic
 					folder:SetAttribute("RoadPointsData", HttpService:JSONEncode(data))
 				end
 				continue
@@ -215,6 +218,20 @@ function SavedPoints.save(models: { any }, parent: any, build: any?): ({ any }, 
 	return saved, skipped, left
 end
 
+-- What roads recs ({ [id] = record }) have of their own for traffic (see Traffic), changed just now: kept with their saved points too,
+-- however those lie by now.
+function SavedPoints.traffic(recs: any)
+	local all = if next(recs) then workspace:FindFirstChild(SavedPoints.FOLDER) else nil
+	for _, f in if all then all:GetChildren() else {} do
+		local rec = recs[f:GetAttribute("RoadPointsOf") or ""]
+		if rec then
+			local data = dataOf(f)
+			data.traffic = rec.traffic
+			f:SetAttribute("RoadPointsData", HttpService:JSONEncode(data))
+		end
+	end
+end
+
 -- The saved points folder inst is (or the one a point part inst lies in), or nil.
 function SavedPoints.folderOf(inst: any): any
 	local f = if inst and inst:IsA("BasePart") then inst.Parent else inst
@@ -253,6 +270,7 @@ function SavedPoints.read(folder: any): any
 		crossings = if type(data.crossings) == "table" then data.crossings else nil,
 		driveways = if type(data.driveways) == "table" then data.driveways else nil,
 		street = if type(data.street) == "table" then data.street else nil,
+		traffic = if type(data.traffic) == "table" then data.traffic else nil,
 		part = RoadData.readPart(data.part, CFrame.identity),
 		cut = if type(data.cut) == "table" then data.cut else nil,
 	}
@@ -512,16 +530,20 @@ end
 -- What lining up the placed points in `folder` takes, as a list of changes (functions) to make: a ramp's end beside
 -- a road (RoadPointJoins) back onto its junction there, a road's point on another road's end (RoadPointLinkId /
 -- RoadPointLinkEnd) back onto that end, and every point shaped as a sphere or (PointMarker Road
--- Width) as a bar lying square across the road there (see pathHeadings), as wide as the road or ramp it will make.
+-- Width) as a bar lying square across the road there (see pathHeadings), as wide as the road or ramp it will make, with an
+-- arrow on each of its lanes where that's turned on (see LaneArrows).
 -- roads() = the stored roads and their contexts (recs, ctxOf), only asked for when a point joins a road. width = the
--- road's width as the panel would build it; rampWidth = a ramp's, for when no point joins a road to tell. Nothing that
--- already fits changes.
-local function pointUpdates(folder: any, roads: any, width: number, rampWidth: number): { any }
+-- road's width as the panel would build it; rampWidth = a ramp's, for when no point joins a road to tell; kind = what the
+-- panel builds (see BuildKinds.of). Nothing that already fits changes.
+local function pointUpdates(folder: any, roads: any, width: number, rampWidth: number, kind: any): { any }
 	local parts = sortedParts(folder)
 	local changes = {}
 	local pos, fixed, links = {}, {}, {}
 	local recs, ctxOf
 	local joinedWidth
+	-- (for the arrows: how wide the highway's lanes are where a ramp joins it, which way its traffic goes there, and the ends the
+	-- road starts and finishes on, as the build has them)
+	local joinedLane: number?, flow, ends = nil, {}, {}
 	-- a ramp never closes into a loop
 	local closed = S.Closed
 	local ramp = false
@@ -539,6 +561,9 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 			if snap then
 				pos[k], fixed[k] = snap.point, snap.heading
 				joinedWidth = joinedWidth or snap.width
+				local ctx = ctxOf(snap.id)
+				joinedLane = joinedLane or ctx.layout.laneW
+				flow[k] = if ctx.twoWay then snap.heading * (snap.side * Mirror.hand(ctx.rec.settings)) else snap.heading
 			else
 				-- moved away from the road since: an ordinary point now
 				table.insert(changes, function()
@@ -554,10 +579,14 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 				recs, ctxOf = roads()
 			end
 			-- (on half of a two-way road's end: RoadPointLinkHalf)
-			local point, heading = Connect.endAt(recs, linkId, linkEnd, at, p:GetAttribute("RoadPointLinkHalf"),
-				TemplateRoad.named(settingsSnapshot()))
+			local half = p:GetAttribute("RoadPointLinkHalf")
+			local point, heading = Connect.endAt(recs, linkId, linkEnd, at, half, TemplateRoad.named(settingsSnapshot()),
+				folder:GetAttribute("RoadPointsRoad"))
 			if point then
 				pos[k], fixed[k], links[k] = point, heading, linkEnd
+				if k == 1 or k == #parts then
+					ends[if k == 1 then "start" else "finish"] = { id = linkId, at = linkEnd, half = half }
+				end
 			else
 				table.insert(changes, function()
 					p:SetAttribute("RoadPointLinkId", nil)
@@ -568,9 +597,43 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 		end
 	end
 	local bar = S.PointMarker == "Road Width"
+	-- (carrying on half of a two-way road, it's built no wider than that half: see Connect.fit)
+	local fitted: any = nil
+	if next(ends) and not ramp then
+		local panel = TemplateRoad.named(settingsSnapshot())
+		fitted = Connect.fit(panel, ends, recs)
+		width = if fitted.Width ~= panel.Width then fitted.Width else width
+	end
 	-- (a road's as the path it will follow lies; a ramp's, which rampPlan lays out its own way, by its points)
 	local headings = (bar and not ramp and pathHeadings(pos, fixed, links, width / 2,
 		if S.Style == "Generated" then nil else width / 2)) or pointHeadings(pos, closed, fixed)
+	local arrows = LaneArrows.on(kind)
+	local lanes = if not arrows then nil elseif fitted then RoadData.withSettings(fitted, LaneArrows.road) else LaneArrows.road()
+	local rampLanes = if arrows and ramp then LaneArrows.ramp(joinedLane) else nil
+	-- (whether the road is built from its last point to its first: see Connect.runsBack)
+	local back = false
+	if lanes and next(ends) then
+		local wanted = Config.RAIL.forRoad(TemplateRoad.named(settingsSnapshot()))
+		wanted.BridgeWhole, wanted.TunnelWhole = kind.bridge == true, kind.tunnel == true
+		back = Connect.runsBack(ends, wanted, recs)
+	end
+	-- Whether the bar at point k, its front facing `look`, faces the way the road will run there (1), or back along it (-1). On another
+	-- road's end its heading is that road's own way: going on from its finish, or into its start, the new one runs so too; from its
+	-- start, or into its finish, against it. A ramp beside a highway runs on to its next point (a first one alone: as traffic goes there).
+	local onward = if arrows and next(fixed) then pointHeadings(pos, closed) else headings
+	local function facing(k: number, look: any): number
+		local h = headings[k]
+		if not h then
+			return 1
+		end
+		local with = true
+		if fixed[k] then
+			local at = if k == 1 or k == #parts then links[k] else nil
+			local way = onward[k] or flow[k]
+			with = if at then (at == "finish") == (k == 1) else way == nil or h:Dot(way) >= 0
+		end
+		return if ((look:Dot(h) >= 0) == with) ~= back then 1 else -1
+	end
 	for k, p in parts do
 		local shape = if bar then Enum.PartType.Block else Enum.PartType.Ball
 		if p.Shape ~= shape then
@@ -578,14 +641,17 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 				p.Shape = shape
 			end)
 		end
-		local w = if p:GetAttribute("RoadPointRamp") then joinedWidth or rampWidth else width
+		local w, shown = width, lanes
+		if p:GetAttribute("RoadPointRamp") then
+			w, shown = joinedWidth or rampWidth, rampLanes
+		end
 		local size = if bar then Vector3.new(math.max(w, 0.5), Tuning.POINT_BAR_HEIGHT, Tuning.POINT_BAR_LENGTH) else Vector3.one * 2
 		if (p.Size - size).Magnitude > 1e-3 then
 			table.insert(changes, function()
 				p.Size = size
 			end)
 		end
-		local transparency = if bar then 0.4 else 0
+		local transparency = if not bar then 0 elseif shown then LaneArrows.TRANSPARENCY else 0.4
 		if math.abs(p.Transparency - transparency) > 1e-3 then
 			table.insert(changes, function()
 				p.Transparency = transparency
@@ -597,10 +663,12 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 		local turned = h ~= nil and (1 - math.abs(cf.LookVector:Dot(h)) > 1e-5 or 1 - cf.UpVector.Y > 1e-5)
 		if turned or (cf.Position - at).Magnitude > 1e-3 then
 			local want = if h then CFrame.lookAt(at, at + h) else cf - cf.Position + at
+			cf = want
 			table.insert(changes, function()
 				p.CFrame = want
 			end)
 		end
+		LaneArrows.update(changes, p, size, shown, facing(k, cf.LookVector))
 	end
 	return changes
 end

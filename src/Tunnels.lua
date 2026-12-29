@@ -1973,6 +1973,14 @@ local function cutSlices(mid: number, half: number, top: number, lo: number, hi:
 	return out
 end
 
+-- How far part p's box reaches along `way` (a unit vector, in the world): from, to.
+local function spanOf(p: any, way: any): (number, number)
+	local cf, h = p.CFrame, p.Size / 2
+	local mid = cf.Position:Dot(way)
+	local half = math.abs(cf.XVector:Dot(way)) * h.X + math.abs(cf.YVector:Dot(way)) * h.Y + math.abs(cf.ZVector:Dot(way)) * h.Z
+	return mid - half, mid + half
+end
+
 -- The parts in a region's way (its runs, sdf: see tunnelShape; Remove: only those reaching its inside, Cut Out: its
 -- lining's place too, grow in from that), looked for every 2 studs through it from half a stud over the road up (what
 -- the road lies on, as a baseplate, is never in its way): into found (part = { runs (those it's in), inside (whether
@@ -2000,9 +2008,11 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 			local foot = 0.5 - t.prof.sunk
 			local ny = math.max(1, math.ceil((region.top - foot) / 2))
 			local ns = math.max(1, math.ceil(flen / 2))
-			-- (whether part p reaches into the region, grown in by `inset`)
+			-- (whether part p reaches into the region, grown in by `inset`: looked for along the run only where its box lies)
+			local start = run.a:Dot(run.f)
 			local function reaches(p: any, inset: number): boolean
-				for i = 0, ns do
+				local from, to = spanOf(p, run.f)
+				for i = math.max(0, math.floor((from - start) / flen * ns)), math.min(ns, math.ceil((to - start) / flen * ns)) do
 					breathe()
 					local along = flen * i / ns
 					for j = 0, nx do
@@ -2021,9 +2031,13 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 				end
 				return false
 			end
+			-- (no spot looked at lies lower than this: a part all under it, as a baseplate the road lies on, is in no tunnel's way)
+			local lowest = math.min(a.Y, b.Y) + foot
+				- math.max(math.abs(run.k0), math.abs(run.k1)) * math.max(math.abs(region.lo), math.abs(region.hi))
 			for _, p in near do
 				local info = found[p]
-				if info and table.find(info.runs, run) then
+				local _, top = spanOf(p, Vector3.yAxis)
+				if top < lowest or (info and table.find(info.runs, run)) then
 					continue
 				end
 				local inside = reaches(p, region.grow)

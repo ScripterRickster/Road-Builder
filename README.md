@@ -136,9 +136,15 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Stops` | Stations, tram stops and bus stops as built (`build`): platforms with their walls or columns, ramps, stairs and edges, a canopy, their furniture placed clear of one another, a bus stop's box on the road. |
 | `StopSamples` | A stop or a tram line on a sample street or track alone, for the previews and the example models. |
 | `AddOnBuild` | Building a tram line or a stop and putting it in the place, and laying again whatever lies on roads or tracks just built again (`follow`), in the same undo step; their meshes made once that's done, and joined to it (`several`, `made`). |
+| `TrafficLines` | Lines for traffic to drive along: down the middle of a lane wherever it moves over (`lane`), round from one lane into another (`bend`), and where nodes go on one, closer together in bends (`sample`). |
+| `TrafficGraph` | Traffic, as worked out from the stored roads alone (`new`): which lanes there are, and which leads into which, through intersections, roundabouts, ramps and joined roads. |
+| `Traffic` | The traffic nodes as built along those lanes, Parts or Attachments: their names, links and arrows (`make`), finding them (`found`), making them again as roads change (`follow`), what a road has of its own (`give`), and taking them away (`remove`). |
+| `TrafficScript` | The script that drives cars along the nodes in a game, as text, and putting it in (`add`). |
+| `TrafficCars` | The models that script makes its cars from: their folder, taking in your own (`use`), and the example cars (`example`). |
 | `BankFill` | The wall under a banked road's raised side (`emitFill`), taken out where a bridge carries the road (`clearFill`). |
 | `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`); whatever has masts, signals or piers in a new one's way built again with it (see `Stands`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
+| `LaneArrows` | Lane Arrows On Points: which lanes the bars of placed points show an arrow on, and what a bar takes to show them (`update`). |
 | `PlacedPoints` | Placed and saved road points (`SavedPoints`). |
 | `Examples` | Example templates, barriers, bridges and roads (the `PanelParts` table). |
 | `ModelExamples` | The example models of Your Own Models: each built-in piece as a labelled model to change (`make`, `insert`). |
@@ -166,6 +172,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
 | `DrivewayTab` | The Sidewalks tab's driveways: their settings, preview and templates, placing them by two clicks on a sidewalk (what lies between marked meanwhile), picking a built one, and giving those selected the panel's settings or taking them out. |
 | `StreetTab` | The panel's Street Features tab: each kind's settings, preview and templates, placing them with a click or all along the selected roads, picking a placed one, and changing or removing those selected. |
+| `TrafficTab` | The panel's AI Traffic tab: what the traffic nodes are like and called, making them on all roads or the selected ones, a name and a speed limit of their own for roads, and putting in the script that drives cars along them, with example cars or yours. |
 | `RoadSplit` | Splitting a road in two where it's clicked (`plan`): where it can be cut, each half's points, and which half everything on it goes with; the Build tab's button for it. |
 | `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |

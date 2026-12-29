@@ -6,6 +6,16 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.23
+
+- New AI Traffic tab: nodes along every lane, through intersections, roundabouts, ramps and joined roads, for AI cars to follow.
+- Name the nodes, their folders and your roads as you like, and set speed limits.
+- Add Traffic Script drives cars along them: the example cars, or your own.
+- Lane Arrows On Points: an arrow on every lane of your placed points, the way its traffic goes.
+- Up to 16 lanes each way (was 8).
+- Long option names are no longer cut off.
+- Fixed: gaps in the road by turn lanes on a bend; one-way roads turned round when built again over half of a two-way one.
+
 ## V 1.22
 
 - Level crossing gates: barriers, guardrails and lane posts stop before them, so no arm comes down on one.

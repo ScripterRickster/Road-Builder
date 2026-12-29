@@ -434,6 +434,7 @@ local function prepareSources(rises: boolean?): any
 end
 
 return {
+	assetUri = assetUri,
 	finishBase = finishBase,
 	partBase = partBase,
 	prepareSources = prepareSources,

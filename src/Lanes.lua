@@ -320,6 +320,38 @@ local function reservedLanes(layout: any): { any }
 	return list
 end
 
+-- Every lane traffic drives in, as `layout` lays them (see laneLayout), from the left: { x (its middle, out from the centerline to the
+-- right), dir (the way its traffic goes along the road: 1, or -1 back), width, kind ("Car", "Bus": a transit lane, "HOV"), index (1: next to
+-- the middle of the road, or by a one-way road's passing side, counting out from there) }. hand: the side traffic keeps to (1: right, -1:
+-- left; see Mirror.hand), for a layout that isn't mirrored itself.
+local function laneList(layout: any, hand: number): { any }
+	local n = math.max(math.floor(S.LanesPerDirection), 1)
+	local list: { any } = {}
+	local reserved = reservedLanes(layout)
+	local function add(x: number, dir: number, index: number)
+		local kind = "Car"
+		for _, rl in reserved do
+			if x > rl.lo and x < rl.hi then
+				kind = if rl.kind == "Transit" then "Bus" else "HOV"
+			end
+		end
+		table.insert(list, { x = x, dir = dir, width = layout.laneW, kind = kind, index = index })
+	end
+	if S.TwoWay then
+		for k = n, 1, -1 do
+			add(layout.center - layout.median - (k - 0.5) * layout.laneW, -hand, k)
+		end
+		for k = 1, n do
+			add(layout.center + layout.median + (k - 0.5) * layout.laneW, hand, k)
+		end
+	else
+		for k = 1, layout.lanes do
+			add(-layout.innerL + (k - 0.5) * layout.laneW, 1, if hand > 0 then k else layout.lanes - k + 1)
+		end
+	end
+	return list
+end
+
 -- How far reserved lane rl's own line (or lines) reach either side of where its lane line lies (see reservedLines): no
 -- further than half its lane, less half a line (a wide buffer or barrier squeezed to fit, the lanes either side keeping
 -- the rest).
@@ -604,6 +636,7 @@ return {
 	laneLayout = laneLayout,
 	edgeLineAt = edgeLineAt,
 	reservedLanes = reservedLanes,
+	list = laneList,
 	reservedReach = reservedReach,
 	standing = standing,
 	markingLines = markingLines,

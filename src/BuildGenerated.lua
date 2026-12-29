@@ -279,18 +279,19 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	for _, sg in segs do
 		total += sg.len
 	end
+	local function walked(side: number): boolean
+		return src.sidewalk ~= nil and not opts.noSidewalks and sidewalkOn(side)
+	end
 	-- its driveway entrances, where they fit, and what stands along the road open for them (see Driveways)
 	local driveways: { any } = {}
 	if opts.driveways then
-		opts, driveways = Driveways.open(opts, closed, total, function(side: number): boolean
-			return src.sidewalk ~= nil and not opts.noSidewalks and sidewalkOn(side)
-		end)
+		opts, driveways = Driveways.open(opts, closed, total, walked)
 	end
 	-- The pieces a flare (fl: from fl.at on piece fl.i, along fl.into) widens along, as far as `need` studs from fl.at:
 	-- { sg, near (where it starts on that piece), into, tA / tB (studs from fl.at along the road at its ends), joint (with
-	-- the next: tau = tan of half its turn, sign = the turn's, see pd.turn) }, a piece running straight on at the same
-	-- height taken in, on to where the road ends, bends sharply (for what widens by up to `wide` round it) or isn't a box;
-	-- and how far they reach (need at most).
+	-- the next: tau = tan of half its turn, sign = the turn's, see pd.turn), stop (the same, of a bend they end at) }, a
+	-- piece running straight on at the same height taken in, on to where the road ends, bends sharply (for what widens by
+	-- up to `wide` round it) or isn't a box; and how far they reach (need at most).
 	local function flarePieces(fl: any, need: number, wide: number): ({ any }, number)
 		local n = #segs
 		local step = if fl.into:Dot(fl.sg.d) > 0 then 1 else -1
@@ -317,16 +318,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				own += nxt.len
 			else
 				-- (each piece cut back to the bend's bisector across what widens: no more than 0.45 of it at either end; but a
-				-- bay's first piece before a junction the road runs through is only what lies past that road's edge, the bay's
-				-- end there at a slant fl.lead studs along it, see widenAlong: only its far end cut back, a hair clear of the
-				-- slant, and not at all where the bend lies within it)
+				-- bay's first piece before a junction the road runs through is only what lies past that road's edge: it goes on
+				-- round the bend however short that is)
 				local tau = math.tan(math.abs(phi) / 2)
 				local reach = (halfW + wide) * tau / math.max(nxt.flat or 1, 0.2)
-				local tight = reach > 0.45 * math.min(own, nxt.len)
-				if tight and #list == 1 and fl.lead then
-					tight = reach > 0.45 * nxt.len or (own > fl.lead and reach > own - fl.lead - 0.05)
-				end
+				local tight = reach > 0.45 * (if #list == 1 and fl.toward then nxt.len else math.min(own, nxt.len))
 				if nxt.tri or nxt.faces or roundAt[v] or math.abs(phi) > math.rad(45) or tight then
+					last.stop = if roundAt[v] then nil else { tau = tau, sign = phi }
 					break
 				end
 				last.joint = { tau = tau, sign = phi }
@@ -416,6 +414,11 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					end
 					if wa - wb > 1e-3 then
 						local xB = tb + (if not jB then 0 elseif outB then hb * tauB else -hb * tauB)
+						-- (its tip right at a bend it doesn't go on round: on the bend's outside, out to the road's own corner there,
+						-- as a sidewalk along it runs)
+						if pc.stop and wb <= 1e-3 and tb >= pc.tB - 1e-6 and side * pc.stop.sign > 0 and walked(side) then
+							xB = tb + base * pc.stop.tau / flat
+						end
 						if not jA then
 							wedge(pc, { ta, hb }, { ta, ha }, { xB, hb })
 						elseif outA then
@@ -524,16 +527,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		local sg = segs[i]
 		if sg and not (sg.tri or sg.faces) then
 			local key = "mid" .. k
-			-- (how far along from s its end's slant reaches, on the sides it widens: see flarePieces)
-			local lead = 0
-			for side, c in mb.bay.cuts do
-				if mb.bay.w[side] > 0.05 then
-					lead = math.max(lead, c[1], c[2])
-				end
-			end
 			flares[key] = {
 				bay = mb.bay, sg = sg, i = i, at = sg.a + sg.d * (mb.s - from), into = sg.d * mb.toward, toward = mb.toward,
-				lead = lead,
 			}
 			table.insert(flareKeys, key)
 		end

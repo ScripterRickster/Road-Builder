@@ -36,8 +36,8 @@ local LEAST_BANK, LEAST_TURN, LEVEL = math.tan(math.rad(0.5)), math.rad(3), 0.00
 -- not one rising and falling with each wobble of it)
 local SAME_BANK = 0.6
 -- Transition Length 0: long enough that the raised edge climbs no steeper than this (studs along per stud up, over twice
--- that at its middle), within these; and any other at least half of that, and no shorter than this for each stud one edge
--- ends up over the other
+-- that at its middle), within these; any other at least half of that; and either no shorter than this for each stud one
+-- edge ends up over the other
 local RUNOFF, LEAST_RUNOFF, MOST_RUNOFF, STEEPEST_RUNOFF = 12, 30, 600, 4
 
 -- How far (studs) the triangles of a piece leaning on along it may stray from an even twist between its ends, where it's
@@ -45,6 +45,12 @@ local RUNOFF, LEAST_RUNOFF, MOST_RUNOFF, STEEPEST_RUNOFF = 12, 30, 600, 4
 -- so that one never cuts into the other by more than a hair; more with Simplify Curves & Inclines.
 function Banking.twistGap(): number
 	return if S.Simplify then 0.12 else 0.04
+end
+
+-- The most strips such a piece is cut into, on a road halfW to either side: Most Strips Per Climbing Bend; over 192 studs
+-- wide, more by as much as it's wider, so that none is wider (and folds more sharply) than at 192.
+function Banking.mostStrips(halfW: number): number
+	return math.ceil(Tuning.MAX_STRIPS * math.max(halfW / 96, 1))
 end
 
 -- Whether the settings in force bank a road's curves: a Generated road's, its markings parts (a texture, or a road mesh of
@@ -102,15 +108,15 @@ local function bankFor(set: any, curve: number): number
 end
 
 -- How long a road with settings `set` takes to ease into a bank k (its tangent), outL and outR how far it reaches out to
--- its left and right: by how much higher its raised side ends up than the level road, or its Transition Length (or as long
--- as keeps its edges from climbing too steeply).
+-- its left and right: by how much higher its raised side ends up than the level road, or its Transition Length (either as
+-- long as keeps its edges from climbing too steeply).
 local function runoff(set: any, k: number, outL: number, outR: number): number
 	local rise = k * (if set.BankPivot == "Centerline" then math.max(outL, outR) else outL + outR)
 	local own = math.clamp(RUNOFF * rise, LEAST_RUNOFF, MOST_RUNOFF)
 	if set.BankTransition > 0 then
-		return math.max(set.BankTransition, own / 2, STEEPEST_RUNOFF * k * (outL + outR))
+		own = math.max(set.BankTransition, own / 2)
 	end
-	return own
+	return math.max(own, STEEPEST_RUNOFF * k * (outL + outR))
 end
 
 -- What a curve `radius` studs round is built as with settings `set` (whole, as the panel's): its bank in degrees, how much
@@ -186,7 +192,7 @@ end
 -- twistGap).
 local function leanLimits(halfW: number): (number, number)
 	local bend: number = fitOptions(halfW) or smoothBend()
-	return bend, math.min(0.75 * bend, 2 * Tuning.MAX_STRIPS * 4 * Banking.twistGap() / (2 * halfW))
+	return bend, math.min(0.75 * bend, 2 * Banking.mostStrips(halfW) * 4 * Banking.twistGap() / (2 * halfW))
 end
 
 -- The bank of road pd (as laid out unbanked, halfW to either side), its settings in force: at(s) -> bank, lift, how
