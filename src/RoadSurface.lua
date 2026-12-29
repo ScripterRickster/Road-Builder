@@ -1008,7 +1008,7 @@ local function roadSurface(pd: any, halfW: number, bias: number?, levelSign: num
 			local strips = 1
 			local cuts, angle = layout(1)
 			local twist = math.abs((segs[i].k1 or 0) - (segs[i].k0 or 0)) * 2 * halfW / 4
-			local least = if twist > 0 then math.min(math.ceil(twist / Banking.twistGap()), Tuning.MAX_STRIPS) else 1
+			local least = if twist > 0 then math.min(math.ceil(twist / Banking.twistGap()), Banking.mostStrips(halfW)) else 1
 			while (angle > bendLimit and strips < maxStrips) or strips < least do
 				local more, moreAngle = layout(strips + 1)
 				if moreAngle > 0.95 * angle and strips >= least then

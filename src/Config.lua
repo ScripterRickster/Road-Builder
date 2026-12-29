@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.22.0"
+local VERSION = "1.23.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -50,7 +50,8 @@ Tuning.MARK_SINK = Tuning.MARK_TOP / 8 -- the most a marking may dip toward the 
 Tuning.LEVEL_GAP = 4 -- road surfaces further apart than this vertically are separate levels (spiral turns, bridges)
 -- With Smooth Climbing Bends, joints where flat pieces would meet with a step over this are filled with wedges instead
 Tuning.SMOOTH_STEP = 0.02
--- most strips a piece laid as triangles is cut into across the road (see roadSurface; fewer at larger Max Bends)
+-- most strips a piece laid as triangles is cut into across the road (see roadSurface; fewer at larger Max Bends, more
+-- on a banked road over 192 studs wide: see Banking.mostStrips)
 Tuning.MAX_STRIPS = 8
 -- pieces climbing more than this (rise over run) are on an incline: where they overlap at a bend they take turns in
 -- height only where their surfaces lie within a Level Step of each other (further apart they cross at a slant)
@@ -210,6 +211,21 @@ local STREET = {
 		["Speed Hump"] = { BumpHeight = 0.4, BumpLength = 12, BumpTop = 0, BumpMarks = "Arrows" },
 		["Speed Table"] = { BumpHeight = 0.4, BumpLength = 22, BumpTop = 10, BumpMarks = "Arrows" },
 		["Speed Cushions"] = { BumpHeight = 0.35, BumpLength = 8, BumpTop = 3, BumpMarks = "Arrows" },
+	},
+}
+-- traffic (AI Traffic tab, see Traffic, TrafficScript): what the nodes along a road's lanes are, how each is linked to those that may
+-- come next, how the script's cars are moved; and every setting of it (KEYS), and of the arrows on placed points, which shares their
+-- image: the panel's alone, no road keeps them
+local TRAFFIC = {
+	NODES_AS = { "Parts", "Attachments" },
+	LINKS = { "Object Values", "Attributes", "None" },
+	MOVE_BY = { "Physics", "Anchored" },
+	KEYS = {
+		"TrafficNodesAs", "TrafficSpacing", "TrafficNodeSize", "TrafficNodeHeight", "TrafficShow", "TrafficColor", "TrafficArrows",
+		"TrafficSpeed", "TrafficBusLanes", "TrafficHOVLanes", "TrafficFollow", "TrafficFolderName", "TrafficRoadName", "TrafficLaneName",
+		"TrafficJunctionName", "TrafficTurnName", "TrafficNodeName", "TrafficStartName", "TrafficEndName", "TrafficStopName",
+		"TrafficTurnNodeName", "TrafficLinks", "TrafficLinkName", "TrafficOwnName", "TrafficOwnSpeed", "TrafficCars", "TrafficCarSpeed",
+		"TrafficGap", "TrafficStopForPlayers", "TrafficCarsMove", "TrafficCarsFolder", "TrafficScriptName", "ArrowTexture", "PointArrows",
 	},
 }
 -- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
@@ -654,6 +670,10 @@ local DEFAULTS = {
 	HOVMaterial = "SmoothPlastic",
 	HOVColor = { 60, 95, 170 },
 	PointMarker = "Road Width",
+	-- on those bars, an arrow in the middle of every lane, the way its traffic goes (see LaneArrows): the built-in image, or one of your
+	-- own (Arrow Texture: its ID, "" for none), pointing up
+	PointArrows = false,
+	ArrowTexture = "",
 	-- every road built keeps its points as numbered parts (see SavedPoints), and a road's folder of them selected, Build
 	-- Road From Selection rebuilds that road through them, with the settings Kept Points Use says; off, points are only kept
 	-- with Save Road Points, and any selected points build a new road
@@ -1170,6 +1190,45 @@ local DEFAULTS = {
 	CrossingAheadModel = "",
 	-- (what stands there: signs, lights, gates; its paving goes with the track, its sidewalks and markings with the road)
 	CrossingsAs = "Part",
+	-- traffic (AI Traffic tab, see TRAFFIC). Nodes along every lane of the roads built (see Traffic): Parts or Attachments, Node Spacing
+	-- apart on a straight, Node Size big, Height Over Road up, shown or not, in their color, an arrow on each (in the image placed points'
+	-- have too: ArrowTexture); the speed limit they carry; whether bus and HOV lanes have them; and made again as roads are built
+	TrafficNodesAs = "Parts",
+	TrafficSpacing = 25,
+	TrafficNodeSize = 1.5,
+	TrafficNodeHeight = 0.5,
+	TrafficShow = true,
+	TrafficColor = { 60, 170, 255 },
+	TrafficArrows = true,
+	TrafficSpeed = 50,
+	TrafficBusLanes = true,
+	TrafficHOVLanes = true,
+	TrafficFollow = true,
+	-- (what they and their folders are called, a number at the end or where {n} is; a first, last, stop or turn node "": as Node Name; and
+	-- how each says which may come next, by what name)
+	TrafficFolderName = "TrafficNodes",
+	TrafficRoadName = "Road",
+	TrafficLaneName = "Lane",
+	TrafficJunctionName = "Intersection",
+	TrafficTurnName = "Turn",
+	TrafficNodeName = "Node",
+	TrafficStartName = "",
+	TrafficEndName = "",
+	TrafficStopName = "",
+	TrafficTurnNodeName = "",
+	TrafficLinks = "Object Values",
+	TrafficLinkName = "Next",
+	-- (what the selected roads are given of their own; "" and 0: nothing)
+	TrafficOwnName = "",
+	TrafficOwnSpeed = 0,
+	-- (the script that drives cars along the nodes, see TrafficScript, and the folder of the models it takes them from, see TrafficCars)
+	TrafficCars = 25,
+	TrafficCarSpeed = 100,
+	TrafficGap = 8,
+	TrafficStopForPlayers = true,
+	TrafficCarsMove = "Physics",
+	TrafficCarsFolder = "TrafficCars",
+	TrafficScriptName = "TrafficDriver",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -1303,12 +1362,12 @@ RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
 -- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's or a
--- cul-de-sac's alone: no road keeps it)
+-- cul-de-sac's alone, or the panel's (traffic's): no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
 	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
-	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" },
+	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, TRAFFIC.KEYS,
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -2016,6 +2075,7 @@ return {
 	SHOULDER_LOOKS = SHOULDER_LOOKS,
 	DRIVEWAY = DRIVEWAY,
 	STREET = STREET,
+	TRAFFIC = TRAFFIC,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,

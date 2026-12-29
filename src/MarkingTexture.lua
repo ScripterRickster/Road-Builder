@@ -28,7 +28,8 @@ local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
 local owed: { [string]: boolean } = {}
 
 -- What a marking texture shows across the road (see bakeMarkingImage): bands { lo, hi (lateral offsets, + right), color,
--- dashed }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw, mbw as for laneLayout.
+-- dashed, line (none for paint) }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw, mbw as
+-- for laneLayout.
 function Materials.markingContent(bw: number?, mbw: number?): { any }
 	local lw = S.LineWidth
 	local lines: any, layout: any = markingLines(bw, mbw)
@@ -48,7 +49,7 @@ function Materials.markingContent(bw: number?, mbw: number?): { any }
 		-- (a transit or HOV lane's own line may be wide: see Lanes.reservedLines)
 		local half = lw * (line.wide or 1) / 2
 		table.insert(out, {
-			lo = line[1] - half, hi = line[1] + half,
+			lo = line[1] - half, hi = line[1] + half, line = true,
 			color = toColor(if line[3] or line.centerColor then S.CenterColor else S.MarkingColor), dashed = line[2] == "Dashed",
 		})
 	end
@@ -170,6 +171,17 @@ local function bakeMarkingImage(bw: number?, mbw: number?, symbols: boolean?): a
 	for _, c in content do
 		local x0 = math.clamp(math.round((W / 2 - c.hi) / W * size.X), 0, size.X - 1)
 		local x1 = math.clamp(math.round((W / 2 - c.lo) / W * size.X), x0 + 1, size.X)
+		if c.line then
+			-- (each as many pixels as its width alone rounds to: on a wide road, where that's one or two, some would be twice as
+			-- wide as others. Grown on the side away from the road's middle, trimmed on the one toward it: two side by side
+			-- stay apart, and paint beside one still touches it)
+			local more = math.max(math.round((c.hi - c.lo) / W * size.X), 1) - (x1 - x0)
+			if (c.lo + c.hi > (if flip then -1e-6 else 1e-6)) == (more > 0) then
+				x0 = math.max(x0 - more, 0)
+			else
+				x1 = math.min(x1 + more, size.X)
+			end
+		end
 		local y0, y1 = 0, size.Y
 		if c.dashed then
 			y0 = math.round(S.GapLength / 2 / period * size.Y)

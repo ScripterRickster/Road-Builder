@@ -471,7 +471,8 @@ function PanelParts.bayNote(note: any, length: number?, ratio: number?): string
 end
 
 -- The way into an intersection along road id (ctx: its context) just ahead of centerline distance s: where it stops at
--- the other road (its own way in), or each side of where the other stops at it, within 250 studs. Returns { ap, dir,
+-- the other road (its own way in), or each side of where the other stops at it, within 250 studs and both roads' widths
+-- (wide roads' corners lie that much further out from where they meet). Returns { ap, dir,
 -- as } (see roadJoins: as = the approach's road, the one stopping or the one carrying on; where a road meets itself, the
 -- pass carrying on has its own) and its turn lanes' key (the junction's key on the road, and "+" / "-": the way along
 -- it), or nil.
@@ -494,7 +495,7 @@ function PanelParts.approach(id: string, recs: any, ctxOf: any, ctx: any, s: num
 		end
 	end
 	local jKey = best and best.ap.j.keys and best.ap.j.keys[best.as.rec.id]
-	if not best or bestD > 250 or not jKey then
+	if not best or not jKey or bestD > 250 + best.ap.major.W + best.ap.minor.W then
 		return nil, nil
 	end
 	return best, jKey .. (if best.dir > 0 then "+" else "-")
@@ -662,6 +663,8 @@ function PanelParts.exampleRoads(ui: any): string
 		sign("EXIT RAMP: Build: Highway Ramp (Build tab), 1 lane, Taper 50, Lane 60 (Ramps tab). It starts at the highway's "
 			.. "edge and finishes at the frontage road's: a ramp joins a road at each end", -215, 85, 10)
 		sign("ENTRANCE RAMP: from the frontage road back onto the highway, its lane merging over the Taper Length", 530, 85, 10)
+		sign("AI TRAFFIC: to see cars drive on all of these, press Make Traffic Nodes On All Roads and Add Traffic Script (AI Traffic "
+			.. "tab), then Play", 330, 85, 16)
 		sign("T INTERSECTION: a street ending on another road joins it, with crosswalks where there are sidewalks "
 			.. "(Intersections tab: Auto Intersections)", 60, 205, 8)
 		sign(string.upper(L) .. " TURN LANE: Intersections tab: Pick Approach, click the road before the intersection, "

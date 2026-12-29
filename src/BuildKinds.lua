@@ -79,77 +79,93 @@ local RAIL_TUNNEL_HELP = "Place a railway tunnel's points like a track's (or sel
 -- In the order the list has them, each { kind (how the panel keeps it), shown (its name in the list), place (the button that
 -- starts placing: its text; stop: while placing), select (the button building from the selection), placed (from placed
 -- points; none where a click builds one at once), mode (what a click in the viewport places: see the panel's startPlacing),
--- says (the status on picking it), help, record (its undo step) }, and what it is for the panel's build: track, bridge, tunnel;
+-- says (the status on picking it), help, brief (that in a line or two), record (its undo step) }, and what it is for the panel's build: track, bridge, tunnel;
 -- or tram: a line along roads, or stopAt: a stop by one, or by a track (see AddOnBuild).
 local BuildKinds: any = {}
 BuildKinds.LIST = {
 	{
 		kind = "Road", place = "Place Road Points (click in viewport)", select = "Build Road From Selection",
-		placed = "Build Road From Placed Points", mode = "road", says = "Building a road.", help = ROAD_HELP, record = "Build Road",
+		placed = "Build Road From Placed Points", mode = "road", says = "Building a road.", help = ROAD_HELP,
+		brief = "Place points by clicking (or select waypoint parts), then build. To join a built road, start or finish on it.",
+		record = "Build Road",
 	},
 	{
 		kind = "Ramp", shown = "Highway Ramp", place = "Place Ramp Points (click the highway, then the ramp)",
 		select = "Build Ramp From Selection", placed = "Build Ramp From Placed Points", mode = "ramp",
-		says = "Building a highway ramp: follow the steps above.", help = RAMP_HELP, record = "Build Ramp",
+		says = "Building a highway ramp: follow the steps above.", help = RAMP_HELP,
+		brief = "Click the highway's edge, then along the ramp, in driving order (one that enters it: the highway last). Then build.",
+		record = "Build Ramp",
 	},
 	{
 		kind = "Roundabout", place = "Place Roundabouts (click in viewport)", stop = "Stop Placing Roundabouts",
 		select = "Build Roundabout At Selection", mode = "roundabout",
 		says = "Building a roundabout: follow the steps above (its settings: Roundabouts tab).", help = ROUNDABOUT_HELP,
+		brief = "Click where each roundabout's center goes. Roads that cross it or end on it join it.",
 		record = "Build Roundabout",
 	},
 	{
 		kind = "Bridge", place = "Place Bridge Points (click in viewport)", select = "Build Bridge From Selection",
 		placed = "Build Bridge From Placed Points", mode = "road", bridge = true,
 		says = "Building a bridge: place its points like a road's (its settings: Bridges tab).", help = BRIDGE_HELP,
+		brief = "Place its points like a road's, then build: it's a bridge all along. Its settings are on the Bridges tab.",
 		record = "Build Bridge", noun = "bridge",
 	},
 	{
 		kind = "Tunnel", place = "Place Tunnel Points (click in viewport)", select = "Build Tunnel From Selection",
 		placed = "Build Tunnel From Placed Points", mode = "road", tunnel = true,
 		says = "Building a tunnel: place its points like a road's (its settings: Tunnels tab).", help = TUNNEL_HELP,
+		brief = "Place its points like a road's, then build: it's a tunnel all along. Its settings are on the Tunnels tab.",
 		record = "Build Tunnel", noun = "tunnel",
 	},
 	{
 		kind = "Railway", place = "Place Track Points (click in viewport)", select = "Build Railway From Selection",
 		placed = "Build Railway From Placed Points", mode = "track", track = true,
 		says = "Building a railway: place its points like a road's (its settings: Rails tab).", help = RAIL_HELP,
+		brief = "Place its points in order, straight on over any road (a level crossing is built there), then build.",
 		record = "Build Railway", noun = "railway",
 	},
 	{
 		kind = "Rail Bridge", place = "Place Rail Bridge Points (click in viewport)", select = "Build Rail Bridge From Selection",
 		placed = "Build Rail Bridge From Placed Points", mode = "track", track = true, bridge = true,
 		says = "Building a railway bridge: place its points like a road's (its settings: Rails and Bridges tabs).",
-		help = RAIL_BRIDGE_HELP, record = "Build Rail Bridge", noun = "rail bridge",
+		help = RAIL_BRIDGE_HELP,
+		brief = "Place its points like a track's, then build: a railway bridge all along (Rails and Bridges tabs).",
+		record = "Build Rail Bridge", noun = "rail bridge",
 	},
 	{
 		kind = "Rail Tunnel", place = "Place Rail Tunnel Points (click in viewport)", select = "Build Rail Tunnel From Selection",
 		placed = "Build Rail Tunnel From Placed Points", mode = "track", track = true, tunnel = true,
 		says = "Building a railway tunnel: place its points like a road's (its settings: Rails and Tunnels tabs).",
-		help = RAIL_TUNNEL_HELP, record = "Build Rail Tunnel", noun = "rail tunnel",
+		help = RAIL_TUNNEL_HELP,
+		brief = "Place its points like a track's, then build: a railway tunnel all along (Rails and Tunnels tabs).",
+		record = "Build Rail Tunnel", noun = "rail tunnel",
 	},
 	{
 		kind = "Tram Line", place = "Place Tram Points (click along the streets)", select = "Build Tram Line From Selection",
 		placed = "Build Tram Line From Placed Points", mode = "tram", tram = true,
 		says = "Building a tram line: click along the streets it follows (its settings: Trams tab).", help = TRAM_HELP,
+		brief = "Click along the streets the line should follow, in order, then build. Its settings are on the Trams tab.",
 		record = "Build Tram Line", noun = "tram line",
 	},
 	{
 		kind = "Station", place = "Place Stations (click on a railway track)", stop = "Stop Placing Stations",
 		select = "Build Station At Selection", mode = "stop", stopAt = true,
 		says = "Building a station: click on a railway track (its settings: Stations / Stops tab).", help = STATION_HELP,
+		brief = "Click on a railway track where each station goes. Its settings are on the Stations / Stops tab.",
 		record = "Build Station", noun = "station", asks = "Click on a railway track where each station goes.",
 	},
 	{
 		kind = "Tram Stop", place = "Place Tram Stops (click on a tram line's street)", stop = "Stop Placing Tram Stops",
 		select = "Build Tram Stop At Selection", mode = "stop", stopAt = true,
 		says = "Building a tram stop: click on a tram line's street (its settings: Stations / Stops tab).", help = TRAM_STOP_HELP,
+		brief = "Click on a tram line's street where each stop goes. Its settings are on the Stations / Stops tab.",
 		record = "Build Tram Stop", noun = "tram stop", asks = "Click on a tram line's street where each stop goes.",
 	},
 	{
 		kind = "Bus Stop", place = "Place Bus Stops (click on the side of a road)", stop = "Stop Placing Bus Stops",
 		select = "Build Bus Stop At Selection", mode = "stop", stopAt = true,
 		says = "Building a bus stop: click on the side of a road (its settings: Stations / Stops tab).", help = BUS_STOP_HELP,
+		brief = "Click on the side of a road where each stop goes. Its settings are on the Stations / Stops tab.",
 		record = "Build Bus Stop", noun = "bus stop", asks = "Click on the side of a road where each bus stop goes.",
 	},
 }

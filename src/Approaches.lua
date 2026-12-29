@@ -400,7 +400,8 @@ local function junctionApproaches(j: any): { any }
 			end
 			local corner: any = {
 				c = c, x = x, mSide = mSide, sgn = sgn, dirM = dirM, dirJ = dirJ, t = t, tM = x + dirM * t, tJ = x + dirJ * t,
-				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, radius = radius,
+				back = back, meet = if ap.edge then crossEdge(ap.edge, c, ap.dIn) else nil, xBay = xBay, wide = wEdge,
+				radius = radius,
 				slip = slip, slipCap = if slip then capR else nil,
 				island = if slip == "minor" then ap.slipIslandM elseif slip then ap.slipIslandJ else nil,
 			}
@@ -658,11 +659,83 @@ local function junctionApproaches(j: any): { any }
 			a.corners = approachCorners(a)
 		end
 	end
+	-- how far along the major plan point p lies, near approach ap
+	local function sOf(ap: any, p: any): number
+		local s = J.hp.project(p).s
+		if J.hp.closed then
+			s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
+		end
+		return s
+	end
+	-- Where the major widens into a bay at approach ap's corner c (see majorBays), the bay ends along the minor's edge,
+	-- from the major's own edge (c.meet) to the widened one (c.xBay, on c.wide), laid by how far along the major those two
+	-- lie. By a bend of the major's that doesn't say where they are: all that lies past its outside, between where the
+	-- pieces either side of it end square, lies just as far along as the bend itself; on its inside they can lie on a piece
+	-- each. Where the bay would stop short of the minor's edge so, it begins square across the major clear of the bend
+	-- instead (c.bayFrom: the point of its centerline there), and the mouth fills up to that: this, plan triangles.
+	local function bayMouth(ap: any, c: any): { any }
+		if c.between or not (c.meet and c.xBay) then
+			return {}
+		end
+		local away, wide = c.sgn, c.wide
+		local ends: { any } = {
+			{ p = c.meet.p, edge = ap.edge, l = J.W / 2, s = sOf(ap, c.meet.p) },
+			{ p = c.xBay, edge = wide, l = J.W / 2 + ap.jBay[c.sgn], s = sOf(ap, c.xBay) },
+		}
+		local far = if away > 0 then math.max(ends[1].s, ends[2].s) else math.min(ends[1].s, ends[2].s)
+		-- (its slanted end is laid on the piece the middle between them lies on, the rest from the further one on: how far
+		-- short of the minor's edge, or of the widened one)
+		local short = 0
+		for _, s in { (ends[1].s + ends[2].s) / 2, far } do
+			local p, sg = roadPoint(J, s + away * 1e-3)
+			local d, r = flatUnit(sg.d), flatUnit(sg.r)
+			for i, e in ends do
+				local off = flat(p) + d * (e.s - s) + r * (ap.side * e.l) - e.p
+				short = math.max(short, off:Dot(d) * away, if i == 2 then -off:Dot(r) * ap.side else 0)
+			end
+		end
+		if short < 0.05 then
+			return {}
+		end
+		-- (clear of where each bend's two pieces meet, out to the widened edge)
+		for k = 2, #wide - 1 do
+			local q = wide[if away > 0 then k else #wide + 1 - k]
+			local p, sg = roadPoint(J, q.s)
+			local reach = math.abs((q.p - flat(p)):Dot(flatUnit(sg.d))) + 0.05
+			if math.abs(q.s - far) < reach then
+				far = q.s + away * reach
+			end
+		end
+		local p, sg = roadPoint(J, far)
+		local poly = {}
+		for i, e in ends do
+			-- (along that edge from the minor's to there, round the bends between; the widened one's back again)
+			local from, line = nearEdge(e.edge, e.p).s, { e.p }
+			for k = 2, #e.edge - 1 do
+				local q = e.edge[if away > 0 then k else #e.edge + 1 - k]
+				if (q.s - from) * (q.s - far) < 0 then
+					table.insert(line, q.p)
+				end
+			end
+			table.insert(line, flat(p) + flatUnit(sg.r) * (ap.side * e.l))
+			for k = 1, #line do
+				table.insert(poly, line[if i == 1 then k else #line + 1 - k])
+			end
+		end
+		c.bayFrom = flat(p)
+		return triangulate(poly)
+	end
 	-- Between approach ap's end and the major's edge, where that curves away from it: each piece of the edge with the end
 	-- beside it (along dIn). Where its end stops short of the edge at a road stopping beside it (corner.between, see
-	-- relay): everything from its end to the edge, as far along it as the foot of their meeting point. Plan triangles.
+	-- relay): everything from its end to the edge, as far along it as the foot of their meeting point. And between its
+	-- edges and the bays the major widens into beside them, where those begin clear of a bend (see bayMouth). Plan triangles.
 	local function mouthOf(ap: any): { any }
 		local out: { any } = {}
+		for _, c in ap.corners do
+			for _, tri in bayMouth(ap, c) do
+				table.insert(out, tri)
+			end
+		end
 		local c1, c2 = ap.corners[1], ap.corners[2]
 		if not (c1.between or c2.between) then
 			if ap.edge and c1.meet and c2.meet then
@@ -722,7 +795,10 @@ local function junctionApproaches(j: any): { any }
 		table.insert(poly, fHi)
 		table.insert(poly, c1.c)
 		table.insert(poly, c2.c)
-		return triangulate(poly)
+		for _, tri in triangulate(poly) do
+			table.insert(out, tri)
+		end
+		return out
 	end
 	-- Lays approach ap out again where other roads stop at the major beside it (see roadJoins): plan[sgn] (the corner
 	-- that side, see approachCorners) = { radius }: a smaller curb return there, so it meets the other road's halfway along
@@ -867,13 +943,6 @@ local function junctionApproaches(j: any): { any }
 		local turns = j.turn and j.turn[J.rec.id]
 		if not turns or #aps == 0 then
 			return bays, notes
-		end
-		local function sOf(ap: any, p: any): number
-			local s = J.hp.project(p).s
-			if J.hp.closed then
-				s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
-			end
-			return s
 		end
 		local sides, lo, hi = {}, math.huge, -math.huge
 		local reaches: { any } = {}

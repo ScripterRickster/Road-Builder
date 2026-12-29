@@ -653,14 +653,14 @@ function PanelParts.tutorial(ui: any): any
 				.. "Lanes: a lane for bikes along either side. Parking: parking lanes "
 				.. "and their stalls. Transit / HOV: bus and carpool lanes. Street Features: speed bumps, crosswalks anywhere, manholes, "
 				.. "storm drains and cul-de-sacs. Emergency: emergency lanes. Platform: a base under "
-				.. "the road. Unions / MeshParts: "
+				.. "the road. AI Traffic: cars that drive along your roads by themselves. Unions / MeshParts: "
 				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
 				.. " instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
 				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
 				for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
-					"Street Features", "Emergency", "Platform", "Unions / MeshParts", "Advanced" } do
+					"Street Features", "Emergency", "Platform", "AI Traffic", "Unions / MeshParts", "Advanced" } do
 					if tabs.buttons[name].Visible then
 						table.insert(list, tabs.buttons[name])
 					end
@@ -721,10 +721,12 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Build",
 			text = "The points stay once built from: move one and build again, or start new ones and they go by themselves. Clear "
 				.. "Placed Points (outlined) takes them away. Show Placed Points As sets how each shows: a bar as wide as what's to be "
-				.. "built (Road Width) or a Sphere. To join a road that's built already, start or finish on it: on its end the new "
+				.. "built (Road Width) or a Sphere; Lane Arrows On Points puts an arrow on every lane of those bars, the way its traffic "
+				.. "will go. To join a road that's built already, start or finish on it: on its end the new "
 				.. "road carries it on, on its side it branches off at an intersection.",
 			targets = function()
-				return T.each(T.button("Build", "^Clear Placed Points"), T.row("Build", "Show Placed Points As"))
+				return T.each(T.button("Build", "^Clear Placed Points"), T.row("Build", "Show Placed Points As"),
+					T.row("Build", "Lane Arrows On Points"))
 			end,
 		},
 		quick["Undo And Rebuild"],
@@ -1308,6 +1310,20 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "AI Traffic",
+			tab = "AI Traffic",
+			text = "Cars that drive along your roads by themselves. Make Traffic Nodes On All Roads (outlined) puts small markers along every "
+				.. "lane of the roads you've built, each leading to the next, through intersections, roundabouts and ramps too. Then Add "
+				.. "Traffic Script puts in a script, and a few example cars, that drives them along when you press Play. For cars of your own, "
+				.. "select their models and press Use Selected Models As Cars. Speed Limit is how fast they go; under Selected Roads you can give "
+				.. "a road a limit of its own, or keep traffic off it.",
+			targets = function()
+				return T.each(T.row("AI Traffic", "Speed Limit (studs / second)"), T.button("AI Traffic", "^Make Traffic Nodes On All Roads"),
+					T.button("AI Traffic", "^Keep Traffic Off Selected Roads"), T.row("AI Traffic", "Cars At Once"),
+					T.button("AI Traffic", "^Add Traffic Script"), T.button("AI Traffic", "^Use Selected Models As Cars"))
+			end,
+		},
+		{
 			title = "Union Parts",
 			tab = "Unions / MeshParts",
 			template = true,
@@ -1415,7 +1431,7 @@ function PanelParts.tutorial(ui: any): any
 				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a street with a speed hump, a raised "
 				.. "crosswalk and a cul-de-sac, a tram line, bus and tram stops, "
 				.. "and a railway over two level crossings with a station, and signs saying what made each. Select any part of one and "
-				.. "press Use Selected Road's Settings to build like it.",
+				.. "press Use Selected Road's Settings to build like it. They're a good place to try AI Traffic too.",
 			targets = function()
 				return T.each(T.button("Build", "^Insert Example Roads"))
 			end,

@@ -1764,6 +1764,38 @@ local function clockwise(points: { any }): boolean
 	return sum > 0
 end
 
+-- Lays record rec out, in place, for a network whose traffic keeps left (left: mirrored) or right: see buildFacing.
+local function face(rec: any, left: boolean)
+	if left then
+		rec.points = mirrorPoints(rec.points)
+		rec.links = mirrorLinks(rec.links)
+		rec.turns = mirrorTurns(rec.turns)
+		rec.crossings = mirrorCrossings(rec.crossings)
+		rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
+		rec.part, rec.stands = mirrorPart(rec.part), Stands.mirrored(rec.stands)
+		if not rec.roundabout and not rec.track then
+			rec.settings = Mirror.swapped(rec.settings)
+		end
+	end
+	if rec.roundabout and #rec.points >= 3 and clockwise(rec.points) then
+		rec.points = table.clone(rec.points)
+		for i = 1, #rec.points // 2 do
+			local j = #rec.points + 1 - i
+			rec.points[i], rec.points[j] = rec.points[j], rec.points[i]
+		end
+	end
+end
+
+-- Copies of records recs laid out so: for looking at a network as it's built, building nothing (see TrafficGraph).
+local function faced(recs: any, left: boolean): any
+	local out = {}
+	for id, rec in recs do
+		out[id] = table.clone(rec)
+		face(out[id], left)
+	end
+	return out
+end
+
 -- Builds as buildCore does, with traffic keeping to the target's side (its Drive On). Keeping left, the network is
 -- built as the mirror image of one keeping right (see Mirror): every record mirrored (its settings' sides swapped,
 -- but a roundabout's, whose right is its outer edge either way) and built, then the models built mirrored back and the
@@ -1790,24 +1822,7 @@ local function buildFacing(side: string, target: any, recs: any, tracks: any, pa
 	end
 	for _, rec in list do
 		settings[rec] = rec.settings
-		if left then
-			rec.points = mirrorPoints(rec.points)
-			rec.links = mirrorLinks(rec.links)
-			rec.turns = mirrorTurns(rec.turns)
-			rec.crossings = mirrorCrossings(rec.crossings)
-			rec.driveways, rec.street = mirrorDriveways(rec.driveways), mirrorDriveways(rec.street)
-			rec.part, rec.stands = mirrorPart(rec.part), Stands.mirrored(rec.stands)
-			if not rec.roundabout and not rec.track then
-				rec.settings = Mirror.swapped(rec.settings)
-			end
-		end
-		if rec.roundabout and #rec.points >= 3 and clockwise(rec.points) then
-			rec.points = table.clone(rec.points)
-			for i = 1, #rec.points // 2 do
-				local j = #rec.points + 1 - i
-				rec.points[i], rec.points[j] = rec.points[j], rec.points[i]
-			end
-		end
+		face(rec, left)
 	end
 	local ok, all, overlaps = pcall(Mirror.building, left, buildCore, target, recs, tracks, pass)
 	for _, rec in list do
@@ -1917,4 +1932,5 @@ end
 return {
 	breathe = breathe,
 	buildNetwork = buildNetwork,
+	faced = faced,
 }

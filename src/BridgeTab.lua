@@ -102,7 +102,7 @@ local function bridgeTab(ui: any): any
 			.. "over the road comes lower: a through truss's or arch's bracing is left out where it would, towers stand "
 			.. "taller and their beams higher, and leaning pylon legs and a cable-stayed bridge's stays keep out past the "
 			.. "road's edges up to that height. Over a sidewalk, nothing comes lower than 8 studs (or that, where less).",
-		"How high over the road nothing of a bridge comes (bracing, beams, stays)."
+		"How much room traffic has under what's over the road: bracing, beams, stays."
 	)
 	ui.button("Show Bridge Preview", function()
 		if not Config.Previews.on then
@@ -443,7 +443,7 @@ local function bridgeTab(ui: any): any
 			.. "Cables As (Suspension, Cable-Stayed, Arch): Rope Constraints (the default) builds cables, suspension lines, "
 			.. "hangers and stays as ropes, RopeConstraints on one invisible part per bridge, no part each (in the Cable "
 			.. "Color, as near as a BrickColor comes; Cable Material is for parts); Parts: a cylinder part each.",
-		"The look of each part of a bridge. Cables As: ropes (the default, no parts) or parts."
+		"The look of each part of a bridge."
 	)
 
 	ui.pieces(ui.section, { { "Bridges Built From", "BridgesAs" } }, "bridges, roads' and railways', are")

@@ -460,9 +460,12 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			for i, cut in { cutLo, cutHi } do
 				local c = ends[if i == 1 then 1 else #ends].c
 				local foot = if c.between then c.between.Q else nil
-				-- (widened into a bay round a curve: from where the minor's edge crosses the major's own, see approachCorners)
+				-- (widened into a bay round a curve: from where the minor's edge crosses the major's own, see approachCorners;
+				-- its pavement, by a bend, from a little further out, the mouth filling up to there: see Approaches' bayMouth)
 				local from = if c.xBay and c.meet then c.meet.p else c.c
-				cut[ap.side] = { alongMajor(ap, foot or from), alongMajor(ap, foot or c.xBay or c.x) }
+				cut[ap.side] = {
+					alongMajor(ap, foot or from), alongMajor(ap, foot or c.xBay or c.x), if c.bayFrom then alongMajor(ap, c.bayFrom) else nil,
+				}
 			end
 			-- Round a slip lane's corner (see Plan2.slipShape) the mouth reaches on out along its curb return: there the slip
 			-- lane leaves this road or joins it, crossing its edge line and a bike lane (in short dashes there; not where
@@ -2609,6 +2612,13 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 										h = math.max(h, starts[bl.group])
 									end
 								end
+								-- (and the edge itself on to where any other corner's leaves it)
+								for _, cn in ap.corners do
+									if cn.mSide * dir == side and not cn.between then
+										least = math.max(least, dir * (endS - alongEnd(cn.tM, dir > 0)))
+									end
+								end
+								h = math.max(h, least)
 								bay.hold[side], bay.lens[side] = h, (ap.bayRatio or math.max(S.MergeTaper, 2)) * w
 								-- (at full width at least that far, however the road bends: see buildGenerated's flares)
 								bay.least[side] = least
@@ -2822,11 +2832,19 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 									local least = math.abs(endS - edge) + zone + 1 + math.abs(kEnd) * (ctx.W / 2 + w)
 									local h, l = least + mb.length, mb.ratio * w
 									-- (on past where a slip lane's wide curb return leaves the widened edge, its curb meeting it there,
-									-- however short the stretch: see buildGenerated's flares)
+									-- however short the stretch: see buildGenerated's flares; and on to where any other corner's does, marks
+									-- lying from corner to corner ending short of that, and to where it begins square, by a bend)
 									if slipFrom and s2 == dir then
 										least = math.max(least, dir * (endS - slipFrom) + 1)
-										h = math.max(h, least)
 									end
+									for _, a in leg.aps do
+										for _, c in (if a.side == s2 then a.corners else {}) do
+											for _, p in (if c.sgn == -dir and not c.between then { c.tJ, c.bayFrom } else {}) do
+												least = math.max(least, dir * (endS - (alongMajor(a, p) - shiftBy + k)))
+											end
+										end
+									end
+									h = math.max(h, least)
 									if h + l > room then
 										l = math.max(room - h, w)
 										h = math.max(room - l, least)
@@ -2844,9 +2862,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 										pocketWeave(opts, s2, endS - dir * (h + l), endS - dir * h, w, laneBy, nil)
 										weaveAt[s2] = endS - dir * (h + l)
 									end
-									-- (back from endS to where its end meets the road's edge and its own: along the minor's edge)
+									-- (back from endS to where its end meets the road's edge and its own: along the minor's edge, or
+									-- square across, by a bend)
 									local cut = cuts[s2]
-									bay.cuts[s2] = { (endS - (cut[1] - shiftBy + k)) * dir, (endS - (cut[2] - shiftBy + k)) * dir }
+									local c1, c2 = cut[3] or cut[1], cut[3] or cut[2]
+									bay.cuts[s2] = { (endS - (c1 - shiftBy + k)) * dir, (endS - (c2 - shiftBy + k)) * dir }
 									local stopAt, startAt = edge - dir * zone, endS - dir * h
 									for _, bl in lines do
 										if bl.side == s2 and not (mixing and bl.group == "right" and bl.style == "Solid") then

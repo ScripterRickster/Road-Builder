@@ -472,6 +472,20 @@ function Plan2.islandLandings(shape: any, bands: any): ({ any }, { any })
 	return list, out
 end
 
+-- How far round a slip lane's island (shape: see Plan2.slipShape), from where the slip lane leaves (0) to where it meets the other road
+-- (1), its yield line lies: a little back up it from where the island ends by the other road, or just before the crosswalk (depth wide,
+-- crossF round it; nil: none), or past that, where there's no room; clear of it by the curb, where the lane's shortest. sweep: how far
+-- round (radians) that is.
+function Plan2.slipYield(shape: any, sweep: number, depth: number, crossF: number?): number
+	local round = math.max(math.abs(sweep), 1e-3)
+	local back = 1.7 / (round * (shape.rho + shape.width))
+	if not crossF then
+		return 1 - back
+	end
+	local clear = (depth / 2 + 1.1) / (round * shape.rho)
+	return if crossF - clear < back then crossF + clear else crossF - clear
+end
+
 -- A slip lane round corner c of approach ap (c.slip: "minor" for the minor road's traffic turning right onto the major,
 -- "major" for the major's turning into the minor; see approachCorners, whose curb return there is wide for it): its
 -- island (see Plan2.slipShape), raised a curb's height in the curb's look (Slip Lane Island: Raised Curb) or painted as
@@ -502,7 +516,6 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 	local a0 = angleOf(shape.entry.q)
 	local sweep = (angleOf(shape.exit.q) - a0 + math.pi) % (2 * math.pi) - math.pi
 	local rIn = shape.rho + shape.width
-	local len = math.max(math.abs(sweep), 1e-3) * rIn
 	local function at(f: number, r: number): any
 		local ang = a0 + sweep * f
 		return o + Vector3.new(math.cos(ang), 0, math.sin(ang)) * r
@@ -588,15 +601,8 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 			end
 		end
 	end
-	-- the yield line: short bars across the slip lane (from the island's curved side out to the curb), a little back up
-	-- it from where the island ends by the other road, or just before the crosswalk (past it, where there's no room; clear
-	-- of it by the curb, where the lane's shortest)
-	local back = 1.7 / len
-	local clear = (depth / 2 + 1.1) / (math.max(math.abs(sweep), 1e-3) * shape.rho)
-	local yieldF = if crossF then crossF - clear else 1 - back
-	if crossF and yieldF < back then
-		yieldF = crossF + clear
-	end
+	-- the yield line: short bars across the slip lane (from the island's curved side out to the curb; where: see Plan2.slipYield)
+	local yieldF = Plan2.slipYield(shape, sweep, depth, crossF)
 	local span = shape.width - sag
 	if span > 2 and paint and yieldF >= 0 and yieldF <= 1 then
 		local barW, gap = 1.2, 0.8

@@ -50,6 +50,7 @@ local BuildKinds = require(script.Parent.BuildKinds)
 local AddOns = require(script.Parent.AddOns)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOnTab = require(script.Parent.AddOnTab)
+local Traffic = require(script.Parent.Traffic)
 local TramRoutes = require(script.Parent.TramRoutes)
 local Driveways = require(script.Parent.Driveways)
 local DrivewayTab = require(script.Parent.DrivewayTab)
@@ -58,6 +59,7 @@ local RoadSplit = require(script.Parent.RoadSplit)
 local Street = require(script.Parent.Street)
 local StreetTab = require(script.Parent.StreetTab)
 local StreetPreview = require(script.Parent.StreetPreview)
+local TrafficTab = require(script.Parent.TrafficTab)
 
 local plugin = PluginRef.plugin
 local Selection = Config.Selection
@@ -201,7 +203,7 @@ local function buildPanel()
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
-			"Wires / Signals", "Trams", "Stations / Stops", "Unions / MeshParts", "Advanced" },
+			"Wires / Signals", "Trams", "Stations / Stops", "AI Traffic", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -471,13 +473,13 @@ local function buildPanel()
 			tabs.notes.paint(n)
 		end
 	end
-	-- Returns the note's label.
-	local function note(text, short)
+	-- Returns the note's label, and what's kept of it in that list.
+	local function note(text, short): (any, any)
 		local l = newLabel(text, false, C.DimmedText)
 		l.Size = UDim2.new(1, 0, 0, 0)
 		l.AutomaticSize = Enum.AutomaticSize.Y
 		if not short then
-			return add(l)
+			return add(l), nil
 		end
 		local f = Instance.new("Frame")
 		f.Name = "Note"
@@ -507,22 +509,23 @@ local function buildPanel()
 		table.insert(tabs.notes.list, n)
 		tabs.notes.paint(n)
 		add(f)
-		return l
+		return l, n
 	end
 
+	-- (a label too long for its line goes on to a second, its row growing with it: the control beside it stays as high as a row is)
 	local function row(text)
 		local f = Instance.new("Frame")
 		f.BackgroundTransparency = 1
-		f.Size = UDim2.new(1, 0, 0, 22)
+		f.Size, f.AutomaticSize = UDim2.new(1, 0, 0, 22), Enum.AutomaticSize.Y
 		local l = newLabel(text)
-		l.Size = UDim2.new(0.55, -6, 1, 0)
+		l.Size, l.AutomaticSize = UDim2.new(0.55, -6, 0, 22), Enum.AutomaticSize.Y
 		l.Parent = f
 		return add(f), l
 	end
 
 	local function control(parent, class)
 		local c = Instance.new(class)
-		c.Size = UDim2.new(0.45, 0, 1, 0)
+		c.Size = UDim2.new(0.45, 0, 0, 22)
 		c.Position = UDim2.fromScale(0.55, 0)
 		c.Font = Enum.Font.SourceSans
 		c.TextSize = 14
@@ -757,7 +760,12 @@ local function buildPanel()
 			local at = table.find(list, how.get())
 			drop = Instance.new("ScrollingFrame")
 			drop.Name = "List"
-			drop.Position = UDim2.fromOffset(0, 24)
+			-- (under its label, however many lines that takes)
+			local under = 24
+			for _, c in f:GetChildren() do
+				under = if c:IsA("TextLabel") then math.max(under, math.ceil(c.AbsoluteSize.Y) + 2) else under
+			end
+			drop.Position = UDim2.fromOffset(0, under)
 			drop.Size = UDim2.new(1, 0, 0, math.min(#list, MOST) * LINE)
 			drop.CanvasSize = UDim2.fromOffset(0, #list * LINE)
 			drop.ScrollBarThickness = 6
@@ -807,7 +815,7 @@ local function buildPanel()
 			-- (the value in sight, toward the middle where it can be)
 			drop.CanvasPosition = Vector2.new(0, math.clamp(((at or 1) - MOST / 2) * LINE, 0, math.max(#list - MOST, 0) * LINE))
 			arrow.Text = "\u{25B2}"
-			f.Size = UDim2.new(1, 0, 0, 24 + drop.Size.Y.Offset)
+			f.Size = UDim2.new(1, 0, 0, under + drop.Size.Y.Offset)
 			pickers.close = close
 			if how.opened then
 				how.opened()
@@ -1190,7 +1198,8 @@ local function buildPanel()
 		end)
 	end
 
-	local function textField(text, key, placeholder)
+	-- (fix(typed), if given: what the setting is to be, where what's typed isn't right as it is)
+	local function textField(text, key, placeholder, fix)
 		fielded(key)
 		local box = control(row(text), "TextBox")
 		box.PlaceholderText = placeholder
@@ -1205,9 +1214,10 @@ local function buildPanel()
 		refreshField[key]()
 		box.FocusLost:Connect(function()
 			Config.recover()
-			S[key] = box.Text:match("^%s*(.-)%s*$")
-			box.Text = S[key]
+			local typed = box.Text:match("^%s*(.-)%s*$")
+			S[key] = if fix then fix(typed) else typed
 			save()
+			refreshField[key]()
 		end)
 	end
 
@@ -1419,7 +1429,7 @@ local function buildPanel()
 		fielded(key)
 		local f = row(text)
 		local box = control(f, "TextBox")
-		box.Size = UDim2.new(0.45, -26, 1, 0)
+		box.Size = UDim2.new(0.45, -26, 0, 22)
 		local swatch = Instance.new("TextButton")
 		swatch.Name = "Swatch"
 		swatch.Text = ""
@@ -1603,6 +1613,19 @@ local function buildPanel()
 	-- (the panel's settings as they were when an action building several began: what each of them goes by, see build)
 	local frozen: any = nil
 
+	-- (the traffic nodes there are, laid again on the roads as they now are, inside the recording that built those: one that builds several,
+	-- at its end. late: they're to be; why: what stopped it, if anything did: see Traffic)
+	local nodes: any = { late = false, why = nil }
+	local function layNodes()
+		if frozen then
+			nodes.late = true
+			return
+		end
+		nodes.late = false
+		local _, why = Traffic.follow()
+		nodes.why = why
+	end
+
 	-- Several builds as one undo step (see Templates.record), by the panel as it is now: failing (or stopped part way by Studio),
 	-- the last road built, and what's selected, are what they were too.
 	local function batch(name: string, fn: () -> (), onto: string?)
@@ -1615,7 +1638,13 @@ local function buildPanel()
 			end
 		end, function()
 			frozen = frozen or settingsSnapshot()
-			record(name, fn, onto)
+			record(name, function()
+				fn()
+				if nodes.late and not before then
+					frozen = nil
+					layNodes()
+				end
+			end, onto)
 			done = true
 		end)
 	end
@@ -1781,6 +1810,10 @@ local function buildPanel()
 		local tracks: any = nil
 		local instead: any, stacked: { any } = nil, {}
 		local afresh = not (rebuild and rebuild.id)
+		local turned = false
+		if ends and not rampParams then
+			points, ends, turned = Connect.driven(points, ends, using)
+		end
 		if afresh and not ring then
 			tracks = if track then RoadData.storedTracks() else nil
 			instead, stacked = Connect.takeOver(points, using, tracks or recs, rampParams ~= nil)
@@ -1835,6 +1868,7 @@ local function buildPanel()
 			target.crossings = stored and stored.crossings
 			target.driveways = stored and stored.driveways
 			target.street = stored and stored.street
+			target.traffic = stored and stored.traffic
 			target.part, target.cut = stored and stored.part, stored and stored.cut
 			target.given = stored and stored.given
 			target.givenJoin = stored and stored.givenJoin
@@ -1853,7 +1887,7 @@ local function buildPanel()
 		if rebuild and rebuild.crossings then
 			target.crossings = rebuild.crossings
 		end
-		for _, k in { "driveways", "street" } do
+		for _, k in { "driveways", "street", "traffic" } do
 			if rebuild and rebuild[k] then
 				target[k] = rebuild[k]
 			end
@@ -1870,15 +1904,16 @@ local function buildPanel()
 			local old, was = recs[id], target
 			recs[id] = nil
 			target, taken = Connect.plan(points, ends, target.settings, recs, id)
+			target.turned = turned or nil
 			if target.id == id then
 				recs[id] = old
 				target.model, target.turns, target.crossings, target.driveways = was.model, was.turns, was.crossings, was.driveways
 				target.street, target.part, target.cut = was.street, was.part, was.cut
+				target.traffic = was.traffic
 				target.given, target.givenJoin, target.pivot = was.given, was.givenJoin, was.pivot
 				for e, link in was.links or {} do
-					local at = if target.turned then (if e == "start" then "finish" else "start") else e
 					target.links = target.links or {}
-					target.links[at] = target.links[at] or link
+					target.links[e] = target.links[e] or link
 				end
 			elseif old then
 				-- (the one there, with what it had from any stacked on it, goes with it into the road it carries on, what's joined to
@@ -2089,6 +2124,7 @@ local function buildPanel()
 			if split and kept then
 				SavedPoints.split(kept, id, split.right.id, split.follow.past)
 			end
+			layNodes()
 		end)
 		table.clear(Banking.leaning)
 		local relaidMeshes = AddOnBuild.made({ record = batch, setStatus = setStatus }, along)
@@ -2104,7 +2140,7 @@ local function buildPanel()
 				id = target.id, points = target.points, model = main.model, ramp = rampParams, settings = target.settings,
 				carried = carried, roundabout = if ring then true else nil, track = if track then true else nil,
 				driveways = target.driveways, street = target.street, turns = target.turns, links = target.links, part = target.part,
-				cut = target.cut,
+				cut = target.cut, traffic = target.traffic,
 			}
 		end
 		Selection:Set({ main.model })
@@ -2209,6 +2245,10 @@ local function buildPanel()
 		end
 		-- (driveways left out, or made narrower, and what's placed along it left out: see Driveways, Street)
 		joined ..= Driveways.explain(built, target.id) .. Street.explain(built, target.id)
+		if nodes.why then
+			joined ..= " The traffic nodes stay as they were: " .. nodes.why
+			nodes.why = nil
+		end
 		-- (Banked Curves on, and none of its curves banked: see Banking)
 		if target.settings.BankedCurves == true and not ring and not rampParams and st.banked == false
 			and Banking.turns(target.points)
@@ -2497,7 +2537,7 @@ local function buildPanel()
 			if not folder then
 				return {}
 			end
-			local changes: { any } = pointUpdates(folder, storedRoadsAndContexts, roadWidthNow(), rampWidthGuess())
+			local changes: { any } = pointUpdates(folder, storedRoadsAndContexts, roadWidthNow(), rampWidthGuess(), BuildKinds.of(tabs.kind))
 			return changes
 		end
 
@@ -3054,7 +3094,7 @@ local function buildPanel()
 				id = rec.id, model = rec.model, pivot = rec.pivot, settings = set or panelFor(rec), last = true, crossings = rec.crossings,
 				driveways = if gone then rec.driveways else nil, street = if gone then rec.street else nil,
 				turns = if gone then rec.turns else nil, links = if gone then rec.links else nil, part = if gone then rec.part else nil,
-				cut = if gone then rec.cut else nil,
+				cut = if gone then rec.cut else nil, traffic = if gone then rec.traffic else nil,
 			}, params, nil, nil, nil, nil, nil, nil, rec.track)
 		end
 
@@ -3364,7 +3404,7 @@ local function buildPanel()
 		local ADVANCED_KEYS = {
 			"LevelBends", "MarkThickness", "MarkLift", "ShoulderLift", "LevelStep", "LevelGap", "SmoothStep",
 			"MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "BarrierSink", "MinJoinAngle", "CurbCap",
-			"PointBarHeight", "PointBarLength",
+			"PointBarHeight", "PointBarLength", "ArrowTexture",
 		}
 		toggleField("Level Flat Bends", "LevelBends")
 		note(
@@ -3390,7 +3430,8 @@ local function buildPanel()
 						.. "don't flicker")
 				.. "). Smooth Step: the biggest step a climbing bend may leave before its pieces are laid as "
 				.. "triangles (and a strip along it, a sidewalk, a raised median, bike lane paint, before its runs are too). "
-				.. "Most Strips: how finely those triangles may be cut across the road. Flat Below Grade: "
+				.. "Most Strips: how finely those triangles may be cut across the road (finer on a banked road over 192 "
+				.. "studs wide, by as much as it's wider). Flat Below Grade: "
 				.. "pieces climbing less than this (rise over run) count as flat. Separate Levels Beyond: road "
 				.. "surfaces further apart in height than this are separate levels (bridges, spirals, overpasses).",
 			"How overlapping pieces are layered and climbing bends cut. The defaults suit nearly every road."
@@ -3420,12 +3461,20 @@ local function buildPanel()
 		)
 		numberField("Min Intersection Angle (degrees)", "MinJoinAngle", 5, 85)
 		numberField("Max Curb Return (corner radii)", "CurbCap", 0.5, 10)
-		numberField("Placed Point Bar Height", "PointBarHeight", 0.05, 5, false, updatePoints)
-		numberField("Placed Point Bar Depth", "PointBarLength", 0.2, 20, false, updatePoints)
 		note(
 			"Roads crossing at a shallower angle than Min Intersection Angle make no intersection. A curb return at a "
 				.. "sharp corner reaches at most Max Curb Return corner radii along each edge.",
 			"Roads meeting at a shallower angle don't join; a sharp corner's curb return is capped."
+		)
+		numberField("Placed Point Bar Height", "PointBarHeight", 0.05, 5, false, updatePoints)
+		numberField("Placed Point Bar Depth", "PointBarLength", 0.2, 20, false, updatePoints)
+		textField("Arrow Texture ID (optional)", "ArrowTexture", "rbxassetid://...")
+		note(
+			"Placed points shown as bars (Show Placed Points As, Build tab) are Placed Point Bar Height thick and Placed Point Bar Depth "
+				.. "along the road. Arrow Texture ID: an image of your own for the arrows on them (Lane Arrows On Points, Build tab) and "
+				.. "on traffic nodes (AI Traffic tab), drawn pointing up. It shows in its own colors, so make it dark: the points' bars "
+				.. "are white.",
+			"The bars placed points show as, and an image of your own for their arrows."
 		)
 		tabs.ungroup()
 		button("Reset Advanced Settings", function()
@@ -3443,10 +3492,7 @@ local function buildPanel()
 
 		tabs.open("Build")
 		local kindButton = control(row("Build"), "TextButton")
-		local help = newLabel("", false, C.DimmedText)
-		help.Size = UDim2.new(1, 0, 0, 0)
-		help.AutomaticSize = Enum.AutomaticSize.Y
-		add(help)
+		local _, help = note("", "")
 
 		-- a ramp's lanes, right under its steps while building one (the same settings as on the Ramps tab)
 		local rampFields = section("Ramp Lanes")
@@ -3540,7 +3586,7 @@ local function buildPanel()
 						driveways = SavedPoints.beside(info, rec, "driveways"), street = SavedPoints.beside(info, rec, "street"),
 						links = if rec or elsewhere then nil else info.links, part = info.part, given = if rec then nil else info.given,
 						cut = if rec or elsewhere then nil else info.cut,
-						givenJoin = if rec then nil else info.givenJoin,
+						givenJoin = if rec then nil else info.givenJoin, traffic = if rec or elsewhere then nil else info.traffic,
 					}, params, function(id: string)
 						saved:SetAttribute("RoadPointsOf", id)
 					end, recs, nil, nil, now.bridge, now.tunnel, info.track)
@@ -3613,8 +3659,9 @@ local function buildPanel()
 					params = placedRampParams(sortedParts(folder), recs, ctxOf)
 				elseif not now.track then
 					-- points snapped onto built roads' ends (the first and last carry the road on from / into them) while
-					-- still on them; they sit on those ends, so as waypoints they are the Height Offset under them
-					local parts = sortedParts(folder)
+					-- still on them (the road these points made before may be the one there); they sit on those ends, so as
+					-- waypoints they are the Height Offset under them
+					local parts, before = sortedParts(folder), folder:GetAttribute("RoadPointsRoad")
 					for k, p in parts do
 						local linkId, linkEnd = p:GetAttribute("RoadPointLinkId"), p:GetAttribute("RoadPointLinkEnd")
 						if linkId then
@@ -3623,7 +3670,7 @@ local function buildPanel()
 								Connect.resolve(recs)
 							end
 							local half = p:GetAttribute("RoadPointLinkHalf")
-							if Connect.endAt(recs, linkId, linkEnd, p.Position, half, TemplateRoad.named(settingsSnapshot())) then
+							if Connect.endAt(recs, linkId, linkEnd, p.Position, half, TemplateRoad.named(settingsSnapshot()), before) then
 								pts[k] -= Vector3.new(0, S.HeightOffset, 0)
 								if k == 1 or k == #parts then
 									ends = ends or {}
@@ -3634,8 +3681,9 @@ local function buildPanel()
 					end
 				end
 				-- these points have made their road: placing again starts afresh
-				build(pts, nil, params, function()
+				build(pts, nil, params, function(id: string)
 					folder:SetAttribute("RoadPointsBuilt", true)
+					folder:SetAttribute("RoadPointsRoad", id)
 				end, recs, ends, nil, now.bridge, now.tunnel, now.track)
 			end)
 		end)
@@ -3704,6 +3752,20 @@ local function buildPanel()
 		choiceField("Kept Points Use", "KeptPointsUse", Config.KEPT_POINTS)
 
 		choiceField("Show Placed Points As", "PointMarker", POINT_MARKERS, updatePoints)
+		toggleField("Lane Arrows On Points", "PointArrows", function()
+			updatePoints()
+			if S.PointArrows and S.PointMarker ~= "Road Width" then
+				setStatus("The arrows go on bars: set Show Placed Points As to Road Width to see them.")
+			end
+		end)
+		note(
+			"Lane Arrows On Points: puts an arrow on every lane of the points you place, showing which way its traffic will go, so you "
+				.. "can tell before you build. The bars turn white so the arrows stand out, and the arrows keep up as you change your "
+				.. "lanes, median, parking or Drive On. Roads, bridges, tunnels and ramps have them; railways, tram lines, stops and Model "
+				.. "Template roads don't. They're only a guide: nothing of them is built. Want them bigger? Raise Placed Point Bar Depth "
+				.. "(Advanced tab). To use an image of your own, put its ID in Arrow Texture ID there.",
+			"An arrow on every lane of the points you place, showing which way its traffic will go."
+		)
 
 		button("Rebuild Last Road (current settings)", function()
 			run(function()
@@ -3960,7 +4022,10 @@ local function buildPanel()
 			local now = BuildKinds.of(buildKind)
 			tabs.kind = buildKind
 			kindButton.Text = BuildKinds.shown(buildKind)
-			help.Text = now.help
+			if help.text ~= now.help then
+				help.text, help.short, help.open = now.help, now.brief, false
+				tabs.notes.paint(help)
+			end
 			selectionButton.Text = now.select
 			placedButton.Text = now.placed or ""
 			placedButton.Visible = now.placed ~= nil
@@ -4224,6 +4289,12 @@ local function buildPanel()
 	toggleField("Fill Under Raised Side", "BankFill")
 	materialField("Fill Material", "BankFillMaterial", MATERIALS)
 	colorField("Fill Color", "BankFillColor")
+	note(
+		"Fill Under Raised Side: a wall from under a banked curve's raised side down to where the level road would lie, so "
+			.. "you never see under it (none where the road runs on a bridge); the same under a road rising to a railway track "
+			.. "(Level Crossings tab).",
+		"A wall under the raised side."
+	)
 	tabs.pieceField("Banked Curves Built From", "BankedAs", Config.BANKED_AS)
 	note(
 		"Banked Curves Built From: what everything on a banked curve is built from, its road, lines, sidewalks, barriers and all. Same As The "
@@ -4234,16 +4305,14 @@ local function buildPanel()
 	)
 	previewButton("Banking Preview", BankPreview)
 	note(
-		"Fill Under Raised Side: a wall from under a banked curve's raised side down to where the level road would lie, so "
-			.. "you never see under it (none where the road runs on a bridge); the same under a road rising to a railway track "
-			.. "(Level Crossings tab). The road is level where it meets other roads, where ramps leave or join it, at its ends, "
+		"The road is level where it meets other roads, where ramps leave or join it, at its ends, "
 			.. "round bends sharper than the Miter Limit or too tight for its width, through tunnels and over any bridge but "
 			.. "plain girders (Beam), easing out of its bank before them: a curve with "
 			.. "an intersection in its middle banks either side of it. A ramp takes the banking of the road it joins, on its own "
 			.. "curves. Roundabouts, Model Template roads, and roads with texture markings or a custom road mesh stay level. A "
 			.. "banked curve is built of wedges, so it takes more parts than a level one, most over its transitions (raise Max "
 			.. "Bend, Advanced tab, for fewer).",
-		"A wall under the raised side; the road stays level at intersections, ramps, ends and tunnels."
+		"The road stays level at intersections, ramps, ends and tunnels."
 	)
 	button("Apply Banking To Selected Roads", function()
 		applyKeys(Config.BANK_KEYS, "Rebuilt %d road(s) with the panel's banked curve settings.",
@@ -4260,7 +4329,7 @@ local function buildPanel()
 	table.insert(generatedSections, section("Markings"))
 	choiceField("Markings As", "MarkingStyle", MARKING_STYLES)
 	toggleField("Two-Way", "TwoWay")
-	numberField("Lanes Per Direction", "LanesPerDirection", 1, 8, true)
+	numberField("Lanes Per Direction", "LanesPerDirection", 1, 16, true)
 	choiceField("Center Line", "CenterLine", CENTER_STYLES)
 	colorField("Center Color", "CenterColor")
 	note(
@@ -5036,7 +5105,7 @@ local function buildPanel()
 		"Each approach can have its own bike lane design (Intersections tab), and a separator style."
 	)
 	-- (the panel's bike lane settings onto each selected road's, see RoadData.rebuildSelected)
-	tabs.ungroup()
+	table.insert(generatedSections, section("Built Roads"))
 	button("Apply Bike Lane Settings To Selected Roads", function()
 		RoadData.rebuildSelected({
 			run = run, build = build, setStatus = setStatus, record = batch,
@@ -5117,7 +5186,7 @@ local function buildPanel()
 			.. "zoom.",
 		"The parking lane's own surface, and a preview of it all."
 	)
-	tabs.ungroup()
+	table.insert(generatedSections, section("Built Roads"))
 	button("Apply Parking Settings To Selected Roads", function()
 		applyKeys(Config.PARKING_KEYS, "Rebuilt %d road(s) with the panel's parking settings.",
 			"parking lanes are built on Generated roads.")
@@ -5184,6 +5253,7 @@ local function buildPanel()
 			.. "Drive On: Left (Road tab) mirrors it all, the words still reading the right way round.",
 		"Carpool lanes: diamonds, words, and a line, buffer, posts or barrier of their own."
 	)
+	table.insert(generatedSections, section("Built Roads"))
 	button("Apply Transit / HOV Settings To Selected Roads", function()
 		applyKeys(Config.TRANSIT_KEYS, "Rebuilt %d road(s) with the panel's transit and HOV lane settings.",
 			"transit and HOV lanes are built on Generated roads.")
@@ -5370,7 +5440,7 @@ local function buildPanel()
 	-- along built roads: see AddOnTab)
 	do
 		local ui = {
-			section = section, note = note, button = button, previewButton = previewButton, choiceField = choiceField,
+			section = section, header = header, note = note, button = button, previewButton = previewButton, choiceField = choiceField,
 			numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
 			colorField = colorField, refreshField = refreshField, run = run, build = build, record = batch, setStatus = setStatus,
 			status = function(): string
@@ -5413,6 +5483,9 @@ local function buildPanel()
 		AddOnTab.tramsTab(ui)
 		tabs.open("Stations / Stops")
 		AddOnTab.stopsTab(ui)
+		-- (traffic for the roads built: see TrafficTab)
+		tabs.open("AI Traffic")
+		TrafficTab.tab(ui)
 	end
 
 	-- (Union Parts for Model Template roads; what each kind of piece is built from for Generated roads, Union merging

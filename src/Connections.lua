@@ -264,8 +264,8 @@ local Connect: any = (function(): any
 	-- Whether end `at` of road id (among the stored roads recs) is free for a new road to carry on from: an end of a
 	-- Generated road (or a template road's) no road carries on from yet, that doesn't carry on from one itself. With half
 	-- (1 = right, -1 = left): that half of a two-way Generated road's end, for a one-way road (see halves), free unless one
-	-- carries on from it or a road from the whole end.
-	local function endFree(recs: any, id: string, at: string, half: number?): boolean
+	-- carries on from it or a road from the whole end. but: the id of a road that doesn't count as carrying on from it.
+	local function endFree(recs: any, id: string, at: string, half: number?, but: string?): boolean
 		local rec = recs[id]
 		if not rec or rec.ramp or (rec.links and rec.links[at]) or (half and rec.settings.TwoWay == false) then
 			return false
@@ -275,7 +275,7 @@ local Connect: any = (function(): any
 			return false
 		end
 		for otherId, other in recs do
-			if otherId ~= id and other.links then
+			if otherId ~= id and otherId ~= but and other.links then
 				for _, e in { "start", "finish" } do
 					local link = other.links[e]
 					if type(link) == "table" and link.id == id and link.at == at
@@ -292,10 +292,11 @@ local Connect: any = (function(): any
 	-- Where a road point at q, placed on end `at` of road id (among the stored roads recs, see resolveLinks) or on its
 	-- half `half` (see halves), lies: on that end's surface (the middle of that half; and the road's way there, in plan)
 	-- while q is still on or beside it and it's free to carry on from (look: for a road with those settings, see
-	-- joinable); else nil (dragged away, or the end is gone or taken: an ordinary point).
-	local function endAt(recs: any, id: any, at: any, q: any, half: number?, look: any?): (any, any)
+	-- joinable; but: the id of the road the point has made already, which may be the one carrying on from there); else nil
+	-- (dragged away, or the end is gone or taken: an ordinary point).
+	local function endAt(recs: any, id: any, at: any, q: any, half: number?, look: any?, but: string?): (any, any)
 		local rec = recs[id]
-		if not rec or not (at == "start" or at == "finish") or not endFree(recs, id, at, half)
+		if not rec or not (at == "start" or at == "finish") or not endFree(recs, id, at, half, but)
 			or (look and not joinable(rec, look))
 		then
 			return nil, nil
@@ -712,6 +713,17 @@ local Connect: any = (function(): any
 		return out
 	end
 
+	-- What a road with a of its own for traffic (see Traffic) has once one with b is part of it: its own, or else, where it has no name,
+	-- speed or such itself, that one's; and nodes, where only some roads have them, if either has.
+	local function bothTraffic(a: any, b: any): any
+		if type(a) ~= "table" or type(b) ~= "table" then
+			return a or b
+		end
+		local out = table.clone(if a.name ~= nil or a.speed ~= nil or a.off ~= nil then a else b)
+		out.here = a.here or b.here
+		return out
+	end
+
 	local OTHER_END = { start = "finish", finish = "start" }
 	-- (a table's `at`, a place kept with a road, as a point; nil where it's none)
 	local function placeOf(kept: any): any
@@ -806,6 +818,7 @@ local Connect: any = (function(): any
 		end
 		into.driveways = Driveways.both(into.driveways, X.driveways)
 		into.street = Street.both(into.street, X.street)
+		into.traffic = bothTraffic(into.traffic, X.traffic)
 	end
 
 	-- Which end of road `into` each end of road X lies on (within a stud), for handOver.
@@ -929,7 +942,7 @@ local Connect: any = (function(): any
 		local kept = found[1].rec
 		local into: any = {
 			id = kept.id, model = kept.model, turns = kept.turns, crossings = kept.crossings, driveways = kept.driveways,
-			street = kept.street, part = kept.part, pivot = kept.pivot,
+			street = kept.street, traffic = kept.traffic, part = kept.part, pivot = kept.pivot,
 		}
 		local others = {}
 		for k, f in found do
@@ -995,6 +1008,55 @@ local Connect: any = (function(): any
 		return out
 	end
 
+	-- Whether a one-way road placed on halves of two-way roads' ends (ends: see planConnections) was placed the other way from how those
+	-- halves' lanes run (away from the end where a half's lanes leave the road, toward it where they enter; its traffic keeping to the side
+	-- wanted's Drive On says).
+	local function placedBack(ends: any, wanted: any): boolean
+		local hand = Mirror.hand(wanted)
+		local right, wrong = 0, 0
+		for e, leaving in { start = true, finish = false } do
+			local x = ends[e]
+			if x and x.half then
+				if ((x.half == hand) == (x.at == "finish")) == leaving then
+					right += 1
+				else
+					wrong += 1
+				end
+			end
+		end
+		return wrong > 0 and right == 0
+	end
+
+	-- Points and ends (see planConnections) in the order a road for settings `wanted` runs through them: the other way round where it was
+	-- placed back (see placedBack), and whether it was.
+	local function driven(points: { any }, ends: any, wanted: any): ({ any }, any, boolean)
+		if not placedBack(ends, wanted) then
+			return points, ends, false
+		end
+		local out = table.create(#points)
+		for i = #points, 1, -1 do
+			table.insert(out, points[i])
+		end
+		return out, { start = ends.finish, finish = ends.start }, true
+	end
+
+	-- Whether planConnections builds a road placed on `ends` (each still free to carry on from) to run from its last point to its first:
+	-- turned round onto a half's lanes, or taken in by a road it looks the same as, at the end where that one's points begin (or, arriving
+	-- at it, end).
+	local function runsBack(ends: any, wanted: any, recs: any): boolean
+		local back = placedBack(ends, wanted)
+		local first, last = ends.start, ends.finish
+		if back then
+			first, last = last, first
+		end
+		if first and sameLook(recs[first.id].settings, wanted) then
+			return back ~= (first.at == "start")
+		elseif last and sameLook(recs[last.id].settings, wanted) then
+			return back ~= (last.at == "finish")
+		end
+		return back
+	end
+
 	-- How a road placed through points (raw waypoints, for settings `wanted`) joins the stored roads recs where its first / last
 	-- point was snapped onto a free end of one (ends.start / ends.finish = { id, at }, see roadSnap). The road it starts
 	-- from, if it looks the same, takes it in: its waypoints carry on along the new ones (one road: seamless, the fewest
@@ -1017,30 +1079,8 @@ local Connect: any = (function(): any
 		end
 		-- (a template road is only ever taken in: never joined end to end, see joinable)
 		local links = (wanted.Style or DEFAULTS.Style) == "Generated"
-		local turned = false
-		do
-			-- (away from the end where that half's lanes leave the road, toward it where they enter; its traffic keeping to
-			-- the side wanted's Drive On says)
-			local hand = Mirror.hand(wanted)
-			local right, wrong = 0, 0
-			for e, leaving in { start = true, finish = false } do
-				local x = ends[e]
-				if x and x.half then
-					if ((x.half == hand) == (x.at == "finish")) == leaving then
-						right += 1
-					else
-						wrong += 1
-					end
-				end
-			end
-			if wrong > 0 and right == 0 then
-				local flipped = table.create(#points)
-				for i = #points, 1, -1 do
-					table.insert(flipped, points[i])
-				end
-				points, ends, turned = flipped, { start = ends.finish, finish = ends.start }, true
-			end
-		end
+		local turned
+		points, ends, turned = driven(points, ends, wanted)
 		local A, C = road(ends.start), road(ends.finish)
 		if A and C and A == C and ends.start.at == ends.finish.at and ends.start.half == ends.finish.half then
 			C = nil
@@ -1171,6 +1211,7 @@ local Connect: any = (function(): any
 				rec.turns = if next(kept) then kept else nil
 				rec.driveways = Driveways.both(rec.driveways, C.driveways)
 				rec.street = Street.both(rec.street, C.street)
+				rec.traffic = bothTraffic(rec.traffic, C.traffic)
 				takeIn(C, cAt, rec.id, far)
 			elseif links then
 				rec.links = rec.links or {}
@@ -1183,7 +1224,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(A.points, ends.start.at, section)
 			rec = {
 				id = A.id, points = merged, settings = carriedOn(A.settings, wanted), model = A.model, pivot = A.pivot,
-				links = A.links and table.clone(A.links), turns = A.turns, driveways = A.driveways, street = A.street,
+				links = A.links and table.clone(A.links), turns = A.turns, driveways = A.driveways, street = A.street, traffic = A.traffic,
 			}
 			finishAt(rec, far, A.settings)
 		elseif C and sameLook(C.settings, wanted) then
@@ -1192,7 +1233,7 @@ local Connect: any = (function(): any
 			local merged, far = extend(C.points, ends.finish.at, section)
 			rec = {
 				id = C.id, points = merged, settings = carriedOn(C.settings, wanted), model = C.model, pivot = C.pivot,
-				links = C.links and table.clone(C.links), turns = C.turns, driveways = C.driveways, street = C.street,
+				links = C.links and table.clone(C.links), turns = C.turns, driveways = C.driveways, street = C.street, traffic = C.traffic,
 			}
 			if A and links then
 				rec.links = rec.links or {}
@@ -1219,7 +1260,7 @@ local Connect: any = (function(): any
 
 	return {
 		same = same, sameLook = sameLook, symmetricLook = symmetricLook, linkPath = linkPath, pathEnd = pathEnd,
-		endFree = endFree, endAt = endAt, key = linkKey, resolve = resolveLinks, snap = roadSnap, plan = planConnections,
+		endFree = endFree, endAt = endAt, key = linkKey, resolve = resolveLinks, snap = roadSnap, plan = planConnections, runsBack = runsBack, driven = driven,
 		halves = halves, halfSpan = halfSpan, fit = fitHalves, joinable = joinable, takeOver = takeOver, handOver = handOver, endsOn = endsOn,
 		over = over, deckOf = deckOf,
 	}
