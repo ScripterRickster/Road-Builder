@@ -291,10 +291,12 @@ function TrafficTab.tab(ui: any)
 		"Your own cars: select their models, press Use Selected Models As Cars. The example cars show which way is front."
 	)
 	ui.note(
-		"Traffic lights: a script of your own can hold the cars at an intersection. The last node of each lane before it is a stop node: a "
-			.. "red one, its attribute Kind Stop. Set its attribute Stop to true and cars wait there; set it to false and they drive on. Where "
-			.. "you never set it, they go by what's on the road: they stop at a stop line and give way at a yield line.",
-		"Traffic lights: cars wait at a stop node (a red one) while its attribute Stop is true."
+		"Cars stop at red at the traffic lights you've put up (Traffic Lights tab), and drive on at green. They stop at stop signs, give way at "
+			.. "yield signs and keep to speed limit signs too (Road Signs tab), but not at ones with AI Cars Go By It off. Where there are "
+			.. "neither, they go by what's on the road: they stop at a stop line and give way at a yield line. For traffic lights of your own: "
+			.. "the last node of each lane before an intersection is a stop node, a red one, its attribute Kind Stop. Have a script set its "
+			.. "attribute Stop to true and cars wait there; set it to false and they drive on.",
+		"Cars stop at your traffic lights and go by your stop, yield and speed limit signs by themselves."
 	)
 end
 

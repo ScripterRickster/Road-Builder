@@ -330,6 +330,59 @@ local function rays(exclude: { any }): any
 	return Y
 end
 
+StopSites.rays = rays
+
+-- Whether part p, no plain block (a mesh, a union, a wedge), really reaches into the box `size` big at cf, not just the box round it: by lines through
+-- that, each looked along both ways from outside of all of p. Where one comes into p, the other way comes out of it again.
+function StopSites.reaches(p: any, cf: any, size: any): boolean
+	local only = RaycastParams.new()
+	only.FilterType = Enum.RaycastFilterType.Include
+	only.FilterDescendantsInstances = { p }
+	local far = (p.Position - cf.Position).Magnitude + (p.Size.Magnitude + size.Magnitude) / 2 + 1
+	-- (how far along it each surface is that it comes to from outside)
+	local function surfaces(from: any, way: any): { number }
+		local list, on = {}, 0
+		while #list < 12 and on < 2 * far do
+			local hit = workspace:Raycast(from + way * on, way * (2 * far - on), only)
+			if not hit then
+				break
+			end
+			on = math.max((hit.Position - from):Dot(way), on) + 0.02
+			table.insert(list, on - 0.02)
+		end
+		return list
+	end
+	local function through(at: any, way: any, half: number): boolean
+		local into, back = surfaces(at - way * far, way), surfaces(at + way * far, -way)
+		if #into == 0 or #back == 0 then
+			return #into + #back > 0 and math.abs((into[1] or 2 * far - back[1]) - far) < half
+		end
+		-- (where they don't pair up, as with a mesh of several pieces: from the first to the last)
+		local even = #into == #back
+		for i = 1, if even then #into else 1 do
+			local from, to = into[i] - far, far - back[if even then #back + 1 - i else 1]
+			if from < half and to > -half then
+				return true
+			end
+		end
+		return false
+	end
+	local x, y, z = cf.XVector, cf.YVector, cf.ZVector
+	if through(cf.Position, y, size.Y / 2) then
+		return true
+	end
+	-- (a pole's: its middle will do)
+	local overs = if size.X < 2 and size.Z < 2 then { 0 } else { -0.45, 0, 0.45 }
+	for _, up in { -0.45, 0, 0.45 } do
+		for _, over in overs do
+			if through(cf * Vector3.new(over * size.X, up * size.Y, 0), z, size.Z / 2) or through(cf * Vector3.new(0, up * size.Y, over * size.Z), x, size.X / 2) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- What `inst` is part of: a road or railway track ("road"), or nothing of this plugin's.
 local function ownOf(inst: any): string?
 	local m = inst

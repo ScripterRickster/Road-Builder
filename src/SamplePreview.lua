@@ -2,7 +2,8 @@
 	SamplePreview: The panel's 3D preview windows (the Bridge and Tunnel Previews, see BridgePreview and TunnelPreview; the
 	Guardrail, Barrier, Markings, Median, Parking, Transit / HOV, Banking, Rail and Level Crossing Previews, see
 	GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview, RailPreview and
-	CrossingPreview; the Station, Tram Stop, Bus Stop and Tram Previews, see StopPreview): a sample as the
+	CrossingPreview; the Station, Tram Stop, Bus Stop and Tram Previews, see StopPreview; the Traffic Light and Road Sign Previews,
+	see LightPreview and SignPreview): a sample as the
 	panel's settings build one, or with some of them changed (a choice the mouse is over in a setting's list, a
 	template), in a 3D view over flat ground, turned by dragging and zoomed by scrolling. A sample is a straight road
 	through spec.points (and any roads spec.others crosses it with), built as Network.buildNetwork builds one but apart
@@ -18,6 +19,7 @@
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local OwnModels = require(script.Parent.OwnModels)
+local PreviewText = require(script.Parent.PreviewText)
 local Templates = require(script.Parent.Templates)
 local Network = require(script.Parent.Network)
 
@@ -89,15 +91,16 @@ end
 	A preview window, as spec has it: id and title, its widget's (see Plugin:CreateDockWidgetPluginGui); default, its
 	caption's title showing the panel's settings as they are; points, the sample's road (or a function of the sample's
 	settings giving it); track: it's a railway track, not a road; driveways(set), optional, its driveways (see Driveways);
-	street(set), optional, what's placed along it (see Street);
+	street(set), optional, what's placed along it (see Street); turns(set), optional, its turn lanes (see TurnSlots);
 	others(set), optional, the
-	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target), optional, what's laid
-	along it once it's built (target: its record): a list of Models, or an error saying why not; ground, the size of the ground
+	roads built with it (crossing it: its intersections), each { points, settings }; extra(set, target, all), optional, what's laid
+	along it once it's built (target: its record; all: it and the others as built): a list of Models, or an error saying why not; ground, the size of the ground
 	under it (its top at 0); adjust(set, changes), the settings made the sample's (over the panel's, with changes; set.shownOff:
 	for the caption, that what's shown is off on the panel); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model, built), what the caption
 	says of a sample built (parts: how many it has; built: as buildNetwork gives it); focus(model), optional, the box the view aims at (a CFrame and size,
-	as GetBoundingBox gives; nil: all of it); yaw, pitch and zoom, the view's to begin with.
+	as GetBoundingBox gives; nil: all of it; and, optional, how much further round it's seen from); least, optional, how big what's aimed at counts as
+	at the least (its half, in studs: 20); yaw, pitch and zoom, the view's to begin with.
 ]]
 function SamplePreview.new(spec: any): any
 	local self: any = {}
@@ -149,6 +152,7 @@ function SamplePreview.new(spec: any): any
 			track = if spec.track then true else nil,
 			driveways = if spec.driveways then spec.driveways(set) else nil,
 			street = if spec.street then spec.street(set) else nil,
+			turns = if spec.turns then spec.turns(set) else nil,
 			previewGround = 0,
 		}
 		local recs = {}
@@ -171,7 +175,7 @@ function SamplePreview.new(spec: any): any
 		local more = {}
 		if spec.extra then
 			local laid, result = pcall(Config.hold, function(): any
-				return spec.extra(set, target)
+				return spec.extra(set, target, all)
 			end)
 			if not laid then
 				return nil, tostring(result)
@@ -194,6 +198,8 @@ function SamplePreview.new(spec: any): any
 				parts += 1
 			end
 		end
+		-- (a ViewportFrame shows nothing that's written on parts)
+		PreviewText.draw(model)
 		return model, parts, all
 	end
 
@@ -215,16 +221,16 @@ function SamplePreview.new(spec: any): any
 		if not (shown and shown.model) then
 			return
 		end
-		local frame, size = nil, nil
+		local frame, size, turn = nil, nil, nil
 		if spec.focus then
-			frame, size = spec.focus(shown.model)
+			frame, size, turn = spec.focus(shown.model)
 		end
 		if not frame then
 			frame, size = shown.model:GetBoundingBox()
 		end
-		local radius = math.max(size.Magnitude / 2, 20)
+		local radius = math.max(size.Magnitude / 2, spec.least or 20)
 		local far = radius / math.tan(math.rad(win.camera.FieldOfView) / 2) * 0.85 * win.zoom
-		local yaw, pitch = win.yaw, win.pitch
+		local yaw, pitch = win.yaw + (turn or 0), win.pitch
 		local dir = Vector3.new(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
 		win.camera.CFrame = CFrame.lookAt(frame.Position + dir * far, frame.Position)
 	end

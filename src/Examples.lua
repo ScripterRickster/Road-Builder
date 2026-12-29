@@ -507,9 +507,10 @@ end
 -- it, with an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
 -- a roundabout, past that a driveway; a speed hump, a raised crosswalk, manholes, storm drains and, at its end, a cul-de-sac on the
--- first of them; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; and a railway
--- over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a switch.
--- Signs (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and addOns
+-- first of them; traffic lights where the second meets the frontage road, a stop sign where the first does, a speed limit sign and a
+-- speed reminder beside it; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; and
+-- a railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a switch.
+-- Labels (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and addOns
 -- (AddOnBuild's). Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
 	-- (Drive On: Left: all of it the mirror image, see Mirror: laid out mirrored, the sides things are on swapped to
@@ -644,6 +645,11 @@ function PanelParts.exampleRoads(ui: any): string
 		AddOnBuild.tram(ui.addOns, { at(-98, 360), at(418, 360) }, nil, nil, nil, look({ TramWires = "Span Wires" }))
 		AddOnBuild.stop(ui.addOns, "Tram Stop", at(-42, 360), nil, look({ TramStopName = "Cross Street" }))
 		AddOnBuild.stop(ui.addOns, "Bus Stop", at(-350, 181), nil, look({ BusStopName = "Frontage Road", BusStopMarking = "Box And Words" }))
+		-- traffic lights where the east street ends on the frontage road, a stop sign where the west one does, and two signs beside that road
+		AddOnBuild.light(ui.addOns, at(220, 160), nil, look({ LightsWalk = true }))
+		AddOnBuild.signs(ui.addOns, "Stop Sign", at(60, 160), false, look({}))
+		AddOnBuild.sign(ui.addOns, "Speed Limit Sign", at(-250, 180), nil, look({}))
+		AddOnBuild.sign(ui.addOns, "Speed Reminder Sign", at(-60, 180), nil, look({}))
 
 		local signs = Instance.new("Folder")
 		signs.Name = "Example Road Signs"
@@ -651,7 +657,7 @@ function PanelParts.exampleRoads(ui: any): string
 			PanelParts.label(signs, text, at(x, z), height, false, 3)
 		end
 		PanelParts.label(signs, "ROAD BUILDER EXAMPLES\nEvery road here is a real one, built with settings of its own: the "
-			.. "signs say what made each. Select any part of one and press Use Selected Road's Settings (Build tab) to build "
+			.. "labels say what made each. Select any part of one and press Use Selected Road's Settings (Build tab) to build "
 			.. "roads like it. Ctrl+Z takes them all away." .. (if lhd
 				then "\nTraffic keeps left here (Drive On: Left, Road tab): the same roads, mirrored."
 				else ""), at(125, 260), 55, true, 4)
@@ -692,16 +698,24 @@ function PanelParts.exampleRoads(ui: any): string
 		sign("TRAM STOP: Build: Tram Stop, one click on the street (Stations / Stops tab)", -42, 382, 18)
 		sign("BUS STOP: Build: Bus Stop, one click on this side of the road; Bus Stop Marking: Box And Words (Stations / Stops tab)",
 			-350, 190, 16)
+		sign("TRAFFIC LIGHTS: Traffic Lights tab: Place Traffic Lights, then click the intersection; Pedestrian Signals on. They change by "
+			.. "themselves when you press Play", 254, 196, 28)
+		sign("STOP SIGN: Road Signs tab: Put Signs At An Intersection, then click it; Signs For An Intersection: Stop Signs On Side Roads", 92,
+			190, 16)
+		sign("SPEED LIMIT SIGN: Road Signs tab: Place Signs, then click the side of the road; Sign: Speed Limit Sign", -250, 186, 16)
+		sign("SPEED REMINDER: Road Signs tab: Sign: Speed Reminder Sign. It shows how fast whoever comes along goes, once you press Play", -60,
+			186, 16)
 		signs.Parent = workspace
 	end)
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
 		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a driveway, a speed hump, a raised crosswalk, a "
-		.. "cul-de-sac, a tram line and a railway over two level crossings, with a station, a switch, and tram and bus stops" .. (if lhd
+		.. "cul-de-sac, traffic lights, road signs, a tram line and a railway over two level crossings, with a station, a switch, and tram and "
+		.. "bus stops" .. (if lhd
 			then ", traffic keeping left"
 			else "")
-		.. ". Signs (Workspace > Example Road Signs) say what made each; "
+		.. ". Labels (Workspace > Example Road Signs) say what made each; "
 		.. "select any part of a road and press Use Selected Road's Settings to build like it. Ctrl+Z takes them all away."
 end
 

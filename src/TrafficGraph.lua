@@ -49,8 +49,8 @@ local TrafficGraph: any = {}
 -- how long a road's end sticking out past an intersection has to be to have traffic; how near two nodes of one lane may lie; how far before
 -- a line traffic stops; how hard it may be thrown sideways round a curve (studs a second a second), and the slowest a curve makes it go
 -- how wide a corner it goes round at the least; how much of a roundabout there is at the least between two ways into it; and how far along a
--- lane moves over by a stud
-local STUB, NEAR, BEFORE, SIDEWAYS, SLOWEST, TIGHT, APART, OVER = 34, 2.5, 1.5, 34, 9, 6, 2, 3
+-- lane moves over by a stud; and how far before where traffic stops a stop or yield sign counts for that
+local STUB, NEAR, BEFORE, SIDEWAYS, SLOWEST, TIGHT, APART, OVER, SIGN = 34, 2.5, 1.5, 34, 9, 6, 2, 3, 45
 -- how far past the end of the middle of a road W wide its lanes may go on: where it ends at a slant, its outer ones do
 local function pastEnd(W: number): number
 	return math.max(40, 1.3 * W)
@@ -279,6 +279,26 @@ end
 local function placeOf(st: any): (any, any)
 	local p, d = TrafficLines.at(st.run.line, st.u)
 	return p, d
+end
+-- How far along its road station st lies.
+local function alongOf(st: any): number
+	local _, _, s = TrafficLines.at(st.run.line, st.u)
+	return s
+end
+-- How fast traffic may go s along a lane's road: as the last speed limit sign it has passed there says (lane.limits: in the order it passes
+-- them), or else as the road does; round a loop, the last one's from there on.
+local function limitAt(lane: any, s: number): number
+	local list = lane.limits
+	if not list or #list == 0 then
+		return lane.speed
+	end
+	local speed = if lane.loop then list[#list].speed else lane.speed
+	for _, l in list do
+		if (s - l.s) * lane.dir >= 0 then
+			speed = l.speed
+		end
+	end
+	return speed
 end
 -- Traffic may go from station a to station b, along `via` ({ line, place (which intersection or such it's in), turn, speed, height }; nil:
 -- straight to it).
@@ -833,7 +853,7 @@ local function moveOver(H: any, a: any, b: any): boolean
 	end
 	tie(a.st, to, {
 		line = TrafficLines.new(pts), place = H, turn = "Join", height = heightAmong({ { geo = r.geo, s = (s + s1) / 2 - r.shift } }),
-		speed = math.min(a.lane.speed, b.lane.speed),
+		speed = math.min(limitAt(a.lane, alongOf(a.st)), limitAt(b.lane, alongOf(to))),
 	})
 	return true
 end
@@ -845,6 +865,7 @@ end
 local function joinPlace(H: any)
 	local round = H.ring
 	local fed: { any } = {}
+	H.fed = fed
 	local function link(from: any, a: any, to: any, b: any, way: string)
 		local at = table.find(to.dep, b) or 1
 		-- (a tight corner right where the lane out starts: into it a little further on)
@@ -868,7 +889,7 @@ local function joinPlace(H: any)
 		end
 		tie(a.st, b.st, {
 			line = line, place = H, turn = turn, height = H.height,
-			speed = curveSpeed(radius, math.min(a.lane.speed, b.lane.speed)),
+			speed = curveSpeed(radius, math.min(limitAt(a.lane, alongOf(a.st)), limitAt(b.lane, alongOf(b.st)))),
 		})
 		table.insert(fed, { from = from, a = a, to = to, b = b, way = way, at = at })
 	end
@@ -1074,7 +1095,8 @@ local function layRoad(N: any, P: any, id: string)
 	local lanes: { any } = {}
 	for i, l in list do
 		lanes[i] = {
-			road = id, index = l.index, dir = l.dir, kind = l.kind, x = l.x, speed = mine.speed, runs = {},
+			road = id, index = l.index, dir = l.dir, kind = l.kind, x = l.x, speed = mine.enter[l.dir] or mine.speed, limits = mine.limits[l.dir],
+			loop = ctx.hp.closed, runs = {},
 			edge = ctx.W / 2 - l.dir * l.x,
 		}
 	end
@@ -1146,7 +1168,7 @@ local function layRoad(N: any, P: any, id: string)
 		-- over `ratio` times as far as that is wide; and across the place there back to nothing, by far)
 		local function bay(leg: any, dir: number, w: any, lanes2: any, edge: number, reach: any, ratio: number, far: number)
 			local add = addedLanes(ctx, dir, w, lanes2)
-			leg.addsLeft, leg.addsRight = #add.left > 0, #add.right > 0
+			leg.addsLeft, leg.addsRight, leg.wider = #add.left > 0, #add.right > 0, w
 			local full = { [1] = edge - dir * reach[1], [-1] = edge - dir * reach[-1] }
 			table.insert(bays, {
 				leg = leg, dir = dir, w = w, add = add, edge = edge, full = full, far = far,
@@ -1165,6 +1187,7 @@ local function layRoad(N: any, P: any, id: string)
 			table.insert(H.geos, { geo = geo, s = at })
 			-- (what's at its other end has half of it)
 			local m = marksAt(ap, geo.hp.total * (if (if e == "start" then st.finish else st.start) then 0.5 else 1) - 1)
+			leg.walk, leg.stop = m.walk, m.stop
 			if (ap :: any).bay then
 				local a = ap :: any
 				local reach = m.back + m.walk + m.stop + a.bayLength
@@ -1206,6 +1229,9 @@ local function layRoad(N: any, P: any, id: string)
 			end
 			local lo = { at = h.lo, leg = legOf(h.H, "lo", 1), waits = waits(1) }
 			local hi = { at = h.hi, leg = legOf(h.H, "hi", -1), waits = waits(-1), across = lo }
+			for _, m in { lo, hi } do
+				m.leg.walk, m.leg.stop = walk, stop
+			end
 			for _, ap in if h.again then {} else h.H.aps do
 				for dir, mb in ap.j.majorBay or {} do
 					local leg = if dir > 0 then lo.leg else hi.leg
@@ -1394,7 +1420,8 @@ local function layRoad(N: any, P: any, id: string)
 					local beside, side = besides[role], sides[role]
 					for k, x in b.add[role] do
 						local lane = {
-							road = id, index = #own + #mine.added + 1, dir = b.dir, kind = "Car", x = x, speed = mine.speed, runs = {},
+							road = id, index = #own + #mine.added + 1, dir = b.dir, kind = "Car", x = x, speed = mine.enter[b.dir] or mine.speed,
+							limits = mine.limits[b.dir], loop = ctx.hp.closed, runs = {},
 							edge = ctx.W / 2 + (b.w[b.dir] or 0) - b.dir * x, turns = role, added = true,
 						}
 						table.insert(mine.added, lane)
@@ -1404,10 +1431,16 @@ local function layRoad(N: any, P: any, id: string)
 						local begin = first - st.s0 + b.dir * 0.5
 						local _, to = over(b, side, x - beside.x)
 						local start = if b.dir > 0 then math.max(froms[beside], begin) else math.min(froms[beside], begin)
-						local least = math.min(OVER * math.abs(x - beside.x), 0.7 * math.abs(M.at - start))
+						-- (that lane may be on its way over already there, where the road widens right after another intersection: from where it is)
+						local x0 = xOf(beside.x)(start)
+						local move = x - x0
+						-- (then its own line lies back on road that's there: it needn't wait for more)
+						local back = math.abs(x0 - beside.x) > 0.05 and move * side < 0
+						to = if back then start else to
+						local least = math.min((if back then 2 else 1) * OVER * math.abs(move), 0.7 * math.abs(M.at - start))
 						local full = if b.dir > 0 then math.max(to, start + math.max(least, 1)) else math.min(to, start - math.max(least, 1))
 						local function x2(s: number): number
-							return beside.x + (x - beside.x) * eased((s - start) / (full - start), x - beside.x, full - start)
+							return x0 + move * eased((s - start) / (full - start), move, full - start)
 						end
 						local on = M.at + b.dir * pastEnd(ctx.W)
 						local L = TrafficLines.lane(geo, x2, math.min(start, on), math.max(start, on), b.dir, { { start, full } }, st.s0)
@@ -1425,11 +1458,36 @@ local function layRoad(N: any, P: any, id: string)
 	end
 end
 
--- Puts the lanes at each leg of place H in order from the left, as they're driven, and says where its traffic stops, and for whom.
-local function settlePlace(H: any)
+-- What a stop or yield sign by the way in to place H along leg has its traffic do ("Stop", "Yield"; nil: none stands there): one for that
+-- traffic, from SIGN studs before where it stops to a little past that; or one put for that intersection (see Signs), however far before its
+-- line it had to stand. The last of them.
+local function signBy(P: any, H: any, leg: any): string?
+	local outer = leg.arr[#leg.arr]
+	local best: any, least = nil, math.huge
+	for _, sign in if outer then P.roads[leg.road].signs else {} do
+		local before = (alongOf(outer.st) - sign.s) * leg.dirIn
+		local mine = sign.dir == leg.dirIn and before > (if sign.to then -30 else -10) and before < (if sign.to then 3 * SIGN else SIGN)
+		if mine and sign.to then
+			mine = false
+			for _, other in H.aps do
+				mine = mine or table.find(sign.to, P.owner[other.minor.rec.id] or other.minor.rec.id) ~= nil
+					or table.find(sign.to, P.owner[other.major.rec.id] or other.major.rec.id) ~= nil
+			end
+		end
+		if mine and math.abs(before) < least then
+			best, least = sign.kind, math.abs(before)
+		end
+	end
+	return best
+end
+
+-- Puts the lanes at each leg of place H in order from the left, as they're driven, and says where its traffic stops, and for whom: by the signs
+-- there (then the road running through goes first where it has none, whatever's painted on it), or else by the lines.
+local function settlePlace(P: any, H: any)
 	local geos = { H.main }
 	table.move(H.geos, 1, #H.geos, #geos + 1, geos)
 	H.height = heightAmong(geos)
+	local signs: { [any]: string } = {}
 	for _, leg in H.legs do
 		local dir = leg.dirIn
 		local function side(list: { any }, way: number)
@@ -1439,13 +1497,17 @@ local function settlePlace(H: any)
 		end
 		side(leg.arr, dir)
 		side(leg.dep, -dir)
+		signs[leg] = signBy(P, H, leg)
+	end
+	for _, leg in H.legs do
 		local set = leg.ctx.rec.settings
 		local control = "Free"
 		if leg.ap then
 			control = if H.ring or get(set, "StopLines") == "None" or leg.ctx.template then "Yield" else "Stop"
-		elseif not H.ring and not leg.ctx.template and get(set, "StopLines") == "All Approaches" then
+		elseif not H.ring and not leg.ctx.template and get(set, "StopLines") == "All Approaches" and not next(signs) then
 			control = "Stop"
 		end
+		control = signs[leg] or control
 		for _, a in leg.arr do
 			a.st.kind, a.st.control, a.st.place = "Stop", control, H
 		end
@@ -1562,7 +1624,8 @@ local function slipWays(P: any, H: any)
 				end
 				local round = table.move(arc, first, last, 1, {})
 				local lane = {
-					road = from.road, index = 90 + k, dir = from.dirIn, kind = "Car", x = a.lane.x, speed = curveSpeed(R, a.lane.speed),
+					road = from.road, index = 90 + k, dir = from.dirIn, kind = "Car", x = a.lane.x,
+					speed = curveSpeed(R, limitAt(a.lane, alongOf(a.st))),
 					runs = {}, edge = 0, turns = "right", added = true,
 				}
 				table.insert(P.roads[from.road].added, lane)
@@ -1823,7 +1886,7 @@ local function joinEnds(P: any, J: any, key: string)
 		table.insert(pts, (placeOf(to)))
 		tie(from, to, {
 			line = TrafficLines.new(pts), place = place, turn = "Join", height = heightAmong({ a.site, b.site }),
-			speed = math.min(a.lane.speed, b.lane.speed),
+			speed = math.min(limitAt(a.lane, alongOf(from)), limitAt(b.lane, alongOf(to))),
 		})
 		-- (what's left of a lane past where it moves over, or before: gone, unless something else goes on along it)
 		done[if onto then b else a] = true
@@ -1894,6 +1957,129 @@ local function joinEnds(P: any, J: any, key: string)
 end
 
 --------------------------------------------------------------------------------
+-- Places, as what stands at them sees them
+--------------------------------------------------------------------------------
+
+-- Place H, its lanes tied (see joinPlace), as TrafficGraph.sites gives it. (Mirrored, where traffic keeps left: right is left there.)
+local function siteOf(H: any, left: boolean): any
+	local function world(v: any): any
+		return if left then Mirror.point(v) else v
+	end
+	local function named(way: string): string
+		return if left and way == "Left" then "Right" elseif left and way == "Right" then "Left" else way
+	end
+	local main = H.main.geo.hp.point(H.main.s)
+	local site: any = {
+		key = H.key, roads = {}, middle = world(Vector3.new(main.X, H.height(main), main.Z)), ring = H.ring == true, left = left, ways = {}, reach = 0,
+	}
+	local of: { [any]: any } = {}
+	for _, leg in H.legs do
+		local ctx, dir = leg.ctx, leg.dirIn
+		local outer = leg.arr[#leg.arr] or leg.dep[#leg.dep]
+		if not outer then
+			continue
+		end
+		if not table.find(site.roads, leg.road) then
+			table.insert(site.roads, leg.road)
+		end
+		local run = outer.st.run
+		local geo = run.geo
+		local _, _, s0 = TrafficLines.at(run.line, outer.st.u)
+		s0 -= run.shift
+		local function at(x: number, back: number): (any, any)
+			local s = s0 - dir * back
+			s = if geo.hp.closed then s % geo.hp.total else math.clamp(s, 0, geo.hp.total)
+			local q, sg = geo.hp.point(s)
+			q += unit(sg.r) * x
+			return Vector3.new(q.X, heightBy(geo, q, s), q.Z), unit(sg.d) * dir
+		end
+		local function lanes(list: { any }): { any }
+			local out = {}
+			for _, a in list do
+				local q, d = placeOf(a.st)
+				table.insert(out, {
+					at = world(Vector3.new(q.X, a.st.run.height(q, (select(3, TrafficLines.at(a.st.run.line, a.st.u)))), q.Z)), look = world(d),
+					width = ctx.layout and ctx.layout.laneW or 12, kind = a.lane.kind, index = a.lane.index, st = a.st,
+				})
+			end
+			return out
+		end
+		local set, layout = ctx.rec.settings, ctx.layout
+		local twoWay = ctx.twoWay ~= false and not ctx.template
+		local middle = if layout and twoWay then layout.center or 0 else 0
+		-- (how far on from `at` what's marked across it reaches: traffic stops BEFORE its stop line, and starts a stud past its crosswalk)
+		local comes = leg.arr[1] ~= nil
+		local before, stop, walk = if comes then BEFORE else 1, if comes then leg.stop or 0 else 0, leg.walk or 0
+		local way: any = {
+			road = leg.road, main = leg.ap == nil, dir = dir, lanes = lanes(leg.arr), out = lanes(leg.dep),
+			control = if comes then leg.arr[1].st.control else nil, slip = leg.slipped == true,
+			line = if stop > 0 then before + stop else 0, walk = if walk > 0 then before + stop + walk else 0,
+			clear = math.max(outer.clear + (if comes then BEFORE else 0), 0), twoWay = twoWay,
+			median = if twoWay and layout and (layout.median or 0) > 0.05 then { width = 2 * layout.median, kind = get(set, "MedianType") } else nil,
+		}
+		local function wide(side: number): number
+			local on = side * dir
+			return ctx.W / 2 + (leg.wider and leg.wider[on] or 0)
+		end
+		-- (sides as they are in the place: mirrored, the other way round)
+		local function sideOf(side: number): number
+			return if left then -side else side
+		end
+		function way.edge(side: number, back: number?): (any, any, any)
+			local own = sideOf(side)
+			local q, d = at(own * dir * wide(own), back or 0)
+			return world(q), world(rightOf(d) * own), world(d)
+		end
+		function way.middle(back: number?): (any, any)
+			local q, d = at(middle, back or 0)
+			return world(q), world(d)
+		end
+		way.sidewalk = {}
+		for _, side in { 1, -1 } do
+			local on = sideOf(side) * dir
+			way.sidewalk[side] = if ctx.sidewalk and ctx.sidewalk[on] then tonumber(ctx.sidewalkW) or 0 else 0
+		end
+		way.at = way.middle(0)
+		way.look = select(2, way.middle(0))
+		site.reach = math.max(site.reach, flat(way.at - site.middle).Magnitude)
+		of[leg] = way
+		table.insert(site.ways, way)
+	end
+	table.sort(site.ways, function(a: any, b: any): boolean
+		local function turned(w: any): number
+			local v = w.at - site.middle
+			return math.atan2(v.X, -v.Z) % (2 * math.pi)
+		end
+		return turned(a) < turned(b)
+	end)
+	-- (which way out each lane goes on by, by which turn)
+	for _, way in site.ways do
+		for _, l in way.lanes do
+			l.goes = {}
+		end
+	end
+	for _, f in H.fed or {} do
+		local from, to = of[f.from], of[f.to]
+		for _, l in if from and to then from.lanes else {} do
+			if l.st == f.a.st then
+				l.goes[named(f.way)] = table.find(site.ways, to)
+			end
+		end
+	end
+	for _, way in site.ways do
+		for _, l in way.lanes do
+			local only = next(l.goes)
+			l.only = if (only == "Left" or only == "Right") and next(l.goes, only) == nil then only else nil
+			l.st = nil
+		end
+		for _, l in way.out do
+			l.st = nil
+		end
+	end
+	return site
+end
+
+--------------------------------------------------------------------------------
 -- Nodes
 --------------------------------------------------------------------------------
 
@@ -1959,7 +2145,7 @@ local function nodesOf(P: any, G: any, left: boolean)
 					local last: any = nil
 					local function put(u: number, st: any?)
 						local p, d, s = TrafficLines.at(r.line, u)
-						local node = newNode(p, d, r.height, st and st.kind or "Lane", fastest(r.line, u, lane.speed), s)
+						local node = newNode(p, d, r.height, st and st.kind or "Lane", fastest(r.line, u, limitAt(lane, s)), s)
 						if st then
 							st.node = node
 							table.insert(made, st)
@@ -2067,7 +2253,19 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 		P.recs[N.owner[id] or id] = { name = if type(kept.name) == "string" and kept.name ~= "" then kept.name else nil }
 		if kept.off ~= true and #rec.points >= 2 then
 			table.insert(ids, id)
-			P.roads[id] = { speed = if (tonumber(kept.speed) or 0) > 0 then kept.speed else opts.speed, places = {}, joined = {} }
+			local mine: any = {
+				speed = if (tonumber(kept.speed) or 0) > 0 then kept.speed else opts.speed, places = {}, joined = {}, signs = {},
+				limits = { [1] = {}, [-1] = {} }, own = (tonumber(kept.speed) or 0) > 0, enter = {},
+			}
+			P.roads[id] = mine
+			for _, sign in opts.signs and opts.signs[id] or {} do
+				table.insert(if sign.speed then mine.limits[sign.dir] else mine.signs, sign)
+			end
+			for dir, list in mine.limits do
+				table.sort(list, function(a: any, b: any): boolean
+					return a.s * dir < b.s * dir
+				end)
+			end
 		end
 	end
 	table.sort(ids)
@@ -2097,6 +2295,7 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 			local made = P.newPlace(id .. "+" .. table.concat(others, "+"))
 			made.lo, made.hi, made.aps, made.ring = H.lo, H.hi, H.aps, ctx.roundabout ~= nil
 			made.main = { geo = ctx, s = (H.lo + H.hi) / 2 }
+			made.circle = ctx.rec.culdesac ~= nil
 			table.insert(met, made)
 			if P.roads[id] then
 				table.insert(P.roads[id].places, made)
@@ -2111,6 +2310,7 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 	end
 	-- which ends run on into others: { [road's id .. "|" .. end] = whose group it's in }
 	local group: { [string]: string } = {}
+	local before: { [string]: any } = {} -- ({ road's id, its end } each runs on from, the same way)
 	local function root(k: string): string
 		while group[k] and group[k] ~= k do
 			k = group[k]
@@ -2122,7 +2322,21 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 			local x, y = root(a .. "|" .. ea), root(b .. "|" .. eb)
 			group[x], group[y] = x, x
 			P.roads[a].joined[ea], P.roads[b].joined[eb] = true, true
+			before[a .. "|" .. ea] = before[a .. "|" .. ea] or { b, eb }
+			before[b .. "|" .. eb] = before[b .. "|" .. eb] or { a, ea }
 		end
+	end
+	-- (the speed limit traffic brings along onto road id, going along it dir, from the last sign on what that runs on from, as from one half of a road
+	-- that was split; nil: none, or the road has one of its own)
+	local function brought(id: string, dir: number, seen: any): number?
+		local from = before[id .. "|" .. (if dir > 0 then "start" else "finish")]
+		if not from or seen[id .. dir] or P.roads[id].own then
+			return nil
+		end
+		seen[id .. dir] = true
+		local on = if from[2] == "finish" then 1 else -1
+		local list = P.roads[from[1]].limits[on]
+		return if #list > 0 then list[#list].speed else brought(from[1], on, seen)
 	end
 	for _, id in ids do
 		local rec = N.recs[id]
@@ -2140,6 +2354,9 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 	end
 	for id, info in N.legs do
 		same(id, info.at, info.leg.id, if info.at == "finish" then "start" else "finish")
+	end
+	for _, id in ids do
+		P.roads[id].enter = { [1] = brought(id, 1, {}), [-1] = brought(id, -1, {}) }
 	end
 	function P.open(id: string, e: string, way: string, lane: any, st: any)
 		local key = root(id .. "|" .. e)
@@ -2162,9 +2379,17 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 		end
 	end
 	for _, H in met do
-		settlePlace(H)
+		settlePlace(P, H)
 		slipWays(P, H)
 		joinPlace(H)
+	end
+	if opts.sites then
+		for _, H in met do
+			if #H.legs > 0 and not H.circle then
+				table.insert(opts.sites, siteOf(H, left))
+			end
+		end
+		return
 	end
 	for _, id in ids do
 		if N.recs[id].ramp then
@@ -2197,8 +2422,69 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 	nodesOf(P, G, left)
 end
 
+-- The places the stored roads recs meet at, as what stands there needs to know them (see JunctionSites), in the place's own frame. ids
+-- (optional, { [id] = true }): only those any of these roads meet at. A list of {
+--   key (as on the nodes there: Junction), roads (the ids of those that meet there), middle (on the surface), reach (how far from there the
+--   furthest way in stops), ring (a way in to a roundabout), left (traffic keeps left),
+--   ways = { {                      (each road's part leading there, clockwise as seen from above)
+--     road, main (it runs on through there; else it stops there), dir (the way its traffic comes in goes along it: 1, or -1 back), twoWay,
+--     at (the middle of its lanes, abreast of where its outer lane stops), look (the way traffic comes in there, in plan),
+--     lanes = { { at (where it stops, on the surface), look, width, kind ("Car", "Bus", "HOV"), index, goes ({ Straight, Left, Right, UTurn =
+--       the way out it leads to by that turn, its number in ways }), only ("Left", "Right": all it does) } } (in, from the middle out),
+--     out (the lanes out, the same without goes and only), control ("Stop": a stop line, "Yield", "Free"), slip (a slip lane leaves it before),
+--     line, walk (how far its stop line and crosswalk reach on from where traffic stops; 0: none), clear (how far on the crossing itself starts),
+--     median ({ width, kind (Median Type) } between its two ways), sidewalk = { [1], [-1] } (how wide it is on either side; 0: none),
+--     edge(side, back) (the edge of its pavement to the right (1) or left (-1) of traffic coming in, `back` studs before where that stops:
+--       the point, the way out from the road, the way traffic comes in), middle(back) (the middle of its lanes there, and that way) } } }
+function TrafficGraph.sites(recs: any, tracks: any, ids: any?): { any }
+	local function box(rec: any): any
+		local more = (tonumber(rec.settings.Width) or DEFAULTS.Width) + 20
+		local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+		for _, p in rec.points do
+			x0, z0, x1, z1 = math.min(x0, p.X - more), math.min(z0, p.Z - more), math.max(x1, p.X + more), math.max(z1, p.Z + more)
+		end
+		return { x0, z0, x1, z1 }
+	end
+	local mine: { any } = {}
+	for id in ids or {} do
+		if recs[id] then
+			table.insert(mine, box(recs[id]))
+		end
+	end
+	-- (with what lies near them: other intersections close by count; and whether or not they have traffic of their own)
+	local near = {}
+	for id, rec in recs do
+		local on = ids == nil or ids[id] ~= nil
+		local b = if on then nil else box(rec)
+		for _, a in if on then {} else mine do
+			on = on or (a[1] < b[3] and a[3] > b[1] and a[2] < b[4] and a[4] > b[2])
+		end
+		if on then
+			near[id] = table.clone(rec)
+			near[id].traffic = nil
+		end
+	end
+	local found: { any } = {}
+	for _, left in { false, true } do
+		Mirror.building(left, oneSide, {}, near, tracks, left, { spacing = 25, bus = true, hov = true, speed = 50, sites = found })
+	end
+	local out = {}
+	for _, site in found do
+		local on = ids == nil
+		for _, id in if ids then site.roads else {} do
+			on = on or ids[id] ~= nil
+		end
+		if on then
+			table.insert(out, site)
+		end
+	end
+	return out
+end
+
 -- Where traffic drives on the stored roads recs (see RoadData.storedRoads), over railway tracks `tracks`, as opts has it ({ spacing (the
--- furthest apart nodes lie), bus, hov (whether those lanes count), speed (a road's speed limit, unless it has its own) }): {
+-- furthest apart nodes lie), bus, hov (whether those lanes count), speed (a road's speed limit, unless it has its own), signs (optional: the
+-- road signs it goes by, { [road's id] = { { s (how far along it), dir (the way the traffic it's for goes), kind ("Stop", "Yield"; to: the ids of
+-- the roads of the intersection it's put for, if it is) or speed } } }) }): {
 --   roads = { { id, name (its own, if it has one), lanes = { { index, forward, kind, turns ("left", "right": one only for turning), nodes } } } },
 --   places = { { key, turns = { { turn, nodes } } } } (where roads meet, and what else traffic changes lanes at),
 -- }, each node { p (on the road's surface), look (the way traffic goes), up, kind, speed, next = { node }, junction (the key of the place

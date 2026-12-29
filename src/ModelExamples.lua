@@ -12,17 +12,21 @@ local Examples = require(script.Parent.Examples)
 local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
 local RoadData = require(script.Parent.RoadData)
+local RoadsideSamples = require(script.Parent.RoadsideSamples)
 local StopParts = require(script.Parent.StopParts)
 local Stops = require(script.Parent.Stops)
 local StopSamples = require(script.Parent.StopSamples)
 local Switches = require(script.Parent.Switches)
+local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local Templates = require(script.Parent.Templates)
 local Trackside = require(script.Parent.Trackside)
 local Wires = require(script.Parent.Wires)
 
 local DEFAULTS = Config.DEFAULTS
+local LIGHTS = Config.LIGHTS
 local RAIL = Config.RAIL
 local S = Config.S
+local SIGNS = Config.SIGNS
 local PanelParts = Examples.PanelParts
 local kit, lettering = CrossingGear.kit, CrossingGear.lettering
 
@@ -443,6 +447,147 @@ MAKERS.TramPole = {
 	},
 }
 
+-- What stands at a crossroads or beside a road (see RoadsideSamples), what it's made of moved so that `at` (its spot, its front to -z) is where
+-- the example's pivot goes; what shows nothing (a box a script looks in) left out.
+local function settle(from: any, at: any, model: any): any
+	for _, d in from:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency >= 1 and not d:FindFirstChildWhichIsA("SurfaceGui") then
+			d:Destroy()
+		end
+	end
+	from.PrimaryPart = nil
+	from:PivotTo(at:Inverse() * from:GetPivot())
+	pour(from, model)
+	return CFrame.identity
+end
+-- Which way part of a set of traffic lights faces, level: as what shows on it does (a SurfaceGui), or toward the traffic of its way in.
+local function facing(one: any): any
+	local gui = one:FindFirstChildWhichIsA("SurfaceGui", true)
+	local look = if gui and gui.Parent:IsA("BasePart")
+		then gui.Parent.CFrame:VectorToWorldSpace(Vector3.FromNormalId(gui.Face))
+		else one:GetPivot().LookVector
+	local m = one.Parent
+	while not gui and m do
+		local heading = m:GetAttribute("Heading")
+		if typeof(heading) == "Vector3" then
+			look = -heading
+			break
+		end
+		m = m.Parent
+	end
+	local flat = Vector3.new(look.X, 0, look.Z)
+	return if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(0, 0, -1)
+end
+-- One of what a set of traffic lights has, the first `is` picks of those at the sample crossroads, standing on its lowest point; where there's
+-- none, one as `plain` makes it. (is: told each Model there.)
+local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, plain: (any) -> (), notes: any): any
+	return {
+		keys = { LIGHTS.KEYS }, faces = faces, notes = notes,
+		tune = function(set: any)
+			RoadsideSamples.main(set)
+			set.LightsWorking = false
+			tune(set)
+		end,
+		make = function(model: any, set: any): any
+			local built = RoadsideSamples.lights(RoadsideSamples.crossroads(set), set)
+			local one: any = nil
+			for _, d in built:GetDescendants() do
+				one = one or if d:IsA("Model") and is(d) then d else nil
+			end
+			if not one then
+				built:Destroy()
+				plain(kit(model, CFrame.identity))
+				return CFrame.identity
+			end
+			local turn = CFrame.lookAt(Vector3.zero, facing(one))
+			local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
+			for _, p in one:GetDescendants() do
+				if p:IsA("BasePart") and p.Transparency < 1 then
+					local a, b = TemplateAnalysis.bounds(turn:Inverse() * p.CFrame, p.Size)
+					lo, hi = lo:Min(a), hi:Max(b)
+				end
+			end
+			one.Parent = nil
+			built:Destroy()
+			return settle(one, turn * CFrame.new((lo.X + hi.X) / 2, lo.Y, (lo.Z + hi.Z) / 2), model)
+		end,
+	}
+end
+local HOUSING, DARK = { 71, 71, 71 }, { 34, 35, 37 }
+local LAMPS = { { "red", "Red", { 92, 24, 22 } }, { "yellow", "Yellow", { 96, 76, 20 } }, { "green", "Green", { 18, 72, 48 } } }
+local function lamps(green: string): (any) -> ()
+	return function(K: any)
+		K.block("LightBackplate", 0, 2.1, 0.32, 2.2, 4.2, 0.1, DARK)
+		K.block("LightHousing", 0, 2.1, 0, 1.3, 3.7, 0.6, HOUSING)
+		for i, lamp in LAMPS do
+			local p = K.disc(if i == 3 then green else lamp[1], 0, 4.5 - 1.2 * i, -0.33, 0.94, 0.1, lamp[3])
+			p:SetAttribute("Lamp", lamp[2])
+			p.CanCollide = false
+		end
+	end
+end
+local LAMP_NOTES = {
+	{ "Its lamps light up by their names: the parts named red, yellow and green here. A light in one (PointLight, ...) goes on and off with it", 0, 4, 0, 4 },
+	{ "It hangs with its lowest point Height Over Road over the road. What holds it is built by itself", 0, 0, 0, 3 },
+}
+MAKERS.TrafficLight = light("the cars that wait", function() end, function(m: any): boolean
+	return m.Name == "Light" and m:GetAttribute("Arrow") == nil
+end, lamps("green"), LAMP_NOTES)
+MAKERS.ArrowLight = light("the cars that wait", function(set: any)
+	set.LightsTurns = if set.LightsTurns == "Give Way" then "Automatic" else set.LightsTurns
+end, function(m: any): boolean
+	return m.Name == "Light" and m:GetAttribute("Arrow") ~= nil
+end, lamps("lgreen"), {
+	{ "Its lamps light up by their names: the parts named red, yellow and lgreen (rgreen for a right turn). A light in one goes on and off with it",
+		0, 4, 0, 4 },
+	LAMP_NOTES[2],
+})
+MAKERS.WalkSignal = light("whoever waits to cross", function(set: any)
+	set.LightsWalk = true
+end, function(m: any): boolean
+	return m.Name == "PSignal"
+end, function(K: any)
+	K.block("WalkHousing", 0, 1, 0, 1.7, 2, 0.6, HOUSING)
+	for i, name in { "DWalk", "Walk" } do
+		lettering(K.block(name, 0, 2.4 - 0.95 * i, -0.32, 1.4, 0.8, 0.08, DARK), if i == 1 then "STOP" else "WALK", WHITE)
+	end
+end, {
+	{ "What lights up are the parts named Walk and DWalk (don't walk)", 0, 2, 0, 3 },
+	{ "It hangs on a pole beside the crosswalk, which is built by itself", 0, 0, 0, 2 },
+})
+MAKERS.LightBox = light("the road", function(set: any)
+	set.LightsBox = true
+end, function(m: any): boolean
+	return m.Name == "CBox"
+end, function(K: any)
+	K.block("ControlBoxBase", 0, 0.2, 0, 3, 0.4, 2, GREY, CONCRETE)
+	K.block("ControlBox", 0, 2.5, 0, 2.6, 4.2, 1.6, STEEL, METAL)
+end, { { "It stands on the ground beside the road, at a corner of the intersection", 0, 3, 0, 3 } })
+
+-- (each kind of road sign's, all of it: the built-in one as the panel has it)
+for kind, what in {
+	RoadStopSign = "Stop Sign", RoadYieldSign = "Yield Sign", RoadSpeedSign = "Speed Limit Sign", RoadReminderSign = "Speed Reminder Sign",
+	RoadNoEntrySign = "Do Not Enter Sign", RoadOneWaySign = "One Way Sign",
+} do
+	MAKERS[kind] = {
+		keys = { SIGNS.keysOf(what) }, faces = "the cars that are to read it",
+		tune = function(set: any)
+			set.SignBothSides, set.ReminderWorking = false, false
+		end,
+		make = function(model: any, set: any): any
+			local road = { id = "RoadBuilderExample", points = table.clone(StopSamples.POINTS), settings = RAIL.forRoad(set) }
+			local built, at = RoadsideSamples.sign(RoadsideSamples.world({ [road.id] = road }), what, road.id, Vector3.new(0, 0, set.Width / 2 + 2), set)
+			-- (those cars come along +x)
+			local foot = Vector3.new(at.X, 0, at.Z)
+			return settle(built, CFrame.lookAt(foot, foot - Vector3.xAxis), model)
+		end,
+		notes = {
+			{ "All of it is built at once beside a road, standing on its lowest point", 0, 0, 0, 3 },
+			{ "How far it is from the road is Distance From Road. Sign Size and Sign Height don't change a model of your own", 0, 20, 0, 3 },
+		},
+	}
+end
+
 -- The example for `kind`: a Model in no place yet, its front to -z.
 function ModelExamples.make(kind: string): any
 	local info, how = OwnModels.KINDS[kind], MAKERS[kind]
@@ -502,7 +647,10 @@ function ModelExamples.make(kind: string): any
 end
 
 -- What the tab each kind's picked on is called.
-ModelExamples.TABS = { Stops = "Stations / Stops", Rails = "Rails", Trackside = "Wires / Signals", Crossings = "Level Crossings", Trams = "Trams" }
+ModelExamples.TABS = {
+	Stops = "Stations / Stops", Rails = "Rails", Trackside = "Wires / Signals", Crossings = "Level Crossings", Trams = "Trams",
+	Lights = "Traffic Lights", Signs = "Road Signs",
+}
 
 -- Puts the example for `kind` in Workspace > RoadTemplates at the camera's focus, selected, as one undo step; returns what to
 -- say about it.

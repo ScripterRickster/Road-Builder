@@ -11,16 +11,19 @@
 	Turn ("Straight", "Left", "Right", "UTurn"; "Enter", "Exit": a roundabout; "Merge", "Leave": a ramp, a slip lane; "Join": from one road on
 	into another, or over into a lane that begins past the intersection). A node's: Id, Kind ("Lane", "Turn", "Stop": the last before an intersection, a merge or a level crossing, "Start", "End":
 	where nothing leads to it, or on from it), SpeedLimit (studs a second), and, for one traffic stops at, Junction, Control ("Stop": it has a
-	stop line, "Yield": it gives way, "Free": it needn't) and Crossing (before a level crossing). A game sets Stop on one to hold traffic there.
+	stop line or a stop sign, "Yield": it gives way, "Free": it needn't) and Crossing (before a level crossing). A game sets Stop on one to hold traffic there.
 	A node's front is the way traffic goes there, its top the road's surface's.
 ]]
 
 local Config = require(script.Parent.Config)
+local AddOns = require(script.Parent.AddOns)
 local Mirror = require(script.Parent.Mirror)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local RoadData = require(script.Parent.RoadData)
+local Signs = require(script.Parent.Signs)
 local Sources = require(script.Parent.Sources)
 local TrafficGraph = require(script.Parent.TrafficGraph)
+local TramRoutes = require(script.Parent.TramRoutes)
 
 local S = Config.S
 local DEFAULTS = Config.DEFAULTS
@@ -367,6 +370,30 @@ local function ownOf(rec: any): any
 	return if type(rec.traffic) == "table" then table.clone(rec.traffic) else {}
 end
 
+-- The road signs traffic goes by (see Signs), as TrafficGraph takes them: stop and yield signs, and speed limits. recs: the roads.
+local SIGNS = { ["Stop Sign"] = "Stop", ["Yield Sign"] = "Yield", ["Speed Limit Sign"] = "Speed", ["Speed Reminder Sign"] = "Speed" }
+local function signsThere(recs: any): any
+	local by: { [string]: { any } } = {}
+	local R: any = nil
+	for _, rec in AddOns.stored("sign") do
+		-- (one moved, or copied with its road, since it was built: where it is now)
+		R = R or (if rec.moved then TramRoutes.new(recs) else nil)
+		local kind, at, own = SIGNS[rec.name], Signs.now(rec, R, recs), rec.settings
+		if kind and type(at) == "table" and type(at.id) == "string" and type(at.s) == "number" and own.SignTraffic ~= false then
+			local speed = (tonumber(own.SignSpeed) or 0) * (tonumber(own.SignStuds) or DEFAULTS.SignStuds)
+			by[at.id] = by[at.id] or {}
+			if kind ~= "Speed" then
+				table.insert(by[at.id], {
+					s = at.s, dir = if at.dir == -1 then -1 else 1, kind = kind, to = if type(at.to) == "table" and #at.to > 0 then at.to else nil,
+				})
+			elseif speed > 0 then
+				table.insert(by[at.id], { s = at.s, dir = if at.dir == -1 then -1 else 1, speed = speed })
+			end
+		end
+	end
+	return by
+end
+
 -- Where nodes go on the roads there are, as `set` says: on every one (only: where only(id, what it has of its own) says so): { graph (see
 -- TrafficGraph), left (whether most of the roads keep left), recs (the roads), on (nil: every one; { [id] = true }), count (how many roads,
 -- lanes, intersections and nodes) }.
@@ -389,7 +416,7 @@ local function routes(set: any, only: ((string, any) -> boolean)?): any
 		left += if rec.ramp then 0 elseif Mirror.left(rec.settings) then 1 else -1
 	end
 	local G = TrafficGraph.new(laid, RoadData.storedTracks(), {
-		spacing = set.TrafficSpacing, bus = set.TrafficBusLanes, hov = set.TrafficHOVLanes, speed = set.TrafficSpeed,
+		spacing = set.TrafficSpacing, bus = set.TrafficBusLanes, hov = set.TrafficHOVLanes, speed = set.TrafficSpeed, signs = signsThere(recs),
 	})
 	local count = { roads = 0, lanes = 0, places = #G.places, nodes = 0 }
 	for _, road in G.roads do

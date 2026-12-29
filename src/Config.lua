@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.23.1"
+local VERSION = "1.24.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -228,6 +228,65 @@ local TRAFFIC = {
 		"TrafficGap", "TrafficStopForPlayers", "TrafficCarsMove", "TrafficCarsFolder", "TrafficScriptName", "ArrowTexture", "PointArrows",
 	},
 }
+-- traffic lights at intersections (Traffic Lights tab, see TrafficLights, LightScript): what the lights hang from (Mast Arms: a pole at the
+-- far corner with an arm out over the road; Posts: poles beside it; Span Wires: cables across it), how a light's lamps lie, how many each way
+-- in has, how traffic turning across the other way goes, which ways go together, what has them change; the pedestrian signals' look; the names
+-- of their parts (see Materials.KINDS; what lights up has the attribute Lamp besides); and the settings each set keeps of its own (KEYS)
+local LIGHTS = {
+	HOLDERS = { "Mast Arms", "Posts", "Span Wires" },
+	HEADS = { "Vertical", "Horizontal" },
+	EACH = { "Every Lane", "Every Way In" },
+	TURNS = { "Automatic", "On Their Own Arrow", "Give Way" },
+	ORDERS = { "Opposite Ways Together", "One Way At A Time" },
+	CYCLES = { "On A Timer", "When Someone Waits" },
+	WALKS = { "Hand And Person", "Red And Green Person" },
+	POLE_MATERIALS = { "Metal", "DiamondPlate", "CorrodedMetal", "Concrete", "Wood", "SmoothPlastic", "Plastic" },
+	PIECES = {
+		"LightPole", "LightBase", "LightArm", "LightBrace", "LightHousing", "LightBackplate", "LightVisor", "LightLens", "LightBracket",
+		"WalkHousing", "WalkVisor", "WalkBracket", "WalkButton", "ControlBox", "ControlBoxBase", "StreetName",
+	},
+	KEYS = {
+		"LightsOn", "LightsHeads", "LightsEach", "LightsHeight", "LightsBackplates", "LightsVisors", "LightsPoleLight", "LightsNearSide",
+		"LightsPoleMaterial", "LightsPoleColor", "LightsHeadColor", "LightsNames", "LightsBox", "LightsWalk", "LightsWalkStyle",
+		"LightsWalkTimer", "LightsWalkButtons", "LightsWorking", "LightsCycle", "LightsTurns", "LightsOrder", "LightsGreen", "LightsArrow",
+		"LightsYellow", "LightsAllRed", "LightsWalkTime", "LightsMainRoad", "LightHeadModel", "LightArrowModel", "WalkSignalModel",
+		"LightBoxModel", "LightsAs",
+	},
+}
+-- road signs (Road Signs tab, see Signs, SignScript): the kinds, whose look they have, what they stand on, what a speed is in, which signs an
+-- intersection gets at once; the names of their parts; the settings every sign keeps, and each kind's own
+local SIGNS = {
+	KINDS = { "Stop Sign", "Yield Sign", "Speed Limit Sign", "Speed Reminder Sign", "Do Not Enter Sign", "One Way Sign" },
+	STYLES = { "United States", "United Kingdom", "Europe", "Japan" },
+	POSTS = { "Round", "Square", "Wood" },
+	UNITS = { "mph", "km/h" },
+	AT = { "Stop Signs On Side Roads", "Stop Signs On Every Road", "Yield Signs On Side Roads", "Yield Signs On Every Road" },
+	PIECES = {
+		"SignPost", "SignBase", "SignFace", "SignEdge", "SignBack", "SignPlate", "SignBracket", "ReminderBox", "SolarPanel", "SolarFrame",
+	},
+	KEYS = { "SignStyle", "SignSize", "SignHeight", "SignGap", "SignBothSides", "SignPost", "SignPostColor", "SignTraffic", "SignsAs" },
+	OWN = {
+		["Stop Sign"] = { "SignStopText", "SignAllWay", "RoadStopSignModel" },
+		["Yield Sign"] = { "SignYieldText", "RoadYieldSignModel" },
+		["Speed Limit Sign"] = { "SignSpeed", "SignUnit", "SignStuds", "RoadSpeedSignModel" },
+		["Speed Reminder Sign"] = {
+			"SignSpeed", "SignUnit", "SignStuds", "ReminderText", "ReminderLights", "ReminderSolar", "ReminderRange", "ReminderWorking",
+			"RoadReminderSignModel",
+		},
+		["Do Not Enter Sign"] = { "RoadNoEntrySignModel" },
+		["One Way Sign"] = { "RoadOneWaySignModel" },
+	},
+	-- (the panel's alone: which kind is placed next, and what an intersection gets)
+	PANEL = { "SignKind", "SignAt" },
+}
+-- (all a sign of `kind` keeps)
+function SIGNS.keysOf(kind: string): { string }
+	local keys = table.clone(SIGNS.KEYS)
+	for _, k in SIGNS.OWN[kind] or {} do
+		table.insert(keys, k)
+	end
+	return keys
+end
 -- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
 -- Bank Angle), and what stays where the road lay unbanked
 local BANK_BY = { "Design Speed", "Fixed Angle" }
@@ -250,7 +309,7 @@ local PIECE_KEYS = {
 	"RoadAs", "LinesAs", "BarriersAs", "SidewalksAs", "MedianAs", "ShouldersAs", "BikeLanesAs", "ParkingAs", "TransitLanesAs",
 	"PlatformAs", "BridgesAs", "TunnelsAs", "StreetAs",
 }
-local OTHER_PIECE_KEYS = { "TracksAs", "TracksideAs", "CrossingsAs", "StopsAs" }
+local OTHER_PIECE_KEYS = { "TracksAs", "TracksideAs", "CrossingsAs", "StopsAs", "LightsAs", "SignsAs" }
 local BANKED_AS = { "Same As The Rest", table.unpack(PIECE_CLASSES) }
 -- railway tracks (Build: Railway, see Rails) and the level crossings where they cross roads (see Crossings): what a track
 -- lies on (Ballast: sleepers in a bed of stones; Concrete Slab: rails fixed to a slab; Street: rails flush in paving, as a
@@ -342,6 +401,16 @@ RAIL.MODELS = {
 	{ kind = "Gate", key = "CrossingGateModel", label = "Gate", folder = "Gates", tab = "Crossings" },
 	{ kind = "AheadSign", key = "CrossingAheadModel", label = "Sign Ahead", folder = "Signs Ahead", tab = "Crossings" },
 	{ kind = "TramPole", key = "TramPoleModel", label = "Tram Pole", folder = "Tram Poles", tab = "Trams" },
+	{ kind = "TrafficLight", key = "LightHeadModel", label = "Traffic Light", folder = "Traffic Lights", tab = "Lights" },
+	{ kind = "ArrowLight", key = "LightArrowModel", label = "Arrow Light", folder = "Arrow Lights", tab = "Lights" },
+	{ kind = "WalkSignal", key = "WalkSignalModel", label = "Pedestrian Signal", folder = "Pedestrian Signals", tab = "Lights" },
+	{ kind = "LightBox", key = "LightBoxModel", label = "Control Box", folder = "Control Boxes", tab = "Lights" },
+	{ kind = "RoadStopSign", key = "RoadStopSignModel", label = "Stop Sign", folder = "Road Stop Signs", tab = "Signs" },
+	{ kind = "RoadYieldSign", key = "RoadYieldSignModel", label = "Yield Sign", folder = "Yield Signs", tab = "Signs" },
+	{ kind = "RoadSpeedSign", key = "RoadSpeedSignModel", label = "Speed Limit Sign", folder = "Speed Limit Signs", tab = "Signs" },
+	{ kind = "RoadReminderSign", key = "RoadReminderSignModel", label = "Speed Reminder Sign", folder = "Speed Reminder Signs", tab = "Signs" },
+	{ kind = "RoadNoEntrySign", key = "RoadNoEntrySignModel", label = "Do Not Enter Sign", folder = "Do Not Enter Signs", tab = "Signs" },
+	{ kind = "RoadOneWaySign", key = "RoadOneWaySignModel", label = "One Way Sign", folder = "One Way Signs", tab = "Signs" },
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -1229,6 +1298,76 @@ local DEFAULTS = {
 	TrafficCarsMove = "Physics",
 	TrafficCarsFolder = "TrafficCars",
 	TrafficScriptName = "TrafficDriver",
+	-- traffic lights (Traffic Lights tab, see LIGHTS): what they hang from, how many, how high (the lowest of a light over the road, studs),
+	-- what each has (backplates, visors over its lamps, another light on the pole, others on the near side), their poles' and housings' look;
+	-- signs with the roads' names and a control box where asked for
+	LightsOn = "Mast Arms",
+	LightsHeads = "Vertical",
+	LightsEach = "Every Lane",
+	LightsHeight = 17,
+	LightsBackplates = true,
+	LightsVisors = true,
+	LightsPoleLight = false,
+	LightsNearSide = false,
+	LightsPoleMaterial = "Metal",
+	LightsPoleColor = { 128, 131, 134 },
+	LightsHeadColor = { 71, 71, 71 },
+	LightsNames = false,
+	LightsBox = false,
+	-- (pedestrian signals: none unless asked for)
+	LightsWalk = false,
+	LightsWalkStyle = "Hand And Person",
+	LightsWalkTimer = true,
+	LightsWalkButtons = false,
+	-- (how they work in a game: with a script, on a timer or as someone waits; how long each is green, a green arrow is, yellow, all red,
+	-- and how long pedestrians have to start; and whether the main road stays green while nobody waits)
+	LightsWorking = true,
+	LightsCycle = "On A Timer",
+	LightsTurns = "Automatic",
+	LightsOrder = "Opposite Ways Together",
+	LightsGreen = 15,
+	LightsArrow = 6,
+	LightsYellow = 3,
+	LightsAllRed = 1.5,
+	LightsWalkTime = 8,
+	LightsMainRoad = true,
+	LightHeadModel = "",
+	LightArrowModel = "",
+	WalkSignalModel = "",
+	LightBoxModel = "",
+	LightsAs = "Part",
+	-- road signs (Road Signs tab, see SIGNS): the kind placed next and what a whole intersection gets; whose look, how big (studs across), how
+	-- high its lowest edge is, how far from the road, on one side or both, on what post
+	SignKind = "Stop Sign",
+	SignAt = "Stop Signs On Side Roads",
+	SignStyle = "United States",
+	SignSize = 3,
+	SignHeight = 7,
+	SignGap = 2,
+	SignBothSides = false,
+	SignPost = "Round",
+	SignPostColor = { 150, 153, 156 },
+	-- (what's written on them, "": as that country's are; the speed, what it's in, how many studs a second each 1 of it is; AI cars go by them)
+	SignStopText = "",
+	SignYieldText = "",
+	SignAllWay = false,
+	SignSpeed = 30,
+	SignUnit = "mph",
+	SignStuds = 2,
+	SignTraffic = true,
+	-- (a speed reminder: its words when someone's too fast, its warning lights, its solar panel, how far ahead of it it looks, its script)
+	ReminderText = "SLOW DOWN",
+	ReminderLights = true,
+	ReminderSolar = true,
+	ReminderRange = 130,
+	ReminderWorking = true,
+	RoadStopSignModel = "",
+	RoadYieldSignModel = "",
+	RoadSpeedSignModel = "",
+	RoadReminderSignModel = "",
+	RoadNoEntrySignModel = "",
+	RoadOneWaySignModel = "",
+	SignsAs = "Part",
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -1361,13 +1500,15 @@ RAIL.TRAM_STOP_KEYS = {
 RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
--- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's or a
--- cul-de-sac's alone, or the panel's (traffic's): no road keeps it)
+-- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's, a
+-- cul-de-sac's, a set of traffic lights' or a sign's alone, or the panel's (traffic's): no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
 	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
-	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, TRAFFIC.KEYS,
+	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, TRAFFIC.KEYS, LIGHTS.KEYS, SIGNS.KEYS, SIGNS.PANEL, SIGNS.OWN["Stop Sign"],
+	SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"], SIGNS.OWN["Do Not Enter Sign"],
+	SIGNS.OWN["One Way Sign"],
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -2076,6 +2217,8 @@ return {
 	DRIVEWAY = DRIVEWAY,
 	STREET = STREET,
 	TRAFFIC = TRAFFIC,
+	LIGHTS = LIGHTS,
+	SIGNS = SIGNS,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,

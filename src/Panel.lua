@@ -9,7 +9,6 @@ local CustomMaterials = require(script.Parent.CustomMaterials)
 local Lanes = require(script.Parent.Lanes)
 local RingPaving = require(script.Parent.RingPaving)
 local Templates = require(script.Parent.Templates)
-local Stops = require(script.Parent.Stops)
 local TemplateAnalysis = require(script.Parent.TemplateAnalysis)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 local MarkingTexture = require(script.Parent.MarkingTexture)
@@ -57,6 +56,10 @@ local DrivewayTab = require(script.Parent.DrivewayTab)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local RoadSplit = require(script.Parent.RoadSplit)
 local Street = require(script.Parent.Street)
+local LightPreview = require(script.Parent.LightPreview)
+local LightsTab = require(script.Parent.LightsTab)
+local SignPreview = require(script.Parent.SignPreview)
+local SignsTab = require(script.Parent.SignsTab)
 local StreetTab = require(script.Parent.StreetTab)
 local StreetPreview = require(script.Parent.StreetPreview)
 local TrafficTab = require(script.Parent.TrafficTab)
@@ -203,7 +206,7 @@ local function buildPanel()
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
-			"Wires / Signals", "Trams", "Stations / Stops", "AI Traffic", "Unions / MeshParts", "Advanced" },
+			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "Unions / MeshParts", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -1314,7 +1317,7 @@ local function buildPanel()
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
 		for _, list in { { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
-			RailPreview, CrossingPreview, DrivewayPreview }, StopPreview.LIST, StreetPreview.LIST } do
+			RailPreview, CrossingPreview, DrivewayPreview, LightPreview, SignPreview }, StopPreview.LIST, StreetPreview.LIST } do
 			for _, p in list do
 				if not preview and table.find(p.KEYS, key) then
 					preview = p
@@ -1992,7 +1995,7 @@ local function buildPanel()
 		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made; and the tram lines and
 		-- stops laid again, and why any weren't)
 		local unitedParts, unions = 0, 0
-		local relaid, unlaid: string? = 0, nil
+		local relaid, unlaid: string?, scripts: string? = 0, nil, nil
 		local along: { any } = {}
 		-- (Keep Road Points: whether its points were left as they are, changed since they were saved)
 		local edited = false
@@ -2074,7 +2077,7 @@ local function buildPanel()
 			for on in AddOnBuild.inWay(built, ids) do
 				ids[on] = true
 			end
-			relaid, unlaid, along = AddOnBuild.follow(ids, split and split.follow)
+			relaid, unlaid, along, scripts = AddOnBuild.follow(ids, split and split.follow)
 			for _, b in built do
 				-- (as each was built: every plain part, or those of some kinds of piece, see Materials.unionFilter)
 				local keep = b.rec.settings and Materials.unionFilter(b.rec.settings, b.model)
@@ -2335,10 +2338,13 @@ local function buildPanel()
 			end
 		end
 		if relaid > 0 then
-			joined ..= string.format(" Laid %d tram line(s) or stop(s) along them again.", relaid)
+			joined ..= string.format(" Laid %d tram line(s), traffic lights, sign(s) or stop(s) along them again.", relaid)
 		end
 		if unlaid then
-			joined ..= " A tram line or stop there stayed as it was: " .. unlaid .. "."
+			joined ..= " A tram line, a stop, traffic lights or a sign there stayed as it was: " .. unlaid .. "."
+		end
+		if scripts then
+			joined ..= " " .. scripts
 		end
 		local MODELS = { Road = "road mesh", Marking = "line mesh", Model = "template", Barrier = "barrier", Bridge = "bridge", Tunnel = "tunnel" }
 		local function standing(kind: string, set: any): string
@@ -3116,7 +3122,7 @@ local function buildPanel()
 			status = function(): string
 				return statusLabel.Text
 			end,
-			track = tabs.trackAgain,
+			track = tabs.trackAgain, nodes = layNodes,
 		}
 
 		-- (what the mouse is over in the viewport)
@@ -3797,7 +3803,8 @@ local function buildPanel()
 				local picked = Selection:Get()
 				local list, lines = RoadData.selected(picked), AddOns.selected(picked)
 				if #list + #lines == 0 then
-					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line or stop) first.", 0)
+					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line, stop, set of traffic lights "
+						.. "or sign) first.", 0)
 				end
 				-- (all as the panel is now: it can be changed in the frames a build gives Studio)
 				local sets = {}
@@ -3810,7 +3817,7 @@ local function buildPanel()
 						againWithPanel(still(rec), sets[i])
 					end
 					if #lines > 0 then
-						local again = AddOnBuild.again(addOnUi, lines, laid)
+						local again = AddOnBuild.again(addOnUi, lines, laid, #list > 0)
 						if #list == 0 then
 							lastBuild = { addOn = again[#again] }
 						end
@@ -3827,7 +3834,8 @@ local function buildPanel()
 				local picked = Selection:Get()
 				local list, lines = RoadData.selected(picked), AddOns.selected(picked)
 				if #list + #lines == 0 then
-					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line or stop) first.", 0)
+					error("Select what you've built with this plugin (any part of each road, ramp, roundabout, track, tram line, stop, set of traffic lights "
+						.. "or sign) first.", 0)
 				end
 				local count = #list + #lines
 				batch("Rebuild Selected Roads", function()
@@ -3852,7 +3860,7 @@ local function buildPanel()
 						end
 					end
 					if #rest > 0 then
-						AddOnBuild.again(addOnUi, rest)
+						AddOnBuild.again(addOnUi, rest, nil, #list > 0)
 					end
 				end)
 				setStatus(string.format("Rebuilt %d %s, each with its own settings. %s (To give them the panel's settings: Rebuild "
@@ -3910,10 +3918,14 @@ local function buildPanel()
 					end)
 				end
 				if laid then
-					local keys = if laid.kind == "tram" then Config.RAIL.TRAM_KEYS else Stops.KINDS[laid.name].keys
+					local keys = table.clone(AddOnBuild.keysOf(laid))
 					take(laid.settings, function(k: string): boolean
 						return table.find(keys, k) ~= nil
 					end)
+					if laid.kind == "sign" then
+						S.SignKind = laid.name
+						table.insert(keys, "SignKind")
+					end
 					Config.noUploads(S)
 					for _, k in keys do
 						if refreshField[k] then
@@ -5483,6 +5495,12 @@ local function buildPanel()
 		AddOnTab.tramsTab(ui)
 		tabs.open("Stations / Stops")
 		AddOnTab.stopsTab(ui)
+		-- (what stands at intersections and beside roads: placed by a click, as what the Street Features tab has)
+		walks.section, walks.nodes = section, layNodes
+		tabs.open("Traffic Lights")
+		LightsTab.tab(walks)
+		tabs.open("Road Signs")
+		SignsTab.tab(walks)
 		-- (traffic for the roads built: see TrafficTab)
 		tabs.open("AI Traffic")
 		TrafficTab.tab(ui)
@@ -5666,7 +5684,7 @@ local function buildPanel()
 		-- (for whatever Road Style: see below)
 		local OTHERS = {
 			{ "Railway Tracks", "TracksAs" }, { "Wires, Signals, Buffer Stops", "TracksideAs" }, { "Crossing Signs, Lights, Gates", "CrossingsAs" },
-			{ "Stations And Stops", "StopsAs" },
+			{ "Stations And Stops", "StopsAs" }, { "Traffic Lights", "LightsAs" }, { "Road Signs", "SignsAs" },
 		}
 		for _, piece in PIECES do
 			tabs.pieceField(piece[1], piece[2])
@@ -5725,7 +5743,7 @@ local function buildPanel()
 			end)
 		end
 		-- (what's laid along and by roads, whatever Road Style says)
-		section("Rails, Trams And Stops")
+		section("Rails, Stops, Lights And Signs")
 		for _, piece in OTHERS do
 			tabs.pieceField(piece[1], piece[2])
 		end
@@ -5733,8 +5751,9 @@ local function buildPanel()
 			"Railway Tracks: rails, sleepers, bed and the paving over roads, and a tram line's rails and paving too. Wires, Signals, Buffer Stops: "
 				.. "masts and poles, wires built as parts (Wires As, Wires / Signals tab), signals, buffer stops, switch gear. Crossing Signs, "
 				.. "Lights, Gates: what stands at level crossings. Stations And Stops: platforms, shelters, benches, signs. Lamps, gate arms, signal "
-				.. "arms and what has text on it stay pieces of their own, so all of it still works. Each is on its own tab too.",
-			"The same for tracks, tram lines, what stands along them, and stops."
+				.. "arms and what has text on it stay pieces of their own, so all of it still works. Traffic Lights: poles, arms, lights and "
+				.. "pedestrian signals. Road Signs: signs and their posts. Each is on its own tab too.",
+			"The same for tracks, tram lines, stops, traffic lights, road signs and what stands along tracks."
 		)
 	end
 	table.insert(generatedSections, section("Custom Meshes"))

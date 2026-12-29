@@ -7,7 +7,9 @@ local Config = require(script.Parent.Config)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local Driveways = require(script.Parent.Driveways)
+local LightsTab = require(script.Parent.LightsTab)
 local RoadSplit = require(script.Parent.RoadSplit)
+local SignsTab = require(script.Parent.SignsTab)
 local Street = require(script.Parent.Street)
 
 local plugin = PluginRef.plugin
@@ -622,6 +624,17 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Traffic Lights And Road Signs",
+			text = "Traffic Lights: press Place Traffic Lights there and click an intersection. The lights fit its lanes and work by themselves "
+				.. "in your game (Studio asks once whether Road Builder may write scripts: allow it). Road Signs: pick a sign (stop, yield, "
+				.. "speed limit, speed reminder, do not enter or one way), press Place Signs and click the side of a road, or put stop signs at a "
+				.. "whole intersection at once. Both follow their roads when you change those, and both tabs have templates and Your Own "
+				.. "Models too. (The two tabs outlined.)",
+			targets = function()
+				return { tabs.buttons["Traffic Lights"], tabs.buttons["Road Signs"] }
+			end,
+		},
+		{
 			title = "Save Road Points",
 			tab = "Build",
 			text = "Press Save Road Points (outlined): each road's points are saved as numbered parts in Workspace > "
@@ -743,8 +756,8 @@ function PanelParts.tutorial(ui: any): any
 			title = "Use A Road's Settings",
 			tab = "Build",
 			text = "Every road keeps the settings it was built with. Select any part of one and press Use Selected Road's "
-				.. "Settings (outlined): the panel takes them on, to build more roads like it. Railway tracks, tram lines and stops "
-				.. "too: each gives its own settings, the rest of the panel staying as it is.",
+				.. "Settings (outlined): the panel takes them on, to build more roads like it. Railway tracks, tram lines, stops, traffic "
+				.. "lights and signs too: each gives its own settings, the rest of the panel staying as it is.",
 			targets = function()
 				return T.each(T.button("Build", "^Use Selected Road's Settings"))
 			end,
@@ -1310,13 +1323,61 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Traffic Lights",
+			tab = "Traffic Lights",
+			text = "Press Place Traffic Lights (outlined) and click an intersection: it gets lights that fit its lanes. For every intersection "
+				.. "of some roads, select those and press Put Traffic Lights On Selected Roads. Lights On: arms over the road, posts beside it, or "
+				.. "wires across it. Further down (outlined): Pedestrian Signals, off until you turn them on, and Working Lights, a script that "
+				.. "changes the lights while your game is played; under it, how long each light lasts. Show Traffic Light Preview shows them as "
+				.. "set. The templates at the top of the tab have ready-made ones, for several countries.",
+			targets = function()
+				return T.each(T.button("Traffic Lights", "^Place Traffic Lights") or T.button("Traffic Lights", "^Stop Placing Traffic Lights"),
+					T.button("Traffic Lights", "^Put Traffic Lights On Selected Roads"), T.row("Traffic Lights", "Lights On"),
+					T.row("Traffic Lights", "Pedestrian Signals"), T.row("Traffic Lights", "Working Lights"),
+					T.button("Traffic Lights", "^Show Traffic Light Preview"))
+			end,
+			start = function(st)
+				st.n = LightsTab.count
+			end,
+			done = function(st)
+				return LightsTab.count > st.n
+			end,
+			progress = function()
+				return "Traffic lights placed: not yet."
+			end,
+		},
+		{
+			title = "Road Signs",
+			tab = "Road Signs",
+			text = "Pick a kind in Sign (outlined), press Place Signs and click the side of a road where each one goes: it faces the cars that "
+				.. "come along that side. Below that: stop or yield signs for a whole intersection at once, the settings of the kind you've "
+				.. "picked, and those of every sign (its style, its size, how far it is from the road). A Speed Reminder Sign shows drivers how "
+				.. "fast they're going while your game is played. Show Road Sign Preview shows the one you've picked.",
+			targets = function()
+				return T.each(T.row("Road Signs", "Sign"), T.button("Road Signs", "^Place Signs") or T.button("Road Signs", "^Stop Placing Signs"),
+					T.row("Road Signs", "Signs For An Intersection"),
+					T.button("Road Signs", "^Put Signs At An Intersection") or T.button("Road Signs", "^Stop Putting Signs"),
+					T.row("Road Signs", "Sign Style"), T.button("Road Signs", "^Show Road Sign Preview"))
+			end,
+			start = function(st)
+				st.n = SignsTab.count
+			end,
+			done = function(st)
+				return SignsTab.count > st.n
+			end,
+			progress = function()
+				return "Sign placed: not yet."
+			end,
+		},
+		{
 			title = "AI Traffic",
 			tab = "AI Traffic",
 			text = "Cars that drive along your roads by themselves. Make Traffic Nodes On All Roads (outlined) puts small markers along every "
 				.. "lane of the roads you've built, each leading to the next, through intersections, roundabouts and ramps too. Then Add "
 				.. "Traffic Script puts in a script, and a few example cars, that drives them along when you press Play. For cars of your own, "
 				.. "select their models and press Use Selected Models As Cars. Speed Limit is how fast they go; under Selected Roads you can give "
-				.. "a road a limit of its own, or keep traffic off it.",
+				.. "a road a limit of its own, or keep traffic off it. They stop at your traffic lights, and go by your stop, yield and speed limit "
+				.. "signs.",
 			targets = function()
 				return T.each(T.row("AI Traffic", "Speed Limit (studs / second)"), T.button("AI Traffic", "^Make Traffic Nodes On All Roads"),
 					T.button("AI Traffic", "^Keep Traffic Off Selected Roads"), T.row("AI Traffic", "Cars At Once"),
@@ -1341,8 +1402,9 @@ function PanelParts.tutorial(ui: any): any
 			generated = true,
 			text = "Each kind of piece (road, lines, barriers, sidewalks and the rest) can be built from Parts, Parts merged "
 				.. "into unions after it's built (Union: the fewest instances) or plain "
-				.. "MeshParts (outlined), and so can tracks, tram lines, wires, signals, crossing gates and stops, under Rails, Trams And "
-				.. "Stops (each on its own tab too: Part, Union Or MeshPart there). Set All To ... sets every kind. Road Uses Custom Mesh "
+				.. "MeshParts (outlined), and so can tracks, tram lines, wires, signals, crossing gates, stops, traffic lights and road signs, "
+				.. "under Rails, Stops, Lights And Signs (each on its own tab too: Part, Union Or MeshPart there). Set All To ... sets every "
+				.. "kind. Road Uses Custom Mesh "
 				.. "and Lines Use Custom Mesh build them from a mesh of your own instead.",
 			targets = function()
 				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"), T.row("Unions / MeshParts", "Railway Tracks"),
@@ -1358,8 +1420,9 @@ function PanelParts.tutorial(ui: any): any
 				.. "into unions after it's built (Union: the fewest instances), plain MeshParts (outlined) or "
 				.. "Generated Mesh: its parts made into meshes after each build and uploaded to Roblox (a warning shows what "
 				.. "can go wrong first: uploads to your account, upload limits; Generated Mesh Collision keeps the parts "
-				.. "underneath for collision or lets the meshes collide). So can tracks, tram lines, wires, signals, crossing gates and "
-				.. "stops, under Rails, Trams And Stops (each on its own tab too: Part, Union Or Mesh there). Set All To ... sets every kind. "
+				.. "underneath for collision or lets the meshes collide). So can tracks, tram lines, wires, signals, crossing gates, stops, "
+				.. "traffic lights and road signs, under Rails, Stops, Lights And Signs (each on its own tab too: Part, Union Or Mesh there). "
+				.. "Set All To ... sets every kind. "
 				.. "Road Uses Custom Mesh and Lines Use Custom Mesh build them from a mesh of your own instead.",
 			targets = function()
 				return T.each(T.row("Unions / MeshParts", "Road (and intersections, ramps)"), T.row("Unions / MeshParts", "Railway Tracks"),
@@ -1429,8 +1492,8 @@ function PanelParts.tutorial(ui: any): any
 			tab = "Build",
 			text = "Insert Example Roads (outlined) builds a set of every kind of road round the camera's focus: a divided "
 				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a street with a speed hump, a raised "
-				.. "crosswalk and a cul-de-sac, a tram line, bus and tram stops, "
-				.. "and a railway over two level crossings with a station, and signs saying what made each. Select any part of one and "
+				.. "crosswalk and a cul-de-sac, traffic lights and road signs, a tram line, bus and tram stops, "
+				.. "and a railway over two level crossings with a station, and labels saying what made each. Select any part of one and "
 				.. "press Use Selected Road's Settings to build like it. They're a good place to try AI Traffic too.",
 			targets = function()
 				return T.each(T.button("Build", "^Insert Example Roads"))
