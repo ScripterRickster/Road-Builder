@@ -13,6 +13,7 @@ local Connections = require(script.Parent.Connections)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local Driveways = require(script.Parent.Driveways)
 local Street = require(script.Parent.Street)
+local Traffic = require(script.Parent.Traffic)
 
 local Selection = Config.Selection
 local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
@@ -508,8 +509,10 @@ end
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
 -- a roundabout, past that a driveway; a speed hump, a raised crosswalk, manholes, storm drains and, at its end, a cul-de-sac on the
 -- first of them; traffic lights where the second meets the frontage road, a stop sign where the first does, a speed limit sign and a
--- speed reminder beside it; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; and
+-- speed reminder beside it; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; a bus
+-- route round the four streets, with a stop of its own; a third street off the frontage road that's closed to AI cars, and the highway busy; and
 -- a railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a switch.
+-- (Nothing drives: that takes a traffic script, see TrafficTab.)
 -- Labels (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and addOns
 -- (AddOnBuild's). Returns what to say about it.
 function PanelParts.exampleRoads(ui: any): string
@@ -571,7 +574,7 @@ function PanelParts.exampleRoads(ui: any): string
 		return o + Vector3.new(if lhd then lo + hi - x else x, 0, z)
 	end
 	local ids: any = {}
-	record("Insert Example Roads", function()
+	require(script.Parent.Walks).recorded(record, "Insert Example Roads", function()
 		local function road(name: string, points: { any }, set: any, ramp: any?)
 			ids[name] = HttpService:GenerateGUID(false)
 			ui.build(points, { id = ids[name], settings = set }, ramp)
@@ -594,6 +597,10 @@ function PanelParts.exampleRoads(ui: any): string
 			{ lanes = 1, taper = 50, laneLength = 60, start = ids.highway, finish = ids.frontage })
 		road("entrance", { at(420, 140), at(455, 138), at(505, 124), at(565, 75), at(615, 43), at(650, 39) }, highway,
 			{ lanes = 1, taper = 50, laneLength = 60, start = ids.frontage, finish = ids.highway })
+		-- (for AI cars, as the AI Cars tab gives it to the selected roads)
+		road("closed", { at(600, 160), at(600, 300) }, street)
+		Traffic.give(ui.addOns, { ids.closed }, { closed = true })
+		Traffic.give(ui.addOns, { ids.highway }, { busy = 200 })
 		-- a left turn lane on the west street's way north into the cross street (as Pick Approach and Apply; a right turn
 		-- where traffic keeps left)
 		recs = storedRoads()
@@ -645,6 +652,26 @@ function PanelParts.exampleRoads(ui: any): string
 		AddOnBuild.tram(ui.addOns, { at(-98, 360), at(418, 360) }, nil, nil, nil, look({ TramWires = "Span Wires" }))
 		AddOnBuild.stop(ui.addOns, "Tram Stop", at(-42, 360), nil, look({ TramStopName = "Cross Street" }))
 		AddOnBuild.stop(ui.addOns, "Bus Stop", at(-350, 181), nil, look({ BusStopName = "Frontage Road", BusStopMarking = "Box And Words" }))
+		-- a bus route, kept as New Route on the AI Cars tab keeps one: up the west street, a place on it the first stop, along the frontage
+		-- road, down the east street, a bus stop there the second, and back round the roundabout and along the cross street
+		local east2 = AddOnBuild.stop(ui.addOns, "Bus Stop", at(204, 250), nil, look({ BusStopName = "East Street" }))
+		local first = at(66, 250)
+		local routes: any = workspace:FindFirstChild("TrafficRoutes") or Instance.new("Folder")
+		local name, count = "Example Bus", 1
+		while routes:FindFirstChild(name) do
+			count += 1
+			name = "Example Bus " .. count
+		end
+		local route: any = Instance.new("Configuration")
+		route.Name = name
+		local stops = { { x = first.X, y = first.Y, z = first.Z, lookX = 0, lookZ = -1 }, { id = east2.id } } :: { any }
+		for k, v in { Vehicles = 1, Model = "", Dwell = 8, Loop = true, Stops = HttpService:JSONEncode(stops) } :: { [string]: any } do
+			route:SetAttribute(k, v)
+		end
+		route.Parent = routes
+		routes.Name = "TrafficRoutes"
+		routes:SetAttribute("RoadBuilderRoutes", 1)
+		routes.Parent = workspace
 		-- traffic lights where the east street ends on the frontage road, a stop sign where the west one does, and two signs beside that road
 		AddOnBuild.light(ui.addOns, at(220, 160), nil, look({ LightsWalk = true }))
 		AddOnBuild.signs(ui.addOns, "Stop Sign", at(60, 160), false, look({}))
@@ -662,7 +689,8 @@ function PanelParts.exampleRoads(ui: any): string
 				then "\nTraffic keeps left here (Drive On: Left, Road tab): the same roads, mirrored."
 				else ""), at(125, 260), 55, true, 4)
 		sign("DIVIDED HIGHWAY: Width 74, Lanes Per Direction 2 (Road, Markings tabs); Median Barrier, Left and Right Edge "
-			.. "Barrier (Barriers tab); Left and Right Emergency Lane (Emergency tab)", -450, 0, 12)
+			.. "Barrier (Barriers tab); Left and Right Emergency Lane (Emergency tab). A BUSY ROAD: twice as many AI cars, Traffic Amount 200 "
+			.. "(AI Cars tab)", -450, 0, 12)
 		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Markings tab); on the ramps' side a " .. L .. " Emergency Lane "
 			.. "and " .. L .. " Edge Barrier (Emergency, Barriers tabs); " .. R .. " Sidewalk (Sidewalks tab). A ramp can "
 			.. "join either side of a road", -450, 160, 8)
@@ -670,7 +698,11 @@ function PanelParts.exampleRoads(ui: any): string
 			.. "edge and finishes at the frontage road's: a ramp joins a road at each end", -215, 85, 10)
 		sign("ENTRANCE RAMP: from the frontage road back onto the highway, its lane merging over the Taper Length", 530, 85, 10)
 		sign("AI TRAFFIC: to see cars drive on all of these, press Make Traffic Nodes On All Roads and Add Traffic Script (AI Traffic "
-			.. "tab), then Play", 330, 85, 16)
+			.. "tab), then Play. How they drive is on the AI Cars tab", 330, 85, 16)
+		sign("CLOSED ROAD: no AI cars drive in here. AI Cars tab: select the road, then Close Selected Roads; Open Selected Roads lets them in "
+			.. "again", 600, 240, 12)
+		sign("BUS ROUTE: AI Cars tab: New Route, a click on each stop (a bus stop, or a road), then Finish Route. This one goes round these four "
+			.. "streets, with two stops. A bus drives it once there's a traffic script", 140, 250, 14)
 		sign("T INTERSECTION: a street ending on another road joins it, with crosswalks where there are sidewalks "
 			.. "(Intersections tab: Auto Intersections)", 60, 205, 8)
 		sign(string.upper(L) .. " TURN LANE: Intersections tab: Pick Approach, click the road before the intersection, "
@@ -712,7 +744,7 @@ function PanelParts.exampleRoads(ui: any): string
 		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
 		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a driveway, a speed hump, a raised crosswalk, a "
 		.. "cul-de-sac, traffic lights, road signs, a tram line and a railway over two level crossings, with a station, a switch, and tram and "
-		.. "bus stops" .. (if lhd
+		.. "bus stops, and for AI cars a bus route, a busy road and a closed one" .. (if lhd
 			then ", traffic keeping left"
 			else "")
 		.. ". Labels (Workspace > Example Road Signs) say what made each; "

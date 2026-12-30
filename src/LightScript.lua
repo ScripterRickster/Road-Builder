@@ -28,7 +28,8 @@ LightScript.SOURCE = [==[
 		WalkTime     how long the pedestrian signals say walk. After that they flash for as long as it takes to get across (a second for
 		             every 4 studs), and count that down; the lights beside them stay green until it's over
 		RestPhase    When Someone Waits: the phase they go back to when nobody waits (its number); 0: they stay where they are
-		Hold         the number of a phase: they go to that one and stay there, as for a fire truck, until you take it away again (nil)
+		Hold         the number of a phase: they go to that one and stay there, as for a fire truck, until you take it away again (nil).
+		             What has just gone green stays so for 3 seconds first. AI cars with a siren set it by themselves as they come near
 		Plan         the phases, as JSON: go (which lights are green, by the Group attribute of each Light), walk (whose road one may walk
 		             across, by the Crosses attribute of each PSignal) and time (whose time it has: "Green", "Arrow" or "Walk")
 
@@ -54,8 +55,9 @@ local COLORS = {
 }
 -- (which color a lamp has by its name, in a light none of whose parts have the attribute Lamp)
 local NAMES = { red = "Red", yellow = "Yellow", green = "Green", lgreen = "Green", rgreen = "Green" }
--- How often it looks at its settings, for who waits, and for traffic nodes; how long a flashing light is lit, and dark (seconds)
-local LOOK, WATCH, NODES, FLASH = 0.25, 0.5, 5, 0.5
+-- How often it looks at its settings, for who waits, and for traffic nodes; how long a flashing light is lit, and dark; how long what's gone green stays so
+-- at least, whatever Hold says (seconds)
+local LOOK, WATCH, NODES, FLASH, LEAST = 0.25, 0.5, 5, 0.5, 3
 -- How near to the end of a lane its traffic node is, how far one walks in a second, and how near one stands to a signal (studs)
 local NEAR, PACE, BESIDE = 6, 4, 8
 local SOON = 1e-3 -- (what's due that soon is done now)
@@ -376,6 +378,7 @@ end
 -- none), since when; target: the one they're changing to, if they are; showing: see above. walk: who may walk across, or is still on the way
 -- ({ list = { crossing }, from (since when), cut (when they were told to hurry, if they had to be) }).
 local phases, plan, phase, since, target, showing = nil, false, 0, 0, nil, "Red"
+local ended = {} -- (when each phase was over, the last time it had half its time at least)
 local walk = { list = {}, from = 0, cut = nil }
 
 local function readPlan()
@@ -454,6 +457,15 @@ local function flashing(now)
 	end
 	phase, target, showing = 0, nil, "Red"
 	return (half + 1) * FLASH
+end
+
+-- How long the phase they're at lasts.
+local function whole()
+	local own = phases[phase]
+	if own.time == "Walk" then
+		return if #walk.list > 0 then 0 else seconds("WalkTime", 8, 1) + 8
+	end
+	return if own.time == "Arrow" then seconds("ArrowTime", 6, 1) else seconds("GreenTime", 15, 1)
 end
 
 -- One look at how far they've come on the way to phase `target`: what's green and won't be then goes yellow, what's been yellow long enough red;
@@ -553,6 +565,9 @@ local function watch(now)
 			table.insert(people, root.Position)
 		end
 	end
+	for _, at in if next(crossings) then shared.RoadBuilderWaiting or {} else {} do
+		table.insert(people, at) -- (and the traffic script's own people, who wait to cross)
+	end
 	for _, crossing in crossings do
 		local near = false
 		for _, model in if #crossing.buttons == 0 and #people > 0 then crossing.signals else {} do
@@ -583,19 +598,28 @@ local function wanted(i)
 	return false
 end
 
+-- The phase whose turn it is: the one that was over longest ago (waits: of those somebody waits for; nil: there's none). That's the next one after this,
+-- unless a Hold came in between: going on from there, they could leave some out again and again.
+local function longest(waits)
+	local best = nil
+	for k = 1, #phases - 1 do
+		local i = (phase + k - 1) % #phases + 1
+		if (not best or (ended[i] or 0) < (ended[best] or 0)) and (not waits or wanted(i)) then
+			best = i
+		end
+	end
+	return best
+end
+
 -- The phase that comes next, once it's time for it (nil: not yet); and when to look again.
 local function nextPhase(now)
-	local own, over = phases[phase], walkOver()
-	local full = if own.time == "Walk" then 0 elseif own.time == "Arrow" then seconds("ArrowTime", 6, 1) else seconds("GreenTime", 15, 1)
-	if own.time == "Walk" and #walk.list == 0 then
-		full = seconds("WalkTime", 8, 1) + 8
-	end
+	local own, over, full = phases[phase], walkOver(), whole()
 	if #phases == 1 then
 		walk.from = now -- (nothing ever stops them)
 		return nil, math.huge
 	elseif lights:GetAttribute("Cycle") ~= "When Someone Waits" then
 		local due = math.max(since + full, over)
-		return if now >= due - SOON then phase % #phases + 1 else nil, due
+		return if now >= due - SOON then longest() else nil, due
 	elseif now < math.max(since + full / 2, over) - SOON then
 		return nil, math.max(since + full / 2, over)
 	end
@@ -604,12 +628,10 @@ local function nextPhase(now)
 	for name in own.go do
 		used = used or there[groups[name]] == true
 	end
-	-- (the first one after this that somebody waits for; but while more are coming through here, the whole of its time)
-	for k = 1, #phases - 1 do
-		local i = (phase + k - 1) % #phases + 1
-		if wanted(i) then
-			return if used and now < since + full - SOON then nil else i, since + full
-		end
+	-- (somebody waits for that one; but while more are coming through here, the whole of its time)
+	local i = longest(true)
+	if i then
+		return if used and now < since + full - SOON then nil else i, since + full
 	end
 	for _, crossing in own.walk do
 		if crossing.pushed then
@@ -652,12 +674,21 @@ local function work(now)
 				show(group, "Red", true, now)
 			end
 			target, walk.list = hold or (if phases[rest] then rest else 1), {}
+			table.clear(ended)
 		end
 		findNodes(now)
 		if hold and hold ~= (target or phase) then
-			target = hold
+			-- (what's just gone green stays so for a moment first)
+			if target or now >= since + LEAST - SOON then
+				-- (one that's cut short keeps its place in the line)
+				ended[phase] = if target or now < since + whole() / 2 then ended[phase] else now
+				target = hold
+			else
+				again = since + LEAST
+			end
 		elseif not target and not hold then
 			target, again = nextPhase(now)
+			ended[phase] = if target then now else ended[phase]
 		end
 		if target then
 			again = change(now)

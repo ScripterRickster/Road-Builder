@@ -233,7 +233,13 @@ function AddOnBuild.several(ui: any, name: string, fn: () -> ()): string
 	Config.during(function()
 		waiting = nil
 	end, function()
-		ui.record(name, fn)
+		ui.record(name, function()
+			local Walks = require(script.Parent.Walks)
+			Walks.together(function()
+				fn()
+				Walks.changed() -- (walking paths go round what stands on a sidewalk now)
+			end)
+		end)
 	end)
 	return meshes(ui, mine)
 end

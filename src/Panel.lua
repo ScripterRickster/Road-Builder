@@ -150,9 +150,12 @@ local function buildPanel()
 	end)
 	widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 		openButton:SetActive(widget.Enabled)
-		-- (closed: clicks in the viewport place nothing more)
+		-- (closed: clicks in the viewport place nothing more, and what a tab has drawn there is hidden till it's open again)
 		if not widget.Enabled and tabs.stopPlacing then
 			tabs.stopPlacing()
+		end
+		for _, show in tabs.drawn or {} do
+			show(widget.Enabled)
 		end
 	end)
 
@@ -206,10 +209,12 @@ local function buildPanel()
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
-			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "Unions / MeshParts", "Advanced" },
+			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "AI Cars", "Unions / MeshParts",
+			"Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
+		drawn = {},
 		bar = Instance.new("ScrollingFrame"),
 		footer = Instance.new("Frame"),
 	}
@@ -1627,6 +1632,7 @@ local function buildPanel()
 		nodes.late = false
 		local _, why = Traffic.follow()
 		nodes.why = why
+		require(script.Parent.Walks).changed()
 	end
 
 	-- Several builds as one undo step (see Templates.record), by the panel as it is now: failing (or stopped part way by Studio),
@@ -1642,11 +1648,14 @@ local function buildPanel()
 		end, function()
 			frozen = frozen or settingsSnapshot()
 			record(name, function()
-				fn()
-				if nodes.late and not before then
-					frozen = nil
-					layNodes()
-				end
+				-- (the walking paths once, at the end of it all)
+				require(script.Parent.Walks).together(function()
+					fn()
+					if nodes.late and not before then
+						frozen = nil
+						layNodes()
+					end
+				end)
 			end, onto)
 			done = true
 		end)
@@ -4777,14 +4786,14 @@ local function buildPanel()
 				S.TurnArrows, S.TurnLength = turn.arrows == true, tonumber(turn.length) or DEFAULTS.TurnLength
 				S.TurnStyle = if turn.style == "Added Lanes" then "Added Lanes" else "Existing Lanes"
 				S.TurnBikeDesign = if table.find(Plan2.BIKE_DESIGNS, turn.bike) then turn.bike else "Conventional"
-				S.TurnSlip = turn.slip == true
+				S.TurnSlip, S.TurnNoRed = turn.slip == true, turn.noRed == true
 				S.TurnSlipRadius = math.max(tonumber(turn.slipRadius) or 0, 0)
 				if S.TurnSlip then
 					local island = turn.island or recs[id].settings.SlipIsland
 					S.SlipIsland = if table.find(SLIP_ISLANDS, island) then island else DEFAULTS.SlipIsland
 				end
 				for _, k in { "TurnLeft", "TurnRight", "TurnArrows", "TurnLength", "TurnStyle", "TurnBikeDesign", "TurnSlip", "TurnSlipRadius",
-					"SlipIsland" } do
+					"SlipIsland", "TurnNoRed" } do
 					if refreshField[k] then
 						refreshField[k]()
 					end
@@ -4812,6 +4821,7 @@ local function buildPanel()
 		toggleField("Slip Lane", "TurnSlip")
 		numberField("Slip Lane Radius (0 = auto)", "TurnSlipRadius", 0, 2000)
 		choiceField("Slip Lane Island", "SlipIsland", SLIP_ISLANDS)
+		toggleField("No Turn On Red", "TurnNoRed")
 		button("Apply Turn Lanes To Picked Approach", function()
 			run(function()
 				if not (picked and picked.model and picked.model.Parent) then
@@ -4826,13 +4836,13 @@ local function buildPanel()
 					turns[k] = nil
 				end
 				local design = S.TurnBikeDesign ~= "Conventional" or S.TurnSlip
-				if S.TurnLeft + S.TurnRight > 0 or design then
+				if S.TurnLeft + S.TurnRight > 0 or design or S.TurnNoRed then
 					turns[picked.key] = {
 						left = S.TurnLeft, right = S.TurnRight, arrows = S.TurnArrows, length = S.TurnLength, style = S.TurnStyle,
 						bike = if S.TurnBikeDesign ~= "Conventional" then S.TurnBikeDesign else nil,
 						slip = if S.TurnSlip then true else nil,
 						slipRadius = if S.TurnSlip and S.TurnSlipRadius > 0 then S.TurnSlipRadius else nil,
-						island = if S.TurnSlip then S.SlipIsland else nil,
+						island = if S.TurnSlip then S.SlipIsland else nil, noRed = if S.TurnNoRed then true else nil,
 					}
 				else
 					turns[picked.key] = nil
@@ -4843,12 +4853,15 @@ local function buildPanel()
 				local msg = if S.TurnLeft + S.TurnRight > 0
 					then string.format("Turn lanes set: %d left, %d right (%s) over %g studs before the stop line.", S.TurnLeft,
 						S.TurnRight, string.lower(S.TurnStyle), S.TurnLength)
-					elseif design then "No turn lanes on that approach."
+					elseif design or S.TurnNoRed then "No turn lanes on that approach."
 					else "Turn lanes removed from that approach."
 				if design then
 					msg ..= string.format(" Bike lane: %s%s.", S.TurnBikeDesign,
 						if S.TurnSlip then "; a slip lane at its " .. (if rec.settings.DriveOn == "Left" then "left" else "right") .. " corner"
 							else "")
+				end
+				if S.TurnNoRed then
+					msg ..= " No turn on red there: AI cars wait for green."
 				end
 				-- (the approach as built, and the road running through's there: see roadJoins; and its turn lanes as laid,
 				-- for how its slip lane came out, see junctionApproaches)
@@ -4989,11 +5002,17 @@ local function buildPanel()
 				.. "as Pocket and Mixing Zone are (adding a left turn lane).",
 			"With Drive On: Left all of this is mirrored (left turns by the curb)."
 		)
+		note(
+			"No Turn On Red is for AI cars: with Turn On Red (AI Cars tab) they may turn right at a red light once they've stopped (left where you drive on "
+				.. "the left). On an approach with No Turn On Red they wait for green. It's kept with that approach like its turn lanes. Set it, then Apply. "
+				.. "The traffic nodes there are know it at once.",
+			"No Turn On Red: AI cars wait for green on this approach, even with Turn On Red (AI Cars tab)."
+		)
 	end
 
 	applyTab("Intersection", "intersection", nil, nil, {
 		said = "each approach's turn lanes, see Turn Lanes", TurnLeft = true, TurnRight = true, TurnLength = true, TurnStyle = true,
-		TurnArrows = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, SlipIsland = true,
+		TurnArrows = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, SlipIsland = true, TurnNoRed = true,
 	})
 
 	tabs.open("Emergency")
@@ -5496,7 +5515,7 @@ local function buildPanel()
 		tabs.open("Stations / Stops")
 		AddOnTab.stopsTab(ui)
 		-- (what stands at intersections and beside roads: placed by a click, as what the Street Features tab has)
-		walks.section, walks.nodes = section, layNodes
+		walks.section, walks.nodes, walks.drawn = section, layNodes, tabs.drawn
 		tabs.open("Traffic Lights")
 		LightsTab.tab(walks)
 		tabs.open("Road Signs")
@@ -5504,6 +5523,8 @@ local function buildPanel()
 		-- (traffic for the roads built: see TrafficTab)
 		tabs.open("AI Traffic")
 		TrafficTab.tab(ui)
+		tabs.open("AI Cars")
+		require(script.Parent.CarsTab).tab(walks)
 	end
 
 	-- (Union Parts for Model Template roads; what each kind of piece is built from for Generated roads, Union merging

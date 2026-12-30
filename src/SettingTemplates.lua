@@ -1,11 +1,11 @@
 --[[
 	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Street Features, Traffic
-	Lights and Road Signs tabs (section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a
+	Lights, Road Signs and AI Cars tabs (section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a
 	station's, a tram stop's, a bus stop's, a driveway's, a speed bump's, a crosswalk's, a manhole's, a storm drain's, a cul-de-sac's, those of
-	traffic lights, those of every kind of road sign together - from a built-in one or one of
+	traffic lights, those of every kind of road sign together, how AI cars drive - from a built-in one or one of
 	your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see
-	BridgeTab), one pointed at in the list shows in the preview window. Models of your own (see OwnModels) are kept by name: a place
-	without them has the built-in ones.
+	BridgeTab), one pointed at in the list shows in the preview window, where the kind has one. Models of your own (see OwnModels) are kept
+	by name: a place without them has the built-in ones.
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -25,6 +25,7 @@ local RAIL = Config.RAIL
 local STREET = Config.STREET
 local LIGHTS = Config.LIGHTS
 local SIGNS = Config.SIGNS
+local TRAFFIC = Config.TRAFFIC
 local save = Config.save
 
 local SettingTemplates: any = {}
@@ -45,6 +46,7 @@ local CHOICES = {
 	DrainStyle = STREET.DRAIN_STYLES,
 	LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
 	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
+	TrafficComeIn = TRAFFIC.COME_IN, TrafficLaneChanges = TRAFFIC.LANE_CHANGES, TrafficHeadlights = TRAFFIC.HEADLIGHTS,
 }
 
 -- Lists of settings joined, but those in `out`.
@@ -68,9 +70,17 @@ local CONCRETE, DARK_GREEN = { 168, 165, 158 }, { 44, 72, 58 }
 
 -- Each kind: noun, what it's called; key, where yours are kept; keys, the settings one holds (never what a stop is called, nor
 -- what things are built from); keep, those a built-in one leaves as they are (what works by itself, and how); say, what else to know of
--- them (nil: as for the rail tabs'); preview; and the built-in ones ({ name, values: the rest go back to their defaults }).
+-- them (nil: as for the rail tabs'); preview (NOTHING: there's none to see them in, nor anything to build with them; fills: what they do fill
+-- in); and the built-in ones ({ name, values: the rest go back to their defaults }).
 local KINDS: { [string]: any } = {}
 SettingTemplates.KINDS = KINDS
+local NOTHING = {
+	show = function() end,
+	close = function() end,
+	isOpen = function(): boolean
+		return true
+	end,
+}
 
 KINDS.Rail = {
 	noun = "rail", key = "RoadBuilder_RailTemplates_v1", preview = RailPreview,
@@ -387,6 +397,49 @@ KINDS["Road Signs"] = {
 		},
 	},
 }
+-- (how the cars drive, how many and how close: some of it is on the AI Traffic tab)
+KINDS["AI Cars"] = {
+	noun = "AI car", key = "RoadBuilder_AICarTemplates_v1", preview = NOTHING, fills = "How They Drive",
+	keys = {
+		"TrafficComeIn", "TrafficNear", "TrafficLaneChanges", "TrafficTurnOnRed", "TrafficSirens", "TrafficSignals", "TrafficHeadlights",
+		"TrafficHonking", "TrafficHorn", "TrafficCrashes", "TrafficCars", "TrafficCarSpeed", "TrafficGap",
+	},
+	keep = { TrafficHorn = true },
+	say = " It sets Cars At Once, Car Speed and Gap Between Cars too (AI Traffic tab). Your Horn Sound ID stays as it is with a built-in one.",
+	presets = {
+		{
+			name = "Quiet Town",
+			values = { TrafficCars = 12, TrafficCarSpeed = 85, TrafficGap = 10, TrafficSignals = true, TrafficHeadlights = "At Night" },
+		},
+		{
+			name = "Busy City",
+			values = {
+				TrafficCars = 60, TrafficCarSpeed = 90, TrafficGap = 6, TrafficComeIn = "Anywhere", TrafficLaneChanges = "Now And Then",
+				TrafficTurnOnRed = true, TrafficSignals = true, TrafficHeadlights = "At Night", TrafficHonking = true,
+			},
+		},
+		{
+			name = "Highway",
+			values = {
+				TrafficCars = 60, TrafficCarSpeed = 110, TrafficGap = 12, TrafficLaneChanges = "Often", TrafficSignals = true,
+				TrafficHeadlights = "At Night", TrafficCrashes = true,
+			},
+		},
+		{
+			name = "Careful Drivers",
+			values = {
+				TrafficCars = 25, TrafficCarSpeed = 80, TrafficGap = 14, TrafficSignals = true, TrafficHeadlights = "Always", TrafficCrashes = true,
+			},
+		},
+		{
+			name = "Rush Hour",
+			values = {
+				TrafficCars = 120, TrafficCarSpeed = 75, TrafficGap = 4, TrafficComeIn = "Anywhere", TrafficLaneChanges = "Often",
+				TrafficTurnOnRed = true, TrafficSignals = true, TrafficHeadlights = "At Night", TrafficHonking = true,
+			},
+		},
+	},
+}
 
 -- Yours for kind `how`: { { name, values } }, in the order saved.
 local function saved(how: any): { any }
@@ -522,7 +575,8 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 					ui.refreshField[k]()
 				end
 			end
-			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. Build one, or press %s, to use them.", t.name, how.noun, applied))
+			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. %s %s%s to use them.", t.name, how.noun,
+				if how.preview == NOTHING then "Press" else "Build one, or press", applied, if how.preview == NOTHING then "" else ","))
 		end)
 	end)
 	local nameBox = ui.control(ui.row("New Template Name"), "TextBox")
@@ -578,13 +632,18 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 		end)
 	end)
 	ui.note(
-		"A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
-			.. "Apply Template. Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
+		(if how.fills
+				then "A template fills in all of " .. how.fills .. " at once: pick one in Template, press Apply Template, then " .. applied .. ". "
+				else "A template fills in every setting of a kind at once: pick one in Template (pointing at one shows it in the preview) and press "
+					.. "Apply Template. ")
+			.. "Some are built in; Save As Template keeps the panel's settings as one of your own, under New Template Name "
 			.. "(a name you've used updates that one), with the plugin, for every place. Delete Template deletes the one picked (only your "
 			.. "own)." .. (if how.say then how.say elseif table.find(names, "Driveway") or table.find(names, "Speed Bump") then ""
 				else " A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
 					.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones."),
-		"Fill in every setting at once, or save the panel's as a template of your own."
+		if how.fills
+			then "Fill in all of " .. how.fills .. " at once, or save what's set there as a template of your own."
+			else "Fill in every setting at once, or save the panel's as a template of your own."
 	)
 	show()
 end

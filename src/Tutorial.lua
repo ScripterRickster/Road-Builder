@@ -635,6 +635,16 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "Cars That Drive By Themselves",
+			text = "AI Traffic: press Make Traffic Nodes On All Roads there, then Add Traffic Script, and cars drive along your roads when you press "
+				.. "Play. They stop at your traffic lights and go by your signs. AI Cars: how they drive (lane changes, turn signals, headlights, "
+				.. "honking), with templates to start from; busy roads and closed ones; traffic lights and signs Road Builder didn't make; buses "
+				.. "that drive from stop to stop; and people on the sidewalks. None of it does anything until you set it. (The two tabs outlined.)",
+			targets = function()
+				return { tabs.buttons["AI Traffic"], tabs.buttons["AI Cars"] }
+			end,
+		},
+		{
 			title = "Save Road Points",
 			tab = "Build",
 			text = "Press Save Road Points (outlined): each road's points are saved as numbered parts in Workspace > "
@@ -666,14 +676,14 @@ function PanelParts.tutorial(ui: any): any
 				.. "Lanes: a lane for bikes along either side. Parking: parking lanes "
 				.. "and their stalls. Transit / HOV: bus and carpool lanes. Street Features: speed bumps, crosswalks anywhere, manholes, "
 				.. "storm drains and cul-de-sacs. Emergency: emergency lanes. Platform: a base under "
-				.. "the road. AI Traffic: cars that drive along your roads by themselves. Unions / MeshParts: "
+				.. "the road. Unions / MeshParts: "
 				.. (if Config.CLOUD_PLUGIN then "unions or MeshParts" else "unions, MeshParts or generated meshes")
 				.. " instead of Parts, or custom meshes. Advanced: how the points become a path (smooth curves, height, closed "
 				.. "loops) and fine tuning (the defaults suit nearly every road). The In-Depth tutorial goes through each.",
 			targets = function()
 				local list = {}
 				for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
-					"Street Features", "Emergency", "Platform", "AI Traffic", "Unions / MeshParts", "Advanced" } do
+					"Street Features", "Emergency", "Platform", "Unions / MeshParts", "Advanced" } do
 					if tabs.buttons[name].Visible then
 						table.insert(list, tabs.buttons[name])
 					end
@@ -1385,6 +1395,57 @@ function PanelParts.tutorial(ui: any): any
 			end,
 		},
 		{
+			title = "How AI Cars Drive",
+			tab = "AI Cars",
+			text = "This tab says how the cars of the AI Traffic tab drive. Pick a Template (outlined) and press Apply Template for a quiet town or "
+				.. "a busy city, or set each thing yourself: Cars Come In (where they start), Lane Changes, Turn Signals And Brake Lights, "
+				.. "Headlights and more. Then press Update Traffic Script: only then do the cars in your place drive that way.",
+			targets = function()
+				return T.each(T.row("AI Cars", "Template"), T.row("AI Cars", "Cars Come In"), T.row("AI Cars", "Lane Changes"),
+					T.row("AI Cars", "Turn Signals And Brake Lights"), T.row("AI Cars", "Headlights"),
+					T.button("AI Cars", "^Update Traffic Script"))
+			end,
+		},
+		{
+			title = "Car Models And Busy Roads",
+			tab = "AI Cars",
+			text = "Selected Car Models: select one or more of your car models in ServerStorage, say what each is (Kind) and how common it is "
+				.. "(outlined), then press Apply To Selected Car Models. Selected Roads: select roads and give them more traffic or less with Traffic "
+				.. "Amount, let only some kinds of car in with Who May Drive Here, or press Close Selected Roads: no cars drive in there until you "
+				.. "open them again.",
+			targets = function()
+				return T.each(T.row("AI Cars", "Kind"), T.row("AI Cars", "How Common (%)"), T.button("AI Cars", "^Apply To Selected Car Models"),
+					T.row("AI Cars", "Traffic Amount (%)"), T.row("AI Cars", "Who May Drive Here"), T.button("AI Cars", "^Close Selected Roads"))
+			end,
+		},
+		{
+			title = "Lights And Signs You Have Already",
+			tab = "AI Cars",
+			text = "AI cars can stop at traffic lights Road Builder didn't make: select them and press Connect Selected Traffic Lights (outlined). "
+				.. "Each finds its lanes by itself. Did one get them wrong? Select it, press Pick Lanes and click a lane to add it or take it away. "
+				.. "For a sign model of your own, select it, pick what it is in Use Them As and press Use Selected Models As Signs. The lights and "
+				.. "signs you've built with Road Builder need none of this.",
+			targets = function()
+				return T.each(T.button("AI Cars", "^Connect Selected Traffic Lights"),
+					T.button("AI Cars", "^Pick Lanes") or T.button("AI Cars", "^Stop Picking Lanes"), T.row("AI Cars", "Use Them As"),
+					T.button("AI Cars", "^Use Selected Models As Signs"))
+			end,
+		},
+		{
+			title = "Bus Routes And People",
+			tab = "AI Cars",
+			text = "Routes: type a name, press New Route (outlined), click the stops in order, bus stops or places on a road, then press Finish Route: "
+				.. "a bus drives from one to the next, over and over. People: press Make Walking Paths On All Roads, then Insert Example People, set "
+				.. "People At Once and press Update Traffic Script: they walk along your sidewalks and wait at the crosswalks. At the very bottom, for "
+				.. "those who write scripts: Insert Example Script shows how a script of yours can work the traffic.",
+			targets = function()
+				return T.each(T.row("AI Cars", "Route Name"),
+					T.button("AI Cars", "^New Route") or T.button("AI Cars", "^Cancel This Route") or T.button("AI Cars", "^Go On With This Route"),
+					T.button("AI Cars", "^Finish Route"), T.button("AI Cars", "^Make Walking Paths On All Roads"),
+					T.button("AI Cars", "^Insert Example People"), T.row("AI Cars", "People At Once"), T.button("AI Cars", "^Insert Example Script"))
+			end,
+		},
+		{
 			title = "Union Parts",
 			tab = "Unions / MeshParts",
 			template = true,
@@ -1494,7 +1555,8 @@ function PanelParts.tutorial(ui: any): any
 				.. "highway with an exit and an entrance, intersections with turn lanes, a roundabout, a street with a speed hump, a raised "
 				.. "crosswalk and a cul-de-sac, traffic lights and road signs, a tram line, bus and tram stops, "
 				.. "and a railway over two level crossings with a station, and labels saying what made each. Select any part of one and "
-				.. "press Use Selected Road's Settings to build like it. They're a good place to try AI Traffic too.",
+				.. "press Use Selected Road's Settings to build like it. They're a good place to try AI Traffic and AI Cars too: there's a busy "
+				.. "road, a closed one and a bus route among them.",
 			targets = function()
 				return T.each(T.button("Build", "^Insert Example Roads"))
 			end,

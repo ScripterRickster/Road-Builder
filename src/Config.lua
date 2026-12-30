@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.24.0"
+local VERSION = "1.25.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -220,7 +220,26 @@ local TRAFFIC = {
 	NODES_AS = { "Parts", "Attachments" },
 	LINKS = { "Object Values", "Attributes", "None" },
 	MOVE_BY = { "Physics", "Anchored" },
+	-- (the AI Cars tab, see CarsTab: where cars come in, how often they change lanes, when their headlights are on, who may drive on a road,
+	-- what kinds of car there are and how they drive, and what models of one's own stand for as signs)
+	COME_IN = { "At Road Ends", "Anywhere", "Near Players" },
+	LANE_CHANGES = { "Never", "Now And Then", "Often" },
+	HEADLIGHTS = { "Off", "At Night", "Always" },
+	ALLOW = { "Everyone", "No Long Vehicles", "Buses And Taxis", "Emergency Only" },
+	CAR_KINDS = { "Car", "Truck", "Bus", "Taxi", "Emergency" },
+	STYLES = { "Normal", "Calm", "Aggressive" },
+	OWN_SIGNS = { "Stop Sign", "Yield Sign", "Speed Limit Sign" },
+	-- (what the driving script goes by, each one of its attributes, and the setting it comes from: see TrafficScript)
+	DRIVER = {
+		MaxCars = "TrafficCars", SpeedPercent = "TrafficCarSpeed", Gap = "TrafficGap", StopForPlayers = "TrafficStopForPlayers", MoveBy = "TrafficCarsMove",
+		CarsFolder = "TrafficCarsFolder", ComeIn = "TrafficComeIn", NearPlayers = "TrafficNear", LaneChanges = "TrafficLaneChanges", TurnOnRed = "TrafficTurnOnRed",
+		Sirens = "TrafficSirens", TurnSignals = "TrafficSignals", Headlights = "TrafficHeadlights", Honking = "TrafficHonking", HornSound = "TrafficHorn",
+		Crashes = "TrafficCrashes", MaxPeople = "TrafficPeople", PeopleSpeed = "TrafficPeopleSpeed", PeopleFolder = "TrafficPeopleFolder",
+	},
 	KEYS = {
+		"TurnNoRed", "TrafficComeIn", "TrafficNear", "TrafficLaneChanges", "TrafficTurnOnRed", "TrafficSirens", "TrafficSignals", "TrafficHeadlights",
+		"TrafficHonking", "TrafficHorn", "TrafficCrashes", "TrafficPeople", "TrafficPeopleSpeed", "TrafficPeopleFolder", "TrafficBusy", "TrafficAllow",
+		"CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren", "OwnSignKind", "OwnSignSpeed", "RouteName", "RouteVehicles", "RouteModel", "RouteDwell",
 		"TrafficNodesAs", "TrafficSpacing", "TrafficNodeSize", "TrafficNodeHeight", "TrafficShow", "TrafficColor", "TrafficArrows",
 		"TrafficSpeed", "TrafficBusLanes", "TrafficHOVLanes", "TrafficFollow", "TrafficFolderName", "TrafficRoadName", "TrafficLaneName",
 		"TrafficJunctionName", "TrafficTurnName", "TrafficNodeName", "TrafficStartName", "TrafficEndName", "TrafficStopName",
@@ -910,6 +929,8 @@ local DEFAULTS = {
 	-- corner wider than a right angle and to reach the side road's crosswalk))
 	TurnBikeDesign = "Conventional",
 	TurnSlip = false,
+	-- (and No Turn On Red: AI cars never turn there at a red light, whatever Turn On Red says: see DriverSignals)
+	TurnNoRed = false,
 	TurnSlipRadius = 0,
 	-- the separator of a Separated or Protected Corner bike lane, and a slip lane's island: "Raised Curb" or painted
 	BikeSeparator = "Raised Curb",
@@ -1298,6 +1319,37 @@ local DEFAULTS = {
 	TrafficCarsMove = "Physics",
 	TrafficCarsFolder = "TrafficCars",
 	TrafficScriptName = "TrafficDriver",
+	-- (how those cars drive, AI Cars tab: where they come in, within Near studs of players if that's where; lane changes, turning at a red light,
+	-- making way for sirens, their lamps, honking (with a sound of that id), standing after a crash; and people walking: how many, how fast,
+	-- from which folder)
+	TrafficComeIn = "At Road Ends",
+	TrafficNear = 500,
+	TrafficLaneChanges = "Never",
+	TrafficTurnOnRed = false,
+	TrafficSirens = true,
+	TrafficSignals = false,
+	TrafficHeadlights = "Off",
+	TrafficHonking = false,
+	TrafficHorn = "",
+	TrafficCrashes = false,
+	TrafficPeople = 0,
+	TrafficPeopleSpeed = 8,
+	TrafficPeopleFolder = "TrafficPeople",
+	-- (what the selected roads are given: how much traffic, in percent, and whose; what the selected car models are: how common and how fast in
+	-- percent; what selected models stand for as signs; and a route: its name, how many vehicles, of which model ("": any bus), how long they stand)
+	TrafficBusy = 100,
+	TrafficAllow = "Everyone",
+	CarKind = "Car",
+	CarShare = 100,
+	CarSpeed = 100,
+	CarStyle = "Normal",
+	CarSiren = false,
+	OwnSignKind = "Stop Sign",
+	OwnSignSpeed = 30,
+	RouteName = "",
+	RouteVehicles = 1,
+	RouteModel = "",
+	RouteDwell = 8,
 	-- traffic lights (Traffic Lights tab, see LIGHTS): what they hang from, how many, how high (the lowest of a light over the road, studs),
 	-- what each has (backplates, visors over its lamps, another light on the pole, others on the near side), their poles' and housings' look;
 	-- signs with the roads' names and a control box where asked for

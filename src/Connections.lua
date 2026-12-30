@@ -43,7 +43,7 @@ local Connect: any = (function(): any
 		HeightOffset = true, Closed = true, PointMarker = true, PointBarHeight = true, PointBarLength = true, KeepRoadPoints = true, KeptPointsUse = true,
 		TemplateUnionParts = true, GeneratedMeshCollision = true,
 		RampLanes = true, TaperLength = true, RampLaneLength = true, TurnLeft = true, TurnRight = true, TurnArrows = true,
-		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, RoundaboutRadius = true, RingWidth = true,
+		TurnLength = true, TurnStyle = true, TurnBikeDesign = true, TurnSlip = true, TurnSlipRadius = true, TurnNoRed = true, RoundaboutRadius = true, RingWidth = true,
 		RingLanes = true, RingSides = true,
 		IslandStyle = true, IslandHeight = true, IslandCurbWidth = true, IslandMaterial = true, IslandColor = true,
 		ApronWidth = true, ApronMaterial = true, ApronColor = true, YieldLines = true, CrosswalkSetback = true, EntryArrows = true,
@@ -714,13 +714,17 @@ local Connect: any = (function(): any
 	end
 
 	-- What a road with a of its own for traffic (see Traffic) has once one with b is part of it: its own, or else, where it has no name,
-	-- speed or such itself, that one's; and nodes, where only some roads have them, if either has.
+	-- speed or such itself, that one's; and nodes and walking paths, where only some roads have them, if either has.
 	local function bothTraffic(a: any, b: any): any
 		if type(a) ~= "table" or type(b) ~= "table" then
 			return a or b
 		end
-		local out = table.clone(if a.name ~= nil or a.speed ~= nil or a.off ~= nil then a else b)
-		out.here = a.here or b.here
+		local own = false
+		for _, k in { "name", "speed", "off", "busy", "allow", "closed" } do
+			own = own or a[k] ~= nil
+		end
+		local out = table.clone(if own then a else b)
+		out.here, out.walk = a.here or b.here, a.walk or b.walk
 		return out
 	end
 

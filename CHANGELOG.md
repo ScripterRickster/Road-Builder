@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.25
+
+- New AI Cars tab: much more control over AI traffic. All of it is off until you turn it on.
+- Traffic lights Road Builder didn't make: select them, press Connect, and AI cars stop at them. Your own sign models work too.
+- Set how busy a road is, who may drive there, or close it.
+- Set how common and how fast each car model is, and how it drives.
+- Cars can change lanes, turn on red, signal, honk, and pull over for sirens.
+- Buses on routes that stop at your bus stops.
+- People who walk your sidewalks and wait to cross.
+- Functions and events for your own scripts.
+
 ## V 1.24
 
 - New Traffic Lights tab: click an intersection and it gets lights that fit its lanes, on mast arms, posts or wires. They work by themselves in your game.
