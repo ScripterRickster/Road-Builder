@@ -61,6 +61,67 @@ road models you build with it are yours, to use, share or sell however you like;
 game, free or paid, modified and shared, but not sold, and nobody besides the original plugin creator may claim it as
 their own. Breaking those terms ends your right to use it and can lead to other remedies, including damages (Section 9).
 
+## AI traffic from your own scripts
+
+The AI Traffic and AI Cars tabs put a script in your game, `ServerScriptService > TrafficDriver`, that drives cars along its roads.
+Scripts of your own, on the server, can work it while the game runs. **Insert Example Script** (AI Cars tab) puts one in that
+shows everything below, `TrafficExample`; it's turned off until you turn it on.
+
+```lua
+local Traffic = require(game.ServerScriptService.TrafficDriver.Traffic)
+
+-- a bus that comes in on Main Street, drives to a place and waits there for ten seconds
+local bus = Traffic.Spawn({ Model = "City Bus", Road = "Main Street", To = Vector3.new(200, 0, 40) })
+Traffic.Arrived:Connect(function(car, place)
+	if car == bus then
+		Traffic.Stop(car, 10)
+	end
+end)
+```
+
+`TrafficDriver` is what Script Name on the AI Traffic tab says. A road's name is its Own Name there, or the number it got: Road1. You may
+require it before the traffic has started: the functions wait for that, up to 10 seconds. Those for one car return false if it's gone by
+now. Given something wrong, a function stops your script with an error that says what it expects.
+
+| Function | What it does |
+| --- | --- |
+| `Traffic.Cars()` | Every AI car on the road: a list of Models. |
+| `Traffic.Spawn({ Model, Road, At, To, Route })` | Brings in a car, on top of Cars At Once, and returns its Model; or nil, and why, if there's no room for it now. Leave out what doesn't matter: `Model`, a car model's name; `Road`, a road's name: somewhere on it; `At`, a place (a Vector3): on the lane nearest to it; `To`, a place it drives to; `Route`, a route's name: it joins the vehicles there. |
+| `Traffic.Remove(car)` | Takes it away. |
+| `Traffic.GoTo(car, place)` | Sends it to a place, the quickest way. There it waits 5 seconds, then drives on, unless you stop it or send it on. Returns false if no way leads there. |
+| `Traffic.Stop(car, seconds)` | Stops it as soon as it can (not in an intersection), for that long, or until `Traffic.Go(car)`. |
+| `Traffic.Go(car)` | Lets it drive on, from a bus stop too. |
+| `Traffic.SetSpeed(car, percent)` | How fast it drives, in percent of what it would. |
+| `Traffic.SetSiren(car, on)` | Turns its siren on or off, whatever kind of car it is: with it on, other cars make way (unless Make Way For Sirens is off). |
+| `Traffic.CloseRoad(name, closed)` | Closes the road of that name (no cars drive in, those on it drive out), or opens it. |
+| `Traffic.SetBusy(name, percent)` | How much traffic that road has, in percent of the usual. |
+| `Traffic.SetLight(place, color)` | For lights your own scripts work: holds the cars at the stop lines within 15 studs of that place (`"Red"`), or lets them go (`"Green"`); `nil`: they go by the signs and lines there. Road Builder's traffic lights set this themselves: to hold those, set the attribute `Hold` of their model (the top of the script in it says how). |
+| `Traffic.Lane(place)` | The lane nearest to that place, within 100 studs: `{ Road, Position, Direction, SpeedLimit }`, or nil. |
+
+| Event | When it fires |
+| --- | --- |
+| `Traffic.CarAdded(car)` | A car has come in. |
+| `Traffic.CarRemoved(car, why)` | It's gone: `"End"` (its road ends there), `"Far"` (from every player), `"Stuck"`, `"Fewer"` (there are to be fewer cars), `"Removed"` (by a script), `"Crashed"`, ... |
+| `Traffic.Arrived(car, place)` | It has got to where it was sent. |
+| `Traffic.StoppedAt(car, stop)`, `Traffic.LeftStop(car, stop)` | A vehicle on a route stands at one of its stops, or drives on. `stop` is a table: `Route` (its name), `Number`, `Name`, `Position`, `Model` (the bus stop, if it's one). |
+| `Traffic.Crashed(car, by)` | Something has hit it hard (with Stop After A Crash on, and Cars Move By: Physics). |
+
+Attributes say the rest. Those of the script, a road, a stop node, a car on the road and a route may be changed while the game runs,
+and count at once; so may a car model's, for the cars that come in from then on. Which of its parts are lamps is read as the game
+starts, and a sign's attributes as the traffic nodes are made in Studio.
+
+| On | Attributes |
+| --- | --- |
+| The script | Its settings: `Enabled`, `MaxCars`, `SpeedPercent`, `Gap`, `StopForPlayers`, `MoveBy`, `CarsFolder`, `Acceleration`, `Braking`, `HideNodes`, `ComeIn`, `NearPlayers`, `LaneChanges`, `TurnOnRed`, `Sirens`, `TurnSignals`, `Headlights`, `Honking`, `HornSound`, `Crashes`, `MaxPeople`, `PeopleSpeed`, `PeopleFolder` (the top of the script says what each is). |
+| A road's folder, in Workspace > TrafficNodes | `Busy` (percent; none: 100), `Allow` (`"Everyone"`, `"No Long Vehicles"`, `"Buses And Taxis"`, `"Emergency Only"`), `Closed`. |
+| A stop node (its `Kind` is `"Stop"`: the last before an intersection) | `Stop`: true, cars wait there; false, they drive on; none, they go by the lights and signs there. `NoTurnOnRed`: true, nobody turns there at a red light (the Intersections tab's No Turn On Red). |
+| A car model, in ServerStorage > TrafficCars | `Kind` (`"Car"`, `"Truck"`, `"Bus"`, `"Taxi"`, `"Emergency"`), `Share` (how common, in percent), `SpeedPercent`, `Style` (`"Normal"`, `"Calm"`, `"Aggressive"`), `Siren`; on a part of it, `CarLamp` (`"LeftSignal"`, `"RightSignal"`, `"Brake"`, `"Head"`, `"Hazard"`) says which lamp that is, if its name doesn't. |
+| A car on the road | To read: `Road` (its name), `Speed` (studs a second), `Kind`, `Route`. To set: `Siren`. |
+| A player's car | `Siren` = true, on the model the player sits in (or the tag `Siren` on any model): AI cars make way for it. |
+| A traffic light you've connected | It has a Configuration named `TrafficLink` in it, one for each direction it has lamps for. In a game the attribute `Shows` of that says what cars take the light for: `"Red"`, `"Yellow"`, `"Green"`, `"None"` or `"Out Of Order"` (it has stayed red for four minutes with cars waiting: they drive on till it changes). Cars go by its lamps, or by an attribute or value in it named `State`, `Status`, `Signal`, `Color` or `Current` that says red, yellow or green (not in a model with lamps for several directions). |
+| A model used as a sign | `RoadBuilderOwnSign` (`"Stop Sign"`, `"Yield Sign"`, `"Speed Limit Sign"`), `SignSpeedLimit`. |
+| A route, in Workspace > TrafficRoutes | `Vehicles`, `Model`, `Dwell` (seconds at each stop), `Loop`, `Stops`. |
+
 ## Layout
 
 The plugin is one Script with ModuleScripts under it, kept as files in `src/`: `init.server.lua` is the Script, and
@@ -147,8 +208,17 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TrafficLines` | Lines for traffic to drive along: down the middle of a lane wherever it moves over (`lane`), round from one lane into another (`bend`), and where nodes go on one, closer together in bends (`sample`). |
 | `TrafficGraph` | Traffic, as worked out from the stored roads alone (`new`): which lanes there are, and which leads into which, through intersections, roundabouts, ramps and joined roads; and what each intersection is like for what stands there (`sites`, see `JunctionSites`). |
 | `Traffic` | The traffic nodes as built along those lanes, Parts or Attachments: their names, links and arrows (`make`), finding them (`found`), making them again as roads change (`follow`), what a road has of its own (`give`), and taking them away (`remove`). |
-| `TrafficScript` | The script that drives cars along the nodes in a game, as text, and putting it in (`add`). |
+| `TrafficScript` | The script that drives cars along the nodes in a game, as text, and putting it in (`add`), its settings as attributes (`Config.TRAFFIC.DRIVER`). Its parts are ModuleScripts in it, each from one of the `Driver...` modules: its name and its text. |
+| `DriverRoads`, `DriverCars`, `DriverVehicles`, `DriverRules`, `DriverMotion`, `DriverSpawner` | What that script can't do without: the nodes joined into ways; the cars, and which way each goes; the car models, and what each is like; who goes first where ways meet, and at lights and signs; how a car drives on; where cars come in, and when they go. |
+| `DriverSignals`, `DriverLamps`, `DriverLanes`, `DriverSirens`, `DriverRoutes`, `DriverReactions`, `DriverPeople` | What it does besides once that's asked for (AI Cars tab): traffic lights that aren't Road Builder's, and turning on red; turn signals, brake lights and headlights; lane changes; emergency vehicles, and making way for them; routes, and the way from anywhere to anywhere; honking and crashes; people walking. |
+| `DriverTraffic` | What a game's own scripts `require`: its functions and events (see AI traffic from your own scripts, above). |
 | `TrafficCars` | The models that script makes its cars from: their folder, taking in your own (`use`), and the example cars (`example`). |
+| `CarModels` | What each car model is like: its kind, how common and how fast it is, how it drives (`apply`, `read`); lamps for those without (`lamps`); more example cars (`examples`). |
+| `LightLinks` | Traffic lights that aren't Road Builder's, connected to the lanes they hold (`connect`, `connectAll`, and `click` to change which), and the lines showing those. |
+| `OwnSigns` | Models of your own that AI cars take for stop, yield or speed limit signs (`use`, `drop`, `stored`). |
+| `Routes` | Routes that vehicles drive from stop to stop, made by clicking the stops (`click`, `finish`) and kept in Workspace > TrafficRoutes; and the example script for a game's own (`script`). |
+| `WalkGraph`, `Walks` | Walking paths: where people can walk, along the sidewalks and over the crosswalks, and those paths as laid in the place (`make`), again as roads change (`follow`). |
+| `PeopleModels` | The models of the people who walk there: their folder, taking in your own (`use`), and the example people (`examples`). |
 | `BankFill` | The wall under a banked road's raised side (`emitFill`), taken out where a bridge carries the road (`clearFill`). |
 | `Network` | Building roads among the stored ones (`buildNetwork`), keeping left as the mirror image of keeping right (see `Mirror`); whatever has masts, signals or piers in a new one's way built again with it (see `Stands`). |
 | `RampChecks` | Checking a ramp's points as they're placed. |
@@ -178,7 +248,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `Sections` | The panel's sections and the groups in them, folding away under their headings (`add`), Collapse All, what's folded kept, and opening what the tutorial points at (`reveal`). |
 | `ModelFields` | The Your Own Models section of the rail tabs, the Traffic Lights tab and the Road Signs tab. |
-| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and those of the Street Features, Traffic Lights and Road Signs tabs: the built-in ones, and yours saved with the plugin. |
+| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and those of the Street Features, Traffic Lights, Road Signs and AI Cars tabs: the built-in ones, and yours saved with the plugin. |
 | `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
 | `DrivewayTab` | The Sidewalks tab's driveways: their settings, preview and templates, placing them by two clicks on a sidewalk (what lies between marked meanwhile), picking a built one, and giving those selected the panel's settings or taking them out. |
@@ -186,6 +256,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `LightsTab` | The panel's Traffic Lights tab: putting traffic lights at an intersection with a click, or at every one the selected roads have; their settings, preview, templates and your own models for them; and changing or removing built ones. |
 | `SignsTab` | The panel's Road Signs tab: placing the kind of sign picked with a click beside a road, or stop or yield signs at whole intersections; the settings of every sign and of each kind, their preview, templates and your own models for them; and changing built ones. |
 | `TrafficTab` | The panel's AI Traffic tab: what the traffic nodes are like and called, making them on all roads or the selected ones, a name and a speed limit of their own for roads, and putting in the script that drives cars along them, with example cars or yours. |
+| `CarsTab` | The panel's AI Cars tab: how those cars drive, with templates; what each car model is like; busy, quiet and closed roads; traffic lights and signs that aren't Road Builder's; routes, people, and the example for a game's own scripts. |
 | `RoadSplit` | Splitting a road in two where it's clicked (`plan`): where it can be cut, each half's points, and which half everything on it goes with; the Build tab's button for it. |
 | `BuildKinds` | What the Build tab builds, picked from its list: for each kind, its buttons' text, how its points are placed and what the tab says about it. |
 | `TurnPrompt` | The window asking, where a slip lane leaves no room for the turn lanes asked for added at a way into an intersection (but a plain corner would), which gives way: a plain corner with the turn lanes, or the slip lane with the road's own lanes turning. |

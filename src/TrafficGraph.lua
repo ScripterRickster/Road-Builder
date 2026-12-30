@@ -1146,8 +1146,15 @@ local function layRoad(N: any, P: any, id: string)
 				end
 			end
 			local t = turns and turns[dirIn]
+			-- (No Turn On Red: kept with the way in, whether or not it has turn lanes: see RoadJoins)
+			local noRed = false
+			for _, a in if ap then { ap } else H.aps do
+				local kept = if type(rec.turns) == "table" and a.j.keys then a.j.keys[rec.id] else nil
+				local raw = if kept then rec.turns[kept .. (if dirIn > 0 then "+" else "-")] else nil
+				noRed = noRed or (type(raw) == "table" and raw.noRed == true)
+			end
 			local leg = {
-				road = id, ctx = ctx, side = side, dirIn = dirIn, ap = ap, arr = {}, dep = {},
+				road = id, ctx = ctx, side = side, dirIn = dirIn, ap = ap, arr = {}, dep = {}, noRed = if noRed then true else nil,
 				turn = { left = if t and not t.added then t.left else 0, right = if t and not t.added then t.right else 0 },
 			}
 			table.insert(H.legs, leg)
@@ -1509,7 +1516,7 @@ local function settlePlace(P: any, H: any)
 		end
 		control = signs[leg] or control
 		for _, a in leg.arr do
-			a.st.kind, a.st.control, a.st.place = "Stop", control, H
+			a.st.kind, a.st.control, a.st.place, a.st.noRed = "Stop", control, H, leg.noRed
 		end
 	end
 end
@@ -2130,7 +2137,8 @@ local function nodesOf(P: any, G: any, left: boolean)
 		local owner = P.owner[id] or id
 		local out = G.byRoad[owner]
 		if not out then
-			out = { id = owner, name = P.recs[owner] and P.recs[owner].name, lanes = {} }
+			local its = P.recs[owner] or {}
+			out = { id = owner, name = its.name, busy = its.busy, allow = its.allow, closed = its.closed, solid = its.solid, lanes = {} }
 			G.byRoad[owner] = out
 			table.insert(G.roads, out)
 		end
@@ -2150,7 +2158,7 @@ local function nodesOf(P: any, G: any, left: boolean)
 							st.node = node
 							table.insert(made, st)
 							if st.kind == "Stop" then
-								node.control, node.crossing = st.control, st.crossing
+								node.control, node.crossing, node.noRed = st.control, st.crossing, st.noRed
 								node.junction = if st.place then st.place.key else nil
 							end
 						end
@@ -2250,7 +2258,11 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 		local own = recs[N.owner[id] or id]
 		local kept = own and own.traffic
 		kept = if type(kept) == "table" then kept else {}
-		P.recs[N.owner[id] or id] = { name = if type(kept.name) == "string" and kept.name ~= "" then kept.name else nil }
+		P.recs[N.owner[id] or id] = {
+			name = if type(kept.name) == "string" and kept.name ~= "" then kept.name else nil, busy = tonumber(kept.busy),
+			allow = if type(kept.allow) == "string" then kept.allow else nil, closed = if kept.closed == true then true else nil,
+			solid = if own and get(own.settings, "LaneLines") == "Solid" then true else nil, -- (nobody changes lanes over those)
+		}
 		if kept.off ~= true and #rec.points >= 2 then
 			table.insert(ids, id)
 			local mine: any = {
@@ -2481,6 +2493,12 @@ function TrafficGraph.sites(recs: any, tracks: any, ids: any?): { any }
 	return out
 end
 
+-- (how the roads are laid out for that, for those who walk beside them: see WalkGraph)
+TrafficGraph.layout = {
+	viewOf = viewOf, stretchesOf = stretchesOf, placesOn = placesOn, marksAt = marksAt, legMarks = legMarks, laidAt = laidAt, walksAt = walksAt,
+	alongBy = alongBy,
+}
+
 -- Where traffic drives on the stored roads recs (see RoadData.storedRoads), over railway tracks `tracks`, as opts has it ({ spacing (the
 -- furthest apart nodes lie), bus, hov (whether those lanes count), speed (a road's speed limit, unless it has its own), signs (optional: the
 -- road signs it goes by, { [road's id] = { { s (how far along it), dir (the way the traffic it's for goes), kind ("Stop", "Yield"; to: the ids of
@@ -2488,7 +2506,7 @@ end
 --   roads = { { id, name (its own, if it has one), lanes = { { index, forward, kind, turns ("left", "right": one only for turning), nodes } } } },
 --   places = { { key, turns = { { turn, nodes } } } } (where roads meet, and what else traffic changes lanes at),
 -- }, each node { p (on the road's surface), look (the way traffic goes), up, kind, speed, next = { node }, junction (the key of the place
--- it's before), control, crossing } (see Traffic for what those mean).
+-- it's before), control, crossing, noRed (No Turn On Red) } (see Traffic for what those mean).
 function TrafficGraph.new(recs: any, tracks: any, opts: any): any
 	local G = { roads = {}, places = {}, byRoad = {}, byPlace = {} }
 	for _, left in { false, true } do

@@ -21,7 +21,8 @@ ramps, roundabouts, railways and tram lines from points you place, out of as few
 parts as it can: lanes and markings, medians and barriers, sidewalks, driveways,
 speed bumps, crosswalks, cul-de-sacs, bike lanes, emergency lanes, bridges and
 tunnels, level crossings, stations and stops, traffic lights and road signs, all
-set up from its panel. The roads you build with it are yours to use, share or
+set up from its panel, with cars that drive along them by themselves in your
+game. The roads you build with it are yours to use, share or
 sell however you like, but the plugin itself can't be sold or claimed as your own
 (see Sections 3, 4 and 7 of the legal below).
 Anyways hope you enjoy, and MAKE SURE TO READ THE LEGAL AS THIS AUTOMATICALLY
@@ -478,7 +479,8 @@ concern, contact:
 	    there), each with settings of its own: a divided highway with barriers and emergency lanes, an exit and an
 	    entrance ramp to a one-way frontage road, T intersections, an intersection with a left turn lane, a
 	    roundabout, a driveway, a tram line with a stop, a bus stop, and a railway over two level crossings with wires, a
-	    station and a switch, traffic lights, a stop sign, a speed limit sign and a speed reminder, and labels (Workspace > Example Road
+	    station and a switch, traffic lights, a stop sign, a speed limit sign and a speed reminder, a bus route (no bus drives it until there's
+	    a traffic script), a busy road and a closed one for AI cars, and labels (Workspace > Example Road
 	    Signs) saying what made each
 	    (with Drive On: Left, all of it the mirror image, keeping left). Ctrl+Z takes them all away.
 	    "Use Selected Road's Settings" puts the settings any selected road (or ramp) was built with onto the panel, to
@@ -517,7 +519,7 @@ concern, contact:
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
 	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
-	    Wires / Signals, Trams, Stations / Stops, Traffic Lights, Road Signs, AI Traffic, Unions / MeshParts, Advanced): the buttons along its top
+	    Wires / Signals, Trams, Stations / Stops, Traffic Lights, Road Signs, AI Traffic, AI Cars, Unions / MeshParts, Advanced): the buttons along its top
 	    show one at a time (a few rows of them, that scroll, where the panel is short), and the status along its bottom shows
 	    whichever is open. The build buttons are on the Build tab
 	    (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail Tunnel, Tram Line,
@@ -1146,15 +1148,16 @@ concern, contact:
 	box (their lamps named as the built-in ones': see above), and a whole sign of each kind. To give what's built with a model of yours that has
 	meshes to other people, allow them to use those meshes (each mesh's Permissions page in the Creator Dashboard).
 
-	Templates of settings (on the same tabs, driveways' on the Sidewalks tab, and the Street Features, Traffic Lights and Road Signs tabs; see
+	Templates of settings (on the same tabs, driveways' on the Sidewalks tab, and the Street Features, Traffic Lights, Road Signs and AI Cars tabs; see
 	SettingTemplates): each fills in every setting
 	of a kind at once - a railway's with what's beside it (Main Line, Narrow Gauge, Freight Yard, ...), a level crossing's, a tram
 	line's, a station's, a tram stop's, a bus stop's, a driveway's (House, Dropped Kerb, Parking Lot, ...), and on the Street Features
 	tab each kind's there (Template For picks which: Rubber Bump, School Crossing, Cast Iron, Curb Inlet, Grass Island, ...), traffic lights'
-	(United States, Japan, Simple, Pedestrian Friendly, ...) and those of all road signs together (United Kingdom, Highway, ...). "Apply Template" gives
+	(United States, Japan, Simple, Pedestrian Friendly, ...), those of all road signs together (United Kingdom, Highway, ...) and how AI cars drive
+	(Quiet Town, Rush Hour, ...). "Apply Template" gives
 	the panel the one picked, "Save As Template" keeps the panel's settings as one of your own
 	(kept with the plugin, for every place; never a stop's name), "Delete Template" removes one of yours. Pointing at one in the
-	list shows it in the preview.
+	list shows it in the preview (how cars drive has none).
 
 	AI traffic (AI Traffic tab, see Traffic, TrafficGraph, TrafficScript, TrafficCars): "Make Traffic Nodes On All Roads" (or On
 	Selected Roads) puts traffic nodes on roads already built: small markers along the middle of every lane, each facing the way its
@@ -1168,8 +1171,56 @@ concern, contact:
 	game is played: Cars At Once of them, at Car Speed, Gap Between Cars apart, waiting for players in their way. Each is made from one
 	of the models in the Car Models Folder (ServerStorage): example cars, or yours ("Use Selected Models As Cars"), the front of the
 	model's pivot the front of the car. They stop at the traffic lights there are, and go by stop, yield and speed limit signs. A game's own
-	traffic lights hold them by a stop node's attribute Stop. Nothing of it is in the
+	script can hold them by a stop node's attribute Stop. Nothing of it is in the
 	place until its button is pressed, and no road keeps the tab's settings.
+
+	How AI cars drive (AI Cars tab, see CarsTab, and the parts of the driving script: the modules named Driver...): each of these is off, or as if it
+	weren't there, until you set it and press "Update Traffic Script", which puts the panel's settings in the script as "Add Traffic Script" does.
+	Cars Come In: At Road Ends, Anywhere, or Near Players (within How Near studs of one; a car everyone has left behind goes away). Lane Changes
+	(Never, Now And Then, Often), Turn On Red (not on an approach with "No Turn On Red": Intersections tab, "Pick Approach"), Make Way For Sirens,
+	Turn Signals And Brake Lights, Headlights (Off, At Night: by Lighting's ClockTime, Always), Honking (with a Horn Sound ID, or a Sound named
+	Horn in the car) and Stop After A Crash (with Cars Move By: Physics). The templates there (Quiet Town, Busy City, Highway, Careful Drivers,
+	Rush Hour) fill all of those in at once, with Cars At Once, Car Speed and Gap Between Cars.
+	  * Car models: "Apply To Selected Car Models" gives those selected in ServerStorage a Kind, how common they are, a speed, a Driving Style and
+	    a siren; "Use Selected Car's Settings" shows one's, "Add Lamps To Selected Cars" gives lamps to those without, and "Insert More Example
+	    Cars" adds a truck, a van, a taxi, a police car, an ambulance and a fire engine.
+	  * Roads: "Apply To Selected Roads" gives them a Traffic Amount (percent of what's usual) and Who May Drive Here; "Close Selected Roads" keeps
+	    cars out, those on them driving out, till "Open Selected Roads". Each road keeps that.
+	  * Traffic lights Road Builder didn't make: "Connect Selected Traffic Lights" (or "Connect Every Traffic Light": those called
+	    traffic light, signal or light, or with lamps called just Red and Green; any other has to be selected) has cars go by their lamps. One with lamps for several directions
+	    is a light for each of them. One that has stayed red for four minutes while cars wait is out of order: they drive on till it changes.
+	    Each finds the lanes it faces; "Pick Lanes" adds one or takes it away at a click, "Show Connections" draws a line to each, "Disconnect
+	    Selected" undoes it. Signs of your own: "Use Selected Models As Signs" makes a stop, yield or speed limit sign of what's selected.
+	  * Routes: "New Route", a click on each stop in order (a bus stop, or a road where they should stop), then "Finish Route": Vehicles On It
+	    drive from stop to stop, over and over, standing Time At Each Stop. "Change Selected Route" (with other stops too, if you've clicked some
+	    since "New Route") and "Delete Route" are for the one picked.
+	  * People: "Make Walking Paths On All Roads" (or On Selected Roads) lays paths along the sidewalks and over the crosswalks, laid again as roads
+	    change; "Insert Example People" or "Use Selected Models As People", then People At Once: they walk there, wait for the walk signal, or till
+	    no car comes, and cars stop for them. Traffic lights built before version 1.25 don't count those who wait till they're built again
+	    ("Rebuild Selected Roads (their own settings)", Build tab).
+	  For a game's own scripts (on the server; "Insert Example Script" puts in one that shows all of it, TrafficExample, turned off):
+	  * The driving script's settings are its attributes, and may change while the game runs: Enabled, MaxCars, SpeedPercent, Gap, StopForPlayers,
+	    MoveBy, CarsFolder, Acceleration, Braking, HideNodes, ComeIn, NearPlayers, LaneChanges, TurnOnRed, Sirens, TurnSignals, Headlights, Honking,
+	    HornSound, Crashes, MaxPeople, PeopleSpeed, PeopleFolder. (The top of the script says what each is.)
+	  * A stop node, the last before an intersection: Stop (true: cars wait there; false: they drive on; none: they go by the lights and signs there)
+	    and NoTurnOnRed (true: nobody turns there at a red light).
+	  * A road's folder among the traffic nodes: Busy (percent; none: 100), Allow ("Everyone", "No Long Vehicles", "Buses And Taxis", "Emergency
+	    Only") and Closed (true or none), to be changed there while the game runs.
+	  * A car model: Kind ("Car", "Truck", "Bus", "Taxi", "Emergency"), Share, SpeedPercent, Style ("Normal", "Calm", "Aggressive"), Siren; changed
+	    while the game runs, they count for the cars that come in from then on. Its lamps are found by their names (LeftSignal, RightSignal,
+	    BrakeLight or Taillight, Headlight, ...) or by the attribute CarLamp (LeftSignal, RightSignal, Brake, Head, Hazard).
+	  * A car on the road, a Model: Road (its road's name), Speed (studs a second), Kind, Siren (you may switch it), Route. Cars make way for a
+	    player's car too: a Model with the tag Siren, or the one a player sits in with an attribute Siren that's true.
+	  * A connected light has a Configuration named TrafficLink in it, one for each direction it has lamps for, whose attribute Shows says in a game
+	    what cars take it for (Red, Yellow, Green, None, Out Of Order). They go by its lamps, or by an attribute or a value in it named State,
+	    Status, Signal, Color or Current that says red, yellow or green (not where it has lamps for several directions). A sign of your own has
+	    the attributes RoadBuilderOwnSign (its kind) and SignSpeedLimit. A route is a Configuration in Workspace > TrafficRoutes: Vehicles, Model,
+	    Dwell, Loop, Stops.
+	  * local Traffic = require(game.ServerScriptService.TrafficDriver.Traffic) gives functions: Cars(), Spawn({ Model, Road, At, To, Route }: each may
+	    be left out), Remove(car), GoTo(car, place), Stop(car, seconds), Go(car), SetSpeed(car, percent), SetSiren(car, on), CloseRoad(road's name,
+	    closed), SetBusy(road's name, percent), SetLight(place, "Red" or "Green"; nil: by the signs and lines there; for lights your scripts work,
+	    as Road Builder's set theirs themselves), Lane(place); and events: CarAdded(car), CarRemoved(car, why), Arrived(car, place), StoppedAt(car,
+	    stop), LeftStop(car, stop), Crashed(car, by). README.md has them one by one, and so has the top of that module.
 
 	The Advanced tab: first this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
@@ -1366,6 +1417,20 @@ require(script.Stops)
 require(script.StopSamples)
 require(script.RoadsideSamples)
 require(script.AddOnBuild)
+require(script.DriverRoads)
+require(script.DriverCars)
+require(script.DriverVehicles)
+require(script.DriverRules)
+require(script.DriverMotion)
+require(script.DriverSpawner)
+require(script.DriverSignals)
+require(script.DriverLamps)
+require(script.DriverLanes)
+require(script.DriverSirens)
+require(script.DriverRoutes)
+require(script.DriverReactions)
+require(script.DriverPeople)
+require(script.DriverTraffic)
 require(script.TrafficScript)
 require(script.TrafficCars)
 require(script.RampChecks)
@@ -1402,7 +1467,15 @@ require(script.DrivewayTab)
 require(script.StreetTab)
 require(script.LightsTab)
 require(script.SignsTab)
+require(script.LightLinks)
+require(script.OwnSigns)
+require(script.CarModels)
+require(script.Routes)
+require(script.WalkGraph)
+require(script.Walks)
+require(script.PeopleModels)
 require(script.TrafficTab)
+require(script.CarsTab)
 require(script.RoadSplit)
 require(script.Tutorial)
 require(script.BuildKinds)

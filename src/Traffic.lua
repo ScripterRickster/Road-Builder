@@ -5,13 +5,15 @@
 	through, all named as the settings say; what each is stands in its attributes, so nothing has to go by a name. A driving script (see
 	TrafficScript), or a game's own, goes by those.
 
-	The folder: RoadBuilderTraffic = 1, Links ("Object Values", "Attributes", "None"), LinkName, NodeHeight, DriveOn. A road's: RoadId. A
+	The folder: RoadBuilderTraffic = 1, Links ("Object Values", "Attributes", "None"), LinkName, NodeHeight, DriveOn. A road's: RoadId, SolidLines
+	(true: the lines between its lanes are solid, so nobody changes lanes there). A
 	lane's: Lane (1: next to the middle of the road, counting out), Direction ("Forward": along the road's points, "Backward"), Kind ("Car",
 	"Bus", "HOV"), RoadId, TurnLane ("Left", "Right": a lane only for turning). An intersection's: Junction. A way's through one: Junction,
 	Turn ("Straight", "Left", "Right", "UTurn"; "Enter", "Exit": a roundabout; "Merge", "Leave": a ramp, a slip lane; "Join": from one road on
 	into another, or over into a lane that begins past the intersection). A node's: Id, Kind ("Lane", "Turn", "Stop": the last before an intersection, a merge or a level crossing, "Start", "End":
 	where nothing leads to it, or on from it), SpeedLimit (studs a second), and, for one traffic stops at, Junction, Control ("Stop": it has a
-	stop line or a stop sign, "Yield": it gives way, "Free": it needn't) and Crossing (before a level crossing). A game sets Stop on one to hold traffic there.
+	stop line or a stop sign, "Yield": it gives way, "Free": it needn't), NoTurnOnRed (true: never at a red light) and Crossing (before a level crossing).
+	A game sets Stop on one to hold traffic there.
 	A node's front is the way traffic goes there, its top the road's surface's.
 ]]
 
@@ -197,7 +199,7 @@ local function layOut(folder: Instance, G: any, set: any)
 	local function text(node: any, name: string): string
 		local p, d, u = node.p, node.look, node.up
 		return string.format("%s;%.2f,%.2f,%.2f;%.3f,%.3f,%.3f;%.3f,%.3f,%.3f;%s;%.1f;%s;%s;%s", name, p.X, p.Y, p.Z, d.X, d.Y, d.Z, u.X, u.Y, u.Z,
-			node.kind, node.speed, node.junction or "", node.control or "", if node.crossing then "x" else "")
+			node.kind, node.speed, node.junction or "", node.control or "", if node.crossing then "x" elseif node.noRed then "n" else "")
 	end
 	-- (what any of its nodes would come out otherwise by)
 	local look = table.concat({
@@ -224,7 +226,8 @@ local function layOut(folder: Instance, G: any, set: any)
 		local key = "road:" .. road.id
 		local n = roadNumber(key)
 		local name = road.name or named(set.TrafficRoadName, n, {})
-		local own = plan(key, nil, name, { RoadId = road.id, Number = n })
+		local own = plan(key, nil, name, { RoadId = road.id, Number = n, Busy = road.busy, Allow = road.allow, Closed = road.closed,
+			SolidLines = road.solid })
 		for i, lane in road.lanes do
 			plan(key .. "/" .. i, own, named(set.TrafficLaneName, i, { lane = tostring(lane.index), road = name, kind = lane.kind }), {
 				RoadId = road.id, Lane = lane.index, Direction = if lane.forward then "Forward" else "Backward", Kind = lane.kind,
@@ -278,6 +281,11 @@ local function layOut(folder: Instance, G: any, set: any)
 			f.Name = one.name
 		end
 		f:SetAttribute("Key", one.key)
+		for _, k in { "Busy", "Allow", "Closed", "SolidLines" } do
+			if f:GetAttribute(k) ~= one.attributes[k] then
+				f:SetAttribute(k, one.attributes[k]) -- (gone, if it has none now)
+			end
+		end
 		for k, v in one.attributes do
 			f:SetAttribute(k, v)
 		end
@@ -311,6 +319,7 @@ local function layOut(folder: Instance, G: any, set: any)
 				inst:SetAttribute("Junction", node.junction)
 				inst:SetAttribute("Control", node.control)
 				inst:SetAttribute("Crossing", node.crossing)
+				inst:SetAttribute("NoTurnOnRed", node.noRed)
 				inst.Parent = f
 			end
 			node.at = inst
@@ -370,10 +379,11 @@ local function ownOf(rec: any): any
 	return if type(rec.traffic) == "table" then table.clone(rec.traffic) else {}
 end
 
--- The road signs traffic goes by (see Signs), as TrafficGraph takes them: stop and yield signs, and speed limits. recs: the roads.
+-- The road signs traffic goes by (see Signs), as TrafficGraph takes them: stop and yield signs, and speed limits; and models of one's own that are used as
+-- those (see OwnSigns). recs: the roads.
 local SIGNS = { ["Stop Sign"] = "Stop", ["Yield Sign"] = "Yield", ["Speed Limit Sign"] = "Speed", ["Speed Reminder Sign"] = "Speed" }
 local function signsThere(recs: any): any
-	local by: { [string]: { any } } = {}
+	local by: { [string]: { any } } = require(script.Parent.OwnSigns).along(recs)
 	local R: any = nil
 	for _, rec in AddOns.stored("sign") do
 		-- (one moved, or copied with its road, since it was built: where it is now)
@@ -557,8 +567,9 @@ function Traffic.follow(): (number?, string?)
 	return R.count.nodes, nil
 end
 
--- What the roads with these ids have of their own (own: { name ("": none), speed (0: as the rest), off (no traffic on them) }, each only where
--- given), kept with each road; then the nodes there are laid again; one undo step. Returns what became of those, for the status.
+-- What the roads with these ids have of their own (own: { name ("": none), speed (0: as the rest), off (no traffic on them), busy (how much traffic,
+-- in percent), allow (whose: see Config.TRAFFIC.ALLOW), closed (cars there drive out, no others in) }, each only where given), kept with each road;
+-- then the nodes there are laid again; one undo step. Returns what became of those, for the status.
 function Traffic.give(ui: any, ids: { string }, own: any): string
 	local done = 0
 	local nodes: number?, why: string? = nil, nil
@@ -578,6 +589,15 @@ function Traffic.give(ui: any, ids: { string }, own: any): string
 				end
 				if own.off ~= nil then
 					kept.off = if own.off then true else nil
+				end
+				if own.busy ~= nil then
+					kept.busy = if own.busy ~= 100 then own.busy else nil
+				end
+				if own.allow ~= nil then
+					kept.allow = if own.allow ~= "Everyone" then own.allow else nil
+				end
+				if own.closed ~= nil then
+					kept.closed = if own.closed then true else nil
 				end
 				rec.traffic = if next(kept) then kept else nil
 				RoadData.writeRoad(rec.model, rec)
