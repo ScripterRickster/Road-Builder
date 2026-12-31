@@ -18,7 +18,8 @@ local withLength = Emit.withLength
 local eachRun = Emit.eachRun
 local walker = Emit.walker
 local currentTemplate = Templates.currentTemplate
-local analyzeTemplate = TemplateAnalysis.analyzeTemplate
+local analyzeRoad = TemplateAnalysis.analyzeRoad
+local frameOf = TemplateAnalysis.frameOf
 local Tuning = Config.Tuning
 
 -- Model Template roads where they meet other roads, as functions of one table (the script's main chunk has room for
@@ -48,6 +49,54 @@ function TemplateRoad.levels(pd: any): { number }
 	return level
 end
 
+-- How often what comes every `spacing` studs does so along `len` studs of road, and how much that's stretched for it to come out even: on one much shorter
+-- than that not at all, what would be past its end is left out.
+function TemplateRoad.fit(spacing: number, len: number, closed: boolean?): (number, number)
+	local count = math.max(1, math.round(len / spacing))
+	local scale = len / (count * spacing)
+	return count, if scale < 0.6 and not closed then 1 else scale
+end
+-- How far something that repeats may reach past a road's end, where so many of them are pushed together a little (scale) for a whole number to fit: a long
+-- one, a panel say, by as much as that (up to a tenth of its spacing), or there'd be a hole in its place; and one that does past its template's (r.out), a
+-- tree say, by as much as there; what stands right at an end of that, by the little that's pushed out.
+function TemplateRoad.over(r: any, scale: number): number
+	local pushed = if scale < 1 then math.min(1 - scale, 0.1) * (if r.back + r.front > 0.5 * r.spacing then r.spacing else math.max(r.back, r.front)) else 0
+	return pushed + math.min(r.out or 0, 0.1 * r.spacing) + 0.01
+end
+-- Where one that's to stand at a road's very ends as well (r.ends) stands, wholly on it, for s along it.
+function TemplateRoad.keep(r: any, s: number, len: number, closed: boolean?): number
+	return if r.ends and not closed then math.clamp(s, r.back, math.max(len - r.front, r.back)) else s
+end
+-- How repeat r of a template goes along `len` studs of road: how many times, the first how far along, how far apart, and how far past its ends it may reach.
+function TemplateRoad.spaced(r: any, len: number, closed: boolean?): (number, number, number, number)
+	local count, scale = TemplateRoad.fit(r.spacing, len, closed)
+	local spacing, phase = r.spacing, r.phase
+	-- (one of several as far apart from each other: by themselves, if the template's length would have them much nearer to each other, or further)
+	if (r.inner or r.follows) and math.abs(len / (math.max(1, math.round(len / spacing)) * spacing) - 1) > 0.08 then
+		if r.follows then
+			return 0, 0, 0, 0
+		end
+		spacing /= r.inner
+		phase %= spacing
+		count, scale = TemplateRoad.fit(spacing, len, closed)
+	end
+	return if r.ends and not closed then count + 1 else count, phase * scale, spacing * scale, TemplateRoad.over(r, scale)
+end
+
+-- The pieces of strip s that's several in a row (see TemplateAnalysis' splitUp), `length` the template's, along `len` studs of road, stretched a little so
+-- that a whole number of templates fits: fn(piece, a, b) for each, from a to b along it.
+function TemplateRoad.pieces(s: any, length: number, len: number, closed: boolean, fn: (any, number, number) -> ())
+	local count, scale = TemplateRoad.fit(length, len, closed)
+	for k = 0, count - 1 do
+		for _, p in s.row do
+			local a, b = math.max((k * length + p.from) * scale, 0), math.min((k * length + p.to) * scale, len)
+			if b - a > 0.02 then
+				fn(p, a, b)
+			end
+		end
+	end
+end
+
 -- What template tpl's parts are where it meets other roads (kept as tpl.profile): its deck (the road surface: the
 -- strips level with its main one, the widest near the path's height (one under the path preferred), in its look)
 -- from dLo to dHi across, halfW (its edge, as far out as the deck reaches either way: roads meet it there), top (the
@@ -56,7 +105,8 @@ end
 -- an edge line, a rail) or "core" (in its middle: lines, medians, barriers); patches (spans across of the deck under
 -- its middle's raised parts that no deck part covers, filled where those open); verge[side] (that side's verge as a
 -- template for emitBarrier, to lay round a junction's corner: x out from the deck's edge, y up from its top) and
--- vergeW[side] (its width); symmetric (whether it looks the same run either way). Nil if it has no deck.
+-- vergeW[side] (its width); sure[side] (how far out its deck reaches on that side all along: less than halfW where the template's pivot isn't in the middle
+-- of it, or it's wider in places); symmetric (whether it looks the same run either way). Nil if it has no deck.
 function TemplateRoad.profile(tpl: any): any
 	local function width(s: any): number
 		return s.hi - s.lo
@@ -98,6 +148,27 @@ function TemplateRoad.profile(tpl: any): any
 	local halfW = math.max(-dLo, dHi)
 	if halfW < 0.5 then
 		return nil
+	end
+	-- (at each place along it where one of several pieces in a row begins or ends, just past that)
+	local sure = { [1] = dHi, [-1] = dLo }
+	for _, s in tpl.strips do
+		for _, one in if deck[s] and s.row then s.row else {} do
+			for _, z in { one.from + 0.05, one.to + 0.05 } do
+				z %= tpl.length
+				local lo, hi = math.huge, -math.huge
+				for d in deck do
+					for _, p in d.row or { d } do
+						if not p.from or (p.from <= z and p.to >= z) then
+							lo, hi = math.min(lo, p.lo), math.max(hi, p.hi)
+						end
+					end
+				end
+				-- (a joint between two of them is none of it)
+				if hi > lo then
+					sure[1], sure[-1] = math.min(sure[1], hi), math.max(sure[-1], lo)
+				end
+			end
+		end
 	end
 	local zone, sideOf = {}, {}
 	local inset = halfW - math.max(3, 0.35 * halfW)
@@ -152,14 +223,15 @@ function TemplateRoad.profile(tpl: any): any
 			table.insert(patches, { b[1], b[2] })
 		end
 	end
-	-- each side's verge, as emitBarrier lays a sidewalk: out from the deck's edge (the far side's mirrored)
+	-- each side's verge, as emitBarrier lays a sidewalk: out from the deck's edge on that side (the far side's mirrored)
 	local verge, vergeW = {}, { [1] = 0, [-1] = 0 }
 	for _, side in { 1, -1 } do
 		local strips, lo, hi = {}, math.huge, -math.huge
+		local edge = if side > 0 then dHi else -dLo
 		for _, s in tpl.strips do
 			if zone[s] == "verge" and sideOf[s] == side then
-				local a = if side > 0 then s.lo - halfW else -s.hi - halfW
-				local b = if side > 0 then s.hi - halfW else -s.lo - halfW
+				local a = if side > 0 then s.lo - edge else -s.hi - edge
+				local b = if side > 0 then s.hi - edge else -s.lo - edge
 				local c = table.clone(s)
 				-- (half a level step up: laid round a corner its runs' levels are whole steps (see emitBarrier), so none lies
 				-- in one plane with a Generated sidewalk's beside it)
@@ -196,11 +268,11 @@ function TemplateRoad.profile(tpl: any): any
 		then main.size.Z else nil
 	return {
 		main = main, deck = deck, dLo = dLo, dHi = dHi, halfW = halfW, top = main.top, thick = h or 1, zone = zone,
-		side = sideOf, patches = patches, verge = verge, vergeW = vergeW, symmetric = symmetric,
+		side = sideOf, patches = patches, verge = verge, vergeW = vergeW, sure = sure, symmetric = symmetric,
 	}
 end
 
--- The template in force (S.Template, S.TemplateAxis), analyzed (see analyzeTemplate), its profile as tpl.profile; in a
+-- The template in force (S.Template, S.TemplateAxis), analyzed (see TemplateAnalysis), its profile as tpl.profile; in a
 -- batch, each template analyzed once. (Built mirrored, see Mirror: a copy mirrored across its length first, so it comes
 -- out as it was made.)
 function TemplateRoad.analyze(): any
@@ -213,16 +285,12 @@ function TemplateRoad.analyze(): any
 	end
 	local source = model
 	if Mirror.active then
-		local tf = model:GetPivot()
-		if axis == "X" then
-			tf *= CFrame.Angles(0, -math.pi / 2, 0)
-		end
-		source = Mirror.across(model, tf)
+		source = Mirror.across(model, (frameOf(model, axis, true)))
 		if not source then
 			error("Template '" .. model.Name .. "' has Archivable turned off.", 0)
 		end
 	end
-	local tpl = analyzeTemplate(source, axis)
+	local tpl = analyzeRoad(source, axis)
 	tpl.profile = TemplateRoad.profile(tpl)
 	if kept then
 		kept[model] = kept[model] or {}
@@ -307,7 +375,7 @@ local function buildFromTemplate(pd: any, tpl: any): (any, any)
 		sg.raise = raise
 		local frame = CFrame.fromMatrix(sg.a, sg.r, sg.u, -sg.d)
 		for _, s in tpl.strips do
-			if laid[s] then
+			if laid[s] or s.row then
 				continue
 			end
 			-- per-strip miter: the strip's edge on the outside of the turn lands exactly on the bisector
@@ -333,6 +401,43 @@ local function buildFromTemplate(pd: any, tpl: any): (any, any)
 		csegm[i + 1] = csegm[i] + sg.len
 	end
 	local total = csegm[segCount + 1]
+	-- Piece p of a strip of several, from a to b along the road, cut at its bends as a strip is: on the outside of a turn it runs on to the bisector. i:
+	-- the segment the last one began on; returns that this one does.
+	local function layPiece(p: any, a: number, b: number, i: number): number
+		while i > 1 and csegm[i] > a do
+			i -= 1
+		end
+		while i < segCount and csegm[i + 1] <= a + 1e-3 do
+			i += 1
+		end
+		for k = i, segCount do
+			local sg = segs[k]
+			if csegm[k] >= b - 1e-3 then
+				break
+			end
+			local t0, t1 = tans[k], tans[k % n + 1]
+			local from = csegm[k] - math.max(p.lo * t0, p.hi * t0) / sg.flat
+			local to = csegm[k + 1] + math.max(p.lo * t1, p.hi * t1) / sg.flat
+			from = if a > csegm[k] + 1e-3 then math.max(from, a) else from
+			to = if b < csegm[k + 1] - 1e-3 then math.min(to, b) else to
+			if to - from > 0.02 then
+				p.base.Size = withLength(p.size, p.axis, to - from)
+				local c = p.base:Clone()
+				c.CFrame = CFrame.fromMatrix(sg.a, sg.r, sg.u, -sg.d) * CFrame.new(p.x, p.y + sg.raise, csegm[k] - (from + to) / 2) * p.rot
+				c.Parent = model
+				stats.strip += 1
+			end
+		end
+		return i
+	end
+	for _, s in tpl.strips do
+		if s.row then
+			local at = 1
+			TemplateRoad.pieces(s, tpl.length, total, closed, function(p: any, a: number, b: number)
+				at = layPiece(p, a, b, at)
+			end)
+		end
+	end
 	local function frameAt(s)
 		local lo, hi = 1, segCount
 		while lo < hi do
@@ -348,9 +453,8 @@ local function buildFromTemplate(pd: any, tpl: any): (any, any)
 	end
 
 	for _, r in tpl.repeats do
-		-- stretch the spacing slightly so a whole number of repeats fits the road
-		local count = math.max(1, math.round(total / r.spacing))
-		local scale = total / (count * r.spacing)
+		-- (stretched slightly, so that a whole number of repeats fits the road)
+		local count, phase, spacing, over = TemplateRoad.spaced(r, total, closed)
 		-- lying overlays (dashes) are laid along their line like markings where the road climbs while turning or
 		-- changes grade, so they follow the steps and crests between pieces
 		local lineLen, piece
@@ -369,8 +473,8 @@ local function buildFromTemplate(pd: any, tpl: any): (any, any)
 		end
 		local h = if not piece then 0 elseif r.yAxis == 1 then r.size.X elseif r.yAxis == 2 then r.size.Y else r.size.Z
 		for k = 0, count - 1 do
-			local s = (r.phase + k * r.spacing) * scale
-			if closed or (s - r.back >= -0.01 and s + r.front <= total + 0.01) then
+			local s = TemplateRoad.keep(r, phase + k * spacing, total, closed)
+			if closed or (s - r.back >= -over and s + r.front <= total + over) then
 				local c = r.base:Clone()
 				if piece then
 					local at = s * lineLen / total

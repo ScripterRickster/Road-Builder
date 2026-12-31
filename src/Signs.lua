@@ -18,6 +18,7 @@ local Driveways = require(script.Parent.Driveways)
 local Lanes = require(script.Parent.Lanes)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
+local OwnStops = require(script.Parent.OwnStops)
 local RoadData = require(script.Parent.RoadData)
 local SignParts = require(script.Parent.SignParts)
 local SignScript = require(script.Parent.SignScript)
@@ -49,8 +50,9 @@ local CORNER, APART = 40, 1.5
 local CLEAR = 20
 -- how far under the road the ground may lie: for its post to stand on it, and before the sign goes up with the road; how far over it
 local DEEP, UNDER, RISES = 6, 2, 4
--- how far out from the road's own edge there may be more pavement (lanes added there), and how far past a slip lane it's looked for
-local WIDER, OUTER = 40, 34
+-- how far out from the road's own edge there may be more pavement (lanes added there), and how far past a slip lane it's looked for; how far one on
+-- a median may reach out over the lanes
+local WIDER, OUTER, OVER = 40, 34, 0.8
 
 -- What of a road's own there is to stand on; what of it isn't (and what's said of that); and what stands on it, by its name.
 local FLOOR, TAKEN, STANDS = {}, {
@@ -104,7 +106,8 @@ local function finder(rec: any, W: any): any
 	local function called(owner: any, inst: any): string
 		if owner and owner.add then
 			local kind = owner.rec and owner.rec.kind
-			return if kind == "tram" then "a tram line's pole" elseif kind == "light" then "a traffic light"
+			return if kind == "tram" then "a tram line's pole"
+				elseif kind == "light" then (if inst:FindFirstAncestor("WSignals") then "a warning sign" else "a traffic light")
 				else "a " .. string.lower(owner.rec and owner.rec.name or "stop")
 		end
 		return if owner then "the road's " .. inst.Name else "'" .. inst.Name .. "'"
@@ -180,9 +183,9 @@ local function finder(rec: any, W: any): any
 		-- (nor right before another sign, or right behind one)
 		for _, p in if close then {} else workspace:GetPartBoundsInBox(cf, size + Vector3.new(0, 0, 2 * APART), params) do
 			local owner = of(p)
-			if owner and owner.add and owner.rec and owner.rec.kind == "sign" and p.Transparency < 1
-				and not (owner.rec.name == rec.name and (owner.rec.points[1] - at).Magnitude < 4)
-			then
+			local its = if owner and owner.add then owner.rec else nil
+			if its and p.Transparency < 1 and (if its.kind == "light" then p:FindFirstAncestor("WSignals") ~= nil
+				else its.kind == "sign" and not (its.name == rec.name and (its.points[1] - at).Magnitude < 4)) then
 				return called(owner, p) .. " stands there"
 			end
 		end
@@ -331,21 +334,23 @@ local function shapeOf(what: string, set: any): any
 	return { lo = Vector3.new(-z.half, 0, -z.front), hi = Vector3.new(z.half, z.top, z.back), low = z.low, post = z.post }
 end
 
--- Where sign rec stands: { frame (its own: see SignParts), y (how high its foot is), up (how much higher than Sign Height has it), foot (how far
--- its post goes on down), base (it stands on something laid), reach (how far off a deck's side it hangs, if it does), s, side, dir (as rec.at has
--- them), to, arrow }; and another on the other side, if there's to be one; or nil and why not. note: what to say where there's no other.
-local function plan(rec: any, W: any, c: any): (any, any, string?)
-	local set, what, hp = rec.settings, rec.name, c.hp
+-- What finds a spot for sign rec beside road c, its plate as `shape` has it (see shapeOf), `gap` studs off the pavement: { first, about, second,
+-- along, apart (see there), F (see finder), spans (the intersections it's to keep out of: { where along the road each begins, which way from there it
+-- lies, how far it goes }), held (what else along the road it can't stand by: { s, side, half (how far either way of s), why }), also (optional: why
+-- it can't stand at a point all the same) }. A spot: { frame (its own: see SignParts), y (how high its foot is), up (how much higher than its height
+-- has it), foot (how far its post goes on down), base (it stands on something laid), reach (how far off a deck's side it hangs, if it does), s,
+-- side, dir (as rec.at has them), toward (see SignParts.arm), arrow }.
+local function placer(rec: any, W: any, c: any, shape: any, gap: number): any
+	local what, hp = rec.name, c.hp
 	local R, F = W.R, finder(rec, W)
-	local shape = shapeOf(what, set)
-	local gap = number(set, "SignGap", 0.5, 40)
 	local hand = Mirror.hand(c.rec.settings)
 	local oneWay = c.twoWay == false
 	local flatways = what == ONE_WAY
 	-- (how much of the road's length it takes up)
 	local room = (if flatways then math.max(-shape.lo.X, shape.hi.X) else 0.5) + 0.2
-	local spans: { any } = {}
+	local Q: any = { F = F, spans = {}, held = {} }
 
+	-- (s on the road; how far along it a is past b)
 	local function along(s: number): number
 		return if hp.closed then s % hp.total else math.clamp(s, 0, hp.total)
 	end
@@ -360,10 +365,15 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 				return "a roundabout is there"
 			end
 		end
-		for _, z in if atLine then {} else spans do
+		for _, z in if atLine then {} else Q.spans do
 			local d = apart(s, z[1])
 			if d * z[2] > 0 and math.abs(d) < z[3] then
 				return "an intersection is there"
+			end
+		end
+		for _, z in Q.held do
+			if z.side == side and math.abs(apart(s, z.s)) < z.half then
+				return z.why
 			end
 		end
 		for _, d in Driveways.taken(c, side) do
@@ -378,7 +388,7 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 	-- (the pavement's edge out from `at`, on the road's middle, the way `out`, y high there; nil: it goes on and on)
 	local function edgeBy(at: any, out: any, y: number): number?
 		local own = c.W / 2
-		if W.sample or c.template then
+		if (W.sample and not W.looked) or c.template then
 			return own
 		end
 		local function paved(x: number): boolean
@@ -525,6 +535,7 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 		if not crowded and low > 0.6 then
 			crowded = F.crowd(frame * CFrame.new(0, (low + 0.45) / 2, 0), Vector3.new(shape.post, low - 0.45, shape.post), frame.Position, inst, close)
 		end
+		crowded = crowded or (if Q.also then Q.also(frame.Position) else nil)
 		if crowded then
 			return nil, crowded
 		end
@@ -566,9 +577,9 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 	local function besides(): { any }
 		if not others then
 			local list = {}
-			for _, o in if W.sample then {} else AddOns.stored("sign") do
+			for _, o in if W.sample then {} else rec.laid or AddOns.stored("sign") do
 				local on = if type(o.at) == "table" then o.at[1] else nil
-				if o.id ~= rec.id and o.model ~= rec.model and o.host == rec.host and o.name ~= ONE_WAY and OWN[o.name] and #o.points > 0
+				if o.kind == "sign" and o.id ~= rec.id and o.model ~= rec.model and o.host == rec.host and o.name ~= ONE_WAY and OWN[o.name] and #o.points > 0
 					and type(on) == "table" and tonumber(on.s) and tonumber(on.dir)
 				then
 					local z = SignParts.size(o.name, o.settings)
@@ -640,6 +651,7 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 		end
 		return nil, why, 1
 	end
+	-- (the places round s, the nearest first)
 	local function about(s: number, from: number?, most: number?): { number }
 		local list = { if from then nil else s }
 		for k = from or 1, most or ROOM do
@@ -648,7 +660,49 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 		end
 		return list
 	end
+	-- Another one, for the same traffic as the one at `spot`, at the first of the places `list` with room: at the other edge of a one-way road; of
+	-- one with traffic both ways, on its raised or grass median, no more than `over` studs of it out over the lanes. nil and why there's none.
+	local function second(spot: any, list: { number }, atLine: boolean, over: number): (any, string?)
+		local other: any, why: string? = nil, nil
+		if oneWay then
+			other, why = first(list, -spot.side, spot.dir, atLine)
+		else
+			local kind = get(c.rec.settings, "MedianType")
+			local layout = c.layout
+			local half = if layout and (kind == "Raised" or kind == "Grass") and not c.template then layout.island or layout.median or 0 else 0
+			local across = if flatways then math.max(-shape.lo.Z, shape.hi.Z) else math.max(-shape.lo.X, shape.hi.X)
+			if half <= 0 then
+				return nil, "a second one needs a raised or a grass median to stand on, on a road with traffic both ways"
+			elseif across > half + over then
+				return nil, string.format("it's too big for the road's median, %.3g studs wide", 2 * half)
+			end
+			-- (in the middle of it, or beside a barrier there)
+			local beside = math.max(half - across, 0)
+			local middles = { layout.center }
+			if beside > 0.3 then
+				table.insert(middles, layout.center + spot.side * beside)
+				table.insert(middles, layout.center - spot.side * beside)
+			end
+			other, why = first(list, spot.side, spot.dir, atLine, middles)
+		end
+		if other and F.taken(other.frame.Position) then
+			other, why = nil, "one of these stands there already"
+		end
+		return other, (if oneWay then "on the other side, " else "on the median, ") .. tostring(why)
+	end
+	Q.along, Q.apart, Q.first, Q.about, Q.second = along, apart, first, about, second
+	return Q
+end
 
+-- Where sign rec stands (see placer; to, control, back: the intersection it's by, as rec.at has it, and what its traffic does there); and another
+-- on the other side, if there's to be one; or nil and why not. note: what to say where there's no other.
+local function plan(rec: any, W: any, c: any): (any, any, string?)
+	local set, what, hp = rec.settings, rec.name, c.hp
+	local gap = number(set, "SignGap", 0.5, 40)
+	local hand = Mirror.hand(c.rec.settings)
+	local oneWay = c.twoWay == false
+	local Q = placer(rec, W, c, shapeOf(what, set), gap)
+	local along, apart, first, about, spans = Q.along, Q.apart, Q.first, Q.about, Q.spans
 	-- where it goes along the road: by the stop line it belongs to, or by where it was put
 	local p = rec.points[1]
 	local was: any = if type(rec.at) == "table" and not rec.moved and type(rec.at[1]) == "table" and rec.at[1].id == rec.host then rec.at[1] else nil
@@ -789,52 +843,78 @@ local function plan(rec: any, W: any, c: any): (any, any, string?)
 	if get(set, "SignBothSides") ~= true then
 		return spot, nil, nil
 	end
-	local other, note = nil, nil :: string?
-	local function free(one: any): any
-		if one and F.taken(one.frame.Position) then
-			why = "one of these stands there already"
-			return nil
-		end
-		return one
-	end
-	if oneWay then
-		local list = about(spot.s)
-		if way then
-			list = {}
-			for k = 0, ROOM do
-				table.insert(list, spot.s - way.dir * k)
-			end
-		end
-		other, why = first(list, -side, dir, way ~= nil)
-		other = free(other)
-		note = if other then nil else "There's only one: on the other side, " .. tostring(why) .. "."
+	local list = {}
+	if oneWay and not way then
+		list = about(spot.s)
 	else
-		local kind = get(c.rec.settings, "MedianType")
-		local layout = c.layout
-		local half = if layout and (kind == "Raised" or kind == "Grass") and not c.template then layout.island or layout.median or 0 else 0
-		local across = if flatways then math.max(-shape.lo.Z, shape.hi.Z) else math.max(-shape.lo.X, shape.hi.X)
-		if half <= 0 then
-			note = "There's only one: a second one needs a raised or a grass median to stand on, on a road with traffic both ways."
-		elseif across > half + 0.8 then
-			note = string.format("There's only one: it's too big for the road's median, %.3g studs wide.", 2 * half)
-		else
-			-- (in the middle of it, or beside a barrier there)
-			local beside = math.max(half - across, 0)
-			local middles = { layout.center }
-			if beside > 0.3 then
-				table.insert(middles, layout.center + side * beside)
-				table.insert(middles, layout.center - side * beside)
-			end
-			local list = {}
-			for k = 0, 2 * ROOM do
-				table.insert(list, spot.s - dir * k)
-			end
-			other, why = first(list, side, dir, way ~= nil, middles)
-			other = free(other)
-			note = if other then nil else "There's only one: on the median, " .. tostring(why) .. "."
+		for k = 0, if oneWay then ROOM else 2 * ROOM do
+			table.insert(list, spot.s - (if oneWay then way.dir else dir) * k)
 		end
 	end
-	return spot, other, note
+	local other, no = Q.second(spot, list, way ~= nil, OVER)
+	return spot, other, if other then nil else "There's only one: " .. tostring(no) .. "."
+end
+
+-- (how high what's under plan point q lies, for the feet of a model of your own that stands at `spot` to reach down to: see OwnModels.stand)
+local function feet(F: any, spot: any): (any) -> number?
+	return function(q: any): number?
+		local kind, h = F.under(q, spot.road)
+		return if not spot.reach and h and (kind == "floor" or kind == "ground") and math.abs(h - spot.y) < 3 then h else nil
+	end
+end
+
+-- What of the add-ons `laid` (see AddOns.stored) a sign on the way to something keeps clear of along road `id` (c), as placer's `held`: other signs,
+-- wherever beside it they stand by now, and all of a bus stop.
+local function heldBy(laid: any, id: string, c: any): { any }
+	local list = {}
+	for _, one in laid do
+		local bus = one.kind == "stop" and one.name == "Bus Stop"
+		if one.host == id and (bus or one.kind == "sign") and #one.points > 0 then
+			local on: any = if type(one.at) == "table" and type(one.at[1]) == "table" and not one.moved then one.at[1] else {}
+			local pr = c.hp.project(one.points[1])
+			local x = tonumber(on.side) or tonumber(on.x) or pr.lateral
+			local whole = if bus then OwnStops.whole("Bus Stop", one.settings) else nil
+			table.insert(list, {
+				s = tonumber(on.s) or pr.s, side = if x >= 0 then 1 else -1, why = "a " .. string.lower(one.name) .. " is there",
+				half = if bus then math.max(StopSites.number(one.settings, "BusStopLength", 6, 400), if whole then whole.long else 0) / 2 + 1 else APART + 1,
+			})
+		end
+	end
+	return list
+end
+
+-- Where a sign stands that's no record of its own, on the way to what it warns of (see LightWarnings), in world W, with all there is to mind for
+-- one that is. o = { host (the road's id), shape (see shapeOf), gap, list (the places along the road it may be, the best first), side, dir (see
+-- rec.at), both (true: another one as well, see placer's second), model (what doesn't count of what's there: what it takes the place of), also (see
+-- placer) }. Returns the spot (see placer; feet: see there), the other one, and why there's none, or no other.
+function Signs.beside(W: any, o: any): (any, any, string?)
+	local c = W.R.ctx(o.host)
+	if not c or c.roundabout then
+		return nil, nil, "there's no road beside it"
+	end
+	-- (looked for once for all of those one goes for)
+	W.laid = W.laid or (if W.sample then {} else AddOns.stored())
+	local Q = placer({ name = "Warning Sign", host = o.host, model = o.model, laid = W.laid }, W, c, o.shape, o.gap)
+	Q.held, Q.also = heldBy(W.laid, o.host, c), o.also
+	local spot, why = Q.first(o.list, o.side, o.dir, false)
+	if not spot then
+		return nil, nil, why
+	end
+	spot.feet = feet(Q.F, spot)
+	if not o.both then
+		return spot, nil, nil
+	end
+	-- (abreast of it, or as near to that as there's room)
+	local list = table.clone(o.list)
+	table.sort(list, function(a: number, b: number): boolean
+		local p, q = math.abs(Q.apart(a, spot.s)), math.abs(Q.apart(b, spot.s))
+		return if p ~= q then p < q else a < b
+	end)
+	local other, no = Q.second(spot, list, false, 0)
+	if other then
+		other.feet = feet(Q.F, other)
+	end
+	return spot, other, if other then nil else no
 end
 
 --------------------------------------------------------------------------------
@@ -894,15 +974,8 @@ local function put(parent: any, rec: any, W: any, c: any, spot: any, zoned: bool
 		main.Parent = parent
 	end
 	if own then
-		local F = finder(rec, W)
 		-- (its feet down to what's under them)
-		local how = {
-			ground = function(q: any): number?
-				local kind, h = F.under(q, spot.road)
-				return if not spot.reach and h and (kind == "floor" or kind == "ground") and math.abs(h - spot.y) < 3 then h else nil
-			end,
-		}
-		Mirror.building(what == ONE_WAY and spot.arrow < 0, OwnModels.stand, parent, own, spot.frame, how)
+		Mirror.building(what == ONE_WAY and spot.arrow < 0, OwnModels.stand, parent, own, spot.frame, { ground = feet(finder(rec, W), spot) })
 	else
 		SignParts.build(parent, spot.frame, what, set, { up = spot.up, foot = spot.foot, base = spot.base, arrow = spot.arrow }, main)
 	end

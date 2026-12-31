@@ -87,7 +87,8 @@ local function bridgeTab(ui: any): any
 	ui.note(
 		"A bridge carries a road (a Generated road) over the ground. Build: Bridge (Build tab) builds one: place its "
 			.. "points like a road's (starting or ending on a road's end carries that road on, end to end), and the whole "
-			.. "road is a bridge. Auto Bridges (off by default) gives every road you build a bridge wherever its bottom "
+			.. "road is a bridge. It runs as high as its points do: on flat ground, move the middle ones up before you build (Studio's "
+			.. "Move tool). Auto Bridges (off by default) gives every road you build a bridge wherever its bottom "
 			.. "runs Auto Bridge Clearance or more over the ground (or a road) below, on out to where it comes back down "
 			.. "to it. Bridges stop short of intersections; piers and towers stand on the ground below, moved along the "
 			.. "road off any road, track, or crossing sign or gate under them (ones you build there later too), as do an arch's ends, and an "
@@ -95,7 +96,7 @@ local function bridgeTab(ui: any): any
 			.. "Beam (girders on piers), "
 			.. "Truss, Arch, Suspension, Cable-Stayed, Cantilever, or Custom (a bridge model of your own, see Bridge "
 			.. "Templates). Each type's settings show below it.",
-		"Build: Bridge makes a road a bridge all along; Auto Bridges adds one wherever a road runs high."
+		"Build: Bridge, its points moved up, makes a bridge; Auto Bridges adds one wherever a road runs high."
 	)
 	ui.note(
 		"Clearance Over Road: how high over the road a bridge keeps clear for traffic (17 by default). Nothing of it "
@@ -128,7 +129,7 @@ local function bridgeTab(ui: any): any
 	-- (the panel's bridge settings onto a road's)
 	local function panelBridge(set: any)
 		RoadData.give(set, Config.BRIDGE_KEYS)
-		RoadData.give(set, { "AutoBridges", "BridgeClearance", "BridgesAs", "OverheadClearance", "CablesAs" })
+		RoadData.give(set, { "AutoBridges", "BridgeClearance", "OverheadClearance", "CablesAs" })
 	end
 	ui.button("Make Selected Roads Bridges", function()
 		rebuildSelected(function(set: any)
@@ -304,8 +305,8 @@ local function bridgeTab(ui: any): any
 			.. "every place, and Delete Bridge Template deletes the one picked (only your own). A custom bridge is a model of "
 			.. "your own: select it and press Use Selected As Custom Bridge (Bridge Type becomes Custom). Its pivot sits on "
 			.. "the road's surface at its middle, facing along the road (as a road template's). Its Span (a Model, Folder "
-			.. "or part in it) is swept along the bridge: parts its whole length stretch along each straight run, shorter "
-			.. "parts and nested Models repeat every its length (RoadSpacing attribute to change; RoadMode = Ignore leaves "
+			.. "or part in it) is swept along the bridge: parts as long as it, in Models or not, stretch along each straight run, "
+			.. "shorter parts and Models that only stand there repeat every its length (RoadSpacing attribute to change; RoadMode = Ignore leaves "
 			.. "a part out). Its Pier stands every Pier Spacing, its Tower at each end of the Main Span and its Abutment at "
 			.. "each end of the bridge (turned round at the far end), each placed as it sits in the template, the parts "
 			.. "reaching down to its lowest point stretched down to the ground. Without a Pier or Abutment of its own the "
@@ -445,8 +446,6 @@ local function bridgeTab(ui: any): any
 			.. "Color, as near as a BrickColor comes; Cable Material is for parts); Parts: a cylinder part each.",
 		"The look of each part of a bridge."
 	)
-
-	ui.pieces(ui.section, { { "Bridges Built From", "BridgesAs" } }, "bridges, roads' and railways', are")
 
 	function tab.show()
 		local kind = S.BridgeType

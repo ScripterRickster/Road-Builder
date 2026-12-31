@@ -14,6 +14,7 @@ local Materials = CustomMaterials.Materials
 local getTemplate = Templates.getTemplate
 local bounds = TemplateAnalysis.bounds
 local analyzeTemplate = TemplateAnalysis.analyzeTemplate
+local frameOf = TemplateAnalysis.frameOf
 local Tuning = Config.Tuning
 
 -- A custom barrier (any part, MeshPart, union or Model) as a template for emitBarrier: it stands on its lowest
@@ -43,7 +44,9 @@ local function analyzeBarrier(inst: any): any
 		look = Vector3.new(pivot.UpVector.X, 0, pivot.UpVector.Z)
 	end
 	look = if look.Magnitude > 1e-3 then look.Unit else -Vector3.zAxis
-	local frame = CFrame.fromMatrix(Vector3.zero, look:Cross(Vector3.yAxis).Unit, Vector3.yAxis, -look)
+	-- (but the way most of it runs, where that's askew to its pivot: or it'd stand in slanted pieces)
+	model.WorldPivot = CFrame.fromMatrix(Vector3.zero, look:Cross(Vector3.yAxis).Unit, Vector3.yAxis, -look)
+	local frame = (frameOf(model, "Z")).Rotation
 	-- (what's left out of it, RoadMode = Ignore, like an example's labelled guide, takes no room)
 	local function ignored(d: any): boolean
 		while d ~= model do
@@ -74,7 +77,7 @@ local function analyzeBarrier(inst: any): any
 		lo, hi = extent()
 	end
 	model.WorldPivot = CFrame.new(frame * Vector3.new((lo.X + hi.X) / 2, lo.Y, (lo.Z + hi.Z) / 2)) * frame
-	local tpl = analyzeTemplate(model, "Z")
+	local tpl = analyzeTemplate(model, "Z", { rows = true })
 	local x0, x1 = math.huge, -math.huge
 	for _, list in { tpl.strips, tpl.repeats } do
 		for _, u in list do

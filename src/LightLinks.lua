@@ -3,7 +3,8 @@
 	that in a game: see DriverSignals). find tells the lights among what's selected by their lamps: things named by their color, or else two or
 	three alike in a row that have those colors (among all there is in a place, Connect Every, only what's named so that it can't be much else: see
 	lightsIn). A model may have several in it, called its heads, as a signal that hangs in the middle of a crossing
-	and shows something to each side: each is a light of its own. One that's selected may be a single lamp, too, that changes its color. Which lanes a
+	and shows something to each side: each is a light of its own. One that's selected may be a single lamp, too, that changes its color. Lights for bikes
+	(an attribute bikeSignal, as SR Studios has it, or a name that says so) are told from those for cars, and left out. Which lanes a
 	light holds goes by where it stands and which way it faces, on the traffic nodes there are (see Traffic), until they're picked by hand (click).
 	show draws lines from each to its lanes.
 
@@ -60,6 +61,16 @@ local NEUTRAL = setOf("model models folder group set unit pole post mast arm int
 local NEVER = setOf("flag flags rug carpet spawn spawns door doors tree trees christmas xmas party flower flowers plant pot balloon balloons team teams")
 -- (what's for people on foot)
 local WALKS = setOf("walk walking dwalk dontwalk walksignal ped peds pedestrian pedestrians person people man hand psignal psignals")
+-- (what's for bikes: how the words begin that say so; cycle only right before one of THEIRS, as a light has a cycle, too. Not a bike with one of MOTORS before it, nor
+-- bikers, or a shop for bikes. And what else may be in the name of something that has nothing but lights for bikes in it: Bike Signals North, but not 4Way With Bike
+-- Lanes, nor Cycle Crossing)
+local BIKES = { "bike", "bicycle", "bicyclist", "cyclist" }
+local THEIRS = setOf("signal signals light lights lane lanes path paths track tracks way ways crossing crossings")
+local MOTORS, SHOPS = setOf("motor dirt"), setOf("shop shops store stores")
+local ABOUT = setOf("s signal signals light lights lamp lamps head heads traffic trafficlight trafficlights stoplight stoplights lane lanes path paths pole post "
+	.. "model models folder group part new old copy for only left right l r n e w north south east west front back main top middle bottom")
+-- (how SR Studios marks theirs: an attribute of the light's model)
+local BIKE = "bikeSignal"
 
 local function wordsOf(name: string): { string }
 	local text = string.gsub(name, "(%l)(%u)", "%1 %2")
@@ -79,8 +90,36 @@ local function onFoot(name: string): boolean
 	return false
 end
 
+-- Whether a name says that something is for bikes (BikeSignal, bicycle light 2, Cycle Signal), and whether it says nothing else: all that's in it is, then.
+local function bikesIn(name: string): (boolean, boolean)
+	local lower = string.lower(name)
+	if not (string.find(lower, "bike", 1, true) or string.find(lower, "cycl", 1, true)) then
+		return false, false
+	end
+	local says, only, words = false, true, wordsOf(name)
+	for i, word in words do
+		local its, fits, before, after = false, ABOUT[word] == true, words[i - 1] or "", words[i + 1] or ""
+		if string.sub(word, 1, 5) == "cycle" and THEIRS[if #word > 5 then string.sub(word, 6) else after] then
+			its, fits = true, true
+		end
+		for _, start in BIKES do
+			if string.sub(word, 1, #start) == start then
+				local rest = string.sub(word, #start + 1)
+				local whole = rest == "" or rest == "s"
+				its = not (rest == "r" or rest == "rs" or SHOPS[rest] or (whole and SHOPS[after]))
+				fits = its and (whole or (#rest > 1 and ABOUT[rest] == true))
+			end
+		end
+		if its and MOTORS[before] then
+			its, fits = false, false
+		end
+		says, only = says or its, only and fits
+	end
+	return says, says and only
+end
+
 -- The color of the lamp called `name` ("Red", "Yellow", "Green"; nil: that's no lamp's name), and the side an arrow of it points to ("Left", "Right";
--- "Turn": it's an arrow, but doesn't say which).
+-- "Turn": it's an arrow, but doesn't say which). One for bikes has its color, too: see bikesIn.
 function LightLinks.colorOf(name: string): (string?, string?)
 	local letter = (LETTERS :: any)[string.upper(name)]
 	if letter then
@@ -179,6 +218,35 @@ local function skipped(d: any): boolean
 		or d:IsA("LuaSourceContainer")
 		or (d:IsA("Model") and (d:FindFirstChildOfClass("Humanoid") ~= nil or d:FindFirstChildWhichIsA("VehicleSeat") ~= nil))
 		or (d ~= workspace and onFoot(d.Name))
+end
+
+-- Whether what `d` is in is for bikes, with all that's in it.
+local function inBikes(d: any): boolean
+	local over = d.Parent
+	while over and over ~= workspace and over ~= game do
+		local _, only = bikesIn(over.Name)
+		if only or over:GetAttribute(BIKE) == true then
+			return true
+		end
+		over = over.Parent
+	end
+	return false
+end
+-- Whether a light is marked as one for bikes, or what it's in is (or else its name says so, no more).
+local function marked(light: any): boolean
+	local d = light.inst
+	while d and d ~= workspace and d ~= game do
+		if d:GetAttribute(BIKE) == true then
+			return true
+		end
+		d = d.Parent
+	end
+	return false
+end
+-- Whether a single lamp is for bikes: it says so itself, or the model it's right in, or what that's in.
+local function bikeLamp(part: any): boolean
+	local model = part:FindFirstAncestorWhichIsA("Model")
+	return part:GetAttribute(BIKE) == true or (bikesIn(part.Name)) or inBikes(part) or (model ~= nil and model ~= workspace and (bikesIn(model.Name)))
 end
 
 -- The color of a lamp by its own; nil: gray, or no lamp's.
@@ -444,12 +512,13 @@ local function headsOf(lamps: { any }, big: boolean): { any }?
 end
 
 -- The traffic lights in `root` (itself, too): each the smallest model, folder or part that has a red and a green lamp in it, { inst, lamps = { { inst,
--- color, side } }, heads (how many there are in that) }; and those models of whose lamps it can't be told which belong together. strict: for all there is in a
+-- color, side } }, heads (how many there are in that, those for bikes too) }; those models of whose lamps it can't be told which belong together; and the lights
+-- for bikes, found the same way: the lamps say so, or the light's own model, or what that's in says it's for bikes and nothing else. strict: for all there is in a
 -- place. Then it takes the same of what's in a model or folder called a traffic light (within); elsewhere only lamps that are called one and nothing else, no
 -- more than four heads of them, and in a model called something else only one, with all three colors; and none of the models to build with (see Templates).
 -- (One that's connected already is a light, whatever it's called.)
-local function lightsIn(root: any, strict: boolean): ({ any }, { any })
-	local found: { any }, mixed: { any } = {}, {}
+local function lightsIn(root: any, strict: boolean): ({ any }, { any }, { any })
+	local found: { any }, mixed: { any }, bikes: { any } = {}, {}, {}
 	-- (whether a red and a green one are close to each other, as in one light)
 	local function together(lamps: { any }): boolean
 		for _, a in lamps do
@@ -464,7 +533,7 @@ local function lightsIn(root: any, strict: boolean): ({ any }, { any })
 		end
 		return false
 	end
-	local function walk(d: any, within: boolean): { any }
+	local function walk(d: any, within: boolean, forBikes: boolean): { any }
 		breathe()
 		if skipped(d) then
 			return {}
@@ -475,16 +544,23 @@ local function lightsIn(root: any, strict: boolean): ({ any }, { any })
 		end
 		local says = if strict and holds and d ~= workspace then called(d.Name) else "nothing"
 		within = within or says == "light" or (strict and d:FindFirstChild(LINK) ~= nil)
+		-- (its: whether a light it is itself is for bikes; forBikes: whether all in it is)
+		local its = forBikes
+		if d ~= workspace then
+			local named, only = bikesIn(d.Name)
+			forBikes = forBikes or only or d:GetAttribute(BIKE) == true
+			its = forBikes or named
+		end
 		local color: string?, side: string? = nil, nil
 		if d ~= workspace and (holds or isLamp(d)) and (not strict or within or pure(d.Name)) then
 			color, side = LightLinks.colorOf(d.Name)
 			if color and not holds then
-				return { { inst = d, color = color, side = side, letter = #d.Name == 1 } }
+				return { { inst = d, color = color, side = side, letter = #d.Name == 1, bikes = its } }
 			end
 		end
 		local lamps: { any }, letters = {}, false
 		for _, c in d:GetChildren() do
-			for _, lamp in walk(c, within) do
+			for _, lamp in walk(c, within, forBikes) do
 				table.insert(lamps, lamp)
 			end
 			letters = letters or (#c.Name == 1 and LETTERS[string.upper(c.Name)] == nil and string.find(c.Name, "%a") ~= nil)
@@ -497,7 +573,7 @@ local function lightsIn(root: any, strict: boolean): ({ any }, { any })
 			for _, any in { false, true } do
 				for _, p in if #lamps == 0 then d:GetDescendants() else {} do
 					if p:IsA("BasePart") and #lamps < 16 and (any or p.Material == Enum.Material.Neon or hueOf(p.Color) == color) then
-						table.insert(lamps, { inst = p, color = color, side = side })
+						table.insert(lamps, { inst = p, color = color, side = side, bikes = its })
 					end
 				end
 			end
@@ -509,36 +585,48 @@ local function lightsIn(root: any, strict: boolean): ({ any }, { any })
 				table.remove(lamps, i)
 			end
 		end
-		local heads: { any }? = if #lamps == 0 and holds and d ~= workspace and (not strict or within) then rowsByColor(d) else {}
-		local has: any = {}
-		for _, lamp in lamps do
-			has[lamp.color] = true
+		local rows: { any } = if #lamps == 0 and holds and d ~= workspace and (not strict or within) then rowsByColor(d) else {}
+		if #lamps == 0 and #rows == 0 then
+			return lamps
 		end
-		if (holds or d:IsA("BasePart")) and d ~= workspace and has.Red and has.Green then
-			local sure = not strict or within
-			heads = if sure or says == "nothing" or has.Yellow then headsOf(lamps, sure) else {}
-			if not sure and (not heads or #heads > (if says == "nothing" then 4 else 1)) then
-				heads = {}
+		local own: { any }, rest: { any } = {}, {}
+		-- (its lamps for cars make lights of their own, and so do those for bikes)
+		for _, ride in { false, true } do
+			local heads: { any }?, some: { any }, has: any = if ride == its then rows else {}, {}, {}
+			for _, lamp in lamps do
+				if (its or lamp.bikes) == ride then
+					lamp.bikes, has[lamp.color] = ride, true
+					table.insert(some, lamp)
+				end
 			end
-			lamps = {}
-		end
-		if not heads then
-			table.insert(mixed, d)
-		end
-		local own = {}
-		for _, head in heads or {} do
-			if together(head) then
-				table.insert(own, { inst = d, lamps = head })
+			if (holds or d:IsA("BasePart")) and d ~= workspace and has.Red and has.Green then
+				local sure = not strict or within
+				heads = if sure or says == "nothing" or has.Yellow then headsOf(some, sure) else {}
+				if not sure and (not heads or #heads > (if says == "nothing" then 4 else 1)) then
+					heads = {}
+				end
+				if not heads and ride then
+					table.insert(bikes, { inst = d, lamps = some })
+				elseif not heads then
+					table.insert(mixed, d)
+				end
+				some = {}
 			end
+			for _, head in heads or {} do
+				if together(head) then
+					table.insert(own, { inst = d, lamps = head, bikes = ride })
+				end
+			end
+			table.move(some, 1, #some, #rest + 1, rest)
 		end
 		for _, light in own do
 			light.heads = #own
-			table.insert(found, light)
+			table.insert(if light.bikes then bikes else found, light)
 		end
-		return if #own > 0 then {} else lamps
+		return if #own > 0 then {} else rest
 	end
-	walk(root, false)
-	return found, mixed
+	walk(root, false, root ~= workspace and inBikes(root))
+	return found, mixed, bikes
 end
 
 -- (each light's lamps, few enough to look at many times a second: at most 4 of a color and side)
@@ -590,12 +678,35 @@ local function singleIn(inst: any, sure: boolean): any
 	return one
 end
 
+-- Puts among the lights for bikes the single lamps that are connected, as V1.25 did with one that was selected, and lie in any of `list`: lightsIn doesn't find
+-- those.
+local function addSingles(bikes: { any }, list: { any })
+	for _, link: any in CollectionService:GetTagged(TAG) do
+		local part, inside = link.Parent, false
+		for _, inst in list do
+			inside = inside or link:IsDescendantOf(inst)
+		end
+		for _, light in bikes do
+			inside = inside and light.inst ~= part
+		end
+		if inside and part:IsA("BasePart") and bikeLamp(part) then
+			table.insert(bikes, { inst = part, lamps = { { inst = part, color = "Any" } }, heads = 1 })
+		end
+	end
+end
+
 -- The lights among `list` (instances: any part of each; what's in a model with some of them, as their pole, counts for those within BY studs; what isn't in the
--- Workspace doesn't, nor do Road Builder's own markers), whether there were any of Road Builder's own, and models of whose lamps it can't be told which are for
--- the same direction.
+-- Workspace doesn't, nor do Road Builder's own markers), whether there were any of Road Builder's own, models of whose lamps it can't be told which are for
+-- the same direction, and the lights for bikes there are.
 local BY = 60
-function LightLinks.find(list: { any }): ({ any }, boolean, { any })
-	local lights: { any }, seen: any, own, mixed: { any } = {}, {}, false, {}
+function LightLinks.find(list: { any }): ({ any }, boolean, { any }, { any })
+	local lights: { any }, seen: any, own, mixed: { any }, bikes: { any } = {}, {}, false, {}, {}
+	local function leave(light: any)
+		if not seen[light.lamps[1].inst] then
+			seen[light.lamps[1].inst] = true
+			table.insert(bikes, light)
+		end
+	end
 	local there = {}
 	for _, inst in list do
 		local over = if inst:IsDescendantOf(workspace) then inst else nil
@@ -608,13 +719,19 @@ function LightLinks.find(list: { any }): ({ any }, boolean, { any })
 	end
 	for _, inst in there do
 		local d, found = inst, {} :: { any }
-		local known = false -- (whether it's known to be none of these: something of Road Builder's, or lamps that can't be told apart)
+		local known = false -- (whether it's known to be none of these: something of Road Builder's, for bikes, or lamps that can't be told apart)
 		-- (a single lamp that changes color: something that's lit, or called one; or, if there's no other light near it, the one thing with such a color)
 		local function single(sure: boolean)
 			local lamp = if #found == 0 and #inst:GetDescendants() < 400 then singleIn(inst, sure) else nil
 			local part = if lamp then partOf(lamp) else nil
 			if part and not skipped(part) then
-				found = { { inst = part, lamps = { { inst = lamp, color = "Any" } }, heads = 1 } }
+				local light = { inst = part, lamps = { { inst = lamp, color = "Any" } }, heads = 1 }
+				if bikeLamp(part) then
+					known = true
+					leave(light)
+				else
+					found = { light }
+				end
 			end
 		end
 		while d and d ~= workspace and d ~= game do
@@ -626,24 +743,38 @@ function LightLinks.find(list: { any }): ({ any }, boolean, { any })
 				known, found = true, if found[1] and found[1].lamps[1].color == "Any" then {} else found
 				break
 			elseif #found == 0 and (d == inst or #d:GetDescendants() < 4000) then
-				local near, cannot = lightsIn(d, false)
+				local near, cannot, others = lightsIn(d, false)
 				for _, m in cannot do
 					if d == inst or m == d then
 						known = true
 						table.insert(mixed, if table.find(mixed, m) then nil else m)
 					end
 				end
-				for _, light in near do
+				local function by(light: any): boolean
 					local at = if d ~= inst and inst:IsA("PVInstance") then inst:GetPivot().Position else nil
 					local on = if at then partOf(light.lamps[1].inst) else nil
-					if not on or (on.Position - at).Magnitude < BY then
+					return not on or (on.Position - at).Magnitude < BY
+				end
+				for _, light in near do
+					if by(light) then
 						table.insert(found, light)
+					end
+				end
+				local ride = false -- (whether there are any for bikes by it; known: it's one of those itself, or in it)
+				for _, light in others do
+					if by(light) then
+						ride, known = true, known or inst == light.inst or inst:IsDescendantOf(light.inst)
+						leave(light)
 					end
 				end
 				if known and #found == 0 then
 					break
 				elseif d == (if inst:IsA("Model") or inst:IsA("Folder") or inst.Parent == workspace then inst else inst.Parent) then
 					single(true)
+				end
+				if (known or ride) and #found == 0 then
+					known = true
+					break
 				end
 			end
 			d = d.Parent
@@ -658,7 +789,8 @@ function LightLinks.find(list: { any }): ({ any }, boolean, { any })
 			end
 		end
 	end
-	return lights, own, mixed
+	addSingles(bikes, there)
+	return lights, own, mixed, bikes
 end
 
 --------------------------------------------------------------------------------
@@ -696,11 +828,14 @@ local function middleOf(lamps: { any }): any
 	return if n > 0 then sum / n else nil
 end
 
--- How many models up from a light hold nothing but this one.
+-- How many models up from a light hold nothing but this one: no other, nor one for bikes.
 local function upOf(light: any): number
 	local n, over = 0, light.inst.Parent
-	while n < 3 and over and over ~= workspace and (over:IsA("Model") or over:IsA("Folder")) and #over:GetDescendants() < 400
-		and #(lightsIn(over, false)) == (if light.lamps[1].color == "Any" then 0 else light.heads or 1) do
+	while n < 3 and over and over ~= workspace and (over:IsA("Model") or over:IsA("Folder")) and #over:GetDescendants() < 400 do
+		local cars, _, bikes = lightsIn(over, false)
+		if #cars + #bikes ~= (if light.lamps[1].color == "Any" then 0 else light.heads or 1) then
+			break
+		end
 		n, over = n + 1, over.Parent
 	end
 	return n
@@ -1080,14 +1215,66 @@ local function apartFor(mixed: { any }): string
 end
 local redraw: () -> ()
 
--- Connects the traffic lights among `list` (instances: any part of each) to the lanes they face; one undo step.
+-- The connections that lights for bikes have (V1.25 tied them to lanes like any other), in models that may have some for cars in them, too (lights).
+local function tiedIn(bikes: { any }, lights: { any }): { any }
+	local cars: { [any]: boolean }, list = {}, {}
+	for _, light in lights do
+		local link = linkOf(light)
+		if link then
+			cars[link] = true
+		end
+	end
+	for _, light in bikes do
+		for _, link in linksIn(light.inst) do
+			if not cars[link] and not table.find(list, link) then
+				table.insert(list, link)
+			end
+		end
+	end
+	return list
+end
+local function letGo(links: { any })
+	for _, link in links do
+		link.Parent = nil
+	end
+end
+-- (what to say of those that were left out, `tied` of them connected till now)
+local function leftOut(bikes: { any }, tied: number): string
+	local n = #bikes
+	return if n == 0 then "" elseif n == 1
+		then string.format(" 1 bike signal was left out%s: cars don't go by it.", if tied > 0 then " (it was connected till now)" else "")
+		else string.format(" %d bike signals were left out%s: cars don't go by them.", n, if tied > 0 then string.format(" (%d connected till now)", tied) else "")
+end
+-- Where nothing but lights for bikes is selected: says so, as an error; or, if any are connected, lets those go, in one undo step.
+local function onlyBikes(ui: any, bikes: { any })
+	local one, sure = #bikes == 1, false
+	for _, light in bikes do
+		sure = sure or marked(light)
+	end
+	local text = if one then "That's a bike signal: AI cars don't go by it" else "Those are bike signals: AI cars don't go by them"
+	local name = if sure then "" elseif one then " (Is it for cars after all? Then give it another name.)"
+		else " (Are they for cars after all? Then give them other names.)"
+	local tied = tiedIn(bikes, {})
+	if #tied == 0 then
+		error(text .. "." .. name, 0)
+	end
+	ui.record("Disconnect Bike Signals", function()
+		letGo(tied)
+	end)
+	redraw()
+	ui.setStatus(text .. (if one then ", and it isn't connected any more." else ", and they aren't connected any more.") .. name)
+end
+
+-- Connects the traffic lights among `list` (instances: any part of each) to the lanes they face; those for bikes that are connected are let go. One undo step.
 function LightLinks.connect(ui: any, list: { any })
 	if #list == 0 then
 		error("Select a traffic light first: any part of it.", 0)
 	end
 	local away, others = elsewhere(list)
-	local lights, own, mixed = LightLinks.find(list)
-	if #lights == 0 then
+	local lights, own, mixed, bikes = LightLinks.find(list)
+	if #lights == 0 and #bikes > 0 and #mixed == 0 then
+		return onlyBikes(ui, bikes)
+	elseif #lights == 0 then
 		error(if away then away elseif #mixed > 0 then apartFor(mixed) elseif own then OWN
 			else "There's no traffic light in what you've selected that Road Builder can read. " .. NEEDS .. " One lamp that changes its color will do, too: "
 				.. "select that part.", 0)
@@ -1105,21 +1292,33 @@ function LightLinks.connect(ui: any, list: { any })
 		error(string.format("%s a lane that ends at an intersection within %d studs. Turn it to its traffic, or %s.",
 			if left == 1 then "That traffic light doesn't face" else "None of those traffic lights faces", REACH, PICK), 0)
 	end
+	local tied = tiedIn(bikes, lights)
 	ui.record("Connect Traffic Lights", function()
+		letGo(tied)
 		tieAll(done, lights)
 	end)
 	redraw()
 	ui.setStatus(string.format("Connected %s to %s: AI cars stop at %s.%s%s%s%s", counted(#done, "traffic light"), counted(lanesOn(done), "lane"),
 		if #done == 1 then "it" else "them", if left > 0
 			then string.format(" %d more face no lane before an intersection: select one, %s.", left, PICK) else "",
-		if #mixed > 0 then " " .. apartFor(mixed) else "", others, TrafficScript.old()))
+		if #mixed > 0 then " " .. apartFor(mixed) else "", leftOut(bikes, #tied) .. others, TrafficScript.old()))
 end
 
--- Every light in the Workspace that isn't Road Builder's own and faces lanes; those whose lanes were picked by hand keep them; one undo step.
+-- Every light in the Workspace that isn't Road Builder's own nor for bikes and faces lanes; those whose lanes were picked by hand keep them; one undo step.
 function LightLinks.connectAll(ui: any)
 	local stops = stopsNow()
 	local done, left, kept = {}, 0, 0
-	local lights, mixed = lightsIn(workspace, true)
+	local lights, mixed, bikes = lightsIn(workspace, true)
+	addSingles(bikes, { workspace })
+	for i = #bikes, 1, -1 do
+		-- (its name says bikes, but somebody has picked its lanes: that goes)
+		local link = linkOf(bikes[i])
+		if link and link:GetAttribute("Hand") == true and not marked(bikes[i]) then
+			table.remove(bikes, i)
+			kept += 1
+		end
+	end
+	local tied = tiedIn(bikes, lights)
 	for _, light in lights do
 		local link = linkOf(light)
 		if link and link:GetAttribute("Hand") == true then
@@ -1134,20 +1333,28 @@ function LightLinks.connectAll(ui: any)
 		end
 	end
 	local hand = if kept == 0 then "" else string.format(" %s whose lanes you picked %s as before.", counted(kept, "light"), if kept == 1 then "stays" else "stay")
-	if #done == 0 then
+	if #done == 0 and #tied > 0 then
+		ui.record("Disconnect Bike Signals", function()
+			letGo(tied)
+		end)
+		redraw()
+		ui.setStatus("No traffic light was connected." .. hand .. leftOut(bikes, #tied))
+		return
+	elseif #done == 0 then
 		error(if left + kept == 0 and #mixed > 0 then apartFor(mixed)
 			elseif left + kept == 0 then "There's no traffic light in the Workspace that Road Builder can tell by its name, besides its own. If there is one, "
-				.. "select it (any part of it) and press Connect Selected Traffic Lights."
+				.. "select it (any part of it) and press Connect Selected Traffic Lights." .. leftOut(bikes, 0)
 			elseif left == 0 then "There's no other traffic light to connect." .. hand
 			else string.format("None of the %s here faces a lane that ends at an intersection.%s Select one and %s.", counted(left, "traffic light"), hand, PICK), 0)
 	end
 	ui.record("Connect Every Traffic Light", function()
+		letGo(tied)
 		tieAll(done, lights)
 	end)
 	redraw()
 	ui.setStatus(string.format("Connected %s to %s: AI cars stop at %s.%s%s%s", counted(#done, "traffic light"), counted(lanesOn(done), "lane"),
 		if #done == 1 then "it" else "them", if left > 0 then string.format(" %d more face no lane before an intersection.", left) else "", hand,
-		if #mixed > 0 then " " .. apartFor(mixed) else "") .. TrafficScript.old())
+		if #mixed > 0 then " " .. apartFor(mixed) else "") .. leftOut(bikes, #tied) .. TrafficScript.old())
 end
 
 -- Pick Lanes: adds the lane clicked (hit: a raycast's), the one that ends at the next intersection, to the lights selected, or takes it away if they all have
@@ -1155,8 +1362,10 @@ end
 function LightLinks.click(ui: any, hit: any)
 	local list = Selection:Get()
 	local away = elsewhere(list)
-	local lights, own, mixed = LightLinks.find(list)
-	if #lights == 0 then
+	local lights, own, mixed, bikes = LightLinks.find(list)
+	if #lights == 0 and #bikes > 0 and #mixed == 0 then
+		return onlyBikes(ui, bikes)
+	elseif #lights == 0 then
 		error(if away then away elseif #mixed > 0 then apartFor(mixed) elseif own then OWN
 			else "Select the traffic light first (any part of it), then press Pick Lanes and click its lanes.", 0)
 	end

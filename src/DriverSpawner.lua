@@ -201,7 +201,7 @@ return function(T)
 	local function put(kind, way, place)
 		local car = {
 			kind = kind, length = kind.length, size = kind.size, odo = place, reach = place, open = place, speed = 0, holds = {}, stood = 0,
-			still = 0, asks = 0,
+			still = 0, asks = 0, heeds = T.now + 0.25, -- (heeds: till when it looks out for vehicles that aren't this script's: see Others)
 		}
 		T.nature(car)
 		local at, _, fast = spotAt(way, place, car.rush)
@@ -223,6 +223,9 @@ return function(T)
 		end
 		for _, walker in walkers do
 			room = if (walker - at).Magnitude < 2 * kind.length then -1 else room
+		end
+		if T.othersAt and T.othersAt(way, place, kind.length) then
+			room = -1
 		end
 		if room < 0 or place < kind.length then
 			leave(leg)

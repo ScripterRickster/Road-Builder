@@ -30,7 +30,7 @@ local sectionPoint = Emit.sectionPoint
 local twistedJoints = Emit.twistedJoints
 
 local Driveways: any = {}
--- how many have been placed since Studio opened (see Tutorial)
+-- how many have been placed since Studio opened, for the tutorial
 Driveways.count = 0
 
 -- the Model each is built as, inside its road's, and its attribute saying which of the road's it is

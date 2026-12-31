@@ -98,9 +98,9 @@ end
 	under it (its top at 0); adjust(set, changes), the settings made the sample's (over the panel's, with changes; set.shownOff:
 	for the caption, that what's shown is off on the panel); models, the
 	kinds of custom model it may be built from (see Templates.getTemplate); caption(set, parts, model, built), what the caption
-	says of a sample built (parts: how many it has; built: as buildNetwork gives it); focus(model), optional, the box the view aims at (a CFrame and size,
-	as GetBoundingBox gives; nil: all of it; and, optional, how much further round it's seen from); least, optional, how big what's aimed at counts as
-	at the least (its half, in studs: 20); yaw, pitch and zoom, the view's to begin with.
+	says of a sample built (parts: how many it has; built: as buildNetwork gives it); focus(model, changes), optional, the box the view aims at (a CFrame
+	and size, as GetBoundingBox gives; nil: all of it; and, optional, how much further round and how much further up it's seen from); least, optional, how
+	big what's aimed at counts as at the least (its half, in studs: 20); yaw, pitch and zoom, the view's to begin with.
 ]]
 function SamplePreview.new(spec: any): any
 	local self: any = {}
@@ -221,16 +221,16 @@ function SamplePreview.new(spec: any): any
 		if not (shown and shown.model) then
 			return
 		end
-		local frame, size, turn = nil, nil, nil
+		local frame, size, turn, tilt = nil, nil, nil, nil
 		if spec.focus then
-			frame, size, turn = spec.focus(shown.model)
+			frame, size, turn, tilt = spec.focus(shown.model, want.changes)
 		end
 		if not frame then
 			frame, size = shown.model:GetBoundingBox()
 		end
 		local radius = math.max(size.Magnitude / 2, spec.least or 20)
 		local far = radius / math.tan(math.rad(win.camera.FieldOfView) / 2) * 0.85 * win.zoom
-		local yaw, pitch = win.yaw + (turn or 0), win.pitch
+		local yaw, pitch = win.yaw + (turn or 0), math.clamp(win.pitch + (tilt or 0), 0.02, 1.4)
 		local dir = Vector3.new(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
 		win.camera.CFrame = CFrame.lookAt(frame.Position + dir * far, frame.Position)
 	end
@@ -457,12 +457,12 @@ function SamplePreview.new(spec: any): any
 	end
 	table.insert(Config.onSave, self.changed)
 	-- Whether the window is open; close() closes it (a dropdown closing that opened it, see the panel's pickers.list), but
-	-- not where pinned: pin() keeps it open (its Show button pressed) till it's closed again.
+	-- not where pinned: pin() keeps it open (its Show button pressed) till it's closed again. (anyway: pinned or not, the tab it's of turned off)
 	function self.isOpen(): boolean
 		return win ~= nil and win.window.Enabled
 	end
-	function self.close()
-		if win and not pinned then
+	function self.close(anyway: boolean?)
+		if win and (anyway or not pinned) then
 			win.window.Enabled = false
 		end
 	end

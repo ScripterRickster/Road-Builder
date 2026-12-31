@@ -189,8 +189,6 @@ function SignsTab.tab(ui: any)
 
 	ModelFields.section(ui, "Signs")
 
-	ui.pieces(ui.section, { { "Road Signs Built From", "SignsAs" } }, "road signs and their posts are")
-
 	--------------------------------------------------------------------------------
 	ui.section("Built Signs")
 	ui.button(APPLY, function()
@@ -199,7 +197,7 @@ function SignsTab.tab(ui: any)
 			if #list == 0 then
 				error("Select signs you've built (any part of each) first.", 0)
 			end
-			AddOnBuild.again(ui, list, S)
+			AddOnBuild.again(ui, list, AddOnBuild.dressed)
 			ui.setStatus(string.format("Rebuilt %d sign(s) with the panel's settings, each the kind it was. %s", #list, ui.status()))
 		end)
 	end)

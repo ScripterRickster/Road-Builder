@@ -123,7 +123,7 @@ local function makeSource(
 		base.MaterialVariant = variant or ""
 	else
 		error((if marking then "Lines Use Custom Mesh" else "Road Uses Custom Mesh")
-			.. " is on, but no template or mesh ID is set (Unions / MeshParts tab).", 0)
+			.. " is on, but no template or mesh ID is set (Advanced tab).", 0)
 	end
 	return {
 		base = finishBase(base, marking),
@@ -136,7 +136,7 @@ end
 local function prepareSources(rises: boolean?): any
 	local textured = S.MarkingStyle == "Texture"
 	if textured and S.RoadMesh then
-		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Unions / MeshParts tab).", 0)
+		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Advanced tab).", 0)
 	end
 	if textured and S.TwoWay and S.MedianType == "Open" then
 		error("An Open median needs Parts markings: set Markings As to Parts (Markings tab), or pick another Median Type.", 0)

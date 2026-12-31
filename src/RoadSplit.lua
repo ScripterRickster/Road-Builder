@@ -35,7 +35,7 @@ local rampPlan, rampReach = Ramps.rampPlan, Ramps.rampReach
 local roadJoins = RoadJoins.roadJoins
 
 local RoadSplit: any = {}
--- how many have been split since Studio opened (see Tutorial)
+-- how many have been split since Studio opened, for the tutorial
 RoadSplit.count = 0
 
 -- how far from where it's clicked the cut may go (studs along it); how near a cut a point of the road's own is left out, where its path

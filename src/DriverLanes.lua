@@ -171,18 +171,26 @@ return function(T)
 			widest = math.max(widest, big.width)
 		end
 		local most = math.min(till - s, to.length - at - (if to.last.kind == "Stop" then BEFORE_LINE else 2)) - (1 - 2 * WHEELS) * long
-		local over = math.min(most, math.max(2.2 * speed, 5 * wide))
-		if over < math.max(30, 4 * wide, 1.3 * speed) then
+		local over, least = math.min(most, math.max(2.2 * speed, 5 * wide)), math.max(30, 4 * wide, 1.3 * speed)
+		local share = whenAt(((car.kind.width + widest) / 2 + 0.8) / wide)
+		-- (one that stands close behind a vehicle left there pulls out as steeply as it has to, and slowly: see Others)
+		local tight = T.others and speed < 8 and T.now - (car.blocked or -9) < 1
+		if tight then
+			least = T.pullOut(car, one, wide, over) or math.huge
+			over = math.min(over, least)
+		end
+		if over < least then
 			return nil
 		end
-		local clear = whenAt(((car.kind.width + widest) / 2 + 0.8) / wide) * over
+		local clear = share * over
 		local out = clear + (1 - WHEELS) * long
 		local need = math.max(over + long, speed * speed / (2 * set.Braking * EASE) + 0.4 * speed + 12)
 		if at - long < 1 or s + out + 3 > way.length or not isClear(way, -s, long + 3, out + 3, size) or not isClear(to, -at, long + 3, need, size)
 			or (#to.nexts == 0 and #way.nexts > 0) then
 			return nil
 		end
-		return { at = at, off = off, over = over, past = clear - WHEELS * long, out = out }
+		return { at = at, off = off, over = over, past = if tight then math.min(clear - WHEELS * long, car.tight - 2.1) else clear - WHEELS * long, out = out,
+			slow = if tight then math.max(over / 2.2, 6) else nil }
 	end
 
 	-- How much a car would like to speed up (less than nothing: it brakes), at `speed`, one that goes `ahead` being `gap` studs in front of it.
@@ -198,17 +206,21 @@ return function(T)
 			local it = to.cars[i]
 			local rear = along(it) - it.car.length - place.at
 			if rear > 0 then
-				return it.car, rear
+				lead, gap = it.car, rear
+				break
 			elseif rear + it.car.length > -car.length then
 				return false, 0
 			end
 		end
-		for _, after in if to.last.kind == "Stop" then {} else to.nexts do
+		for _, after in if to.last.kind == "Stop" or lead then {} else to.nexts do
 			local it = after.cars[#after.cars]
 			local rear = if it then to.length - place.at + along(it) - it.car.length else math.huge
 			if rear < gap then
 				lead, gap = it.car, math.max(rear, 0)
 			end
+		end
+		if T.othersLead then -- (vehicles that aren't this script's: see Others)
+			return T.othersLead(to, place.at, car, lead, gap)
 		end
 		return lead, gap
 	end
@@ -216,6 +228,9 @@ return function(T)
 	-- Whether the traffic lets it: gentle: how hard one behind it may have to brake for it, in studs a second every second.
 	local function isFree(car, one, place, gentle)
 		local speed, ease, to = car.speed, 2 * set.Braking * EASE, one.way
+		if T.othersBeside and T.othersBeside(car, one, place) then
+			return false
+		end
 		-- in front of it in its own lane: far enough off for it to be out of that before it gets there, even if that one brakes
 		local its = nextOn(car.head)
 		if its then
@@ -236,6 +251,12 @@ return function(T)
 			if gap < set.Gap or urge(car, speed, lead.speed, gap) < -gentle or lead.leaves then
 				return false
 			end
+			-- (behind a vehicle left there, or those who wait behind it, nobody gets on: only who's to get round another one goes there, and only if it gets all the way over)
+			if gap < 250 and ((lead.other and lead.other.gone) or T.now - (lead.blocked or -9) < 1) then
+				if T.now - (car.blocked or -9) > 1 or gap - set.Gap < place.over + (1 - 2 * WHEELS) * car.length + 2 then
+					return false
+				end
+			end
 		end
 		if room < place.out + 2 then
 			return false
@@ -245,7 +266,7 @@ return function(T)
 		for leg in to.comers do
 			local it, s = leg.car, along(leg)
 			if it ~= car and s < place.at then
-				if rear - s < 2 or it.leaves or urge(it, it.speed, speed, rear - s) < -gentle
+				if rear - s < 2 or (it.leaves and (not T.others or rear - s < 40 or it.speed > 3)) or urge(it, it.speed, speed, rear - s) < -gentle
 					or rear - s < set.Gap / 2 + math.max(it.speed ^ 2 - speed ^ 2, 0) / ease then
 					return false
 				end
@@ -283,7 +304,7 @@ return function(T)
 		local leg = newLeg(car, one.way, car.odo - place.at)
 		old.next, old.to = leg, car.odo + place.past
 		car.head, car.fore, car.back, car.goal, car.leaves = leg, leg, leg, leg, old
-		car.side = { from = place.off + (if car.side then T.sideAt(car, car.odo) else 0), to = 0, at = car.odo - WHEELS * car.length, over = place.over }
+		car.side = { from = place.off + (if car.side then T.sideAt(car, car.odo) else 0), to = 0, at = car.odo - WHEELS * car.length, over = place.over, slow = place.slow }
 		car.waits, car.full = nil, false
 		join(leg)
 		table.insert(going, car)
@@ -352,6 +373,14 @@ return function(T)
 	-- own), "Whim". nil: it's fine where it is.
 	local function wish(car)
 		local way, best, most, why = car.head.way, nil, if car.siren then 1.5 elseif set.LaneChanges == "Often" then 2.5 else 4, nil
+		-- (round a vehicle that's left there everybody goes who can, whatever they'd choose else: see Others)
+		local held = T.others ~= nil and T.now - (car.blocked or -9) < 1
+		local off = if T.others then T.wayOff(car) else nil
+		if off then
+			return off, "Turn"
+		elseif set.LaneChanges == "Never" and not held and not car.siren then
+			return nil
+		end
 		local knows = boundFor(car) ~= nil
 		local lead, gap = inFront(car)
 		local want = car.want or car.speed
@@ -365,7 +394,7 @@ return function(T)
 				return one, "Turn"
 			elseif not knows and car.turns == one.way then
 				return one, "Turn"
-			elseif near > -3 and lead and lead.speed < 0.9 * want then
+			elseif (near > -3 or held) and lead and lead.speed < 0.9 * want then
 				local place = placeFor(car, one)
 				local its, off = false, 0
 				if place then
@@ -377,7 +406,7 @@ return function(T)
 				end
 			end
 		end
-		if not best and not knows and car.whim and T.now > car.whim then
+		if not best and not knows and car.whim and T.now > car.whim and set.LaneChanges ~= "Never" then
 			local list = besideOf(way)
 			best, why = list[math.random(math.max(#list, 1))], "Whim"
 		end
@@ -430,7 +459,7 @@ return function(T)
 			return -- (it's on its way over, and signals till it's there: see settle)
 		elseif car.aside or not car.model or not way.row then
 			return forget(car)
-		elseif set.LaneChanges == "Never" and not siren and not car.siren then
+		elseif set.LaneChanges == "Never" and not siren and not car.siren and not T.others then
 			return forget(car)
 		end
 		if car.wondered ~= way then
@@ -447,7 +476,8 @@ return function(T)
 		local plan = car.plan
 		if not plan then
 			local rests = T.now - (car.moved or -9)
-			if T.now < (car.looks or 0) or car.speed < 4 or rests < 1 then
+			-- (one that stands behind a vehicle left there for good may start from where it stands: see Others)
+			if T.now < (car.looks or 0) or (car.speed < 4 and not (T.others and T.now - (car.blocked or -9) < 1)) or rests < 1 then
 				return
 			end
 			local one, why = nil, nil
@@ -488,7 +518,7 @@ return function(T)
 		if going[1] then
 			settle()
 		end
-		if set.LaneChanges == "Never" and not T.sirens then
+		if set.LaneChanges == "Never" and not T.sirens and not T.others then
 			return
 		end
 		for _ = 1, math.min(math.ceil(#cars * dt * 3), #cars) do
@@ -502,6 +532,9 @@ return function(T)
 	-- (one that has to be in the other lane, but finds no room, falls back a little: then there's some behind the one beside it)
 	function hooks.want(car, want)
 		local plan = car.plan
+		if car.leaves and car.side and car.side.slow then
+			return math.min(want, car.side.slow)
+		end
 		return if plan and plan.why == "Turn" and car.timesFor and not car.leaves and T.now - plan.since > 1.5 then 0.75 * want else want
 	end
 	-- (one that has been sent somewhere, or has a route, goes the way that leads there: see Routes)
@@ -534,7 +567,7 @@ return function(T)
 		end
 	end)
 
-	T.besideOf, T.placeFor, T.isFree, T.moveOver = besideOf, placeFor, isFree, moveOver
+	T.besideOf, T.placeFor, T.isFree, T.moveOver, T.pointAt = besideOf, placeFor, isFree, moveOver, pointAt
 end
 ]==],
 }

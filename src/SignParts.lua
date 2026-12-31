@@ -149,7 +149,7 @@ local function sheet(parent: any, frame: any, size: number, post: number): any
 	end
 	local function plain(p: any): any
 		p.CanCollide = false
-		p.CastShadow = p.Name == "SignBack"
+		p.CastShadow = string.match(p.Name, "Back$") ~= nil
 		return p
 	end
 	function L.block(name: string, n: number, x: number, y: number, w: number, h: number, color: any, turn: number?): any
@@ -190,6 +190,8 @@ local function sheet(parent: any, frame: any, size: number, post: number): any
 	end
 	return L
 end
+
+SignParts.sheet = sheet
 
 -- A plate of a sign lying upright, w by h, in white with a black line along its edge. Returns what's written on: its white middle.
 local function lined(L: any, y: number, w: number, h: number): any

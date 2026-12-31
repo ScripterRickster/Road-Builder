@@ -485,17 +485,30 @@ function OwnModels.byFront(own: any): any
 	return if own.pivoted then CFrame.identity else CFrame.new(-(own.lo.X + own.hi.X) / 2, 0, -own.lo.Z)
 end
 
--- Own as a template swept along a line (see TemplateAnalysis.analyzeTemplate): x out to the right of the way its front faces,
--- y over its foot, z along. mirrored: as its mirror image would have it (see flipped).
+-- Own as a template swept along a line (see TemplateAnalysis.analyzeTemplate; pieces one after another in it are one strip): x out to the right of the way
+-- its front faces, y over its foot, z along. mirrored: as its mirror image would have it (see flipped).
 function OwnModels.sweep(own: any, mirrored: boolean?): any
 	local key = if mirrored then "sweptFlipped" else "swept"
 	if not own[key] then
 		local copy: any = (if mirrored then flipped(own) else own.model):Clone()
 		copy.PrimaryPart = nil
 		copy.WorldPivot = own.F
-		own[key] = TemplateAnalysis.analyzeTemplate(copy, "Z")
+		own[key] = TemplateAnalysis.analyzeTemplate(copy, "Z", { rows = true })
 	end
 	return own[key]
+end
+
+-- A copy of strip s of such a template, x further out and y further up; so is each of its pieces, if it's several one after another.
+function OwnModels.moved(s: any, x: number, y: number): any
+	local c = table.clone(s)
+	c.x, c.lo, c.hi, c.y, c.top = s.x + x, s.lo + x, s.hi + x, s.y + y, s.top + y
+	if s.row then
+		c.row = {}
+		for i, p in s.row do
+			c.row[i] = OwnModels.moved(p, x, y)
+		end
+	end
+	return c
 end
 
 --------------------------------------------------------------------------------

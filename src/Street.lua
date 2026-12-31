@@ -24,7 +24,7 @@ local reservedLanes = Lanes.reservedLanes
 local reservedReach = Lanes.reservedReach
 
 local Street: any = {}
--- how many of each kind have been placed since Studio opened (see Tutorial)
+-- how many of each kind have been placed since Studio opened, for the tutorial
 Street.count = { ["Speed Bump"] = 0, Crosswalk = 0, Manhole = 0, ["Storm Drain"] = 0, ["Cul-De-Sac"] = 0 }
 -- the kinds, in the order the tab has them; what each is called; and the Model each is built as, inside its road's, with its attribute
 -- saying which of the road's own it is (none on a cover or drain that comes with the road)

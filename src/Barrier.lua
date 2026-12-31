@@ -334,8 +334,12 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		for _, s: any in bt.strips do
 			local lo: number, hi: number = s.lo or bt.lo, s.hi or bt.hi
 			local h: number = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
+			local plain = plainBlock(s.base)
+			for _, p: any in s.row or {} do
+				plain = plain and p.axis == 3 and p.yAxis == 2 and p.rot == CFrame.identity and plainBlock(p.base)
+			end
 			if (bt.anyDepth or (not s.whole and hi - lo >= math.max(h, 1))) and (not s.tile or s.groove) and s.axis == 3
-				and s.yAxis == 2 and s.rot == CFrame.identity and plainBlock(s.base)
+				and s.yAxis == 2 and s.rot == CFrame.identity and plain
 			then
 				local t = twistedJoints(dirs, closed, math.max(math.abs(lo), math.abs(hi)), if bt.rigid then nil else line)
 				if next(t) then
@@ -365,6 +369,27 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 		along[k] = along[k - 1] + (line[k] - line[k - 1]).Magnitude
 	end
 	local length: number = along[m]
+	-- (of strip s, pieces one after another as a deck's slabs are, those on run i: { piece, from, to (along the line) }, as long as they are in it, cut
+	-- where the run ends; the first and the last are to go on to its joints: open, closing)
+	local function piecesOn(s: any, i: number): { any }
+		local from, to = along[i], along[i] + (line[i % m + 1] - line[i]).Magnitude
+		local all = if closed then length + (line[1] - line[m]).Magnitude else length
+		local every = all / math.max(1, math.round(all / bt.length))
+		local cuts: { any } = {}
+		for n = math.floor(from / every + 1e-6), math.floor(to / every - 1e-6) do
+			for _, p: any in s.row do
+				local x0 = math.max((n + p.from / bt.length) * every, from)
+				local x1 = math.min((n + p.to / bt.length) * every, to)
+				if x1 - x0 > 0.02 then
+					table.insert(cuts, { p, x0, x1, open = false, closing = false })
+				end
+			end
+		end
+		if #cuts > 0 then
+			cuts[1].open, cuts[#cuts].closing = cuts[1][2] < from + 0.35, cuts[#cuts][3] > to - 0.35
+		end
+		return cuts
+	end
 	local cutStart, cutFinish = 0, 0
 	local kindStart: string?, kindFinish: string? = ends and ends.kind, ends and ends.kind
 	-- (how far a post, and all that stands at it, reaches back and on along the line: they're left out together)
@@ -629,7 +654,8 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 					local len: number = math.max((pB - pA):Dot(d), 0.05)
 					local pieces: number = if s.tile then math.max(1, math.round(len / bt.length)) else 1
 					local wedge = wedgeOf(s.base)
-					if bt.anyDepth and pieces == 1 and not s.shrink then
+					local row = if s.row then piecesOn(s, i) else nil
+					if bt.anyDepth and pieces == 1 and not s.shrink and (not row or (#row > 0 and row[1].open and row[#row].closing)) then
 						-- (its ends and the way down each of the triangles holding them, for the joint wedges)
 						local split = twistedSplit(a0, a1, b1, b0, true)
 						faces[s] = faces[s] or {}
@@ -638,6 +664,17 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 							downFirst = downOf(a0, a1, if split then b1 else b0),
 							downLast = downOf(if split then a0 else a1, b1, b0),
 						}
+					end
+					if row then
+						local whole = (line[i % m + 1] - line[i]).Magnitude
+						for _, cut in row do
+							local p: any = cut[1]
+							local f0 = if cut.open then 0 else (cut[2] - along[i]) / whole
+							local f1 = if cut.closing then 1 else (cut[3] - along[i]) / whole
+							made += emitTwisted(parent, wedgeOf(p.base), a0:Lerp(b0, f0), a1:Lerp(b1, f0), a1:Lerp(b1, f1), a0:Lerp(b0, f1),
+								p.size.Y + extra, p.base.Name, bt.anyDepth)
+						end
+						continue
 					end
 					for k = 0, pieces - 1 do
 						-- (grooved tiles: a groove apart; a strip a hair short of each end of the run: its shrink)
@@ -712,6 +749,21 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 					if wide ~= 1 and s.axis == 3 and s.yAxis == 2 and s.rot == CFrame.identity then
 						s.base.Size *= Vector3.new(wide, 1, 1)
 					end
+				end
+				if s.row then
+					local from, to = along[i], along[i] + (line[i % m + 1] - line[i]).Magnitude
+					for _, cut in piecesOn(s, i) do
+						local p: any = cut[1]
+						local x0 = if cut.open then from - (line[i] - a):Dot(d) else cut[2]
+						local x1 = if cut.closing then to + (b - line[i % m + 1]):Dot(d) else cut[3]
+						local c: any = p.base:Clone()
+						c.Size = withLength(p.size, p.axis, math.max(x1 - x0, 0.05)) + Vector3.new(2 * grow, 0, 0)
+						c.CFrame = CFrame.fromMatrix(line[i] + d * ((x0 + x1) / 2 - from) + r * (sx * (p.x - inward) * wide) + u * (p.y + level), r, u, -d)
+							* turn * p.rot
+						c.Parent = parent
+						made += 1
+					end
+					continue
 				end
 				if s.groove or s.shrink then
 					-- (a groove between its tiles: a sidewalk's joints; or a hair short of each end of the run, so its end faces
@@ -827,15 +879,38 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 	end
 	for _, rp: any in bt.repeats do
 		-- stretch the spacing slightly so a whole number of repeats fits
-		local count: number = math.max(1, math.round(total / rp.spacing))
-		local scale: number = total / (count * rp.spacing)
+		local spacing: number, phase: number = rp.spacing, rp.phase
+		-- (one of a model's several posts as far apart from each other: by themselves, where the model's length would have them much nearer to each other, or
+		-- further)
+		if (rp.inner or rp.follows) and math.abs(total / (math.max(1, math.round(total / spacing)) * spacing) - 1) > 0.08 then
+			if rp.follows then
+				continue
+			end
+			spacing /= rp.inner
+			phase %= spacing
+		end
+		local count: number = math.max(1, math.round(total / spacing))
+		local scale: number = total / (count * spacing)
 		local i = 1
-		for k = 0, count - 1 do
-			local s = (rp.phase + k * rp.spacing) * scale
+		-- (what's to stand at its very ends as well, wholly on it: one more)
+		local ends = rp.ends and not closed
+		-- (one that takes up most of its spacing, a panel say, may reach past them by as much as they're pushed together, up to a tenth of that: or there'd
+		-- be a hole)
+		local over = if rp.back + rp.front > 0.5 * spacing and scale < 1 then math.min(1 - scale, 0.1) * spacing + 0.01 else 0.01
+		-- (a panel goes with its spacing on a short run, longer or shorter: there'd be a hole beside it, or no room for it)
+		local back: number, front: number, long: number? = rp.back, rp.front, nil
+		if rp.fits and back + front > 0.5 * spacing and math.abs(scale - 1) > 0.05 then
+			back, front, long = back * scale, front * scale, (back + front) * scale
+		end
+		-- (and one that sticks out of its template by a little of it, an arch's foot say, by as much as there)
+		over = if rp.out and rp.out <= 0.15 * (rp.back + rp.front) then math.max(over, rp.out + 0.01) else over
+		for k = 0, if ends then count else count - 1 do
+			local s = (phase + k * spacing) * scale
+			s = if ends then math.clamp(s, back, math.max(total - front, back)) else s
 			-- (a post, or what stands at one, under where a buried or flared end slopes or bends away: left out)
 			local cleared = rp.post
 				and ((cutStart > 0 and s - postBack < pull0 + cutStart) or (cutFinish > 0 and s + postFront > total - pull0 - cutFinish))
-			if not cleared and (closed or (s - rp.back >= -0.01 and s + rp.front <= total + 0.01)) then
+			if not cleared and (closed or (s - back >= -over and s + front <= total + over)) then
 				while i < n - 1 and csum[i + 1] < s do
 					i += 1
 				end
@@ -860,6 +935,9 @@ local function emitBarrier(parent: any, bt: any, poly: any, lift: any, closed: b
 				else
 					if extra > 0 then
 						c.Size += Vector3.new(0, extra, 0)
+					end
+					if long then
+						c.Size = withLength(c.Size, rp.axis, long)
 					end
 					c.CFrame = cf
 				end

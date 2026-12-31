@@ -19,6 +19,7 @@ local Stops = require(script.Parent.Stops)
 local StopSites = require(script.Parent.StopSites)
 local Templates = require(script.Parent.Templates)
 local TrafficLights = require(script.Parent.TrafficLights)
+local TrafficScript = require(script.Parent.TrafficScript)
 local Trams = require(script.Parent.Trams)
 
 local ROADS_FOLDER = Config.ROADS_FOLDER
@@ -89,7 +90,7 @@ end
 local BY_HAND: any = {
 	light = {
 		Cycle = "LightsCycle", GreenTime = "LightsGreen", ArrowTime = "LightsArrow", YellowTime = "LightsYellow", AllRedTime = "LightsAllRed",
-		WalkTime = "LightsWalkTime",
+		WalkTime = "LightsWalkTime", BikeTime = "LightsBikeGreen", BikeHeadStart = "LightsBikeLead", WarnTime = "LightsWarnEarly",
 	},
 	sign = { SpeedLimit = "SignSpeed", StudsPerUnit = "SignStuds" },
 }
@@ -104,6 +105,30 @@ local function byHand(rec: any): any
 		end
 	end
 	return set
+end
+
+-- What there's to say of `script`, a set of traffic lights' own, that stays in it as it's built again as `model`: what's in that now which one of before V1.26
+-- can't work; "": nothing.
+local function beyond(model: any, script: any): string
+	local ok, text = pcall(function(): any
+		return script.Source
+	end)
+	if ok and string.find(text, "BikeHeadStart", 1, true) then
+		return ""
+	end
+	local read, phases = pcall(HttpService.JSONDecode, HttpService, model:GetAttribute("Plan"))
+	local flash, early, alone, list = false, false, false, {}
+	for _, phase in if read and type(phases) == "table" then phases else {} do
+		flash, early, alone = flash or phase.flash ~= nil, early or phase.early ~= nil, alone or phase.time == "Bike"
+	end
+	for _, one in {
+		{ flash, "flashing arrows" }, { early, "the head start for bikes" }, { alone, "the bikes' own green" }, { model:FindFirstChild("WSignals", true) ~= nil, "warning signs" },
+	} do
+		table.insert(list, if one[1] then one[2] else nil)
+	end
+	local last = table.remove(list)
+	return if last then string.format(" That's an older one, which doesn't know %s: they won't work right until it's written anew (allow Script Injection, then build again).",
+		if #list > 0 then table.concat(list, ", ") .. " and " .. last else last) else ""
 end
 
 -- What `model`, just built for rec, takes on from the one it takes the place of (old): that one's script, where Studio didn't let one be written this
@@ -126,6 +151,7 @@ local function carry(model: any, old: any, rec: any, stats: any, own: boolean): 
 			if ok and copy then
 				copy.Parent = model
 				return "Studio didn't let Road Builder write its script anew, so it keeps the one it had."
+					.. (if rec.kind == "light" then beyond(model, copy) else "")
 			end
 		end
 	end
@@ -800,24 +826,38 @@ local function lightsFor(world: any, site: any, set: any, rebuild: any): (any, s
 end
 
 -- The sets of traffic lights at intersections of roads `ids` ({ [id] = true }), by where each stands now (one copied with its roads, at the copies').
+-- (Not those that only have a warning sign by one of them: rec.on has that road too, see LightWarnings.)
 function AddOnBuild.lightsOn(ids: any): { any }
 	local list, world = {}, nil :: any
-	for _, rec in AddOns.stored("light") do
-		local on = rec.on
-		if rec.moved then
-			world = world or worldNow()
-			local site = world.site(rec)
-			on = if site then site.roads else nil
-		end
+	local function among(on: any): boolean
 		for _, id in on or {} do
 			if ids[id] then
+				return true
+			end
+		end
+		return false
+	end
+	for _, rec in AddOns.stored("light") do
+		if rec.moved or among(rec.on) then
+			world = world or worldNow()
+			local site = world.site(rec)
+			if among(if site then site.roads elseif rec.moved then nil else rec.on) then
 				table.insert(list, rec)
-				break
 			end
 		end
 	end
 	table.sort(list, AddOns.before)
 	return list
+end
+
+-- What there's to say where some of `list` have bike signals now, and the script that drives the cars there doesn't know those; "": nothing.
+local function unknown(list: { any }): string
+	for _, one in list do
+		if one.stats.bikes > 0 then
+			return TrafficScript.old(3, "bike signals")
+		end
+	end
+	return ""
 end
 
 -- Builds traffic lights at the intersection clicked, at `point`, with the panel's settings (or `own`), in place of those there; or a set again
@@ -835,9 +875,9 @@ function AddOnBuild.light(ui: any, point: any, rebuild: any?, own: any?): any
 	end
 	local made = stand(ui, "Build Traffic Lights", { one })
 	Config.Selection:Set({ one.rec.model })
-	ui.setStatus(string.format("Built traffic lights, %d parts: %s.%s%s%s", one.stats.total, one.stats.said,
+	ui.setStatus(string.format("Built traffic lights, %d parts: %s.%s%s%s%s", one.stats.total, one.stats.said,
 		if one.replaced then " They took the place of those standing there." else "",
-		if one.stats.note then " " .. one.stats.note else "", made))
+		if one.stats.note then " " .. one.stats.note else "", unknown({ one }), made))
 	return one.rec
 end
 
@@ -882,7 +922,7 @@ function AddOnBuild.lights(ui: any, ids: any, own: any?): (number, number, strin
 			total += one.stats.total
 		end
 		Config.Selection:Set(models)
-		ui.setStatus(string.format("Built traffic lights at %d intersection(s), %d parts.%s%s", #list, total, notesOf(list), made))
+		ui.setStatus(string.format("Built traffic lights at %d intersection(s), %d parts.%s%s%s", #list, total, notesOf(list), unknown(list), made))
 	end
 	return #list, left, first
 end
@@ -1049,15 +1089,39 @@ function AddOnBuild.keysOf(rec: any): { string }
 		else Stops.KINDS[rec.name].keys
 end
 
--- Builds each of `list` again where it is, with its own settings (or `settings`, or what that gives for its record), in one undo
--- step. Returns their records. Traffic lights whose intersection is gone, and signs whose road is, stay as they are, and that's said; if there's nothing
--- else (nor was anything built with them: more), it's an error.
+-- What rec is made of: with settings `set`, what those say, or (its own: set nil) what it was built with.
+local function madeOf(rec: any, set: any?): any
+	local out = {}
+	for _, list in { Config.OTHER_PIECE_KEYS, { "GeneratedMeshCollision" } } do
+		for _, k in list do
+			local v = (set or rec.settings)[k]
+			out[k] = if v == nil then Config.DEFAULTS[k] else v
+		end
+	end
+	return out
+end
+-- The panel's settings for rec, as Apply on its tab gives it those (see again): it stays made of what it is, though (see Config.butPieces).
+function AddOnBuild.dressed(rec: any): any
+	local set = table.clone(Config.S)
+	for k, v in madeOf(rec) do
+		set[k] = v
+	end
+	return set
+end
+
+-- Builds each of `list` again where it is, with its own settings (or `settings`, or what that gives for its record: and whether those are its own all
+-- the same, but for what it's made of), in one undo step. Returns their records. Traffic lights whose intersection is gone, and signs whose road is, stay
+-- as they are, and that's said; if there's nothing else (nor was anything built with them: more), it's an error.
 function AddOnBuild.again(ui: any, list: { any }, settings: any?, more: boolean?): { any }
 	local out, left, world = {}, 0, nil :: any
 	-- (all as they are now: the panel can be changed in a frame a build gives Studio)
-	local sets = {}
+	local sets, owns = {}, {}
 	for i, rec in list do
-		sets[i] = if type(settings) == "function" then settings(rec) elseif settings then table.clone(settings) else nil
+		if type(settings) == "function" then
+			sets[i], owns[i] = settings(rec)
+		else
+			sets[i] = if settings then table.clone(settings) else nil
+		end
 	end
 	local said = AddOnBuild.several(ui, "Rebuild Lines, Stops, Lights And Signs", function()
 		for i, rec in list do
@@ -1082,7 +1146,7 @@ function AddOnBuild.again(ui: any, list: { any }, settings: any?, more: boolean?
 			end
 			local again = {
 				id = rec.id, model = now.model, settings = sets[i] or byHand(now), at = now.at, moved = now.moved, turned = now.turned, host = now.host,
-				on = now.on, own = sets[i] == nil,
+				on = now.on, own = sets[i] == nil or owns[i] == true,
 			}
 			table.insert(out, if now.kind == "tram"
 				then AddOnBuild.tram(ui, now.points, now.whole, again)
@@ -1091,6 +1155,15 @@ function AddOnBuild.again(ui: any, list: { any }, settings: any?, more: boolean?
 				else AddOnBuild.stop(ui, now.name, now.points[1], again))
 		end
 	end)
+	-- (all of them selected, as they now are: one may have been built again with the next)
+	if #out > 1 then
+		local models = {}
+		for _, rec in out do
+			local now = if rec.model.Parent then rec else AddOns.stored(rec.kind)[rec.id]
+			table.insert(models, now and now.model)
+		end
+		Config.Selection:Set(models)
+	end
 	local why = string.format("the intersection or road %s at is gone", if left == 1 then "it was" else "they were")
 	if #out == 0 and left > 0 and not more then
 		error(string.format("That can't be built again: %s. Delete it, or put it up at another one.", why), 0)
@@ -1105,6 +1178,17 @@ function AddOnBuild.again(ui: any, list: { any }, settings: any?, more: boolean?
 		ui.setStatus(ui.status() .. said)
 	end
 	return out
+end
+
+-- Builds each of `list` again with its own settings, made of what the panel says now (Apply Piece Settings, see PieceFields); as again.
+function AddOnBuild.remade(ui: any, list: { any }, more: boolean?): { any }
+	return AddOnBuild.again(ui, list, function(rec: any): (any, boolean)
+		local set = byHand(rec)
+		for k, v in madeOf(rec, Config.S) do
+			set[k] = v
+		end
+		return set, true
+	end, more)
 end
 
 return AddOnBuild

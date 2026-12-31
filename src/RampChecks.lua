@@ -188,6 +188,58 @@ local function explainRampMiss(points: any, lanes: number, recs: any, ctxOf: any
 		.. "points by clicking the highway near its edge puts them in the right spot.)"
 end
 
+-- Where ramp points meet the roads params names (start, finish; ctxOf(id) = its context): fn(ctx, its settings, how it meets it: see meetRoad, or
+-- nil, whether that's for its direction alone, whether it leaves there) for each end that has one, till it returns something, which is returned.
+local function atEnds(points: any, params: any, ctxOf: any, fn: (any, any, any, boolean, boolean) -> any): any
+	local n = #points
+	for _, leaves in { true, false } do
+		local id = if leaves then params.start else params.finish
+		local ctx = if id and n >= 2 then ctxOf(id) else nil
+		if ctx then
+			local q, o = points[if leaves then 1 else n], points[if leaves then 2 else n - 1]
+			local at = q + Vector3.new(0, ctx.heightOffset, 0)
+			local lanes = math.clamp(math.round(tonumber(params.lanes) or 1), 1, 6)
+			local att = meetRoad(ctx, at, if leaves then o - q else q - o, lanes)
+			local seg = ctx.hp.project(at).seg
+			local across = att == nil and seg ~= nil and meetRoad(ctx, at, ctx.pd.segs[seg].d, lanes) ~= nil
+			local said = fn(ctx, ctx.rec.settings, att, across, leaves)
+			if said ~= nil then
+				return said
+			end
+		end
+	end
+	return nil
+end
+
+-- What to do about a ramp that goes straight off the edge it starts at, or comes straight at the one it ends at, and runs along none: it can't be
+-- built. nil: it can.
+local function straight(points: any, params: any, ctxOf: any): string?
+	local along = atEnds(points, params, ctxOf, function(_, _, att: any): any
+		return if att then true else nil
+	end)
+	return if along then nil else atEnds(points, params, ctxOf, function(_, _, _, across: boolean, leaves: boolean): any
+		return if not across then nil
+			elseif leaves then "The ramp goes straight off the highway's edge, but it has to run along it first. Press Ctrl+Z till only point 1 is left, "
+				.. "then click further along the highway, beside its edge, before you turn away."
+			else "The ramp comes straight at the highway's edge, but it has to run along it to join. Press Ctrl+Z, then click beside the highway some way "
+				.. "before the spot where it joins, and that spot again."
+	end)
+end
+
+-- What to say of a ramp that leaves or joins a road against the cars by that edge of it: it's built all the same. nil: it doesn't.
+local function against(points: any, params: any, ctxOf: any): string?
+	return atEnds(points, params, ctxOf, function(_, set: any, att: any): any
+		if not att then
+			return nil
+		end
+		-- (which way they drive there: on a one-way road, the way its points run)
+		local way = if set.TwoWay == false then 1 elseif (set.DriveOn or DEFAULTS.DriveOn) == "Left" then -att.side else att.side
+		return if att.tau ~= way
+			then "On that side of the highway the cars drive the other way: press Ctrl+Z and place the ramp the other way along it, or on its other side."
+			else nil
+	end)
+end
+
 -- Whether ramp points would build, without building anything: true and what the ramp does, or false and the
 -- problem. params = { lanes, taper, laneLength, start?, finish? } as for build: the ids of the roads its ends join,
 -- else found from the points. recs and ctxOf as for findRampRoads.
@@ -209,8 +261,9 @@ local function checkRamp(points: any, params: any, recs: any, ctxOf: any): (bool
 	if not ok then
 		return false, tostring(plan)
 	end
+	local ends = { lanes = lanes, start = start, finish = finish }
 	if not plan then
-		return false, "The ramp doesn't meet a highway's edge at either end."
+		return false, straight(points, ends, ctxOf) or explainRampMiss(points, lanes, recs, ctxOf)
 	end
 	local said = {}
 	local plural = if lanes > 1 then "s" else ""
@@ -233,12 +286,15 @@ local function checkRamp(points: any, params: any, recs: any, ctxOf: any): (bool
 				if which == "start" then 1 else #points, if which == "start" then "peel off" else "merge"))
 		end
 	end
-	return true, "The ramp " .. table.concat(said, ", and ") .. "."
+	local wrong = against(points, ends, ctxOf)
+	return true, "The ramp " .. table.concat(said, ", and ") .. "." .. if wrong then " " .. wrong else ""
 end
 
 return {
 	findRampRoads = findRampRoads,
 	rampSnap = rampSnap,
 	explainRampMiss = explainRampMiss,
+	straight = straight,
+	against = against,
 	checkRamp = checkRamp,
 }

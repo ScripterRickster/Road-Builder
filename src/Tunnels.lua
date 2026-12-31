@@ -50,6 +50,7 @@ local computePath = Path.computePath
 local emitBarrier = Barrier.emitBarrier
 local getTemplate = Templates.getTemplate
 local analyzeTemplate = TemplateAnalysis.analyzeTemplate
+local wayOf = TemplateAnalysis.wayOf
 local withSettings = RoadData.withSettings
 -- (a frame for Studio now and then all through a long tunnel)
 local breathe = Config.breathe
@@ -1121,7 +1122,9 @@ local function customTemplate(): (any, any)
 		error("Tunnel Type is Custom, but no custom tunnel is set: select a tunnel template model, then press 'Use "
 			.. "Selected As Custom Tunnel' (Tunnels tab).", 0)
 	end
-	local frame0 = if tpl:IsA("BasePart") then tpl.CFrame else tpl:GetPivot()
+	-- (as its Section runs, if its pivot doesn't look that way)
+	local swept = if tpl:IsA("BasePart") then nil else tpl:FindFirstChild("Section")
+	local frame0 = if swept or tpl:IsA("BasePart") or not tpl:FindFirstChild("Portal") then wayOf(tpl, swept, true) else tpl:GetPivot()
 	if Mirror.active then
 		local name = tpl:GetFullName()
 		tpl = Mirror.across(tpl, frame0)
@@ -1180,8 +1183,8 @@ local function placeCustom(t: any, child: any, frame0: any, s: number, turned: b
 end
 
 -- Custom: the tunnel template (Use Selected As Custom Tunnel). Its Section (a Model, Folder or part) is swept along the
--- tunnel like a custom barrier (parts its whole length stretched along each straight run, shorter ones and nested
--- Models repeated every its length or RoadSpacing); its Portal stands at each end (end0 / end1: where that end has
+-- tunnel like a custom barrier (parts as long as it stretched along each straight run, shorter ones and Models that only
+-- stand there repeated every its length or RoadSpacing: see TemplateAnalysis); its Portal stands at each end (end0 / end1: where that end has
 -- one; turned round at the far end). A template with neither is all Section.
 local function customTunnel(t: any, s0: number, s1: number, end0: boolean, end1: boolean)
 	local tpl, frame0 = customTemplate()
@@ -1212,7 +1215,7 @@ local function customTunnel(t: any, s0: number, s1: number, end0: boolean, end1:
 			error("'" .. tpl:GetFullName() .. "' has Archivable turned off.", 0)
 		end
 		model.WorldPivot = frame0
-		local tp = analyzeTemplate(model, "Z")
+		local tp = analyzeTemplate(model, "Z", { rows = true })
 		local lo, hi = math.huge, -math.huge
 		for _, list in { tp.strips, tp.repeats } do
 			for _, u in list do

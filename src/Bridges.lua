@@ -52,6 +52,7 @@ local computePath = Path.computePath
 local emitBarrier = Barrier.emitBarrier
 local getTemplate = Templates.getTemplate
 local analyzeTemplate = TemplateAnalysis.analyzeTemplate
+local wayOf = TemplateAnalysis.wayOf
 local withSettings = RoadData.withSettings
 local pathHelper = RoadContext.pathHelper
 local roadStretches = Stretches.roadStretches
@@ -2151,8 +2152,8 @@ end
 
 -- Custom: the bridge template (Use Selected As Custom Bridge, see Templates), its pivot on the road's surface at its
 -- middle, facing along the road (as a road template's). Its Span (a Model, Folder or part) is swept along the bridge
--- like a custom barrier (parts its whole length stretched along each straight run, shorter ones and nested Models
--- repeated every its length or RoadSpacing); its Pier stands every Pier Spacing, its Tower at each end of the middle
+-- like a custom barrier (parts as long as it stretched along each straight run, shorter ones and Models that only stand
+-- there repeated every its length or RoadSpacing: see TemplateAnalysis); its Pier stands every Pier Spacing, its Tower at each end of the middle
 -- Main Span, its Abutment at each end of the bridge (end0 / end1: where that end is one; turned round at the far end),
 -- each as it sits in the template, stretched down to the ground. A template with none of these is all Span. Without a
 -- Pier (or Abutment) of its own, the bridge has the panel's (Pier Style). Returns whether it has an Abutment of its own.
@@ -2162,7 +2163,10 @@ local function customBridge(b: any, s0: number, s1: number, end0: boolean, end1:
 		error("Bridge Type is Custom, but no custom bridge is set: select a bridge template model, then press 'Use "
 			.. "Selected As Custom Bridge' (Bridges tab).", 0)
 	end
-	local frame0 = if tpl:IsA("BasePart") then tpl.CFrame else tpl:GetPivot()
+	-- (as its Span runs, if its pivot doesn't look that way; all of it is Span without any of the names below)
+	local others = not tpl:IsA("BasePart") and (tpl:FindFirstChild("Pier") or tpl:FindFirstChild("Tower") or tpl:FindFirstChild("Abutment"))
+	local swept = if tpl:IsA("BasePart") then nil else tpl:FindFirstChild("Span")
+	local frame0 = if swept or not others then wayOf(tpl, swept) else tpl:GetPivot()
 	-- (built mirrored, see Mirror: mirrored first, across its middle, so it comes out as it was made)
 	if Mirror.active then
 		local name = tpl:GetFullName()
@@ -2200,7 +2204,7 @@ local function customBridge(b: any, s0: number, s1: number, end0: boolean, end1:
 			error("'" .. tpl:GetFullName() .. "' has Archivable turned off.", 0)
 		end
 		model.WorldPivot = frame0
-		local tp = analyzeTemplate(model, "Z")
+		local tp = analyzeTemplate(model, "Z", { rows = true })
 		local lo, hi = math.huge, -math.huge
 		for _, list in { tp.strips, tp.repeats } do
 			for _, u in list do

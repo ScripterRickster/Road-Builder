@@ -87,9 +87,6 @@ function AddOnTab.tramsTab(ui: any)
 
 	ModelFields.section(ui, "Trams")
 
-	ui.pieces(ui.section, { { "Tram Rails Built From", "TracksAs" }, { "Tram Wires Built From", "TracksideAs" } },
-		"a tram line's rails, paving, wires and poles are", "Railway tracks go by the same two.")
-
 	ui.section("Built Tram Lines")
 	ui.button("Apply Tram Settings To Selected Tram Lines", function()
 		ui.run(function()
@@ -100,7 +97,7 @@ function AddOnTab.tramsTab(ui: any)
 			-- (this tab's: Wires As and Wire Color are on another)
 			AddOnBuild.again(ui, list, function(rec: any): any
 				local set = table.clone(rec.settings)
-				for _, k in RAIL.TRAM_KEYS do
+				for _, k in Config.butPieces(RAIL.TRAM_KEYS) do
 					if not RAIL.ELSEWHERE[k] then
 						set[k] = Config.S[k]
 					end
@@ -199,8 +196,6 @@ function AddOnTab.stopsTab(ui: any)
 	ui.choiceField("Building Side", "StationBuildingSide", RAIL.BUILDING_SIDES)
 	ui.note("Building Side: which side of its track a station's building (Piece: Station Building) is on, where it has platforms on both.")
 
-	ui.pieces(ui.section, { { "Stops Built From", "StopsAs" } }, "stations, tram stops and bus stops are")
-
 	ui.section("Built Stops")
 	ui.button("Apply Stop Settings To Selected Stops", function()
 		ui.run(function()
@@ -208,7 +203,7 @@ function AddOnTab.stopsTab(ui: any)
 			if #list == 0 then
 				error("Select a built station, tram stop or bus stop (any part of one) first.", 0)
 			end
-			AddOnBuild.again(ui, list, Config.S)
+			AddOnBuild.again(ui, list, AddOnBuild.dressed)
 			ui.setStatus(string.format("Rebuilt %d stop(s) with the panel's settings. %s", #list, ui.status()))
 		end)
 	end)

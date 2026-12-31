@@ -1,13 +1,15 @@
 --[[
-	LightParts: What traffic lights are built of (see TrafficLights): their poles, arms and cables, the lights themselves (head), pedestrian
-	signals (walk) with their push buttons (button), the control box (box) and signs with the roads' names (street). All of it plain parts,
-	no meshes or images; a light measures what the user's own system's does: a housing with three round lamps, a visor of three thin boxes
-	over each, a backplate round them, and on an arrow light a black lens behind each arrow.
+	LightParts: What traffic lights are built of (see TrafficLights): their poles, arms and cables, the lights themselves (head), bike signals
+	(bike), pedestrian signals (walk) with their push buttons (button), the control box (box) and signs with the roads' names (street). All of it
+	plain parts, no meshes or images; a light measures what the user's own system's does: a housing with three round lamps, a visor of three
+	thin boxes over each, a backplate round them, and on an arrow light a black lens behind each arrow. A bike signal is a smaller one, with a
+	bicycle on each of its black lenses.
 
 	A light has a frame of its own: its middle where the arm it hangs from runs behind it, its front to -z (what its traffic sees), x to
 	that traffic's left, y up. What lights up has the attribute Lamp (Red, Yellow, Green) and is named for its color, as that system looks
-	for them; the rest is named from Config.LIGHTS.PIECES. A light, an arrow light, a pedestrian signal and the control box can each be a
-	model of your own (see OwnModels): its lamps are the parts named Red, Yellow and Green, a signal's the parts named Walk and DWalk.
+	for them; the rest is named from Config.LIGHTS.PIECES. A light, an arrow light, a bike signal, a pedestrian signal and the control box can
+	each be a model of your own (see OwnModels): its lamps are the parts named Red, Yellow and Green, a pedestrian signal's the parts named Walk
+	and DWalk.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -39,6 +41,15 @@ local BEHIND, UNDER, APART, LAMP, VISOR, ROUND = 0.255, -0.071, 1.475, 1.29, 1.3
 local BACK = BEHIND + HOUSING.Z / 2
 local WALK, FACE = Vector3.new(1.3, 2.46, 0.5), 1.05
 LightParts.BACK, LightParts.BEHIND, LightParts.VISOR, LightParts.WALK = BACK, BEHIND, VISOR, WALK
+-- (a bike signal: how big it is beside a light for cars, how far before its middle its lenses' front is, and how far out from there its hoods reach; the
+-- bicycle on each lens, seen from its side, riding to its traffic's left: its wheels' middles and how big they are, outside and inside; and its frame,
+-- each bar from one point to another, how thick)
+local SMALL, LENS, HOOD = 0.63, 0.24, 0.5
+local WHEEL, TIRE, RIM = Vector3.new(0.205, -0.085, 0), 0.316, 0.206
+local FRAME = {
+	{ 0.205, -0.085, 0.105, 0.2, 0.05 }, { 0.17, 0.205, 0.06, 0.205, 0.05 }, { 0.125, 0.08, -0.03, -0.09, 0.05 }, { -0.03, -0.09, -0.097, 0.16, 0.05 },
+	{ -0.03, 0.165, -0.165, 0.165, 0.055 }, { -0.205, -0.085, -0.08, 0.09, 0.05 },
+}
 
 --------------------------------------------------------------------------------
 -- Pieces
@@ -88,7 +99,7 @@ function LightParts.look(set: any): any
 		pole = { S.LightsPoleColor, material, variant }, head = { S.LightsHeadColor, PLASTIC }, foot = { PAD, CONCRETE }, cable = { { 40, 41, 43 }, METAL },
 		own = {
 			light = OwnModels.of("TrafficLight", set), arrow = OwnModels.of("ArrowLight", set), walk = OwnModels.of("WalkSignal", set),
-			box = OwnModels.of("LightBox", set),
+			box = OwnModels.of("LightBox", set), bike = if set.LightsBike == true then OwnModels.of("BikeSignal", set) else nil,
 		},
 	}
 end
@@ -108,18 +119,37 @@ end
 -- Lights
 --------------------------------------------------------------------------------
 
--- How far a light reaches from its middle, as it hangs: { side, up, down }; flat: its lamps lie side by side; own: a model of your own.
+-- How far a light reaches from its middle, as it hangs: { side, up, down }; flat: its lamps lie side by side; own: a model of your own (then front and
+-- back too).
 function LightParts.reach(flat: boolean, plates: boolean, own: any?): any
 	if own then
+		local z = if own.pivoted then 0 else math.min(BACK - own.hi.Z, -(own.lo.Z + own.hi.Z) / 2)
+		local front, back = math.max(-own.lo.Z - z, 0.1), math.max(own.hi.Z + z, 0.1)
 		if own.pivoted then
-			return { side = math.max(own.hi.X, -own.lo.X, 0.1), up = math.max(own.hi.Y, 0.1), down = math.max(-own.lo.Y, 0.1) }
+			return { side = math.max(own.hi.X, -own.lo.X, 0.1), up = math.max(own.hi.Y, 0.1), down = math.max(-own.lo.Y, 0.1), front = front, back = back }
 		end
 		local high = (own.hi.Y - own.lo.Y) / 2
-		return { side = own.long / 2, up = high, down = high }
+		return { side = own.long / 2, up = high, down = high, front = front, back = back }
 	end
 	local across = if plates then PLATE.X / 2 else ROUND + 0.05
 	local along = if plates then PLATE.Y / 2 else HOUSING.Y / 2 - UNDER
 	return if flat then { side = along, up = across, down = across } else { side = across, up = along, down = along }
+end
+
+-- How far a bike signal reaches from its middle: { side, up, down, front, back }, and how far over that each of its lamps is (lamps); own: a model of
+-- your own.
+function LightParts.bikeReach(plates: boolean, visors: boolean, own: any?): any
+	if own then
+		local r = LightParts.reach(false, plates, own)
+		local z = if own.pivoted then 0 else math.min(BACK * SMALL - own.hi.Z, -(own.lo.Z + own.hi.Z) / 2)
+		r.front, r.back, r.lamps = math.max(-own.lo.Z - z, 0.1), math.max(own.hi.Z + z, 0.1), { 0, r.up / 2, -r.down / 2 }
+		return r
+	end
+	local up = (if plates then PLATE.Y / 2 else HOUSING.Y / 2 - UNDER) * SMALL
+	return {
+		side = if plates then PLATE.X / 2 * SMALL else LAMP / 2 * SMALL + 0.05, up = up, down = up, front = LENS + (if visors then HOOD else 0.08),
+		back = BACK * SMALL, lamps = { 0, APART * SMALL, -APART * SMALL },
+	}
 end
 
 -- The color (see LAMPS) a part of a model of your own lights up in: its attribute's, or what it's named for (Red, YellowLight, lgreen, ...).
@@ -156,9 +186,10 @@ local function nameOf(kind: string, arrow: string?): string
 	return string.lower(kind)
 end
 
--- A model of your own as a light: its middle (or its pivot, where that says so) where the built-in one's is, its back no further back.
-local function ownHead(parent: any, own: any, cf: any, o: any): any
-	local at = if own.pivoted then cf else cf * CFrame.new(-(own.lo.X + own.hi.X) / 2, -(own.lo.Y + own.hi.Y) / 2, math.min(BACK - own.hi.Z,
+-- A model of your own as a light: its middle (or its pivot, where that says so) where the built-in one's is, its back no further back (back: how far
+-- that is); what: what it's one of.
+local function ownHead(parent: any, own: any, cf: any, o: any, back: number, what: string): any
+	local at = if own.pivoted then cf else cf * CFrame.new(-(own.lo.X + own.hi.X) / 2, -(own.lo.Y + own.hi.Y) / 2, math.min(back - own.hi.Z,
 		-(own.lo.Z + own.hi.Z) / 2))
 	-- (one that points the other way: its mirror image)
 	local turned = o.arrow ~= nil and own == o.look.own.arrow and pointsRight(own) ~= (o.arrow == "Right")
@@ -174,8 +205,7 @@ local function ownHead(parent: any, own: any, cf: any, o: any): any
 		end
 	end
 	if count == 0 then
-		OwnModels.note(string.format("%s model '%s' has no parts named Red, Yellow or Green: nothing on it lights up.",
-			if o.arrow then "Arrow Light" else "Traffic Light", own.name))
+		OwnModels.note(string.format("%s model '%s' has no parts named Red, Yellow or Green: nothing on it lights up.", what, own.name))
 	end
 	return model
 end
@@ -189,7 +219,7 @@ function LightParts.head(parent: any, cf: any, o: any): any
 	local own = (if o.arrow then look.own.arrow else nil) or look.own.light
 	local model: any
 	if own then
-		model = ownHead(parent, own, cf, o)
+		model = ownHead(parent, own, cf, o, BACK, if o.arrow then "Arrow Light" else "Traffic Light")
 	else
 		model = Instance.new("Model")
 		local body = if o.flat then cf * CFrame.Angles(0, 0, -math.pi / 2 * o.hand) else cf
@@ -241,6 +271,71 @@ function LightParts.head(parent: any, cf: any, o: any): any
 		LightParts.tube(model, "LightBracket", cf * Vector3.new(0, top, BEHIND), cf * Vector3.new(0, o.hang, BEHIND), 0.16, look.pole)
 		piece(model, "LightBracket", Vector3.new(0.3, 0.32, 0.36), cf * CFrame.new(0, o.hang, BEHIND), look.pole)
 	end
+	return model
+end
+
+--------------------------------------------------------------------------------
+-- Bike signals
+--------------------------------------------------------------------------------
+
+-- A lens with a bicycle on it into model, its middle at `at`: rings of a disc and a smaller black one over it, bars over those; what lights up named for
+-- and in color `kind`.
+local function bicycle(model: any, at: any, kind: string)
+	local black = { BLACK, PLASTIC }
+	local function disc(name: string, p: any, d: number, front: number, deep: number): any
+		return piece(model, name, Vector3.new(deep, d, d), at * CFrame.new(p.X, p.Y, deep / 2 - front) * CFrame.Angles(0, math.pi / 2, 0), black, false,
+			Enum.PartType.Cylinder)
+	end
+	disc("LightLens", Vector3.zero, LAMP * SMALL, LENS, 0.25)
+	local parts = {}
+	for _, e in { 1, -1 } do
+		local p = Vector3.new(WHEEL.X * e, WHEEL.Y, 0)
+		table.insert(parts, disc("", p, TIRE, LENS + 0.03, 0.05))
+		disc("LightLens", p, RIM, LENS + 0.05, 0.05)
+	end
+	for _, b in FRAME do
+		local x, y = b[3] - b[1], b[4] - b[2]
+		table.insert(parts, piece(model, "", Vector3.new(math.sqrt(x * x + y * y), b[5], 0.05),
+			at * CFrame.new((b[1] + b[3]) / 2, (b[2] + b[4]) / 2, -LENS - 0.045) * CFrame.Angles(0, 0, math.atan2(y, x)), black))
+	end
+	for _, p in parts do
+		p.Name = nameOf(kind)
+		p.CastShadow = false
+		p:SetAttribute("Lamp", kind)
+		light(p, kind, kind == "Red")
+	end
+end
+
+-- A bike signal (Model Light, with the attribute bikeSignal) into parent, in frame cf (as a light's, see at the top; upright whatever those are), red lit.
+-- o = { look (see LightParts.look), group, plates, visors, back (how far behind its middle the pole it's on is), aside (how far that lies to its +x) }.
+function LightParts.bike(parent: any, cf: any, o: any): any
+	local look, own = o.look, o.look.own.bike
+	local model: any
+	if own then
+		model = ownHead(parent, own, cf, o, BACK * SMALL, "Bike Signal")
+	else
+		model = Instance.new("Model")
+		piece(model, "LightHousing", HOUSING * SMALL, cf * CFrame.new(0, UNDER * SMALL, BEHIND * SMALL), look.head)
+		if o.plates then
+			piece(model, "LightBackplate", PLATE * SMALL, cf, look.head)
+		end
+		for i, kind in ORDER do
+			local at = cf * CFrame.new(0, APART * SMALL * (2 - i), 0)
+			bicycle(model, at, kind)
+			if o.visors then
+				piece(model, "LightVisor", Vector3.new(0.86, 0.05, HOOD), at * CFrame.new(0, 0.445, -LENS - HOOD / 2) * CFrame.Angles(math.rad(-6), 0, 0), look.head)
+			end
+		end
+		model.Parent = parent
+	end
+	model.Name = "Light"
+	model.PrimaryPart = nil
+	model.WorldPivot = cf
+	model:SetAttribute("Group", o.group)
+	model:SetAttribute("bikeSignal", true)
+	-- (into its back, or along that to a pole beside it)
+	local from = LightParts.bikeReach(o.plates, o.visors, own).back + (if math.abs(o.aside) > 0.2 then 0.03 else -0.08)
+	LightParts.bar(model, "LightBracket", cf * Vector3.new(0, 0, from), cf * Vector3.new(o.aside, 0, o.back), 0.22, 0.34, look.pole)
 	return model
 end
 

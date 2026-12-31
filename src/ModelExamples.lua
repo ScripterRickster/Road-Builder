@@ -460,9 +460,11 @@ local function settle(from: any, at: any, model: any): any
 	pour(from, model)
 	return CFrame.identity
 end
--- Which way part of a set of traffic lights faces, level: as what shows on it does (a SurfaceGui), or toward the traffic of its way in.
+-- Which way part of a set of traffic lights faces, level: as what shows on it does (a SurfaceGui: what lights up first), or toward the traffic
+-- of its way in.
 local function facing(one: any): any
-	local gui = one:FindFirstChildWhichIsA("SurfaceGui", true)
+	local gui = one:FindFirstChild("Signal", true)
+	gui = if gui and gui:IsA("SurfaceGui") then gui else one:FindFirstChildWhichIsA("SurfaceGui", true)
 	local look = if gui and gui.Parent:IsA("BasePart")
 		then gui.Parent.CFrame:VectorToWorldSpace(Vector3.FromNormalId(gui.Face))
 		else one:GetPivot().LookVector
@@ -478,15 +480,17 @@ local function facing(one: any): any
 	local flat = Vector3.new(look.X, 0, look.Z)
 	return if flat.Magnitude > 0.1 then flat.Unit else Vector3.new(0, 0, -1)
 end
--- One of what a set of traffic lights has, the first `is` picks of those at the sample crossroads, standing on its lowest point; where there's
--- none, one as `plain` makes it. (is: told each Model there.)
-local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, plain: (any) -> (), notes: any): any
+-- One of what a set of traffic lights has, the first `is` picks of those at the sample crossroads, standing on its lowest point (footed: as it stands
+-- there, its foot sunk in the ground, the middle of that on its spot, not that of all of it); where there's none, one as `plain` makes it. (is:
+-- told each Model there.)
+local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, plain: (any) -> (), notes: any, footed: boolean?): any
 	return {
 		keys = { LIGHTS.KEYS }, faces = faces, notes = notes,
 		tune = function(set: any)
+			-- (before the roads: bike signals take bike lanes)
+			tune(set)
 			RoadsideSamples.main(set)
 			set.LightsWorking = false
-			tune(set)
 		end,
 		make = function(model: any, set: any): any
 			local built = RoadsideSamples.lights(RoadsideSamples.crossroads(set), set)
@@ -500,16 +504,29 @@ local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, pla
 				return CFrame.identity
 			end
 			local turn = CFrame.lookAt(Vector3.zero, facing(one))
-			local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
-			for _, p in one:GetDescendants() do
-				if p:IsA("BasePart") and p.Transparency < 1 then
-					local a, b = TemplateAnalysis.bounds(turn:Inverse() * p.CFrame, p.Size)
-					lo, hi = lo:Min(a), hi:Max(b)
+			-- (the box round those of its parts that reach lower than `low`)
+			local function box(low: number): (any, any)
+				local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
+				for _, p in one:GetDescendants() do
+					if p:IsA("BasePart") and p.Transparency < 1 then
+						local a, b = TemplateAnalysis.bounds(turn:Inverse() * p.CFrame, p.Size)
+						if a.Y < low then
+							lo, hi = lo:Min(a), hi:Max(b)
+						end
+					end
 				end
+				return lo, hi
+			end
+			local lo, hi = box(math.huge)
+			local y = lo.Y
+			if footed then
+				-- (its own pivot is at what it stands on)
+				lo, hi = box(lo.Y + 0.3)
+				y = one:GetPivot().Position.Y
 			end
 			one.Parent = nil
 			built:Destroy()
-			return settle(one, turn * CFrame.new((lo.X + hi.X) / 2, lo.Y, (lo.Z + hi.Z) / 2), model)
+			return settle(one, turn * CFrame.new((lo.X + hi.X) / 2, y, (lo.Z + hi.Z) / 2), model)
 		end,
 	}
 end
@@ -531,7 +548,7 @@ local LAMP_NOTES = {
 	{ "It hangs with its lowest point Height Over Road over the road. What holds it is built by itself", 0, 0, 0, 3 },
 }
 MAKERS.TrafficLight = light("the cars that wait", function() end, function(m: any): boolean
-	return m.Name == "Light" and m:GetAttribute("Arrow") == nil
+	return m.Name == "Light" and m:GetAttribute("Arrow") == nil and m:GetAttribute("bikeSignal") == nil
 end, lamps("green"), LAMP_NOTES)
 MAKERS.ArrowLight = light("the cars that wait", function(set: any)
 	set.LightsTurns = if set.LightsTurns == "Give Way" then "Automatic" else set.LightsTurns
@@ -555,6 +572,31 @@ end, {
 	{ "What lights up are the parts named Walk and DWalk (don't walk)", 0, 2, 0, 3 },
 	{ "It hangs on a pole beside the crosswalk, which is built by itself", 0, 0, 0, 2 },
 })
+MAKERS.BikeSignal = light("the bikes that wait", function(set: any)
+	set.LightsBike = true
+end, function(m: any): boolean
+	return m.Name == "Light" and m:GetAttribute("bikeSignal") == true
+end, lamps("green"), {
+	{ "Its lamps light up by their names: the parts named red, yellow and green, as many of each as you like. A light in one goes on and off "
+		.. "with it", 0, 3, 0, 4 },
+	{ "Built with Bike Signals on, where a road has a bike lane. What holds it is built by itself", 0, 0, 0, 3 },
+})
+MAKERS.LightWarning = light("the cars that come", function(set: any)
+	set.LightsWarn = true
+end, function(m: any): boolean
+	return m.Name == "WLight"
+end, function(K: any)
+	local YELLOW = { 246, 190, 20 }
+	K.rod("LightPole", 0, 5.9, 0, 0.3, 11.8, STEEL, METAL)
+	local face = K.block("SignFace", 0, 8.7, -0.2, 2.7, 2.7, 0.1, YELLOW)
+	face.CFrame *= CFrame.Angles(0, 0, math.pi / 4)
+	lettering(K.block("SignPlate", 0, 6, -0.2, 2.6, 1.3, 0.1, YELLOW), "PREPARE TO STOP WHEN FLASHING", DARK)
+	local lamp = K.disc("Flasher", 0, 11.3, -0.25, 1, 0.2, { 92, 58, 12 })
+	lamp:SetAttribute("Lamp", "Amber")
+end, {
+	{ "What flashes while the lights are red are the parts named Flasher. A light in one (PointLight, ...) goes on and off with it", 0, 12, 0, 4 },
+	{ "Built with Warning Signs Ahead on: all of it at once, beside the road, its foot a little way into the ground", 0, 0, 0, 3 },
+}, true)
 MAKERS.LightBox = light("the road", function(set: any)
 	set.LightsBox = true
 end, function(m: any): boolean

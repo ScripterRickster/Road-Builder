@@ -2,7 +2,7 @@
 	RoadsideSamples: Traffic lights at a sample crossroads, or a sign beside a sample road, on flat ground at 0 as if nothing else were
 	there: for the preview windows (see LightPreview, SignPreview) and the example models (see ModelExamples). The crossroads: a main road
 	along X with two lanes each way, and one more on either way in for traffic turning across the other; a side road along Z with a lane
-	each way; sidewalks along both.
+	each way; sidewalks along both; and where the lights have bike signals, bike lanes along the main road.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -18,14 +18,15 @@ local DEFAULTS = Config.DEFAULTS
 
 local RoadsideSamples: any = {}
 
--- the two roads: what they're called in a preview's sample (see SamplePreview), how far they run either way, how wide they are, and what the
--- signs with their names say
+-- the two roads: what they're called in a preview's sample (see SamplePreview), how far they run either way (the side road with warning signs
+-- on the way there, too), how wide they are, and what the signs with their names say
 local MAIN, SIDE = "RoadBuilderPreview", "RoadBuilderPreview1"
-local MAIN_LONG, SIDE_LONG, MAIN_WIDE, SIDE_WIDE, TURN_LONG = 130, 90, 48, 26, 34
+local MAIN_LONG, SIDE_LONG, SIDE_WARNED, MAIN_WIDE, SIDE_WIDE, TURN_LONG = 130, 90, 145, 48, 26, 34
 local MAIN_NAME, SIDE_NAME = "Main Street", "Oak Avenue"
+-- how far ahead of the lights their warning signs stand here at the most: near enough to be seen with them
+RoadsideSamples.AHEAD = 45
 
 RoadsideSamples.POINTS = { Vector3.new(-MAIN_LONG, 0, 0), Vector3.new(MAIN_LONG, 0, 0) }
-local SIDE_POINTS = { Vector3.new(0, 0, -SIDE_LONG), Vector3.new(0, 0, SIDE_LONG) }
 
 -- (what a road may have along it that would only be in the way of seeing what stands at the crossroads)
 local OFF = {
@@ -37,6 +38,7 @@ local OFF = {
 -- Settings `set` made the main road's: the panel's look, its lanes the sample's.
 function RoadsideSamples.main(set: any)
 	StopSamples.plain(set)
+	local left, right = set.LeftBikeLane == true, set.RightBikeLane == true
 	for _, k in OFF do
 		set[k] = false
 	end
@@ -45,13 +47,26 @@ function RoadsideSamples.main(set: any)
 	set.SidewalkWidth = math.clamp(tonumber(set.SidewalkWidth) or DEFAULTS.SidewalkWidth, 6, 12)
 	set.AutoIntersections, set.StopLines, set.Crosswalks = true, DEFAULTS.StopLines, DEFAULTS.Crosswalks
 	set.CornerRadius, set.CrosswalkWidth = DEFAULTS.CornerRadius, DEFAULTS.CrosswalkWidth
+	if set.LightsBike == true then
+		-- (the bike lanes the panel has, or one along each side; the road wider by them)
+		if not (left or right) then
+			left, right, set.LeftBikeDirection, set.RightBikeDirection = true, true, "One-Way", "One-Way"
+		end
+		set.LeftBikeLane, set.RightBikeLane = left, right
+		set.BikeLaneWidth = math.clamp(tonumber(set.BikeLaneWidth) or DEFAULTS.BikeLaneWidth, 4, 14)
+		set.BikeBufferWidth = math.clamp(tonumber(set.BikeBufferWidth) or DEFAULTS.BikeBufferWidth, 0, 6)
+		set.Width += (set.BikeLaneWidth + set.BikeBufferWidth) * ((if left then 1 else 0) + (if right then 1 else 0))
+	end
+	set.LightsWarnAhead = math.min(tonumber(set.LightsWarnAhead) or DEFAULTS.LightsWarnAhead, RoadsideSamples.AHEAD)
 end
 
 -- The side road, given the main one's settings: as SamplePreview's `others`.
 function RoadsideSamples.others(set: any): { any }
 	local side = table.clone(set)
-	side.LanesPerDirection, side.Width = 1, SIDE_WIDE
-	return { { points = table.clone(SIDE_POINTS), settings = side } }
+	side.LanesPerDirection, side.Width, side.LeftBikeLane, side.RightBikeLane = 1, SIDE_WIDE, false, false
+	-- (with room for warning signs, clear of its ends)
+	local long = if set.LightsWarn == true then SIDE_WARNED else SIDE_LONG
+	return { { points = { Vector3.new(0, 0, -long), Vector3.new(0, 0, long) }, settings = side } }
 end
 
 -- The main road's turn lanes, one each way in for those turning across the other way (see RoadJoins for how they're kept).
@@ -187,6 +202,9 @@ function RoadsideSamples.world(recs: any, built: { any }?): any
 	return W
 end
 
+-- (what one may stand on beside the crossroads' roads; whatever else is built there is paved, or a ramp down to that)
+local BESIDE = { Sidewalk = true, Curb = true }
+
 -- The crossroads' world, settings `set` the main road's (see main); target, built (optional): that road's record and both as built, where a
 -- preview has them.
 function RoadsideSamples.crossroads(set: any, target: any?, built: { any }?): any
@@ -195,10 +213,20 @@ function RoadsideSamples.crossroads(set: any, target: any?, built: { any }?): an
 		then table.clone(target)
 		else { id = MAIN, points = table.clone(RoadsideSamples.POINTS), settings = Config.RAIL.forRoad(set), turns = RoadsideSamples.turns(set) }
 	main.traffic = { name = MAIN_NAME }
-	return RoadsideSamples.world({
+	local W = RoadsideSamples.world({
 		[main.id] = main,
 		[SIDE] = { id = SIDE, points = side.points, settings = Config.RAIL.forRoad(side.settings), traffic = { name = SIDE_NAME } },
 	}, built)
+	if built then
+		-- (the main road is wider than it's set where its turn lanes are: what lies at a spot is looked at there, as in the place; see Signs)
+		W.looked = true
+		W.G.at = function(q: any, y: number): (number?, any, boolean)
+			local top, part = W.rays().down(Vector3.new(q.X, y + 4, q.Z), y + 5)
+			local laid = part ~= nil and part ~= ground
+			return if laid then top else nil, nil, laid and not BESIDE[part.Name]
+		end
+	end
+	return W
 end
 
 -- Traffic lights with settings `set` at the crossroads of world W: their Model, and what's said of them.

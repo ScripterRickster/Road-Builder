@@ -36,20 +36,6 @@ local function heightOf(s: any): number
 	return if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
 end
 
--- Where a swept model of your own lies across: its strips and repeats, how far left and right they reach, their lowest point.
-local function spread(tpl: any): (number, number, number)
-	local lo, hi, low = math.huge, -math.huge, math.huge
-	for _, list in { tpl.strips, tpl.repeats } do
-		for _, s in list do
-			lo, hi = math.min(lo, s.lo), math.max(hi, s.hi)
-			if s.size and s.yAxis then
-				low = math.min(low, s.top - heightOf(s))
-			end
-		end
-	end
-	return lo, hi, if low < math.huge then low else 0
-end
-
 -- Where repeat r of a template stands on the ground: its middle across, how wide that is, and how high over it (0: on it).
 local function footOf(r: any): (number, number, number)
 	if not r.isModel then
@@ -66,6 +52,24 @@ local function footOf(r: any): (number, number, number)
 		end
 	end
 	return x, wide, low
+end
+
+-- Where a swept model of your own lies across: its strips and repeats, how far left and right they reach, their lowest point.
+local function spread(tpl: any): (number, number, number)
+	local lo, hi, low = math.huge, -math.huge, math.huge
+	for _, list in { tpl.strips, tpl.repeats } do
+		for _, s in list do
+			lo, hi = math.min(lo, s.lo), math.max(hi, s.hi)
+			if s.isModel then
+				-- (a Model beside what's swept has the feet, maybe; where all of them are Models, their pivots say where the ground is)
+				local _, _, foot = footOf(s)
+				low = if #tpl.strips > 0 then math.min(low, foot) else low
+			elseif s.size and s.yAxis then
+				low = math.min(low, s.top - heightOf(s))
+			end
+		end
+	end
+	return lo, hi, if low < math.huge then low else 0
 end
 
 -- The platform of your own settings `set` have: { own, tpl, edge (its side by the track), top (its floor), low (its lowest), wide,
@@ -110,19 +114,20 @@ end
 local function sweep(parent: any, p: any, tpl: any, out: number, up: number, low: number?, down: number?): number
 	local strips, repeats = {}, {}
 	for _, s in tpl.strips do
-		local c = table.clone(s)
-		c.x, c.lo, c.hi, c.y, c.top = s.x + out, s.lo + out, s.hi + out, s.y + up, s.top + up
-		c.whole = true
-		-- (a plain block, upright: longer downward)
-		local bottom = if s.thicken then c.top - heightOf(s) else math.huge
-		if low and down and bottom <= low + OwnModels.FOOT and -down < bottom then
-			local h = c.top + down
-			c.size = Vector3.new(if s.yAxis == 1 then h else s.size.X, if s.yAxis == 2 then h else s.size.Y, if s.yAxis == 3 then h else s.size.Z)
-			c.base = s.base:Clone()
-			c.base.Size = c.size
-			c.y = c.top - h / 2
+		local one = OwnModels.moved(s, out, up)
+		one.whole = true
+		for _, c in { one, table.unpack(one.row or {}) } do
+			-- (a plain block, upright: longer downward)
+			local bottom = if c.thicken then c.top - heightOf(c) else math.huge
+			if low and down and bottom <= low + OwnModels.FOOT and -down < bottom then
+				local h, size = c.top + down, c.size
+				c.size = Vector3.new(if c.yAxis == 1 then h else size.X, if c.yAxis == 2 then h else size.Y, if c.yAxis == 3 then h else size.Z)
+				c.base = c.base:Clone()
+				c.base.Size = c.size
+				c.y = c.top - h / 2
+			end
 		end
-		table.insert(strips, c)
+		table.insert(strips, one)
 	end
 	-- (what repeats goes down there too, on its feet)
 	local more = if low and down then down + low else 0
@@ -167,9 +172,18 @@ function OwnStops.roof(parent: any, p: any, own: any, total: number): (number, {
 		local x, wide, low = footOf(r)
 		if low < 1 then
 			-- (where emitBarrier puts them)
-			local count = math.max(1, math.round(total / r.spacing))
-			for k = 0, count - 1 do
-				local s = (r.phase + k * r.spacing) * total / (count * r.spacing)
+			local spacing, phase = r.spacing, r.phase
+			if (r.inner or r.follows) and math.abs(total / (math.max(1, math.round(total / spacing)) * spacing) - 1) > 0.08 then
+				if r.follows then
+					continue
+				end
+				spacing /= r.inner
+				phase %= spacing
+			end
+			local count = math.max(1, math.round(total / spacing))
+			for k = 0, if r.ends then count else count - 1 do
+				local s = (phase + k * spacing) * total / (count * spacing)
+				s = if r.ends then math.clamp(s, r.back, math.max(total - r.front, r.back)) else s
 				table.insert(stands, {
 					d = if p.x1 > p.x0 then s else total - s, x = (if p.x1 > p.x0 then 1 else -1) * (x + out), half = 0.8, deep = math.min(wide, 2),
 				})

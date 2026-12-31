@@ -113,18 +113,29 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 		end
 		table.insert(open.core, { lo, hi })
 	end
-	-- the deck filled in under the middle's raised parts where those open: its main strip across each patch
-	local patches: { any } = {}
+	-- the deck filled in under the middle's raised parts where those open: its main strip across each patch; and out to where the roads meet it, on a side
+	-- where it doesn't reach that far (wider: see profile's sure; a hair lower, as it may lie there in places)
+	local patches: { any }, wider: { [number]: any } = {}, {}
 	if main.axis and main.yAxis and main.axis ~= main.yAxis then
 		local across = 6 - main.axis - main.yAxis
-		for _, pt in prof.patches do
-			local w = pt[2] - pt[1]
+		local function strip(lo: number, hi: number): any
+			local w = hi - lo
 			local s = table.clone(main)
-			s.x, s.lo, s.hi, s.under = (pt[1] + pt[2]) / 2, pt[1], pt[2], nil
+			s.x, s.lo, s.hi, s.under, s.row = (lo + hi) / 2, lo, hi, nil, nil
 			s.size = if across == 1 then Vector3.new(w, main.size.Y, main.size.Z)
 				elseif across == 2 then Vector3.new(main.size.X, w, main.size.Z)
 				else Vector3.new(main.size.X, main.size.Y, w)
-			table.insert(patches, s)
+			return s
+		end
+		for _, pt in prof.patches do
+			table.insert(patches, strip(pt[1], pt[2]))
+		end
+		for _, side in { 1, -1 } do
+			local out = side * prof.sure[side]
+			if prof.halfW - out > 0.05 then
+				wider[side] = if side > 0 then strip(out - 0.02, prof.halfW) else strip(-prof.halfW, 0.02 - out)
+				wider[side].y -= Tuning.LEVEL_STEP
+			end
 		end
 	end
 
@@ -229,14 +240,18 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 		-- Strip s laid along the stretch from `from` to `to` (distances along it), less the ranges in gaps: as
 		-- buildFromTemplate lays it, a piece per segment (tiles, if tiled) reaching past each bend to its outer corner, cut
 		-- square where it stops or opens (at a junction end, on past the end itself where the major's edge lies further on
-		-- across it).
-		local function lay(s: any, from: number, to: number, gaps: { any }): number
+		-- across it). a, b (optional): it's a piece of a strip of several, from a to b along the stretch.
+		local function lay(s: any, from: number, to: number, gaps: { any }, a: number?, b: number?): number
 			local made = 0
 			for i, sg in segs do
+				if a and b and (a >= cum[i + 1] - 1e-3 or b <= cum[i] + 1e-3) then
+					continue
+				end
 				local t0, t1 = tans[i], tans[i % n + 1]
+				local first = if i == 1 and ends[-1] then from else math.max(cum[i] - math.max(s.lo * t0, s.hi * t0) / sg.flat, from)
+				local last = if i == #segs and ends[1] then to else math.min(cum[i + 1] + math.max(s.lo * t1, s.hi * t1) / sg.flat, to)
 				local runs = {
-					{ if i == 1 and ends[-1] then from else math.max(cum[i] - math.max(s.lo * t0, s.hi * t0) / sg.flat, from),
-						if i == #segs and ends[1] then to else math.min(cum[i + 1] + math.max(s.lo * t1, s.hi * t1) / sg.flat, to) },
+					{ if a and a > cum[i] + 1e-3 then math.max(first, a) else first, if b and b < cum[i + 1] - 1e-3 then math.min(last, b) else last },
 				}
 				for _, g in gaps do
 					local kept = {}
@@ -272,7 +287,22 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 			end
 			return made
 		end
-		-- block s's end at junction end en (dir 1: the stretch's finish) where the major's edge crosses it at a slant: from
+		-- How high the top of strip s lies l across, and how thick it is, where it lies flat or nearly so (half of a cambered road
+		-- leans); nil: it doesn't.
+		local function topOf(s: any): (((number) -> number)?, number)
+			local sizes = { s.size.X, s.size.Y, s.size.Z }
+			for k, v in { s.rot.XVector, s.rot.YVector, s.rot.ZVector } do
+				if math.abs(v.Y) > 0.95 then
+					local n, h = if v.Y > 0 then v else -v, sizes[k]
+					local x, y = s.x + n.X * h / 2, s.y + n.Y * h / 2
+					return function(l: number): number
+						return y - n.X / n.Y * (l - x)
+					end, h
+				end
+			end
+			return nil, 0
+		end
+		-- strip s's end at junction end en (dir 1: the stretch's finish) where the major's edge crosses it at a slant: from
 		-- its square end on to that edge, a wedge
 		local function endWedge(s: any, en: any, dir: number): number
 			local a, b = en.sE + en.skew * s.lo, en.sE + en.skew * s.hi
@@ -285,19 +315,29 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 			local near = if far == s.hi then s.lo else s.hi
 			local i = if dir > 0 then #segs else 1
 			local sg = segs[i]
-			local h = if s.yAxis == 1 then s.size.X elseif s.yAxis == 2 then s.size.Y else s.size.Z
-			local up = sg.u * (s.y + h / 2 + level[i] * Tuning.LEVEL_STEP)
+			local top, h = topOf(s)
+			if not top then
+				return 0
+			end
 			local function at(l: number, along: number): any
-				return sg.a + sg.r * l + sg.d * (along - cum[i]) + up
+				return sg.a + sg.r * l + sg.d * (along - cum[i]) + sg.u * (top(l) + level[i] * Tuning.LEVEL_STEP)
 			end
 			return emitRightWedge(model, wedgeOf(s.base), at(far, sq), at(near, sq), at(far, tip), h, s.base.Name)
 		end
 
 		for _, s in tpl.strips do
-			-- (a block on the deck ends square at the edge's nearer point across it, the wedge going on from there)
-			local block = s.thicken == true and zone[s] ~= "verge"
+			-- (a block on the deck, and the deck whatever it's made of, ends square at the edge's nearer point across it, the wedge going
+			-- on from there)
+			local block = zone[s] ~= "verge" and (s.thicken == true or (zone[s] == "deck" and topOf(s) ~= nil))
 			local from, to = extent(s, s.lo, s.hi, block)
-			stats.strip += lay(s, from, to, gapsOf(s))
+			if s.row then
+				local gaps = gapsOf(s)
+				TemplateRoad.pieces(s, tpl.length, len, own, function(p: any, a: number, b: number)
+					stats.strip += lay(p, from, to, gaps, a, b)
+				end)
+			else
+				stats.strip += lay(s, from, to, gapsOf(s))
+			end
 			if block then
 				for dir, en in ends do
 					stats.junction += endWedge(s, en, dir)
@@ -310,16 +350,27 @@ function TemplateRoad.build(ctx: any, tpl: any, joins: any): (any, any)
 				stats.junction += lay(s, math.max(from, g[1]), math.min(to, g[2]), {})
 			end
 		end
+		for side, s in wider do
+			local from, to = extent(s, s.lo, s.hi, true)
+			for _, g in here.verge[side] do
+				stats.junction += lay(s, math.max(from, g[1]), math.min(to, g[2]), {})
+			end
+			for dir, en in ends do
+				local stop = en.walk[side]
+				if stop then
+					stats.junction += lay(s, if dir > 0 then math.max(stop, 0) else from, if dir > 0 then to else math.min(stop, len), {}) + endWedge(s, en, dir)
+				end
+			end
+		end
 		-- what repeats along it, as buildFromTemplate spaces it: left out where its zone opens, and past where it stops
 		for _, r in tpl.repeats do
-			local count = math.max(1, math.round(len / r.spacing))
-			local scale = len / (count * r.spacing)
+			local count, phase, spacing, over = TemplateRoad.spaced(r, len, own)
 			local from, to = extent(r, r.lo, r.hi, true)
 			local gaps = gapsOf(r)
 			for k = 0, count - 1 do
-				local s = (r.phase + k * r.spacing) * scale
+				local s = TemplateRoad.keep(r, phase + k * spacing, len, own)
 				local a, b = s - r.back, s + r.front
-				local keep = own or (a >= from - 0.01 and b <= to + 0.01)
+				local keep = own or (a >= from - (if ends[-1] then 0.01 else over) and b <= to + (if ends[1] then 0.01 else over))
 				for _, g in gaps do
 					keep = keep and (b <= g[1] or a >= g[2])
 				end
