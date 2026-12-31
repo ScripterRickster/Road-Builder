@@ -1507,7 +1507,7 @@ function GeneratedMeshes.describe(session: any): string
 			session.cloud)
 	elseif session.asked > 0 then
 		return string.format(" %d of what's set to Generated Mesh stayed as parts: nothing is uploaded from this computer until "
-			.. "you've accepted its warning. Press Read The Generated Mesh Warning (Unions / MeshParts tab), accept it, then rebuild "
+			.. "you've accepted its warning. Press Read The Generated Mesh Warning (Advanced tab), accept it, then rebuild "
 			.. "them.", session.asked)
 	end
 	local text = string.format(" Generated meshes: %d part(s) made into %d mesh(es) (%d uploaded, %d reused).", session.parts,

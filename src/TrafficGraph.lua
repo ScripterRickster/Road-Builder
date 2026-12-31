@@ -1175,7 +1175,7 @@ local function layRoad(N: any, P: any, id: string)
 		-- over `ratio` times as far as that is wide; and across the place there back to nothing, by far)
 		local function bay(leg: any, dir: number, w: any, lanes2: any, edge: number, reach: any, ratio: number, far: number)
 			local add = addedLanes(ctx, dir, w, lanes2)
-			leg.addsLeft, leg.addsRight, leg.wider = #add.left > 0, #add.right > 0, w
+			leg.addsLeft, leg.addsRight, leg.wider, leg.added = #add.left > 0, #add.right > 0, w, { lanes = lanes2, by = add.by }
 			local full = { [1] = edge - dir * reach[1], [-1] = edge - dir * reach[-1] }
 			table.insert(bays, {
 				leg = leg, dir = dir, w = w, add = add, edge = edge, full = full, far = far,
@@ -2046,6 +2046,39 @@ local function siteOf(H: any, left: boolean): any
 			local on = sideOf(side) * dir
 			way.sidewalk[side] = if ctx.sidewalk and ctx.sidewalk[on] then tonumber(ctx.sidewalkW) or 0 else 0
 		end
+		-- (how far out a bike lane on `on`, a side of the road, lies moved over there: as BuildJoined's crossShift has it)
+		local function moved(on: number): number
+			return withSettings(set, function(): number
+				local w, own = leg.wider, on == (if twoWay then dir else 1)
+				if not w then
+					-- (swapping with the lanes that turn past it round a slip lane's island)
+					return if own and leg.ap and leg.ap.slipSwapM == true and not leg.ap.major.roundabout and not layout.spans[on].out
+						then -on * (leg.ap.slipLanesM or 0) * layout.laneW
+						else 0
+				elseif layout.spans[on].out or not Plan2.bikePocket(leg.added.lanes, w, on, dir, layout.laneW) then
+					return on * (w[on] or 0)
+				end
+				return leg.added.by(on * Lanes.edgeLineAt(layout, on))
+			end)
+		end
+		way.bikes = {}
+		for _, side in { 1, -1 } do
+			local on = sideOf(side) * dir
+			local span = if layout and ctx.bike and ctx.bike[on] then layout.spans[on] else nil
+			-- (a one-way one runs as the traffic beside it; in a two-way one each way keeps to its own half)
+			if span and span.bike and (span.twoWay or (if twoWay then on == dir else dir == 1)) then
+				local x, wide = on * (span.bike[1] + span.bike[2]) / 2 + moved(on), span.bike[2] - span.bike[1]
+				if span.twoWay then
+					x, wide = x + dir * wide / 4, wide / 2
+				end
+				local q, d = at(x, 0)
+				table.insert(way.bikes, { at = world(q), look = world(d), width = wide, side = side, twoWay = span.twoWay == true })
+			end
+		end
+		way.long = 0
+		for _, a in leg.arr do
+			way.long = math.max(way.long, a.st.u - a.st.run.u0)
+		end
 		way.at = way.middle(0)
 		way.look = select(2, way.middle(0))
 		site.reach = math.max(site.reach, flat(way.at - site.middle).Magnitude)
@@ -2446,6 +2479,9 @@ end
 --     out (the lanes out, the same without goes and only), control ("Stop": a stop line, "Yield", "Free"), slip (a slip lane leaves it before),
 --     line, walk (how far its stop line and crosswalk reach on from where traffic stops; 0: none), clear (how far on the crossing itself starts),
 --     median ({ width, kind (Median Type) } between its two ways), sidewalk = { [1], [-1] } (how wide it is on either side; 0: none),
+--     bikes = { { at (the middle of the bike lane, abreast of where cars stop), look, width, side (1: right of traffic coming in, -1: left), twoWay
+--       (riders come the other way in it too: at and width are those of the half of who comes in) } } (the bike lanes whose riders come in there),
+--     long (how far back from there its lanes run, to the last place roads meet or its road's start; 0: none come in),
 --     edge(side, back) (the edge of its pavement to the right (1) or left (-1) of traffic coming in, `back` studs before where that stops:
 --       the point, the way out from the road, the way traffic comes in), middle(back) (the middle of its lanes there, and that way) } } }
 function TrafficGraph.sites(recs: any, tracks: any, ids: any?): { any }

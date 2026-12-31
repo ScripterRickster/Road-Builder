@@ -207,10 +207,9 @@ function PanelParts.exampleTemplate(kind: string?): any
 	PanelParts.arrow(guide, Vector3.new(arrowX, 0.4, 7), Vector3.new(arrowX, 0.4, -15))
 	label(guide, "PIVOT: the path runs through here, where this line starts (the road's middle, at its surface), along "
 		.. "the arrow (the pivot's front, -Z)", Vector3.zero, pivotAt)
-	label(guide, "EXAMPLE TEMPLATE: " .. string.upper(which) .. "\nTo build with it: select it, set Road Style (Road tab) to "
-		.. "Model Template, press Use Selected As Custom Template. To make your own, edit a copy. This Guide folder has "
-		.. "RoadMode = Ignore: roads leave it out (Stretch, Tile or Repeat set how a part is used).", Vector3.zero,
-		pivotAt + 4.5, true)
+	label(guide, "EXAMPLE TEMPLATE: " .. string.upper(which) .. "\nTo build with it: select it, press Use Selected As Custom Template (Road "
+		.. "tab). To make your own, edit a copy. This Guide folder has RoadMode = Ignore: roads leave it out (Stretch, Tile or Repeat set how a "
+		.. "part is used).", Vector3.zero, pivotAt + 4.5, true)
 	guide.Parent = model
 	model.WorldPivot = CFrame.new()
 	return model
@@ -397,8 +396,7 @@ function PanelParts.insert(kind: string, which: string?): string
 			.. "Bridge); to make your own, edit a copy."
 		elseif kind == "Tunnel" then "To build with it, press Use Selected As Custom Tunnel and build a tunnel (Build: "
 			.. "Tunnel); to make your own, edit a copy."
-		else "To build roads with it, set Road Style to Model Template and press Use Selected As Custom Template; to make "
-			.. "your own, edit a copy."
+		else "To build roads with it, press Use Selected As Custom Template; to make your own, edit a copy."
 end
 
 -- The Sidewalks tab's settings for Detailed sidewalks (see sidewalkTemplate), made with ui's field makers
@@ -505,13 +503,14 @@ end
 -- The example roads (Insert Example Roads, Build tab): real roads, built as the panel builds them, each with settings
 -- of its own (the defaults, changed as its sign says), laid out round the camera's focus (past the roads already there,
 -- if any are, so none joins them): a divided highway with barriers and emergency lanes; a one-way frontage road beside
--- it, with an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
+-- it, with a bike lane, an exit ramp from the highway onto it and an entrance ramp back on; two side streets off it (T
 -- intersections), and a cross street meeting one at an intersection (a left turn lane on the way in) and the other at
 -- a roundabout, past that a driveway; a speed hump, a raised crosswalk, manholes, storm drains and, at its end, a cul-de-sac on the
--- first of them; traffic lights where the second meets the frontage road, a stop sign where the first does, a speed limit sign and a
--- speed reminder beside it; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage road; a bus
--- route round the four streets, with a stop of its own; a third street off the frontage road that's closed to AI cars, and the highway busy; and
--- a railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it by a switch.
+-- first of them; traffic lights where the second meets the frontage road, for people and bikes too, a stop sign where the first does, a speed
+-- limit sign and a speed reminder beside it; a tram line along the cross street, round the roundabout, with a stop; a bus stop by the frontage
+-- road; a bus route round the four streets, with a stop of its own; a third street off the frontage road that's closed to AI cars, and the
+-- highway busy; and a railway over both side streets, a level crossing on each, with overhead wires, a station and a siding that branches off it
+-- by a switch.
 -- (Nothing drives: that takes a traffic script, see TrafficTab.)
 -- Labels (Workspace > Example Road Signs) say what made each. All one undo step. ui: the panel's build and contextsFor, and addOns
 -- (AddOnBuild's). Returns what to say about it.
@@ -538,7 +537,7 @@ function PanelParts.exampleRoads(ui: any): string
 		LeftBarrier = true, RightBarrier = true, LeftShoulder = true, RightShoulder = true })
 	-- (on the frontage road's side the ramps join, an emergency lane and a barrier as on the highway: a ramp takes on
 	-- those of the side it leaves, so each end meets the same)
-	local frontage = look({ Width = 35, TwoWay = false, LanesPerDirection = 2, RightSidewalk = true, LeftShoulder = true,
+	local frontage = look({ Width = 41, TwoWay = false, LanesPerDirection = 2, RightSidewalk = true, RightBikeLane = true, LeftShoulder = true,
 		LeftBarrier = true })
 	local street = look({ Width = 26, LeftSidewalk = true, RightSidewalk = true })
 	-- (laid out over x -600..850, z 0..765 from o; if a road built already reaches in there, past them all along x)
@@ -651,7 +650,7 @@ function PanelParts.exampleRoads(ui: any): string
 		-- the tram line, a stop on it, and a bus stop
 		AddOnBuild.tram(ui.addOns, { at(-98, 360), at(418, 360) }, nil, nil, nil, look({ TramWires = "Span Wires" }))
 		AddOnBuild.stop(ui.addOns, "Tram Stop", at(-42, 360), nil, look({ TramStopName = "Cross Street" }))
-		AddOnBuild.stop(ui.addOns, "Bus Stop", at(-350, 181), nil, look({ BusStopName = "Frontage Road", BusStopMarking = "Box And Words" }))
+		AddOnBuild.stop(ui.addOns, "Bus Stop", at(-350, 184), nil, look({ BusStopName = "Frontage Road", BusStopMarking = "Box And Words" }))
 		-- a bus route, kept as New Route on the AI Cars tab keeps one: up the west street, a place on it the first stop, along the frontage
 		-- road, down the east street, a bus stop there the second, and back round the roundabout and along the cross street
 		local east2 = AddOnBuild.stop(ui.addOns, "Bus Stop", at(204, 250), nil, look({ BusStopName = "East Street" }))
@@ -673,10 +672,10 @@ function PanelParts.exampleRoads(ui: any): string
 		routes:SetAttribute("RoadBuilderRoutes", 1)
 		routes.Parent = workspace
 		-- traffic lights where the east street ends on the frontage road, a stop sign where the west one does, and two signs beside that road
-		AddOnBuild.light(ui.addOns, at(220, 160), nil, look({ LightsWalk = true }))
+		AddOnBuild.light(ui.addOns, at(220, 160), nil, look({ LightsWalk = true, LightsBike = true }))
 		AddOnBuild.signs(ui.addOns, "Stop Sign", at(60, 160), false, look({}))
-		AddOnBuild.sign(ui.addOns, "Speed Limit Sign", at(-250, 180), nil, look({}))
-		AddOnBuild.sign(ui.addOns, "Speed Reminder Sign", at(-60, 180), nil, look({}))
+		AddOnBuild.sign(ui.addOns, "Speed Limit Sign", at(-250, 183), nil, look({}))
+		AddOnBuild.sign(ui.addOns, "Speed Reminder Sign", at(-60, 183), nil, look({}))
 
 		local signs = Instance.new("Folder")
 		signs.Name = "Example Road Signs"
@@ -692,8 +691,8 @@ function PanelParts.exampleRoads(ui: any): string
 			.. "Barrier (Barriers tab); Left and Right Emergency Lane (Emergency tab). A BUSY ROAD: twice as many AI cars, Traffic Amount 200 "
 			.. "(AI Cars tab)", -450, 0, 12)
 		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Markings tab); on the ramps' side a " .. L .. " Emergency Lane "
-			.. "and " .. L .. " Edge Barrier (Emergency, Barriers tabs); " .. R .. " Sidewalk (Sidewalks tab). A ramp can "
-			.. "join either side of a road", -450, 160, 8)
+			.. "and " .. L .. " Edge Barrier (Emergency, Barriers tabs); " .. R .. " Bike Lane (Bike Lanes tab) and " .. R
+			.. " Sidewalk (Sidewalks tab). A ramp can join either side of a road", -450, 160, 8)
 		sign("EXIT RAMP: Build: Highway Ramp (Build tab), 1 lane, Taper 50, Lane 60 (Ramps tab). It starts at the highway's "
 			.. "edge and finishes at the frontage road's: a ramp joins a road at each end", -215, 85, 10)
 		sign("ENTRANCE RAMP: from the frontage road back onto the highway, its lane merging over the Taper Length", 530, 85, 10)
@@ -730,8 +729,8 @@ function PanelParts.exampleRoads(ui: any): string
 		sign("TRAM STOP: Build: Tram Stop, one click on the street (Stations / Stops tab)", -42, 382, 18)
 		sign("BUS STOP: Build: Bus Stop, one click on this side of the road; Bus Stop Marking: Box And Words (Stations / Stops tab)",
 			-350, 190, 16)
-		sign("TRAFFIC LIGHTS: Traffic Lights tab: Place Traffic Lights, then click the intersection; Pedestrian Signals on. They change by "
-			.. "themselves when you press Play", 254, 196, 28)
+		sign("TRAFFIC LIGHTS: Traffic Lights tab: Place Traffic Lights, then click the intersection; Pedestrian Signals on, and Bike Signals, as "
+			.. "the one-way road has a bike lane. They change by themselves when you press Play", 254, 196, 28)
 		sign("STOP SIGN: Road Signs tab: Put Signs At An Intersection, then click it; Signs For An Intersection: Stop Signs On Side Roads", 92,
 			190, 16)
 		sign("SPEED LIMIT SIGN: Road Signs tab: Place Signs, then click the side of the road; Sign: Speed Limit Sign", -250, 186, 16)
@@ -741,7 +740,7 @@ function PanelParts.exampleRoads(ui: any): string
 	end)
 	return "Built the example roads round the camera's focus"
 		.. (if clash then " (past the roads already there, so they join none of them)" else "")
-		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road, T intersections, an "
+		.. ": a divided highway with an exit and an entrance ramp to a one-way frontage road with a bike lane, T intersections, an "
 		.. "intersection with a " .. string.lower(L) .. " turn lane, a roundabout, a driveway, a speed hump, a raised crosswalk, a "
 		.. "cul-de-sac, traffic lights, road signs, a tram line and a railway over two level crossings, with a station, a switch, and tram and "
 		.. "bus stops, and for AI cars a bus route, a busy road and a closed one" .. (if lhd

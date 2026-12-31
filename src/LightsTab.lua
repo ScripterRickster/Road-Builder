@@ -1,8 +1,9 @@
 --[[
 	LightsTab: The Traffic Lights tab (LightsTab.tab), built apart from buildPanel (at the type checker's budget): traffic lights put at an
-	intersection by a click, or at every one the selected roads have (see AddOnBuild.light, lights); what they look like, the pedestrian
-	signals with them and how they change in a game (see TrafficLights, LightScript); their templates (see SettingTemplates) and models of your
-	own for them (see ModelFields); giving built ones the panel's settings, and taking them away.
+	intersection by a click, or at every one the selected roads have (see AddOnBuild.light, lights); what they look like, the signals for
+	people and for bikes with them, the warning signs on the way there (see LightWarnings) and how they change in a game (see TrafficLights,
+	LightScript); their templates (see SettingTemplates) and models of your own for them (see ModelFields); giving built ones the panel's
+	settings, and taking them away.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -15,6 +16,7 @@ local SettingTemplates = require(script.Parent.SettingTemplates)
 
 local S = Config.S
 local LIGHTS = Config.LIGHTS
+local SIGNS = Config.SIGNS
 local Selection = Config.Selection
 
 -- (count: how many intersections have been given lights since the plugin loaded, for the tutorial)
@@ -40,6 +42,23 @@ function LightsTab.wider(part: any, by: number)
 			c.Size -= UDim2.fromOffset(by, 0)
 		end
 	end
+end
+
+-- The field laid out last in section `part` shows only while counts() says it does (again whenever one of the settings `by` changes).
+function LightsTab.only(ui: any, part: any, by: { string }, counts: () -> boolean)
+	local rows = part:FindFirstChild("Rows"):GetChildren()
+	local row = rows[#rows]
+	local function show()
+		row.Visible = counts()
+	end
+	for _, key in by do
+		local before = ui.refreshField[key]
+		ui.refreshField[key] = function()
+			before()
+			show()
+		end
+	end
+	show()
 end
 
 -- The tab open laid out with ui's field makers and actions (see StreetTab.tab).
@@ -120,9 +139,9 @@ function LightsTab.tab(ui: any)
 			.. "side. How Many: Every Lane gives each lane a light of its own, Every Way In gives each road coming in two (one, where it has a "
 			.. "single lane). Height Over Road: how far over the road the lowest light "
 			.. "hangs, in studs. Backplates: a dark board behind each light. Visors: a hood over each lamp. Extra Light On The Pole: one more, "
-			.. "lower down. Lights On The Near Side Too: more of them right where cars stop. Street Name Signs: the name of the road that "
-			.. "crosses, for roads you've given one (Own Name, AI Traffic tab). Control Box: the metal box beside the road that works real ones. "
-			.. "The fewer of these are on, the fewer parts there are.",
+			.. "lower down; a pole with no room for it has none, and the status says so. Lights On The Near Side Too: more of them right where "
+			.. "cars stop. Street Name Signs: the name of the road that crosses, for roads you've given one (Own Name, AI Traffic tab). Control "
+			.. "Box: the metal box beside the road that works real ones. The fewer of these are on, the fewer parts there are.",
 		"What the lights hang from, how many there are and what's on them. Show Traffic Light Preview shows it."
 	)
 
@@ -138,6 +157,61 @@ function LightsTab.tab(ui: any)
 			.. "seconds are left to cross. Push Buttons: a button by each crosswalk for players to press; with Lights Change set to When Someone "
 			.. "Waits, the lights change for whoever presses one.",
 		"Signals for people crossing the road, where there are crosswalks. Off until you turn them on."
+	)
+
+	--------------------------------------------------------------------------------
+	-- (what's off has nothing else to set)
+	local bikes = ui.section("Bike Signals")
+	ui.toggleField("Bike Signals", "LightsBike")
+	local function bike(goes: string?)
+		LightsTab.only(ui, bikes, if goes then { "LightsBike", "LightsBikeGo" } else { "LightsBike" }, function(): boolean
+			return S.LightsBike == true and (goes == nil or S.LightsBikeGo == goes)
+		end)
+	end
+	ui.choiceField("Where They Stand", "LightsBikeAt", LIGHTS.BIKES_AT)
+	LightsTab.wider(bikes, 24)
+	bike()
+	ui.choiceField("Bikes Get Green", "LightsBikeGo", LIGHTS.BIKES_GO)
+	bike()
+	ui.numberField("Head Start (seconds)", "LightsBikeLead", 1, 60)
+	bike("Before The Cars")
+	ui.numberField("Bike Green Time (seconds)", "LightsBikeGreen", 1, 600)
+	bike("On Their Own")
+	ui.note(
+		"Signals for bikes, off until you turn on Bike Signals. They stand where a road has a bike lane (Bike Lanes tab): small lights with a "
+			.. "red, a yellow and a green bicycle. Where They Stand: Across The Intersection from the bikes that wait, By The Stop Line, right "
+			.. "beside them, or Both. With no room at one of those they stand at the other; with none at all, the status says so. Bikes Get "
+			.. "Green: With The Cars, they go when the cars beside them do. Before The Cars, they start first, and those cars some seconds later "
+			.. "(Head Start). On Their Own, bikes go while all cars wait (Bike Green Time says how long). Bikes never have green while cars turn "
+			.. "across them on a green arrow of their own. With Lights Change set to When Someone Waits, a bike that waits counts too.",
+		"Signals for bikes, where a road has a bike lane. Off until you turn them on."
+	)
+
+	--------------------------------------------------------------------------------
+	local warnings = ui.section("Warning Signs")
+	ui.toggleField("Warning Signs Ahead", "LightsWarn")
+	local function warning()
+		LightsTab.only(ui, warnings, { "LightsWarn" }, function(): boolean
+			return S.LightsWarn == true
+		end)
+	end
+	ui.choiceField("Warning Sign Style", "LightsWarnStyle", SIGNS.STYLES)
+	warning()
+	ui.numberField("How Far Ahead (studs)", "LightsWarnAhead", 40, 2000)
+	warning()
+	ui.numberField("Flash Before Red (seconds)", "LightsWarnEarly", 0, 60)
+	warning()
+	ui.toggleField("On Both Sides Of The Road", "LightsWarnBoth")
+	warning()
+	ui.note(
+		"Signs on the way to the lights, off until you turn on Warning Signs Ahead. Each shows a traffic light and says PREPARE TO STOP WHEN "
+			.. "FLASHING: the yellow lamp on it flashes while the lights ahead are red (Working Lights, below, does that). Good for fast roads, and "
+			.. "where a bend or a hill hides the lights. Warning Sign Style: the country whose signs they look like. How Far Ahead: how far before "
+			.. "the line where cars stop they stand. On a short road they stand nearer, or there are none, and the status says so. Flash Before "
+			.. "Red: how long before red the lamp starts to flash, so nobody has to brake hard. With When Someone Waits, the light stays green for "
+			.. "that long, too, before it changes. On Both Sides Of The Road: a second one across from it, on one-way roads and on roads with a "
+			.. "raised or grass median wide enough for it.",
+		"Signs ahead of the lights with a lamp that flashes while those are red. Off until you turn them on."
 	)
 
 	--------------------------------------------------------------------------------
@@ -160,16 +234,15 @@ function LightsTab.tab(ui: any)
 			.. "Together: Opposite Ways Together, as at most intersections, or One Way At A Time. Turns Across Traffic (left turns, or right "
 			.. "turns where you drive on the left): with Give Way, cars turn when nobody is coming. Automatic: lanes that only turn get a green "
 			.. "arrow of their own (Turn Lanes, Intersections tab). On Their Own Arrow: a road without such a lane gets an arrow too, and has "
-			.. "green all by itself then. The times are how long each light lasts. All Red Time: how long everyone has red between one green "
-			.. "and the next. Walk Time: how long people have to start crossing. AI cars (AI Traffic tab) stop at red by themselves. Scripts of "
-			.. "your own can change all of this during the game: the top of the script in the lights says how.",
+			.. "green all by itself then. Flashing Arrow: the arrow of lanes that only turn flashes while the cars across from them have green "
+			.. "too, and they turn when nobody is coming. The times are how long each light lasts. All Red Time: how long everyone has red "
+			.. "between one green and the next. Walk Time: how long people have to start crossing. AI cars (AI Traffic tab) stop at red by "
+			.. "themselves. Scripts of your own can change all of this during the game: the top of the script in the lights says how.",
 		"What makes the lights change while your game is played, and how long each one lasts."
 	)
 
 	--------------------------------------------------------------------------------
 	ModelFields.section(ui, "Lights")
-
-	ui.pieces(ui.section, { { "Traffic Lights Built From", "LightsAs" } }, "traffic lights, their poles and pedestrian signals are")
 
 	ui.section("Built Traffic Lights")
 	ui.button(APPLY, function()
@@ -178,7 +251,7 @@ function LightsTab.tab(ui: any)
 			if #list == 0 then
 				error("Select traffic lights you've built (any part of a set) first.", 0)
 			end
-			AddOnBuild.again(ui, list, S)
+			AddOnBuild.again(ui, list, AddOnBuild.dressed)
 			ui.setStatus(string.format("Rebuilt %d set(s) of traffic lights with the panel's settings. %s", #list, ui.status()))
 		end)
 	end)

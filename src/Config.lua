@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.25.0"
+local VERSION = "1.26.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -231,7 +231,8 @@ local TRAFFIC = {
 	OWN_SIGNS = { "Stop Sign", "Yield Sign", "Speed Limit Sign" },
 	-- (what the driving script goes by, each one of its attributes, and the setting it comes from: see TrafficScript)
 	DRIVER = {
-		MaxCars = "TrafficCars", SpeedPercent = "TrafficCarSpeed", Gap = "TrafficGap", StopForPlayers = "TrafficStopForPlayers", MoveBy = "TrafficCarsMove",
+		MaxCars = "TrafficCars", SpeedPercent = "TrafficCarSpeed", Gap = "TrafficGap", StopForPlayers = "TrafficStopForPlayers",
+		StopForVehicles = "TrafficStopForVehicles", MoveBy = "TrafficCarsMove",
 		CarsFolder = "TrafficCarsFolder", ComeIn = "TrafficComeIn", NearPlayers = "TrafficNear", LaneChanges = "TrafficLaneChanges", TurnOnRed = "TrafficTurnOnRed",
 		Sirens = "TrafficSirens", TurnSignals = "TrafficSignals", Headlights = "TrafficHeadlights", Honking = "TrafficHonking", HornSound = "TrafficHorn",
 		Crashes = "TrafficCrashes", MaxPeople = "TrafficPeople", PeopleSpeed = "TrafficPeopleSpeed", PeopleFolder = "TrafficPeopleFolder",
@@ -244,32 +245,35 @@ local TRAFFIC = {
 		"TrafficSpeed", "TrafficBusLanes", "TrafficHOVLanes", "TrafficFollow", "TrafficFolderName", "TrafficRoadName", "TrafficLaneName",
 		"TrafficJunctionName", "TrafficTurnName", "TrafficNodeName", "TrafficStartName", "TrafficEndName", "TrafficStopName",
 		"TrafficTurnNodeName", "TrafficLinks", "TrafficLinkName", "TrafficOwnName", "TrafficOwnSpeed", "TrafficCars", "TrafficCarSpeed",
-		"TrafficGap", "TrafficStopForPlayers", "TrafficCarsMove", "TrafficCarsFolder", "TrafficScriptName", "ArrowTexture", "PointArrows",
+		"TrafficGap", "TrafficStopForPlayers", "TrafficStopForVehicles", "TrafficCarsMove", "TrafficCarsFolder", "TrafficScriptName", "ArrowTexture", "PointArrows",
 	},
 }
 -- traffic lights at intersections (Traffic Lights tab, see TrafficLights, LightScript): what the lights hang from (Mast Arms: a pole at the
 -- far corner with an arm out over the road; Posts: poles beside it; Span Wires: cables across it), how a light's lamps lie, how many each way
--- in has, how traffic turning across the other way goes, which ways go together, what has them change; the pedestrian signals' look; the names
--- of their parts (see Materials.KINDS; what lights up has the attribute Lamp besides); and the settings each set keeps of its own (KEYS)
+-- in has, how traffic turning across the other way goes, which ways go together, what has them change; the pedestrian signals' look; where bike
+-- signals stand, and when bikes go; the names of their parts (see Materials.KINDS; what lights up has the attribute Lamp besides); and the settings each set keeps of its own (KEYS)
 local LIGHTS = {
 	HOLDERS = { "Mast Arms", "Posts", "Span Wires" },
 	HEADS = { "Vertical", "Horizontal" },
 	EACH = { "Every Lane", "Every Way In" },
-	TURNS = { "Automatic", "On Their Own Arrow", "Give Way" },
+	TURNS = { "Automatic", "On Their Own Arrow", "Flashing Arrow", "Give Way" },
 	ORDERS = { "Opposite Ways Together", "One Way At A Time" },
 	CYCLES = { "On A Timer", "When Someone Waits" },
 	WALKS = { "Hand And Person", "Red And Green Person" },
+	BIKES_AT = { "Across The Intersection", "By The Stop Line", "Both" },
+	BIKES_GO = { "With The Cars", "Before The Cars", "On Their Own" },
 	POLE_MATERIALS = { "Metal", "DiamondPlate", "CorrodedMetal", "Concrete", "Wood", "SmoothPlastic", "Plastic" },
 	PIECES = {
 		"LightPole", "LightBase", "LightArm", "LightBrace", "LightHousing", "LightBackplate", "LightVisor", "LightLens", "LightBracket",
-		"WalkHousing", "WalkVisor", "WalkBracket", "WalkButton", "ControlBox", "ControlBoxBase", "StreetName",
+		"WalkHousing", "WalkVisor", "WalkBracket", "WalkButton", "ControlBox", "ControlBoxBase", "StreetName", "WarnBack", "WarnEdge", "WarnFace",
 	},
 	KEYS = {
 		"LightsOn", "LightsHeads", "LightsEach", "LightsHeight", "LightsBackplates", "LightsVisors", "LightsPoleLight", "LightsNearSide",
 		"LightsPoleMaterial", "LightsPoleColor", "LightsHeadColor", "LightsNames", "LightsBox", "LightsWalk", "LightsWalkStyle",
 		"LightsWalkTimer", "LightsWalkButtons", "LightsWorking", "LightsCycle", "LightsTurns", "LightsOrder", "LightsGreen", "LightsArrow",
-		"LightsYellow", "LightsAllRed", "LightsWalkTime", "LightsMainRoad", "LightHeadModel", "LightArrowModel", "WalkSignalModel",
-		"LightBoxModel", "LightsAs",
+		"LightsYellow", "LightsAllRed", "LightsWalkTime", "LightsMainRoad", "LightsBike", "LightsBikeAt", "LightsBikeGo", "LightsBikeLead",
+		"LightsBikeGreen", "LightsWarn", "LightsWarnStyle", "LightsWarnAhead", "LightsWarnEarly", "LightsWarnBoth", "LightHeadModel",
+		"LightArrowModel", "BikeSignalModel", "WalkSignalModel", "LightWarningModel", "LightBoxModel", "LightsAs",
 	},
 }
 -- road signs (Road Signs tab, see Signs, SignScript): the kinds, whose look they have, what they stand on, what a speed is in, which signs an
@@ -423,6 +427,8 @@ RAIL.MODELS = {
 	{ kind = "TrafficLight", key = "LightHeadModel", label = "Traffic Light", folder = "Traffic Lights", tab = "Lights" },
 	{ kind = "ArrowLight", key = "LightArrowModel", label = "Arrow Light", folder = "Arrow Lights", tab = "Lights" },
 	{ kind = "WalkSignal", key = "WalkSignalModel", label = "Pedestrian Signal", folder = "Pedestrian Signals", tab = "Lights" },
+	{ kind = "BikeSignal", key = "BikeSignalModel", label = "Bike Signal", folder = "Bike Signals", tab = "Lights" },
+	{ kind = "LightWarning", key = "LightWarningModel", label = "Warning Sign", folder = "Light Warning Signs", tab = "Lights" },
 	{ kind = "LightBox", key = "LightBoxModel", label = "Control Box", folder = "Control Boxes", tab = "Lights" },
 	{ kind = "RoadStopSign", key = "RoadStopSignModel", label = "Stop Sign", folder = "Road Stop Signs", tab = "Signs" },
 	{ kind = "RoadYieldSign", key = "RoadYieldSignModel", label = "Yield Sign", folder = "Yield Signs", tab = "Signs" },
@@ -1316,6 +1322,7 @@ local DEFAULTS = {
 	TrafficCarSpeed = 100,
 	TrafficGap = 8,
 	TrafficStopForPlayers = true,
+	TrafficStopForVehicles = true,
 	TrafficCarsMove = "Physics",
 	TrafficCarsFolder = "TrafficCars",
 	TrafficScriptName = "TrafficDriver",
@@ -1371,6 +1378,20 @@ local DEFAULTS = {
 	LightsWalkStyle = "Hand And Person",
 	LightsWalkTimer = true,
 	LightsWalkButtons = false,
+	-- (bike signals, where a road has a bike lane: none unless asked for; where they stand; when bikes go: the seconds they go before the cars, and how
+	-- long they have green by themselves)
+	LightsBike = false,
+	LightsBikeAt = "Across The Intersection",
+	LightsBikeGo = "With The Cars",
+	LightsBikeLead = 4,
+	LightsBikeGreen = 8,
+	-- (warning signs on the way to the lights, with a light that flashes while those are red: none unless asked for; whose look, how many studs before the
+	-- stop line, how many seconds before their green is over it begins to flash, and whether there's another at the road's other edge)
+	LightsWarn = false,
+	LightsWarnStyle = "United States",
+	LightsWarnAhead = 150,
+	LightsWarnEarly = 3,
+	LightsWarnBoth = false,
 	-- (how they work in a game: with a script, on a timer or as someone waits; how long each is green, a green arrow is, yellow, all red,
 	-- and how long pedestrians have to start; and whether the main road stays green while nobody waits)
 	LightsWorking = true,
@@ -1385,7 +1406,9 @@ local DEFAULTS = {
 	LightsMainRoad = true,
 	LightHeadModel = "",
 	LightArrowModel = "",
+	BikeSignalModel = "",
 	WalkSignalModel = "",
+	LightWarningModel = "",
 	LightBoxModel = "",
 	LightsAs = "Part",
 	-- road signs (Road Signs tab, see SIGNS): the kind placed next and what a whole intersection gets; whose look, how big (studs across), how
@@ -2277,6 +2300,17 @@ return {
 	PIECE_CLASSES = PIECE_CLASSES,
 	PIECE_KEYS = PIECE_KEYS,
 	OTHER_PIECE_KEYS = OTHER_PIECE_KEYS,
+	-- `keys` without those, and Banked Curves': what Apply on a tab gives what's built already, which stays made of what it is (Apply Piece Settings,
+	-- Advanced tab, changes that: see PieceFields)
+	butPieces = function(keys: { string }): { string }
+		local out = {}
+		for _, k in keys do
+			if k ~= "BankedAs" and not table.find(PIECE_KEYS, k) and not table.find(OTHER_PIECE_KEYS, k) then
+				table.insert(out, k)
+			end
+		end
+		return out
+	end,
 	BANKED_AS = BANKED_AS,
 	RAIL = RAIL,
 	MESH_COLLISIONS = MESH_COLLISIONS,

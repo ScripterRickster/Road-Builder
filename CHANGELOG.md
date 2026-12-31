@@ -6,6 +6,16 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.26
+
+- Fixed: roads from your own model had stiff pieces and gaps on bends. They follow every bend now, however the model is made. Barriers, bridges, tunnels, tracks and platforms too.
+- New tutorial: short lessons. Pick the one you need.
+- AI cars keep clear of players' vehicles, driven or parked, and go around ones left on the road.
+- Turn off tabs you don't use (Advanced tab).
+- Part, Union Or Mesh is in one place now: the Advanced tab.
+- Traffic lights: bike signals, warning signs ahead, flashing arrows. Off until you turn them on.
+- AI cars let bikes go first at those lights.
+
 ## V 1.25
 
 - New AI Cars tab: much more control over AI traffic. All of it is off until you turn it on.

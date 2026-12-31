@@ -46,6 +46,8 @@ local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local Updates = require(script.Parent.Updates)
 local TurnPrompt = require(script.Parent.TurnPrompt)
 local BuildKinds = require(script.Parent.BuildKinds)
+local PieceFields = require(script.Parent.PieceFields)
+local Features = require(script.Parent.Features)
 local AddOns = require(script.Parent.AddOns)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOnTab = require(script.Parent.AddOnTab)
@@ -62,6 +64,7 @@ local SignPreview = require(script.Parent.SignPreview)
 local SignsTab = require(script.Parent.SignsTab)
 local StreetTab = require(script.Parent.StreetTab)
 local StreetPreview = require(script.Parent.StreetPreview)
+local TemplateCheck = require(script.Parent.TemplateCheck)
 local TrafficTab = require(script.Parent.TrafficTab)
 
 local plugin = PluginRef.plugin
@@ -75,7 +78,6 @@ local LANE_STYLES = Config.LANE_STYLES
 local MARKING_STYLES = Config.MARKING_STYLES
 local DRIVE_SIDES = Config.DRIVE_SIDES
 local AXES = Config.AXES
-local COLLISIONS = Config.COLLISIONS
 local STYLES = Config.STYLES
 local TEMPLATES_FOLDER = Config.TEMPLATES_FOLDER
 local TEMPLATE_TAGS = Config.TEMPLATE_TAGS
@@ -87,8 +89,6 @@ local BARRIER_FITS = Config.BARRIER_FITS
 local BARRIER_MATERIALS = Config.BARRIER_MATERIALS
 local SHOULDER_LOOKS = Config.SHOULDER_LOOKS
 local CLOUD_PLUGIN = Config.CLOUD_PLUGIN
-local PIECE_CLASSES = Config.PIECE_CLASSES
-local MESH_COLLISIONS = Config.MESH_COLLISIONS
 local STOP_LINE_MODES = Config.STOP_LINE_MODES
 local CROSSWALK_MODES = Config.CROSSWALK_MODES
 local CROSSWALK_STYLES = Config.CROSSWALK_STYLES
@@ -106,7 +106,7 @@ local getTemplate = Templates.getTemplate
 local record = Templates.record
 local setTemplate = Templates.setTemplate
 local currentTemplate = Templates.currentTemplate
-local analyzeTemplate = TemplateAnalysis.analyzeTemplate
+local analyzeRoad = TemplateAnalysis.analyzeRoad
 local TemplateRoad = TemplateRoads.TemplateRoad
 local uploadMarkingTexture = MarkingTexture.uploadMarkingTexture
 local HttpService = RoadData.HttpService
@@ -209,8 +209,7 @@ local function buildPanel()
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
 			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
-			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "AI Cars", "Unions / MeshParts",
-			"Advanced" },
+			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "AI Cars", "Advanced" },
 		buttons = {},
 		pages = {},
 		widths = {},
@@ -275,6 +274,21 @@ local function buildPanel()
 			page.Parent = scroll
 			tabs.pages[name] = page
 		end
+		-- (one more at the end of the bar while tabs are turned off, see Features: how many, and the way to where they're turned on again)
+		local more = tabs.buttons[tabs.names[1]]:Clone()
+		more.Name = "More"
+		more.MouseButton1Click:Connect(function()
+			tabs.show("Advanced")
+			tabs.folds.reveal(tabs.using)
+		end)
+		function tabs.more()
+			local n = Features.count()
+			more.Text = string.format("More (%d)", n)
+			tabs.widths.More = math.ceil(TextService:GetTextSize(more.Text, 14, Enum.Font.SourceSansSemibold, Vector2.new(1000, 100)).X) + 10
+			tabs.buttons.More = if n > 0 then more else nil
+			more.Parent = if n > 0 then bar else nil
+			tabs.paint()
+		end
 		-- The shown buttons (each as wide as its name) in rows `width` wide, as few as fit them, in order, shared out as evenly
 		-- as can be (no lone button on a row of its own).
 		local function rowsFor(width: number): { any }
@@ -283,6 +297,9 @@ local function buildPanel()
 				if tabs.buttons[name].Visible then
 					table.insert(list, name)
 				end
+			end
+			if tabs.buttons.More then
+				table.insert(list, "More")
 			end
 			local count, used = 0, math.huge
 			for _, name in list do
@@ -354,6 +371,8 @@ local function buildPanel()
 				end
 			end
 			bar.CanvasSize = UDim2.fromOffset(0, high())
+			-- (no lower while tabs are being turned off, so what one clicks next stays where it is: see Tabs You Use)
+			seen = math.max(seen, math.min(tabs.least or 0, room))
 			bar.Size = UDim2.new(1, 0, 0, seen)
 			if tabs.current then
 				tabs.reveal(tabs.current)
@@ -396,6 +415,10 @@ local function buildPanel()
 				tabs.closeList()
 			end
 			tabs.current = name
+			if tabs.least then
+				tabs.least = nil
+				tabs.lay()
+			end
 			for n, page in tabs.pages do
 				page.Visible = n == name
 			end
@@ -449,12 +472,13 @@ local function buildPanel()
 		container, tabs.rows = rows, rows
 		return f
 	end
-	-- A group of rows in it under a smaller heading of its own, folding likewise: up to the next one, or tabs.ungroup.
+	-- A group of rows in it under a smaller heading of its own, folding likewise: up to the next one, or tabs.ungroup. Returns it.
 	local function header(text)
 		tabs.ungroup()
 		local f, rows = tabs.folds.add(text, true)
 		add(f)
 		container = rows
+		return f
 	end
 	function tabs.ungroup()
 		container = tabs.rows
@@ -1174,6 +1198,12 @@ local function buildPanel()
 				paint()
 			end
 		end
+		-- (the tab with the fields of `keys` turned off: see Features)
+		function cp.close(keys: { string })
+			if win.window and table.find(keys, cp.key) then
+				win.window.Enabled = false
+			end
+		end
 	end
 
 	-- (each field below first puts back whatever a build Studio stopped has left in force, so it never reads or saves a road's
@@ -1636,11 +1666,13 @@ local function buildPanel()
 	end
 
 	-- Several builds as one undo step (see Templates.record), by the panel as it is now: failing (or stopped part way by Studio),
-	-- the last road built, and what's selected, are what they were too.
-	local function batch(name: string, fn: () -> (), onto: string?)
-		local last, picked, done, before = lastBuild, Selection:Get(), false, frozen
+	-- the last road built, and what's selected, are what they were too. all: what it was asked to build is all selected then, not just the last
+	-- (tabs.several: the ids of those so far, in order, and each one's model as it now is: one may be built again with the next, see build).
+	local function batch(name: string, fn: () -> (), onto: string?, all: boolean?)
+		local last, picked, done, before, outer = lastBuild, Selection:Get(), false, frozen, tabs.several
+		tabs.several = if all then { ids = {}, models = {} } else outer
 		Config.during(function()
-			frozen = before
+			frozen, tabs.several = before, outer
 			if not done then
 				lastBuild = last
 				Selection:Set(picked)
@@ -1657,6 +1689,19 @@ local function buildPanel()
 					end
 				end)
 			end, onto)
+			if all then
+				-- (and what's selected by now: tram lines, stops, lights and signs built after them)
+				local list: { any }, now = {}, Selection:Get()
+				for _, id in tabs.several.ids do
+					table.insert(now, tabs.several.models[id])
+				end
+				for i = #now, 1, -1 do
+					if now[i].Parent and not table.find(list, now[i]) then
+						table.insert(list, 1, now[i])
+					end
+				end
+				Selection:Set(list)
+			end
 			done = true
 		end)
 	end
@@ -2156,6 +2201,12 @@ local function buildPanel()
 			}
 		end
 		Selection:Set({ main.model })
+		if tabs.several then
+			table.insert(tabs.several.ids, target.id)
+			for _, b in built do
+				tabs.several.models[b.rec.id] = b.model
+			end
+		end
 		local st: any = main.stats
 		local what = if st.describe
 			then st.describe
@@ -2252,6 +2303,8 @@ local function buildPanel()
 				else " Joined end to end with the road(s) it starts or ends on (they look different, so they stay apart)."
 		end
 		if rampParams then
+			local wrong = if rebuild then nil else RampChecks.against(points, rampParams, contextsFor(recs))
+			joined ..= if wrong then " " .. wrong else ""
 			joined ..= " A ramp looks as the road it joins does (its lines, sidewalks, barriers and banking), not as the panel has them: "
 				.. "change that road to change it."
 		end
@@ -2499,7 +2552,7 @@ local function buildPanel()
 					set.TaperLength, set.RampLaneLength = taper, laneLength
 					build(rec.points, { id = rec.id, model = rec.model, pivot = rec.pivot, settings = set }, params)
 				end
-			end)
+			end, nil, true)
 			setStatus(string.format("Rebuilt %d ramp(s) with Taper Length %g and Merge / Exit Lane Length %g (per lane).", #ramps, taper,
 				laneLength))
 		end)
@@ -2529,7 +2582,7 @@ local function buildPanel()
 				return S.Width
 			end
 			local ok: boolean, tpl: any = pcall(function()
-				return analyzeTemplate(currentTemplate())
+				return analyzeRoad(currentTemplate())
 			end)
 			return if ok and tpl and tpl.halfWidth > 0 then 2 * tpl.halfWidth else S.Width
 		end
@@ -2631,11 +2684,14 @@ local function buildPanel()
 	-- shows the panel's tabs and sections for the road style and what's to be built, once laid out
 	local updateStyle: any
 	local placeButton: any
-	-- (picking the approach to an intersection that the turn-lane fields edit: mode "approach", see Intersections)
-	local pickApproach: any
 	-- (what a click in the viewport does in a mode a tab has of its own: { click(hit), moved(hit) (optional: the mouse moved over
-	-- hit), ended() }, see DrivewayTab)
-	tabs.modes = {}
+	-- hit), ended() }, see DrivewayTab; and, noted here, the tab it's on: put away with that, see Features)
+	tabs.modes = setmetatable({}, {
+		__newindex = function(list: any, mode: string, how: any)
+			how.tab = tabs.at.Name
+			rawset(list, mode, how)
+		end,
+	})
 
 	local function setPlacing(mode: string?)
 		local was = placing and tabs.modes[placing]
@@ -2644,7 +2700,7 @@ local function buildPanel()
 			was.ended()
 		end
 		local now = BuildKinds.of(buildKind)
-		placeButton.Text = if mode and mode ~= "approach" and not tabs.modes[mode] then now.stop or "Stop Placing Points" else now.place
+		placeButton.Text = if mode and not tabs.modes[mode] then now.stop or "Stop Placing Points" else now.place
 		if mode then
 			if not plugin:IsActivated() then
 				plugin:Activate(true)
@@ -2665,46 +2721,14 @@ local function buildPanel()
 	end
 	plugin.Deactivation:Connect(tabs.stopPlacing)
 
-	-- What a kind of piece is built from (one of PIECE_CLASSES, or of `options`), as a field: set to Generated Mesh once its warning is accepted,
-	-- nothing built so, or kept, before (see tabs.meshWarning).
-	function tabs.pieceField(label: string, key: string, options: { string }?)
-		choiceField(label, key, options or PIECE_CLASSES, nil, function(name, go)
-			if name ~= "Generated Mesh" then
-				tabs.meshWarning.drop()
-				return false
-			end
-			tabs.meshWarning.ask(function(yes)
-				if yes then
-					go()
-				else
-					setStatus(string.format("%s: still built from %s (Generated Mesh cancelled).", label, tostring(S[key])))
-				end
-			end)
-			return true
-		end)
-	end
-	-- Those of the tab being laid out, in a section of its own that `begin` starts (see section): fields { { label, key } }; what: what they are, and
-	-- `more` to say of it.
-	function tabs.pieces(begin: (string) -> any, fields: { { string } }, what: string, more: string?)
-		begin(if CLOUD_PLUGIN then "Part, Union Or MeshPart" else "Part, Union Or Mesh")
-		for _, f in fields do
-			tabs.pieceField(f[1], f[2])
-		end
-		note(
-			"What " .. what .. " built from. Part (the default): plain parts, the easiest to edit. Union: parts of one look merged, about 40 to "
-				.. "a union, each keeping its color: far fewer instances. MeshPart: a MeshPart brick for each block (wedges and "
-				.. "cylinders stay parts)." .. (if CLOUD_PLUGIN then "" else " Generated Mesh: made into meshes, uploaded to your account (a warning "
-				.. "first); what collides keeps its parts underneath, invisible, unless Generated Mesh Collision (Unions / MeshParts tab) is Mesh.")
-				.. " What moves, lights up or has text on it stays a part of its own, and so do models of your own. "
-				.. (if more then more .. " " else "") .. "The Unions / MeshParts tab has these for every kind of piece together.",
-			"What " .. what .. " built from: parts, unions" .. (if CLOUD_PLUGIN then " or MeshParts." else ", MeshParts or uploaded meshes.")
-		)
-	end
-
+	-- (what shows only while roads are Generated: sections, and rows)
 	local generatedSections = {}
 	-- A button opening a preview window (see SamplePreview), unless the preview windows are off: kept open as a dropdown
-	-- that opened it closes (pin).
+	-- that opened it closes (pin). (tabs.previews: the tabs each is opened from, closed once those are turned off)
+	tabs.previews = { [BridgePreview] = { "Bridges" }, [TunnelPreview] = { "Tunnels" } }
 	local function previewButton(name, preview)
+		tabs.previews[preview] = tabs.previews[preview] or {}
+		table.insert(tabs.previews[preview], tabs.at.Name)
 		button("Show " .. name, function()
 			if not Config.Previews.on then
 				setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the " .. name .. ".")
@@ -2736,19 +2760,20 @@ local function buildPanel()
 			RoadData.give(set, keys)
 		end, done, why, if tracks then "Both" else nil, nil, shaping)
 	end
-	-- "Apply <what> Settings To Selected Roads", in a section of its own on the tab being laid out: `keys`, or every setting with
-	-- a field on it but those `apart` ({ said = what they are, each true }: kept some other way than with a road). generated:
+	-- "Apply <what> Settings To Selected Roads" (long: without "Settings", for it to fit), in a section of its own on the tab being laid out: `keys`,
+	-- or every setting with a field on it but those `apart` ({ said = what they are, each true }: kept some other way than with a road). generated:
 	-- only Generated roads have them (and see it); tracks: railway tracks have them too.
-	local function applyTab(what: string, said: string, keys: { string }?, generated: boolean?, apart: any?, tracks: boolean?)
+	local function applyTab(what: string, said: string, keys: { string }?, generated: boolean?, apart: any?, tracks: boolean?, long: boolean?)
 		local name = tabs.at.Name
 		local at = section("Built Roads")
 		if generated then
 			table.insert(generatedSections, at)
 		end
-		button("Apply " .. what .. " Settings To Selected Roads", function()
+		button("Apply " .. what .. (if long then "" else " Settings") .. " To Selected Roads", function()
 			local list = keys or {}
 			for _, k in if keys then {} else tabs.fields[name] do
-				if not (apart and apart[k]) then
+				-- (nor a switch put off with another tab, its field hidden: see Features)
+				if not (apart and apart[k]) and not Features.held(k) then
 					table.insert(list, k)
 				end
 			end
@@ -2756,7 +2781,7 @@ local function buildPanel()
 				if generated then "only Generated roads have " .. said .. " settings." else nil, tracks)
 		end)
 		note(
-			"Gives roads you've built the settings " .. (if keys then "above" else "on this tab")
+			"Gives roads you've built the settings " .. (if long then "under Path and Fine Tuning" elseif keys then "above" else "on this tab")
 				.. (if apart then " (but " .. apart.said .. ")" else "") .. (if tracks then ", railway tracks too" else "")
 				.. ": select them (any part of each; not ramps or roundabouts) and "
 				.. "press it. Everything else stays as each was built; the roads joining them are rebuilt with them. To give what's "
@@ -2818,15 +2843,16 @@ local function buildPanel()
 					end)
 				end
 				setPlacing(mode)
+				-- (what's there already, of a road that has been undone since, say, or placed for something else)
 				local kept = if stale then 0 else #parts
-				local start = if stale then "Cleared the old points (Ctrl+Z brings them back). " else ""
+				local start = if stale then "Cleared the old points (Ctrl+Z brings them back). "
+					elseif kept > 0 then string.format("%s placed already: new ones go on from there. To start anew, press Clear Placed Points. ",
+						if kept == 1 then "1 point is" else kept .. " points are")
+					else ""
 				if mode == "ramp" then
-					setStatus(start
-						.. (if kept > 0 then string.format("Carrying on with the ramp's %d points. ", kept) else "")
-						.. RAMP_START)
+					setStatus(start .. (if kept > 0 then "Click on along the ramp in driving order." else RAMP_START))
 				else
 					setStatus(start
-						.. (if kept > 0 then string.format("Carrying on after point %d. ", kept) else "")
 						.. (if mode == "track"
 							then "Click in the viewport to place the track's points in order, straight on over any road it crosses."
 							elseif mode == "tram" then "Click along the streets the line should follow, in order."
@@ -3015,16 +3041,15 @@ local function buildPanel()
 				linePointsUp()
 			end)
 			local msg
+			local over = index > 1 and (snap ~= nil or ringEnd)
 			if snap and index == 1 then
 				msg = "Point 1 is beside the highway's edge: the ramp leaves it here, its lanes opening along the highway "
-					.. "before this point. Now click along the ramp in driving order, away from the highway."
+					.. "before this point. Now click further along that edge, then away from the highway, in driving order."
 			elseif snap then
 				msg = string.format("Point %d is beside the highway's edge: the ramp joins it here.", index)
-				setPlacing(nil)
 			elseif ringEnd then
 				msg = string.format("Point %d is on a roundabout: the ramp ends there, coming into it as an entry of its own "
 					.. "(its last stretch straight, level with the ring).", index)
-				setPlacing(nil)
 			elseif index == 1 then
 				msg = note .. "Point 1 isn't beside a highway, so the ramp is an entrance: click along it in driving order and "
 					.. "finish on the highway, near its edge, where it joins. (For an exit, Ctrl+Z and click the highway first.)"
@@ -3041,9 +3066,14 @@ local function buildPanel()
 			end
 			if joined and #parts >= 2 then
 				local ok, what = checkRamp(positions(parts), placedRampParams(parts, recs, ctxOf), recs, ctxOf)
+				-- (its end clicked, but it can't be built so: that's still to be put right)
+				over = over and ok
 				msg ..= if ok
-					then " Ready: " .. what .. " Press Build Ramp From Placed Points" .. (if placing then ", or keep clicking." else ".")
+					then " Ready: " .. what .. " Press Build Ramp From Placed Points" .. (if over then "." else ", or keep clicking.")
 					else " Not ready yet: " .. what
+			end
+			if over then
+				setPlacing(nil)
 			end
 			setStatus(msg)
 		end
@@ -3133,6 +3163,7 @@ local function buildPanel()
 			end,
 			track = tabs.trackAgain, nodes = layNodes,
 		}
+		tabs.addOns = addOnUi
 
 		-- (what the mouse is over in the viewport)
 		local function pointedAt(): any
@@ -3175,9 +3206,6 @@ local function buildPanel()
 			run(function()
 				if tabs.modes[placing] then
 					tabs.modes[placing].click(hit)
-				elseif placing == "approach" then
-					setPlacing(nil)
-					pickApproach(hit)
 				elseif placing == "roundabout" then
 					placeRoundabout(hit)
 				elseif placing == "ramp" then
@@ -3199,8 +3227,86 @@ local function buildPanel()
 		--------------------------------------------------------------------------------
 
 		-- the plugin's own options for this computer first (how the notes read, the preview windows, updates), then the
-		-- presets, then Advanced Settings: how the points become a path, and the fine tuning
+		-- presets, what everything is made of (laid out further down: see PieceFields), and Advanced Settings: how the points become a path,
+		-- and the fine tuning
 		tabs.open("Advanced")
+		section("Tabs You Use")
+		do
+			-- (which tabs there are: see Features; a row each, switched by a click anywhere on it. Not a road setting)
+			local rows = {}
+			local function paint()
+				for name, r in rows do
+					local needs = r.tab.needs
+					r.button.Visible = needs == nil or Features.on(needs)
+					r.shows.Text = if Features.on(name) then "On" else "Off"
+				end
+			end
+			-- (what `fn` changes on the Build tab, as the status says it: which kinds come or go in its list (all: that's plain), and that
+			-- it's not on one of those any more)
+			local function kinds(fn: () -> (), all: boolean?): string
+				local was, building = BuildKinds.names(), tabs.kind
+				fn()
+				local now, list = BuildKinds.names(), {}
+				for _, k in BuildKinds.LIST do
+					if (table.find(was, k.kind) == nil) ~= (table.find(now, k.kind) == nil) then
+						table.insert(list, BuildKinds.shown(k.kind))
+					end
+				end
+				return (if #list == 0 or all then ""
+					else string.format(" %s the Build list: %s.", if #now > #was then "Back in" else "Gone from", table.concat(list, ", ")))
+					.. (if tabs.kind ~= building then " Build is on Road again." else "")
+			end
+			tabs.using = note(
+				"Turn off the tabs you don't use: a click on one, and it's gone from the top of the panel. What it adds to the Build list is gone "
+					.. "too, and nothing of it is built by itself any more: with Bike Lanes off, say, the roads you build have none. What you've "
+					.. "built already stays, and keeps its own settings when you rebuild it with those. Turn a tab on again and everything on it is "
+					.. "as you left it. While some are off, More, at the end of the tabs, brings you here. Basics Only leaves Build, Road, Markings, "
+					.. "Sidewalks, Intersections and Advanced. Build and Advanced are always there. Level Crossings and Wires / Signals go with "
+					.. "Rails, and AI Cars with AI Traffic. Kept for this computer, like Preview Windows (no road keeps it, and Reset All Settings "
+					.. "leaves it).",
+				"Click the tabs you don't use: they're off then. What you've built stays."
+			)
+			button("Turn All Tabs On", function()
+				Features.only(nil)
+				setStatus("Every tab is on again, as you left it.")
+			end)
+			button("Basics Only", function()
+				tabs.least = nil
+				local said = kinds(function()
+					Features.only(Features.BASICS)
+				end, true)
+				setStatus("Only the basic tabs are on now." .. said .. " What you've built stays. To turn others on again, press More, at the end of the "
+					.. "tabs.")
+			end)
+			for _, t in Features.LIST do
+				local b = Instance.new("TextButton")
+				b.Name, b.Text = t.name, ""
+				b.AutoButtonColor, b.BackgroundTransparency = false, 1
+				b.Size = UDim2.new(1, 0, 0, 22)
+				local l = newLabel(t.name)
+				l.Size = UDim2.new(0.55, -6, 1, 0)
+				l.Parent = b
+				local shows = control(b, "TextButton")
+				rows[t.name] = { button = b, shows = shows, tab = t }
+				add(b)
+				local function switch()
+					local on = not Features.on(t.name)
+					tabs.least = tabs.bar.Size.Y.Offset
+					local listed = kinds(function()
+						Features.set(t.name, on)
+					end)
+					setStatus(if on
+						then string.format("The %s tab is on again, as you left it.%s%s", t.name, listed, if tabs.buttons[t.name].Visible then ""
+							else " It shows while Road Style (Road tab) is Generated.")
+						else string.format("The %s tab is off.%s %s. To turn it on again, press More, at the end of the tabs.", t.name, listed,
+							if t.stays then "Its settings stay as they are" else "What you've built stays"))
+				end
+				b.MouseButton1Click:Connect(switch)
+				shows.MouseButton1Click:Connect(switch)
+			end
+			paint()
+			table.insert(Features.changed, paint)
+		end
 		section("Descriptions")
 		do
 			-- (a choice of two, switched by a click either way; not a road setting: see tabs.notes)
@@ -3316,6 +3422,11 @@ local function buildPanel()
 					S[k] = if type(v) == "table" then table.clone(v) else v
 				end
 			end
+			-- (what's of a tab that's turned off stays off; everything reset, it comes back so too)
+			if values == DEFAULTS then
+				Features.reset()
+			end
+			Features.hold()
 			Config.noUploads(S)
 			for k in DEFAULTS do
 				if refreshField[k] then
@@ -3350,7 +3461,7 @@ local function buildPanel()
 		end
 		-- (Advanced Settings: every setting on every tab back to its default; how the points become a path; then the fine
 		-- tuning, each under a heading of its own)
-		section("Advanced Settings")
+		tabs.advanced = section("Advanced Settings")
 		header("Reset Everything")
 		-- (pressed twice within 4 seconds, so one stray click changes nothing)
 		local armed, arming = false, 0
@@ -3441,7 +3552,7 @@ local function buildPanel()
 				.. "textured roads"
 				.. (if CLOUD_PLUGIN
 					then ""
-					else "; a road made into meshes, Road set to Generated Mesh, lays them level instead, as faces in one mesh "
+					else "; a road made into meshes, Road Built From set to Generated Mesh, lays them level instead, as faces in one mesh "
 						.. "don't flicker")
 				.. "). Smooth Step: the biggest step a climbing bend may leave before its pieces are laid as "
 				.. "triangles (and a strip along it, a sidewalk, a raised median, bike lane paint, before its runs are too). "
@@ -3503,7 +3614,7 @@ local function buildPanel()
 			updatePoints()
 			setStatus("Advanced settings back to their defaults.")
 		end)
-		applyTab("Path And Fine Tuning", "path and fine tuning")
+		applyTab("Path And Fine Tuning", "path and fine tuning", table.clone(tabs.fields.Advanced), nil, nil, nil, true)
 
 		tabs.open("Build")
 		local kindButton = control(row("Build"), "TextButton")
@@ -3547,6 +3658,17 @@ local function buildPanel()
 			local pts: { any } = if folder then positions(sortedParts(folder)) else {}
 			if #pts < 2 then
 				error("Place at least 2 points first.", 0)
+			end
+			if buildKind == "Ramp" then
+				-- (one that can't be built so: its points go on being placed, to be put right)
+				local recs, ctxOf = storedRoadsAndContexts()
+				local why = RampChecks.straight(pts, placedRampParams(sortedParts(folder), recs, ctxOf), ctxOf)
+				if why then
+					if placing ~= "ramp" then
+						setPlacing("ramp")
+					end
+					error(why, 0)
+				end
 			end
 			if placing then
 				setPlacing(nil)
@@ -3641,7 +3763,7 @@ local function buildPanel()
 
 		placeButton = button("", function()
 			-- (another tab's tool at work, picking an approach or placing driveways: this one takes over)
-			if placing and placing ~= "approach" and not tabs.modes[placing] then
+			if placing and not tabs.modes[placing] then
 				setPlacing(nil)
 			elseif buildKind == "Roundabout" then
 				setPlacing("roundabout")
@@ -3831,7 +3953,7 @@ local function buildPanel()
 							lastBuild = { addOn = again[#again] }
 						end
 					end
-				end)
+				end, nil, true)
 				setStatus(string.format("Rebuilt %d selected with the panel's settings as they are now. ", #list + #lines) .. statusLabel.Text)
 			end)
 		end)
@@ -3866,12 +3988,16 @@ local function buildPanel()
 					for _, rec in lines do
 						if not followed[rec.id] then
 							table.insert(rest, rec)
+						else
+							local now = AddOns.stored(rec.kind)[rec.id]
+							table.insert(tabs.several.ids, rec.id)
+							tabs.several.models[rec.id] = now and now.model
 						end
 					end
 					if #rest > 0 then
 						AddOnBuild.again(addOnUi, rest, nil, #list > 0)
 					end
-				end)
+				end, nil, true)
 				setStatus(string.format("Rebuilt %d %s, each with its own settings. %s (To give them the panel's settings: Rebuild "
 					.. "Selected Roads (current settings).)", count, if #lines == 0 then "road(s) or track(s)" else "selected", statusLabel.Text))
 			end)
@@ -3892,6 +4018,13 @@ local function buildPanel()
 				local model = roadModelOf(Selection:Get()[1])
 				local rec = model and readRoad(model)
 				local laid = if model and not rec then AddOns.read(model) else nil
+				-- (one whose own tab is turned off: nothing on the panel to show it on, see Features)
+				local own = if rec and rec.track then "Rails"
+					elseif laid then ({ tram = "Trams", stop = "Stations / Stops", light = "Traffic Lights", sign = "Road Signs" })[laid.kind]
+					else nil
+				if own and not Features.on(own) then
+					error(string.format("The %s tab is off: turn it on first (Advanced tab, Tabs You Use).", own), 0)
+				end
 				-- (what's read is checked before any of it is put on the panel; what's to be a Generated Mesh, and isn't on it,
 				-- once its warning is accepted: see tabs.meshWarning)
 				local meshed: { string } = {}
@@ -3961,6 +4094,8 @@ local function buildPanel()
 					end
 					return not Config.RAIL.OWN[k]
 				end)
+				-- (but what's of a tab that's turned off)
+				local left = Features.hold()
 				-- (and the models of yours it's built from in use again, where they're still in the place; none in use where it's built
 				-- from a mesh's ID instead, which one would go before)
 				local chosen, let = {}, ""
@@ -3992,6 +4127,13 @@ local function buildPanel()
 				local wasTunnel = S.TunnelWhole == true
 				S.BridgeWhole = false
 				S.TunnelWhole = false
+				-- (nor can more like it be built with that tab turned off)
+				for name, was in { Bridges = wasBridge, Tunnels = wasTunnel } do
+					if was and not Features.on(name) and not table.find(left, name) then
+						table.insert(left, name)
+					end
+				end
+				wasBridge, wasTunnel = wasBridge and Features.on("Bridges"), wasTunnel and Features.on("Tunnels")
 				Config.noUploads(S)
 				if rec.ramp then
 					S.RampLanes = tonumber(rec.ramp.lanes) or S.RampLanes
@@ -4013,7 +4155,7 @@ local function buildPanel()
 				if rec.track then
 					setStatus("The panel has the settings that railway track was built with now (Rails, Level Crossings, Bridges and "
 						.. "Tunnels tabs; the Height Offset and the rest of Advanced stay as they were): set Build to "
-						.. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it.")
+						.. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it." .. Features.leftOut(left))
 					return
 				end
 				setStatus((if joins
@@ -4022,7 +4164,8 @@ local function buildPanel()
 						else "The panel has the settings that " .. (if rec.ramp then "ramp" else "road") .. " was built with now")
 					.. ": the next road you build (or Rebuild Last Road) uses them."
 					.. (if wasBridge then " It's a bridge all along: set Build to Bridge to build more like it." else "")
-					.. (if wasTunnel then " It's a tunnel all along: set Build to Tunnel to build more like it." else "") .. let)
+					.. (if wasTunnel then " It's a tunnel all along: set Build to Tunnel to build more like it." else "") .. let
+					.. Features.leftOut(left))
 			end)
 		end)
 
@@ -4035,7 +4178,7 @@ local function buildPanel()
 
 		-- (the tutorial: see the end of buildPanel)
 		button("Start Tutorial", function()
-			tabs.tutorial.offer(true)
+			tabs.tutorial.open()
 		end)
 
 		-- (what Build makes, picked from a list: see BuildKinds)
@@ -4059,13 +4202,7 @@ local function buildPanel()
 			end
 		end
 		pickers.list(kindButton, {
-			names = function()
-				local names = {}
-				for _, k in BuildKinds.LIST do
-					table.insert(names, k.kind)
-				end
-				return names
-			end,
+			names = BuildKinds.names,
 			get = function()
 				return buildKind
 			end,
@@ -4077,16 +4214,55 @@ local function buildPanel()
 			end,
 		})
 		refreshKind(true)
+		-- (tabs turned on or off, see Features: what's of one that's gone put away, and the fields of what changed with it)
+		table.insert(Features.changed, function()
+			tabs.closeList()
+			local tool = if placing and tabs.modes[placing] then tabs.modes[placing].tab else nil
+			if tool and not Features.on(tool) then
+				setPlacing(nil)
+			end
+			for preview, from in tabs.previews do
+				local on = false
+				for _, name in from do
+					on = on or Features.on(name)
+				end
+				if not on then
+					preview.close(true)
+				end
+			end
+			for name, keys in tabs.fields do
+				if not Features.on(name) then
+					pickers.color.close(keys)
+				end
+			end
+			for k in Features.SWITCHES do
+				if refreshField[k] then
+					refreshField[k]()
+				end
+			end
+			if Features.builds(buildKind) then
+				updateStyle()
+			else
+				buildKind = "Road"
+				refreshKind()
+			end
+		end)
 	end
 	statusLabel.Parent = tabs.footer
 
-	local function describeTemplate()
-		setStatus(analyzeTemplate(currentTemplate()).info)
+	-- (tpl: it analyzed, where that's been done just now)
+	local function describeTemplate(tpl: any?)
+		local it = if type(tpl) == "table" then tpl else analyzeRoad(currentTemplate())
+		-- (and what's wrong with one of the user's own: see TemplateCheck)
+		setStatus(it.info .. (if S.Template == "Custom" then TemplateCheck.said(getTemplate("Model"), it) else ""))
 	end
 
 	-- "Use Selected As <label>", or "Clear <label>" while one is set. accepts(inst): whether it can be one; onSet(): once it is
 	-- (an error in it: it isn't); afterRun (optional): called once the button's work is done (outside run, so it may run work of
 	-- its own).
+	local function isPart(inst)
+		return inst:IsA("BasePart")
+	end
 	local function templateButton(kind, label, accepts, onSet, afterRun)
 		local b
 		local function refresh()
@@ -4108,14 +4284,10 @@ local function buildPanel()
 					setStatus(label .. " cleared.")
 				else
 					local sel = Selection:Get()[1]
-					if not (sel and accepts(sel)) then
-						local want = if kind == "Model"
-							then "Model"
-							elseif kind == "Barrier" then "part, MeshPart, union or Model"
-							elseif kind == "Bridge" then "bridge model (or part)"
-							elseif kind == "Tunnel" then "tunnel model (or part)"
-							else "MeshPart (or any part)"
-						error("Select a " .. want .. " first.", 0)
+					if not (sel and sel ~= workspace and accepts(sel)) then
+						local _, why = TemplateCheck.selected(if kind == "Model" then "model" elseif accepts == isPart then "part" else "piece",
+							if kind == "Model" then "roads" elseif accepts == isPart then "meshes" else string.lower(kind) .. "s")
+						error(why or "Select a model first.", 0)
 					end
 					local ok, err = pcall(function()
 						record("Use " .. label, function()
@@ -4144,10 +4316,6 @@ local function buildPanel()
 		end)
 		refresh()
 		table.insert(tabs.shows, refresh)
-	end
-
-	local function isPart(inst)
-		return inst:IsA("BasePart")
 	end
 
 	tabs.open("Road")
@@ -4198,23 +4366,24 @@ local function buildPanel()
 			end)
 		end)
 	end
-	local templateSection = section("Model Template")
-	choiceField("Template", "Template", TEMPLATE_CHOICES, function()
-		run(describeTemplate, true)
-		updatePoints()
-	end)
 	templateButton("Model", "Custom Template", function(inst)
 		return inst:IsA("Model")
 	end, function()
 		-- (one that can't be a template isn't taken)
-		analyzeTemplate(Selection:Get()[1], S.TemplateAxis)
+		local tpl = analyzeRoad(Selection:Get()[1], S.TemplateAxis)
 		S.Template, S.Style = "Custom", "Model Template"
 		save()
 		refreshField.Template()
 		refreshField.Style()
 		updateStyle()
-		describeTemplate()
+		describeTemplate(tpl)
 	end, updatePoints)
+	note("To build roads out of a model of your own: select it, then press this. It sets Road Style to Model Template.")
+	local templateSection = section("Model Template")
+	choiceField("Template", "Template", TEMPLATE_CHOICES, function()
+		run(describeTemplate, true)
+		updatePoints()
+	end)
 	toggleField("Markings Can Collide", "MarkingsCollide")
 	choiceField("Custom Length Axis", "TemplateAxis", AXES, function()
 		run(describeTemplate, true)
@@ -4242,10 +4411,11 @@ local function buildPanel()
 		end)
 	end)
 	note(
-		"The path runs through the template's pivot along its -Z axis (or X). Parts spanning the full length "
-			.. "stretch once per bend (tiled if they carry a Decal or textured mesh); shorter parts and nested Models "
-			.. "repeat. Optional attributes: RoadMode = Stretch / Tile / Repeat / Ignore, RoadSpacing = studs between "
-			.. "repeats. Identical touching blocks are merged automatically.",
+		"The path runs through the template's pivot, the way its road lies: Road Builder finds that by itself (if it can't be told, "
+			.. "as with a square piece, Custom Length Axis says it). What's as long as its road, in one part or in several, in "
+			.. "Models or not, follows every bend (tiled if it carries a Decal or is a textured mesh); what's shorter, as a dash, and "
+			.. "Models that only stand there, as a lamp or a tree, repeat. Optional attributes on a part or Model: RoadMode = "
+			.. "Stretch / Tile / Repeat / Ignore, RoadSpacing = studs between repeats.",
 		"The template runs along its pivot's -Z axis (or X): long parts stretch, short ones repeat."
 	)
 
@@ -4285,7 +4455,7 @@ local function buildPanel()
 	toggleField("Banked Curves", "BankedCurves", function()
 		if S.BankedCurves and (S.MarkingStyle == "Texture" or S.RoadMesh) then
 			setStatus("Banked curves are built only with part markings and the road's own pieces: set Markings As to Parts "
-				.. "(Markings tab) and turn Road Uses Custom Mesh off (Unions / MeshParts tab). Until then its curves lie level.")
+				.. "(Markings tab) and turn Road Uses Custom Mesh off (Advanced tab). Until then its curves lie level.")
 		end
 	end)
 	choiceField("Bank By", "BankBy", Config.BANK_BY)
@@ -4316,14 +4486,6 @@ local function buildPanel()
 			.. "(Level Crossings tab).",
 		"A wall under the raised side."
 	)
-	tabs.pieceField("Banked Curves Built From", "BankedAs", Config.BANKED_AS)
-	note(
-		"Banked Curves Built From: what everything on a banked curve is built from, its road, lines, sidewalks, barriers and all. Same As The "
-			.. "Rest (the default): each kind as the rest of the road's is (Unions / MeshParts tab). A banked curve is mostly wedges, many "
-			.. "more parts than a level one: Union merges them, about 40 to a union" .. (if CLOUD_PLUGIN then "" else ", and Generated Mesh makes "
-			.. "meshes of them, uploaded to your account") .. ", the rest of the road staying as it is. MeshPart: its blocks only, wedges stay parts.",
-		"Make banked curves unions" .. (if CLOUD_PLUGIN then "" else " or uploaded meshes") .. ", whatever the rest of the road is made of."
-	)
 	previewButton("Banking Preview", BankPreview)
 	note(
 		"The road is level where it meets other roads, where ramps leave or join it, at its ends, "
@@ -4336,7 +4498,7 @@ local function buildPanel()
 		"The road stays level at intersections, ramps, ends and tunnels."
 	)
 	button("Apply Banking To Selected Roads", function()
-		applyKeys(Config.BANK_KEYS, "Rebuilt %d road(s) with the panel's banked curve settings.",
+		applyKeys(Config.butPieces(Config.BANK_KEYS), "Rebuilt %d road(s) with the panel's banked curve settings.",
 			"only Generated roads have banked curves.")
 	end)
 	note(
@@ -4585,8 +4747,8 @@ local function buildPanel()
 			.. "Cap, each rail rounded off (a Tube On Parapet's rail is rounded off for Buried and Flared too). Custom: "
 			.. "select any part, "
 			.. "MeshPart, union or Model and press 'Use Selected As Custom Barrier'. It stands on its lowest point and runs "
-			.. "along its longer side; parts spanning its whole length stretch along the road (or repeat at their own "
-			.. "length with Fit: Tile, or when textured), shorter parts and nested Models repeat every model length "
+			.. "along its longer side; parts as long as it, in Models or not, stretch along the road (or repeat at their own "
+			.. "length with Fit: Tile, or when textured), shorter parts and Models that only stand there repeat every model length "
 			.. "(RoadSpacing attribute to change; RoadMode works as on a road template). Turn the model around to face it "
 			.. "the other way. Insert Example Barrier puts a working one in the Workspace, its parts labelled with what "
 			.. "each does, to look at or copy.",
@@ -4675,7 +4837,9 @@ local function buildPanel()
 	numberField("Crosswalk Stripe Gap", "StripeGap", 0.2, 20)
 	note(
 		"Stop lines: on every approach, the minor road's only, or none. Crosswalks: Zebra stripes or two Lines, Where "
-			.. "Sidewalks are on either road (or a template road's verge), Always or Never. Generated roads only. Crosswalk "
+			.. "Sidewalks are on either road (or a template road's verge), Always or Never. Generated roads only. Each road's "
+			.. "settings count for its own sides of an intersection: to have crosswalks on every side, select both roads and press "
+			.. "Apply Intersection Settings To Selected Roads. Crosswalk "
 			.. "Path, Straight Across: a road's crosswalk and stop line lie square across it, the crosswalk curb to curb "
 			.. "just past both corners' curb returns (sidewalk to sidewalk, even where turn lanes or a slanting road move a "
 			.. "corner out; into a roundabout, Crosswalk Setback back from the ring). Follow Intersection: they lie along "
@@ -4696,7 +4860,7 @@ local function buildPanel()
 			.. "through's): where roads join it on both sides, crosswalks across the intersection too, from each corner's "
 			.. "ramp (Detailed sidewalks lay one at every corner for them) to the opposite one, as far as they lie clear of "
 			.. "the other crosswalks and stop lines (Corner To Corner: from where those meet at each corner).",
-		"Stop lines and crosswalks at intersections: their style, path, slanted stripes, and diagonal crossings."
+		"Each road's settings are for its own sides of an intersection: for crosswalks on every side, select both roads."
 	)
 	toggleField("Raised Crosswalks", "RaisedCrosswalks")
 	numberField("Raised Crosswalk Ramps (length)", "RaisedRamp", 0.5, 100)
@@ -4727,7 +4891,9 @@ local function buildPanel()
 	do
 		local SLIP_ISLANDS = { "Raised Curb", "Painted" }
 		local picked: any = nil
-		function pickApproach(hit: any)
+		local PICK = "Pick Approach (click a road before an intersection)"
+		local pick: any = nil
+		local function pickApproach(hit: any)
 			-- (none, should this one fail)
 			picked = nil
 			local m: any = hit.Instance and hit.Instance:FindFirstAncestorWhichIsA("Model")
@@ -4808,8 +4974,24 @@ local function buildPanel()
 				else "Picked the way into that intersection along the selected road (no turn lanes there yet): set them below "
 					.. "and press Apply.")
 		end
-		button("Pick Approach (then click a road before an intersection)", function()
+		-- (till one is picked: a click on anything else says what's wrong with it, and it goes on)
+		tabs.modes.approach = {
+			click = function(hit: any)
+				pickApproach(hit)
+				setPlacing(nil)
+			end,
+			ended = function()
+				pick.Text = PICK
+			end,
+		}
+		pick = button(PICK, function()
+			if placing == "approach" then
+				setPlacing(nil)
+				setStatus("Stopped picking.")
+				return
+			end
 			setPlacing("approach")
+			pick.Text = "Stop Picking"
 			setStatus("Click a road just before an intersection, on the side traffic comes in from.")
 		end)
 		numberField("Left Turn Lanes", "TurnLeft", 0, 8, true)
@@ -4825,7 +5007,7 @@ local function buildPanel()
 		button("Apply Turn Lanes To Picked Approach", function()
 			run(function()
 				if not (picked and picked.model and picked.model.Parent) then
-					error("Pick an approach first (Pick Approach, then click a road before an intersection).", 0)
+					error("Pick an approach first: press Pick Approach, then click a road before an intersection.", 0)
 				end
 				local rec = readRoad(picked.model)
 				if not rec then
@@ -5323,7 +5505,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, materialField = materialField, colorField = colorField,
 		templateButton = templateButton, refreshField = refreshField, run = run, setStatus = setStatus, build = build,
-		list = pickers.list, record = batch, pieces = tabs.pieces,
+		list = pickers.list, record = batch,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -5334,7 +5516,7 @@ local function buildPanel()
 		section = section, note = note, row = row, control = control, button = button, choiceField = choiceField,
 		numberField = numberField, toggleField = toggleField, textField = textField, materialField = materialField,
 		colorField = colorField, templateButton = templateButton, refreshField = refreshField, run = run,
-		setStatus = setStatus, build = build, list = pickers.list, record = batch, pieces = tabs.pieces,
+		setStatus = setStatus, build = build, list = pickers.list, record = batch,
 		status = function(): string
 			return statusLabel.Text
 		end,
@@ -5356,9 +5538,10 @@ local function buildPanel()
 			.. "and lane width; rebuilding the highway rebuilds its ramps. An exit's last point (or an entrance's first) "
 			.. "on a roundabout's ring, or clicked just off its edge (within 6 studs: it joins no other road there), takes the "
 			.. "ramp into it as an entry (out of it as an exit), like any road coming "
-			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line. The same where an end "
-			.. "by a road's edge meets it too steeply to merge or peel off along it (more than 75 degrees off it): it joins "
-			.. "that road at an intersection of its own, the road's sidewalk, barrier and bike lane opening for it.",
+			.. "in: its last 40 studs run straight in, with curb returns, a crosswalk and a yield line. The same where that end "
+			.. "comes straight at another road's edge (more than 75 degrees off it), a street's say: it joins that road at an intersection of its "
+			.. "own, the road's sidewalk, barrier and bike lane opening for it. But its other end has to run along a highway: a ramp that "
+			.. "goes straight off the only road it meets isn't built. Build a road there instead (Build: Road): it makes an intersection.",
 		"Set Build (Build tab) to Highway Ramp, then place the ramp's points in driving order."
 	)
 
@@ -5477,7 +5660,7 @@ local function buildPanel()
 			status = function(): string
 				return statusLabel.Text
 			end,
-			track = tabs.trackAgain, row = row, control = control, list = pickers.list, shows = tabs.shows, pieces = tabs.pieces,
+			track = tabs.trackAgain, row = row, control = control, list = pickers.list, shows = tabs.shows,
 			-- (a tram line laid from there: the last thing built)
 			built = function(rec: any)
 				lastBuild = { addOn = rec }
@@ -5499,10 +5682,9 @@ local function buildPanel()
 			statusLabel.Text = text
 		end
 		DrivewayTab.section(walks)
-		tabs.pieces(walks.section, { { "Sidewalks, Curbs, Driveways", "SidewalksAs" } }, "sidewalks, their curbs and driveways are")
 		-- (speed bumps, crosswalks, covers and drains along a road: for Generated roads alone too)
 		tabs.open("Street Features")
-		walks.applyTab, walks.applyKeys = applyTab, applyKeys
+		walks.applyTab = applyTab
 		StreetTab.tab(walks)
 		tabs.open("Rails")
 		RailTab.railsTab(ui)
@@ -5527,289 +5709,64 @@ local function buildPanel()
 		require(script.Parent.CarsTab).tab(walks)
 	end
 
-	-- (Union Parts for Model Template roads; what each kind of piece is built from for Generated roads, Union merging
-	-- that kind's parts)
-	tabs.open("Unions / MeshParts")
-	tabs.unions = section("Unions")
-	toggleField("Union Parts", "TemplateUnionParts")
-	note(
-		"Union Parts (off by default): after each build, a Model Template road's plain parts of one look (material, "
-			.. "transparency, collision) are merged into unions, about 40 parts to a union, each keeping its colors: far "
-			.. "fewer instances, at a slower build. Unions can't be edited part by part (rebuild the road instead), and "
-			.. "MeshParts or parts carrying a decal or texture stay as they are, as does any batch whose union fails. (A "
-			.. "Generated road's parts are merged by what each kind of piece is built from: Union.)",
-		"Merges a template road's parts into unions after each build: far fewer instances, slower builds."
-	)
-	-- (a copy from the Creator Store has no Generated Mesh: see Config.CLOUD_PLUGIN)
-	table.insert(generatedSections,
-		section(if CLOUD_PLUGIN then "Part, Union Or MeshPart" else "Part, Union, MeshPart Or Generated Mesh"))
+	-- (what everything is made of, on the Advanced tab: see PieceFields; laid out only here, as it needs templateButton, and put in its place there,
+	-- before how the points become a path)
+	tabs.open("Advanced")
+	tabs.piecing = PieceFields.section({
+		section = section, header = header, note = note, button = button, choiceField = choiceField, toggleField = toggleField,
+		numberField = numberField, textField = textField, templateButton = templateButton, isPart = isPart, refreshField = refreshField,
+		run = run, build = build, record = batch, setStatus = setStatus, addOns = tabs.addOns, generated = generatedSections,
+		theme = theme, newLabel = newLabel, C = C,
+		status = function(): string
+			return statusLabel.Text
+		end,
+	})
+	tabs.meshWarning = tabs.piecing.warning
 	do
-		-- The Generated Meshes warning, a window of its own (made the first time it's wanted): what can go wrong (see
-		-- GeneratedMeshes.WARNING), shown before any kind of piece is set to Generated Mesh. ask(answer) shows it and calls
-		-- answer(true) once it's accepted, answer(false) once it's cancelled or closed (every answer waiting, when asked again
-		-- while it's open); at once answer(true) after it was accepted with "Don't show this again" ticked. show() shows it
-		-- to read (accepted unticked, it shows again from then on).
-		-- drop() lets go of those waiting, something else picked meanwhile.
-		local warning: any = { answers = {}, dont = false }
-		tabs.meshWarning = warning
-		function warning.drop()
-			warning.answers = {}
-			if warning.window then
-				warning.window.Enabled = false
+		local at = tabs.advanced.LayoutOrder
+		for _, c in tabs.pages.Advanced:GetChildren() do
+			if c:IsA("GuiObject") and c.LayoutOrder >= at then
+				c.LayoutOrder += 1
 			end
 		end
-		local MESH_WARNING_OFF = GeneratedMeshes.WARNING_OFF
-		local function settle(yes: boolean)
-			local answers = warning.answers
-			warning.answers = {}
-			if yes then
-				plugin:SetSetting(MESH_WARNING_OFF, warning.dont)
-				GeneratedMeshes.agree()
-			end
-			warning.window.Enabled = false
-			for _, answer in answers do
-				answer(yes)
-			end
-		end
-		local function make()
-			local window = plugin:CreateDockWidgetPluginGui(
-				"RoadBuilderMeshWarning",
-				DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Float, false, true, 460, 560, 340, 320)
-			)
-			window.Title = "Generated Meshes: Read This First"
-			window.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-			warning.window = window
-			local root = Instance.new("Frame")
-			root.Name = "Root"
-			root.Size = UDim2.fromScale(1, 1)
-			root.BorderSizePixel = 0
-			theme(root, "BackgroundColor3", C.MainBackground)
-			root.Parent = window
-			local body = Instance.new("ScrollingFrame")
-			body.Name = "Body"
-			body.Size = UDim2.new(1, 0, 1, -86)
-			body.BorderSizePixel = 0
-			body.BackgroundTransparency = 1
-			body.ScrollBarThickness = 6
-			body.CanvasSize = UDim2.new()
-			body.AutomaticCanvasSize = Enum.AutomaticSize.Y
-			body.ScrollingDirection = Enum.ScrollingDirection.Y
-			body.Parent = root
-			local layout = Instance.new("UIListLayout")
-			layout.SortOrder = Enum.SortOrder.LayoutOrder
-			layout.Padding = UDim.new(0, 8)
-			layout.Parent = body
-			local inset = Instance.new("UIPadding")
-			inset.PaddingLeft, inset.PaddingRight = UDim.new(0, 12), UDim.new(0, 16)
-			inset.PaddingTop, inset.PaddingBottom = UDim.new(0, 10), UDim.new(0, 10)
-			inset.Parent = body
-			local paragraphs = {
-				"Before you use Generated Meshes",
-				"Generated Mesh makes a kind of piece into meshes after every build: its parts are laid out as triangles, "
-					.. "uploaded to Roblox as Mesh assets and put in as MeshParts in their place. What can go wrong:",
-			}
-			for _, text in GeneratedMeshes.WARNING do
-				table.insert(paragraphs, "- " .. text)
-			end
-			for i, text in paragraphs do
-				local l = newLabel(text, i == 1)
-				l.Name = "Paragraph" .. i
-				l.Size = UDim2.new(1, 0, 0, 0)
-				l.AutomaticSize = Enum.AutomaticSize.Y
-				l.LayoutOrder = i
-				l.Parent = body
-			end
-			local function action(name: string, text: string, main: boolean, at: any, size: any): any
-				local b = Instance.new("TextButton")
-				b.Name = name
-				b.Text = text
-				b.AnchorPoint = Vector2.new(0, 1)
-				b.Position = at
-				b.Size = size
-				b.Font = Enum.Font.SourceSansSemibold
-				b.TextSize = 15
-				b.BorderSizePixel = 1
-				theme(b, "BackgroundColor3", if main then C.DialogMainButton else C.Button)
-				theme(b, "TextColor3", if main then C.DialogMainButtonText else C.ButtonText)
-				theme(b, "BorderColor3", if main then C.DialogMainButton else C.ButtonBorder)
-				b.Parent = root
-				return b
-			end
-			local dont = action("DontShow", "", false, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 26))
-			dont.TextXAlignment = Enum.TextXAlignment.Left
-			function warning.paint()
-				dont.Text = (if warning.dont then "  [x]" else "  [  ]") .. " Don't show this again"
-			end
-			dont.MouseButton1Click:Connect(function()
-				warning.dont = not warning.dont
-				warning.paint()
-			end)
-			local cancel = action("Cancel", "Cancel", false, UDim2.new(0, 12, 1, -10), UDim2.new(0.5, -16, 0, 28))
-			cancel.MouseButton1Click:Connect(function()
-				settle(false)
-			end)
-			local accept = action("Accept", "I Understand: Use Generated Meshes", true, UDim2.new(0.5, 4, 1, -10),
-				UDim2.new(0.5, -16, 0, 28))
-			accept.MouseButton1Click:Connect(function()
-				settle(true)
-			end)
-			-- (closed with its X: as Cancel)
-			window:GetPropertyChangedSignal("Enabled"):Connect(function()
-				if not window.Enabled and #warning.answers > 0 then
-					settle(false)
-				end
-			end)
-		end
-		function warning.show()
-			if not warning.window then
-				make()
-			end
-			warning.dont = false
-			warning.paint()
-			warning.window.Enabled = true
-		end
-		function warning.ask(answer: (boolean) -> ())
-			if plugin:GetSetting(MESH_WARNING_OFF) == true then
-				answer(true)
-				return
-			end
-			table.insert(warning.answers, answer)
-			warning.show()
-		end
-
-		local KINDS_NOTE = "What each kind of piece is built from: Parts; Parts merged into unions after each build (Union: that "
-			.. "kind's plain parts of one look, about 40 to a union, each keeping its colors); %splain MeshParts (a MeshPart brick, no mesh "
-			.. "of its own, in place of each block part: the same size, color and material; wedges and cylinders (climbing "
-			.. "bends, sharp corners, corner fills, roundabout islands) stay parts)%s. Posts and curbs between lanes go with the barriers, "
-			.. "driveways with the sidewalks, and a raised median's curbs, roundabouts' and cul-de-sacs' islands with the median. "
-			.. "Models of your own, and a custom barrier or bridge, keep their own parts. Banked curves can be built from "
-			.. "something else than the rest (Road tab)."
-		note(if CLOUD_PLUGIN
-			then string.format(KINDS_NOTE, "or ", "")
-			else string.format(KINDS_NOTE, "", "; or Generated Mesh: that kind's plain parts made into meshes after each "
-				.. "build, those of one look (material, color) together, up to 20,000 triangles a mesh, uploaded to Roblox "
-				.. "as Mesh assets and put in as MeshParts in their place (a warning first: the uploads go to your account, "
-				.. "Roblox limits how many you can upload, and builds take longer; what can't be uploaded stays as parts; "
-				.. "only to give roads to other people, their meshes may need allowing for them)"),
-			if CLOUD_PLUGIN
-				then "What each kind of piece is built from: Parts, Unions or MeshParts."
-				else "What each kind of piece is built from: Parts, Unions, MeshParts or Generated Meshes (uploaded).")
-		local PIECES = {
-			{ "Road (and intersections, ramps)", "RoadAs" }, { "Lines (crosswalks, stop lines too)", "LinesAs" },
-			{ "Barriers", "BarriersAs" }, { "Sidewalks & Curbs", "SidewalksAs" }, { "Median (raised, grass)", "MedianAs" },
-			{ "Emergency Lanes (custom)", "ShouldersAs" }, { "Bike Lanes (painted)", "BikeLanesAs" },
-			{ "Parking (custom surface, wheel stops)", "ParkingAs" }, { "Transit / HOV Lanes (painted)", "TransitLanesAs" },
-			{ "Platform", "PlatformAs" }, { "Street Features (bumps, manholes, drains)", "StreetAs" },
-			{ "Bridges", "BridgesAs" }, { "Tunnels", "TunnelsAs" },
-		}
-		-- (for whatever Road Style: see below)
-		local OTHERS = {
-			{ "Railway Tracks", "TracksAs" }, { "Wires, Signals, Buffer Stops", "TracksideAs" }, { "Crossing Signs, Lights, Gates", "CrossingsAs" },
-			{ "Stations And Stops", "StopsAs" }, { "Traffic Lights", "LightsAs" }, { "Road Signs", "SignsAs" },
-		}
-		for _, piece in PIECES do
-			tabs.pieceField(piece[1], piece[2])
-		end
-		for _, class in { "Generated Mesh", "MeshPart", "Union", "Part" } do
-			if not table.find(PIECE_CLASSES, class) then
-				continue
-			end
-			button("Set All To " .. class, function()
-				local function apply()
-					for _, list in { PIECES, OTHERS } do
-						for _, piece in list do
-							S[piece[2]] = class
-							refreshField[piece[2]]()
-						end
-					end
-					-- (its banked curves with the rest)
-					S.BankedAs = Config.BANKED_AS[1]
-					refreshField.BankedAs()
-					save()
-					setStatus(string.format("Every kind of piece is built from %s now. Rebuild Last Road (Build tab) to rebuild "
-						.. "with them.", if class == "Generated Mesh"
-							then "Parts made into meshes after each build (uploaded to Roblox)"
-							elseif class == "MeshPart" then "MeshParts (wedges and cylinders stay parts)"
-							elseif class == "Union" then "Parts (merged into unions after each build)"
-							else "Parts"))
-				end
-				if class ~= "Generated Mesh" then
-					warning.drop()
-					apply()
-					return
-				end
-				warning.ask(function(yes)
-					if yes then
-						apply()
-					else
-						setStatus("Nothing was set to Generated Mesh (the warning was cancelled).")
-					end
-				end)
-			end)
-		end
-		if not CLOUD_PLUGIN then
-			choiceField("Generated Mesh Collision", "GeneratedMeshCollision", MESH_COLLISIONS)
-			note(
-				"Generated Mesh Collision: what a Generated Mesh of pieces that collide (road, sidewalks, barriers, median, "
-					.. "platform) collides with. Invisible Parts (the default): its parts stay underneath, invisible, colliding "
-					.. "exactly as before (the meshes only show; the road keeps those instances, fewer where pieces can be one "
-					.. "without changing that, as a bend's wedges and a sidewalk's tiles). Mesh: the parts go and the "
-					.. "meshes collide themselves: far fewer instances, but Roblox only approximates a mesh's shape with convex "
-					.. "pieces, so cars and players may bump, snag or fall through in places. Lines and paint don't collide "
-					.. "either way.",
-				"What a Generated Mesh collides with: invisible parts under it (exact), or the mesh itself."
-			)
-			button("Read The Generated Mesh Warning", function()
-				warning.show()
-			end)
-		end
-		-- (what's laid along and by roads, whatever Road Style says)
-		section("Rails, Stops, Lights And Signs")
-		for _, piece in OTHERS do
-			tabs.pieceField(piece[1], piece[2])
-		end
-		note(
-			"Railway Tracks: rails, sleepers, bed and the paving over roads, and a tram line's rails and paving too. Wires, Signals, Buffer Stops: "
-				.. "masts and poles, wires built as parts (Wires As, Wires / Signals tab), signals, buffer stops, switch gear. Crossing Signs, "
-				.. "Lights, Gates: what stands at level crossings. Stations And Stops: platforms, shelters, benches, signs. Lamps, gate arms, signal "
-				.. "arms and what has text on it stay pieces of their own, so all of it still works. Traffic Lights: poles, arms, lights and "
-				.. "pedestrian signals. Road Signs: signs and their posts. Each is on its own tab too.",
-			"The same for tracks, tram lines, stops, traffic lights, road signs and what stands along tracks."
-		)
+		tabs.piecing.frame.LayoutOrder = at
 	end
-	table.insert(generatedSections, section("Custom Meshes"))
-	toggleField("Road Uses Custom Mesh", "RoadMesh")
-	textField("Road Mesh ID", "RoadMeshId", "rbxassetid://...")
-	templateButton("Road", "Road Mesh Template", isPart, function()
-		S.RoadMesh = true
-		save()
-		refreshField.RoadMesh()
-	end)
-	toggleField("Lines Use Custom Mesh", "MarkingMesh")
-	textField("Line Mesh ID", "MarkingMeshId", "rbxassetid://...")
-	templateButton("Marking", "Line Mesh Template", isPart, function()
-		S.MarkingMesh = true
-		save()
-		refreshField.MarkingMesh()
-	end)
-	choiceField("Mesh Length Axis", "MeshAxis", AXES)
-	numberField("Road Mesh Tile Length (0 = stretch)", "MeshTile", 0, 2048)
-	choiceField("Mesh Collision (ID only)", "MeshCollision", COLLISIONS)
-	note(
-		"A custom mesh (from a mesh ID, or a selected MeshPart as a template) for the road or its lines, in place of "
-			.. (if CLOUD_PLUGIN then "the Part, Union or MeshPart above" else "the Part, Union, MeshPart or Generated Mesh above")
-			.. ". A template wins over a Mesh ID and keeps its own look (a line's in the lines' own colors). "
-			.. "Meshes are stretched to each piece's size; set the axis the mesh's length runs along. Baking markings into a "
-			.. "road mesh texture and setting lines to None gives one part per road piece.",
-		"A mesh of your own (by ID, or a selected MeshPart) for the road or its lines."
-	)
-	applyTab("Piece", "piece", nil, nil, nil, true)
+
+	-- (what stands on one tab but is about another: see Features.ELSEWHERE)
+	tabs.elsewhere = {}
+	do
+		local function called(e: any): any
+			for _, n in if e.note then tabs.notes.list else {} do
+				if string.sub(n.short, 1, #e.note) == e.note and n.label:IsDescendantOf(tabs.pages[e.on]) then
+					return n.label.Parent
+				end
+			end
+			for _, d in tabs.pages[e.on]:GetDescendants() do
+				if d:IsA("TextLabel") and (if e.note then string.sub(d.Text, 1, #e.note) == e.note else d.Text == (e.row or e.section))
+					and (d.Name == "Title") == (e.section ~= nil) then
+					return if e.section then d.Parent.Parent elseif e.note then d else d.Parent
+				end
+			end
+			return nil
+		end
+		for _, e in Features.ELSEWHERE do
+			local inst = called(e)
+			tabs.elsewhere[e] = inst
+			if inst and e.set then
+				local before = refreshField[e.set]
+				refreshField[e.set] = function()
+					before()
+					inst.Visible = Features.shows(e)
+				end
+			end
+		end
+	end
 
 	updateStyle = function()
 		-- (a roundabout is built as Generated roads are, whatever the Road Style)
 		local generated = S.Style == "Generated" or buildKind == "Roundabout"
 		templateSection.Visible = S.Style ~= "Generated"
-		tabs.unions.Visible = S.Style ~= "Generated"
+		tabs.piecing.templates.Visible = S.Style ~= "Generated"
 		for _, f in generatedSections do
 			f.Visible = generated
 		end
@@ -5817,15 +5774,24 @@ local function buildPanel()
 		if not generated and placing and tabs.modes[placing] then
 			setPlacing(nil)
 		end
-		-- the tabs only generated roads use (Intersections and Unions / MeshParts stay: template roads meet roads, and take
-		-- Union Parts, too; see their sections; Bridges and Tunnels: railways take those too)
+		-- (those that are turned off, and what's about them elsewhere: see Features)
+		for _, name in tabs.names do
+			tabs.buttons[name].Visible = Features.on(name)
+		end
+		for e, inst in tabs.elsewhere do
+			inst.Visible = Features.shows(e) and (generated or not table.find(generatedSections, inst))
+		end
+		tabs.more()
+		-- the tabs only generated roads use (Intersections stays: template roads meet roads too; Bridges and Tunnels: railways take
+		-- those too)
 		for _, name in { "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV", "Street Features",
 			"Emergency", "Platform", "Ramps", "Roundabouts" } do
-			tabs.buttons[name].Visible = generated
+			tabs.buttons[name].Visible = generated and Features.on(name)
 		end
 		tabs.folds.paint()
 		if tabs.current and not tabs.buttons[tabs.current].Visible then
-			tabs.show("Road")
+			-- (hidden by the Road Style: to where that is)
+			tabs.show(if Features.on(tabs.current) then "Road" else tabs.names[1])
 		end
 		tabs.lay()
 	end
@@ -5838,13 +5804,14 @@ local function buildPanel()
 	-- the tutorial (see PanelParts.tutorial)
 	tabs.tutorial = PanelParts.tutorial({
 		tabs = tabs, theme = theme, newLabel = newLabel, statusLabel = statusLabel, setStatus = setStatus, scroll = scroll,
-		widget = widget, placeButton = placeButton,
+		widget = widget,
 		built = function()
 			return lastBuild
 		end,
 		kind = function()
 			return buildKind
 		end,
+		shown = BuildKinds.shown,
 	})
 
 	updateStyle()

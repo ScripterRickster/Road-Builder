@@ -132,7 +132,6 @@ local function tunnelTab(ui: any): any
 		RoadData.give(set, Config.TUNNEL_KEYS)
 		RoadData.give(set, {
 			"AutoTunnels", "TunnelDetect", "TunnelMinCover", "TunnelMinLength", "ClearTerrain", "TunnelParts", "TunnelClearance",
-			"TunnelsAs",
 		})
 		for _, r in Config.TUNNEL_ROLES do
 			set[r.key] = S[r.key]
@@ -314,7 +313,7 @@ local function tunnelTab(ui: any): any
 			.. "one picked (only your own). A custom tunnel is a model of your own: select it and press Use Selected As "
 			.. "Custom Tunnel (Tunnel Type becomes Custom). Its pivot sits on the road's surface at its middle, facing along "
 			.. "the road (as a road template's). Its Section (a Model, Folder or part in it) is swept along the tunnel: parts "
-			.. "its whole length stretch along each straight run, shorter parts and nested Models repeat every its length "
+			.. "as long as it, in Models or not, stretch along each straight run, shorter parts and Models that only stand there repeat every its length "
 			.. "(RoadSpacing attribute to change; RoadMode = Ignore leaves a part out). Its Portal stands at each end (turned "
 			.. "round at the far end) as it sits in the template; a model with neither is all Section. What's cleared for it "
 			.. "is the box round it. Insert Example Tunnel Template puts a working one in the Workspace, its parts labelled.",
@@ -464,8 +463,6 @@ local function tunnelTab(ui: any): any
 			.. "Selected Roads) to rename theirs.",
 		"What each kind of tunnel part is named (for scripts that find them by name)."
 	)
-
-	ui.pieces(ui.section, { { "Tunnels Built From", "TunnelsAs" } }, "tunnels, roads' and railways', are")
 
 	function tab.show()
 		local kind = S.TunnelType

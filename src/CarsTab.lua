@@ -24,7 +24,8 @@ local Selection = Config.Selection
 
 local CarsTab: any = {}
 
-local UPDATE = "Update Traffic Script"
+-- (the same button twice, the second beside what's for people: by a name of its own, to tell which is meant)
+local UPDATE, UPDATE_PEOPLE = "Update Traffic Script", "Update Traffic Script (people too)"
 -- what the buttons that have you click in the viewport say, before and while you do (and which mode each is: see ui.modes)
 local LANES, PICK_LANES, STOP_LANES = "trafficLanes", "Pick Lanes (click them)", "Stop Picking Lanes"
 local ROUTE, NEW_ROUTE, CANCEL_ROUTE, FINISH_ROUTE = "route", "New Route (click its stops)", "Cancel This Route", "Finish Route"
@@ -266,7 +267,7 @@ function CarsTab.tab(ui: any)
 			.. "the traffic nodes first (AI Traffic tab), and have the lights stand where they belong, facing the cars. Then select them (any "
 			.. "part of each) and press Connect Selected Traffic Lights. Or press Connect Every Traffic Light: it finds those called "
 			.. "traffic light, signal or light, and those with lamps called just Red and Green. Select any it leaves out yourself, such as one "
-			.. "with a single lamp that changes its color. Each finds the lanes it's "
+			.. "with a single lamp that changes its color. Lights for bikes are always left out: cars don't go by them. Each finds the lanes it's "
 			.. "for by itself (one with lamps for several directions finds them for each), and cars go by its lamps: it's best to name those red, "
 			.. "yellow and green. If one stays red for four minutes while cars wait at it, they drive on. Is one connected to the wrong lanes? "
 			.. "Select it, press Pick Lanes and click a lane, just before the intersection, to add it or take it away. Show Connections: a line "
@@ -291,7 +292,7 @@ function CarsTab.tab(ui: any)
 	ui.note(
 		"For sign models of your own: AI cars go by those too. Put one at most 40 studs from the road's edge, its front to the cars it's for; a "
 			.. "stop or yield sign at most 45 studs before where they stop at an intersection. (The front of a model is the front of its pivot: "
-			.. "Model tab > Edit Pivot.) Select it, pick what it is in Use Them As and press Use Selected Models As Signs. Cars stop at a stop "
+			.. "Model tab > Edit Pivot, or Pivot.) Select it, pick what it is in Use Them As and press Use Selected Models As Signs. Cars stop at a stop "
 			.. "sign, give way at a yield sign, and drive no faster than Speed Limit after a speed limit sign. If you move one, press Make "
 			.. "Traffic Nodes On All Roads (AI Traffic tab) again. Stop Using Selected As Signs: the models stay, but cars don't look at them "
 			.. "any more. The signs of the Road Signs tab need none of this.",
@@ -456,11 +457,14 @@ function CarsTab.tab(ui: any)
 	button("Insert Example People", function()
 		PeopleModels.examples(ui)
 	end)
+	button(UPDATE_PEOPLE, function()
+		TrafficTab.script(ui, true)
+	end)
 	ui.note(
 		"People who walk along your sidewalks and cross at your crosswalks while the game is played. First press Make Walking Paths On All Roads "
 			.. "(or select some roads for On Selected Roads): it puts small markers along every sidewalk and across the crosswalks. Then get "
 			.. "someone to walk there: press Insert Example People, or select models of your own and press Use Selected Models As People. Now "
-			.. "type how many you want in People At Once and press Update Traffic Script, above. They wait at a crosswalk till the signal says "
+			.. "type how many you want in People At Once and press Update Traffic Script (people too). They wait at a crosswalk till the signal says "
 			.. "walk, or till no car is coming, and cars stop for them. Walking Speed: in studs a second; players run at 16. People Models "
 			.. "Folder: the folder in ServerStorage their models go in. Remove Walking Paths takes the markers away. Traffic lights you built "
 			.. "before version 1.25 don't notice people who wait to cross: select their roads and press Rebuild Selected Roads (their own "

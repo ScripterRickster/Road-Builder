@@ -13,7 +13,8 @@ TrafficScript.PARTS = {
 	require(script.Parent.DriverRoads), require(script.Parent.DriverCars), require(script.Parent.DriverVehicles), require(script.Parent.DriverRules),
 	require(script.Parent.DriverMotion), require(script.Parent.DriverSpawner), require(script.Parent.DriverSignals), require(script.Parent.DriverLamps),
 	require(script.Parent.DriverLanes), require(script.Parent.DriverSirens), require(script.Parent.DriverRoutes), require(script.Parent.DriverReactions),
-	require(script.Parent.DriverPeople), require(script.Parent.DriverTraffic),
+	require(script.Parent.DriverPeople), require(script.Parent.DriverBikes), require(script.Parent.DriverOthers),
+	require(script.Parent.DriverTraffic),
 } :: { any }
 
 TrafficScript.SOURCE = [==[
@@ -21,7 +22,7 @@ TrafficScript.SOURCE = [==[
 	Drives cars along the traffic nodes on your roads. Road Builder put it here (AI Traffic tab); it starts with the game.
 
 	THE CARS are copies of the Models in a folder in ServerStorage: put in as many different ones as you like. A car's front is the
-	front of its pivot (Model tab > Edit Pivot), and it stands on the lowest part of it you can see, its wheels. That's all it needs:
+	front of its pivot (Model tab > Edit Pivot, or Pivot), and it stands on the lowest part of it you can see, its wheels. That's all it needs:
 	scripts and joints in it are left out, and its parts are held together here. A character in it, as a driver, stays as it is. A model
 	with the attribute Bus = true, or with "bus" in its name, may use bus lanes.
 	What a model is like is said by its attributes (AI Cars tab; they may change while the game runs, for cars that come in from then on):
@@ -42,6 +43,11 @@ TrafficScript.SOURCE = [==[
 		SpeedPercent     how fast they go, in percent of each road's speed limit
 		Gap              how much room they leave to the car in front when they stand, in studs
 		StopForPlayers   whether they stop for a player in their way
+		StopForVehicles  whether vehicles that aren't this script's are cars to them, driven by players or left on the road: what a player sits
+		                 in, and models with a VehicleSeat. The attribute TrafficIgnore = true on a model leaves it out, TrafficVehicle = true
+		                 makes one of any other. One that's left on the road they get round over the lane beside, whatever LaneChanges says, or
+		                 turn off before it; who can't is taken away ("Stuck") after a minute, or three with somebody in it. People who walk
+		                 (MaxPeople) wait for them too before they cross
 		MoveBy           "Physics": forces pull them along, which looks smoothest to players; "Anchored": they're put in place every
 		                 frame, and nothing can hold them up
 		CarsFolder       the name of the folder with the car models
@@ -59,7 +65,8 @@ TrafficScript.SOURCE = [==[
 		MaxPeople        how many people walk on the walking paths, PeopleSpeed how fast (studs a second), PeopleFolder their models' folder
 
 	TRAFFIC LIGHTS that Road Builder made (Traffic Lights tab) hold cars by themselves, and so do all others once they're connected
-	(AI Cars tab, Other Traffic Lights). To hold cars from a script of your own: the nodes at stop lines have the attribute Kind =
+	(AI Cars tab, Other Traffic Lights). Where Road Builder's have bike signals, cars that turn let players go first who ride by in the bike lane
+	(with StopForPlayers on). To hold cars from a script of your own: the nodes at stop lines have the attribute Kind =
 	"Stop". Set an attribute named Stop on one: true holds its lane (red), false lets it go (green: nobody stops at the line first).
 	Where neither says anything, cars go by the signs there, or by what's painted: they stop at a stop line, give way at a yield line,
 	and go first where there's neither.
@@ -93,6 +100,7 @@ local T = {
 	WHEELS = 0.15, -- how far from its ends a car's wheels are, as a share of its length
 	now = 0, -- how long the cars have driven
 	walkers = {}, -- where players are, and who else is on the road
+	lying = {}, -- which of those are players who lie there, as after a fall (by their numbers)
 	-- What its parts are told and asked, each a list of functions a part puts its own into:
 	on = {
 		tick = {}, -- (dt): every frame, before the cars drive on
@@ -100,7 +108,7 @@ local T = {
 		next = {}, -- (car, ways) -> way: which of those it goes on to; nil: whichever
 		share = {}, -- (car, way) -> number: how likely it takes that one, times what it'd be
 		want = {}, -- (car, want) -> want: how fast it wants to go, in studs a second
-		stop = {}, -- (car, lead, gap) -> how many studs on it has to stand; nil: it needn't
+		stop = {}, -- (car, lead, gap, far) -> how many studs on it has to stand; nil: it needn't (far: how far it may by those before)
 		changed = {}, -- (name): a setting of that name has changed
 		meets = {}, -- (): where ways meet, and their gates, have been worked out (again: for the cars' sizes)
 		made = {}, -- (car): it's been put on the road
@@ -110,7 +118,8 @@ local T = {
 }
 
 local set = {
-	Enabled = true, MaxCars = 25, SpeedPercent = 100, Gap = 8, StopForPlayers = true, MoveBy = "Physics", CarsFolder = "TrafficCars",
+	Enabled = true, MaxCars = 25, SpeedPercent = 100, Gap = 8, StopForPlayers = true, StopForVehicles = true, MoveBy = "Physics",
+	CarsFolder = "TrafficCars",
 	Acceleration = 18, Braking = 30, HideNodes = true, ComeIn = "At Road Ends", NearPlayers = 500, LaneChanges = "Never", TurnOnRed = false,
 	Sirens = true, TurnSignals = false, Headlights = "Off", Honking = false, HornSound = "", Crashes = false, MaxPeople = 0, PeopleSpeed = 8,
 	PeopleFolder = "TrafficPeople",
@@ -175,7 +184,7 @@ for _, name in { "Roads", "Cars", "Vehicles", "Rules", "Drive", "Spawner" } do
 		return -- (no cars can drive: it has said why)
 	end
 end
-for _, name in { "Signals", "Lamps", "Lanes", "Sirens", "Routes", "Reactions", "People", "Traffic" } do
+for _, name in { "Signals", "Lamps", "Lanes", "Sirens", "Routes", "Reactions", "People", "Bikes", "Others", "Traffic" } do
 	-- (the traffic drives without them, too)
 	local part = script:FindFirstChild(name)
 	local ok, err = pcall(function()
@@ -206,10 +215,12 @@ end
 
 local function lookForPlayers()
 	table.clear(walkers)
+	table.clear(T.lying)
 	for _, player in Players:GetPlayers() do
 		local body = player.Character and player.Character.PrimaryPart
-		if body then
+		if body and not (T.seated and T.seated[player]) then -- (whoever sits in a vehicle isn't on foot: see Others)
 			table.insert(walkers, body.Position)
+			T.lying[#walkers] = math.abs(body.CFrame.UpVector.Y) < 0.5 or nil
 		end
 	end
 	T.tell("walkers", walkers)
@@ -296,8 +307,8 @@ end)
 
 local ServerScriptService = game:GetService("ServerScriptService")
 
--- (what says a Script is this one, and of which version it is: up to V 1.24, a script alone, 1)
-local MARK, VERSION = "RoadBuilderTraffic", 2
+-- (what says a Script is this one, and of which version it is: up to V 1.24, a script alone, 1; V 1.25's 2; 3 knows bike signals; 4 others' vehicles)
+local MARK, VERSION = "RoadBuilderTraffic", 4
 
 local function all(): { any }
 	local list = {}
@@ -316,11 +327,13 @@ function TrafficScript.find(): any
 	return all()[1]
 end
 
--- What there's to say where something has been set that only the newest version of the script goes by, and the place has an older one; "": it hasn't.
-function TrafficScript.old(): string
+-- What there's to say where something has been set that only version `since` of the script (nil: 2) and those after it go by, called `what` (nil: that), and
+-- the place has an older one; "": it hasn't.
+function TrafficScript.old(since: number?, what: string?): string
 	local there = TrafficScript.find()
-	return if there and (tonumber(there:GetAttribute(MARK)) or 1) < VERSION
-		then " The traffic script in this place is of an older version, though, which doesn't know that: press Update Traffic Script (AI Cars tab)." else ""
+	return if there and (tonumber(there:GetAttribute(MARK)) or 1) < (since or 2)
+		then string.format(" The traffic script in this place is of an older version, though, which doesn't know %s: press Update Traffic Script (AI Cars tab).",
+			what or "that") else ""
 end
 
 -- Puts the script in ServerScriptService, set up as settings `set` say, in place of the one there (what was changed on that one that the

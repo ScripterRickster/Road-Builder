@@ -41,16 +41,13 @@ local function parts(own: any): any
 	local up = if own.pivoted then 0 else -SUNK
 	local strips, repeats = {}, {}
 	for _, s in tpl.strips do
-		local wide = s.hi - s.lo
-		if s.base:IsA("MeshPart") and wide > NARROW and s.base:GetAttribute("RoadMode") == nil then
-			-- (a mesh with sleepers in it, say: not to be stretched)
-			table.insert(repeats, {
-				base = s.base, isModel = false, partCount = 1, x = s.x, y = s.y + up, rot = s.rot, spacing = tpl.length, phase = tpl.length / 2,
-				lo = s.lo, hi = s.hi, top = s.top + up, size = s.size, axis = s.axis, yAxis = s.yAxis, long = tpl.length,
-			})
+		local c = OwnModels.moved(s, 0, up)
+		c.whole = true
+		if s.base:IsA("MeshPart") and s.hi - s.lo > NARROW and s.base:GetAttribute("RoadMode") == nil then
+			-- (with sleepers in it, say: neither bent nor cut, see lay)
+			c.mesh, c.long = true, tpl.length
+			table.insert(repeats, c)
 		else
-			local c = table.clone(s)
-			c.y, c.top, c.whole = s.y + up, s.top + up, true
 			table.insert(strips, c)
 		end
 	end
@@ -151,9 +148,11 @@ local function parts(own: any): any
 	-- (all of it by the middle between them)
 	for _, list in { strips, repeats } do
 		for _, s in list do
-			s.x -= mid
-			s.lo -= mid
-			s.hi -= mid
+			for _, c in { s, table.unpack(s.row or {}) } do
+				c.x -= mid
+				c.lo -= mid
+				c.hi -= mid
+			end
 		end
 	end
 	info.half = math.max(mid - lo, hi - mid)
@@ -233,14 +232,10 @@ function OwnTrack.build(rails: any, model: any, T: any, stats: any, covered: ((a
 	local copies = if #P.centers > 1 then { 0 } else L.centers
 	-- (a strip along the track, x out from its middle, over all of it or what's left of it outside `ranges`)
 	local function sweep(s: any, x: number, up: number, ranges: any, kind: string)
-		local c = table.clone(s)
 		-- (one that's narrow along a line of its own, so its joints meet round a bend)
 		local own = s.hi - s.lo <= NARROW
 		local line = if own then x + s.x else x
-		if own then
-			c.x, c.lo, c.hi = 0, s.lo - s.x, s.hi - s.x
-		end
-		c.y, c.top = s.y + up, s.top + up
+		local c = OwnModels.moved(s, if own then -s.x else 0, up)
 		local deep = not own and s.thicken == true
 		local more = { length = P.length }
 		if ranges then
@@ -274,9 +269,57 @@ function OwnTrack.build(rails: any, model: any, T: any, stats: any, covered: ((a
 
 	-- what repeats along it: none under a road's paving, or where it's another track's (see Switches)
 	local total = hp.total
+	-- (r is a mesh, or several one after another: each as it is, but a little longer or shorter, so that they fill the track and each meets the next round a
+	-- bend, over all its width)
+	local function lay(r: any, x: number)
+		local count = math.max(1, math.round(total / P.length))
+		local scale = total / (count * P.length)
+		local list: { any } = {}
+		for k = 0, count - 1 do
+			for _, p in r.row or { r } do
+				local a, b = (k * P.length + (p.from or 0)) * scale, (k * P.length + (p.to or P.length)) * scale
+				local at, sg = hp.point((a + b) / 2)
+				local right, stand = Banking.frame(sg.d, at)
+				table.insert(list, { p = p, s = (a + b) / 2, half = (b - a) / 2, at = at + right * (x + p.x), d = sg.d, right = right, stand = stand, up = 0 })
+			end
+		end
+		-- (how far one reaches toward the next, or the one before, and whether the track turns there)
+		local function reach(one: any, other: any): (number, boolean)
+			if not other then
+				return one.half, false
+			end
+			local turn = math.acos(math.clamp(one.d:Dot(other.d), -1, 1)) / 2
+			local far = (other.at - one.at).Magnitude * one.half / (one.half + other.half)
+			return math.min(far / math.cos(turn) + (one.p.hi - one.p.lo) / 2 * math.tan(turn), 1.35 * one.half), turn > 1e-3
+		end
+		for i, one in list do
+			local before = if i > 1 then list[i - 1] elseif hp.closed then list[#list] else nil
+			local after = if i < #list then list[i + 1] elseif hp.closed then list[1] else nil
+			local back, turns = reach(one, before)
+			local front = reach(one, after)
+			-- (their tops lie in one another there: by turns a hair higher)
+			one.up = if turns and i > 1 and before.up == 0 then 0.004 else 0
+			local q = one.at + one.d * (front - back) / 2
+			if (joins and joins.sleepers(one.s)) or (covered and covered(one.at)) then
+				continue
+			end
+			local p, long = one.p, front + back
+			local c, size = p.base:Clone(), p.size
+			c.Size = Vector3.new(if p.axis == 1 then long else size.X, if p.axis == 2 then long else size.Y, if p.axis == 3 then long else size.Z)
+			c.CFrame = CFrame.fromMatrix(q + one.stand * (p.y + one.up), one.right, one.stand, -one.d) * p.rot
+			c.Parent = model
+			stats.sleeper += 1
+		end
+	end
 	-- (where a switch's sleepers lie already: a piece with several tracks has one for each side by side)
 	local spanned: { [string]: boolean } = {}
 	for _, r in P.repeats do
+		if r.mesh then
+			for _, c in copies do
+				lay(r, c)
+			end
+			continue
+		end
 		local count = math.max(1, math.round(total / r.spacing))
 		local plain = r.base.ClassName == "Part" and r.axis ~= nil and r.base.Shape == Enum.PartType.Block
 		for k = 0, count - 1 do

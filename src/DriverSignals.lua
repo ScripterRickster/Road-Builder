@@ -605,12 +605,22 @@ return function(T)
 	-- A set of those: a model with their handler and DetectionParts in it, and in it a model for each way in, 1 and 3, 2 and 4: { queue (the folder where who
 	-- waits is put), ask (what's told to change), boxes, asked (when, the last time), siren (one comes: { way }) }. It only changes for those who wait, so
 	-- AI cars are put in there as players are.
+	-- (the part of a way's cars among those; Road Builder makes one for its bikes, too, of the same name)
+	local function boxOf(boxes, name)
+		for _, box in boxes:GetChildren() do
+			local at = if box.Name == name then box:FindFirstChildWhichIsA("Attachment") else nil
+			if box.Name == name and not (at and at:GetAttribute("Bike")) then
+				return box
+			end
+		end
+		return nil
+	end
 	function systemOf(light)
 		local below, model = light.inst, light.inst.Parent
 		while model and model ~= workspace do
 			local handler = model:FindFirstChild("RedLightCameraSystemHandler")
 			local boxes = if handler then model:FindFirstChild("DetectionParts") else nil
-			if boxes and tonumber(below.Name) and boxes:FindFirstChild(below.Name) then
+			if boxes and tonumber(below.Name) and boxOf(boxes, below.Name) then
 				local queue, ask = handler:FindFirstChild("QueuedPlayers"), handler:FindFirstChild("LTransfer")
 				if queue and ask and ask:IsA("BindableEvent") then
 					systems[model] = systems[model] or { asked = -math.huge, siren = nil }
@@ -674,7 +684,7 @@ return function(T)
 				local entry = system.queue:FindFirstChild("AITraffic" .. n)
 				if waits and not entry then
 					entry = Instance.new("ObjectValue")
-					entry.Name, entry.Value = "AITraffic" .. n, system.boxes:FindFirstChild(tostring(n))
+					entry.Name, entry.Value = "AITraffic" .. n, boxOf(system.boxes, tostring(n))
 					entry.Parent = system.queue
 				elseif entry and not waits then
 					entry:Destroy()
@@ -691,7 +701,7 @@ return function(T)
 	-------------------- Road Builder's own lights: which group a lane goes by --------------------
 
 	-- The lane of theirs that ends at a stop line: { group, model, at (its attachment) }; nil: it's none of theirs that says whether cars stop there (LightScript
-	-- keeps who does).
+	-- keeps who does). (An attachment with Bike is where bikes wait.)
 	local ownOf = {}
 	local function endsAt(at, node)
 		local off = at.WorldPosition - node.at
@@ -711,7 +721,7 @@ return function(T)
 		local boxes = model:FindFirstChild("DetectionParts")
 		local best, least = nil, math.huge
 		for _, d in if boxes then boxes:GetDescendants() else {} do
-			local far = if d:IsA("Attachment") and d:GetAttribute("Group") ~= nil then endsAt(d, node) else nil
+			local far = if d:IsA("Attachment") and d:GetAttribute("Group") ~= nil and not d:GetAttribute("Bike") then endsAt(d, node) else nil
 			if far and far < least then
 				best, least = { group = tostring(d:GetAttribute("Group")), model = model, at = d }, far
 			end

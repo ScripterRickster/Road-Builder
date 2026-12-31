@@ -1,9 +1,11 @@
 --[[
 	BuildKinds: What the panel's Build buttons make (its Build row's list, on the Build tab): for each kind, what its buttons
-	say, how its points are placed and what the tab says about it (BuildKinds.LIST, BuildKinds.of).
+	say, how its points are placed and what the tab says about it (BuildKinds.LIST, BuildKinds.of); and which there are to pick from
+	(BuildKinds.names).
 ]]
 
 local Config = require(script.Parent.Config)
+local Features = require(script.Parent.Features)
 
 local DEFAULTS = Config.DEFAULTS
 
@@ -21,7 +23,9 @@ local ROUNDABOUT_HELP = "Press Place Roundabouts, then click where each roundabo
 	.. "lanes and island are on the Roundabouts tab. Roads crossing it or ending on it join it as entries (Auto "
 	.. "Intersections), with yield lines. Ctrl+Z undoes."
 local BRIDGE_HELP = "Place a bridge's points like a road's (or select waypoint parts): its whole length is a bridge "
-	.. "of the Bridge Type on the Bridges tab, with piers down to the ground below and an abutment at each end. To "
+	.. "of the Bridge Type on the Bridges tab, with piers down to the ground below and an abutment at each end. It runs as "
+	.. "high as its points do: on flat ground, select the middle ones before you build (click them, or open "
+	.. "RoadBuilderPoints in Workspace) and move them up with Studio's Move tool. To "
 	.. "span a gap between two roads, start on one road's end and finish on the other's: the bridge carries both on, "
 	.. "end to end. With Auto Bridges on (Bridges tab), roads you build get bridges wherever they run high over the "
 	.. "ground too. Ctrl+Z undoes."
@@ -42,15 +46,16 @@ local RAMP_HELP = table.concat({
 	"A ramp joins a highway built with this plugin (Road Style: Generated, Markings As: Parts).",
 	"1. Set Ramp Lanes below: 1 for a single-lane ramp, 2 or more for a multi-lane exit or entrance.",
 	"2. Press Place Ramp Points.",
-	"3. Exit: click the highway near its edge where the ramp leaves it (the point snaps beside the edge), then click "
-		.. "along the ramp, away from the highway, in driving order.",
-	"    Entrance: click along the ramp in driving order, finishing on the highway near its edge where it joins.",
+	"3. Exit: click the highway near its edge where the ramp leaves it (the point snaps beside the edge), on the side where the cars "
+		.. "go that way. Then click further along that edge, and from there away from the highway, in driving order.",
+	"    Entrance: click along the ramp in driving order, up to the highway and along its edge, finishing near that edge where it joins.",
 	"    Between two highways: start on one and finish on the other.",
 	"4. Press Build Ramp From Placed Points. Ctrl+Z undoes.",
 }, "\n")
 local RAIL_BRIDGE_HELP = "Place a railway bridge's points like a track's (or select waypoint parts): the track as the Rails tab "
 	.. "has it, on a bridge of the Bridge Type on the Bridges tab all along, with piers down to the ground and an abutment at "
-	.. "each end. Its bed lies between two kerbs; Walkways On Bridges (Rails tab) adds a walkway and railing outside each. "
+	.. "each end. It runs as high as its points do: move the middle ones up before you build, as a bridge's (Studio's Move tool). "
+	.. "Its bed lies between two kerbs; Walkways On Bridges (Rails tab) adds a walkway and railing outside each. "
 	.. "Start on another track's end to go on from it. With Auto Bridges on (Bridges tab), plain tracks get bridges too "
 	.. "wherever they run high over the ground. Ctrl+Z undoes."
 local TRAM_HELP = "Tram tracks along your streets. Press Place Tram Points and click along the streets the line should follow, in "
@@ -107,7 +112,7 @@ BuildKinds.LIST = {
 		kind = "Bridge", place = "Place Bridge Points (click in viewport)", select = "Build Bridge From Selection",
 		placed = "Build Bridge From Placed Points", mode = "road", bridge = true,
 		says = "Building a bridge: place its points like a road's (its settings: Bridges tab).", help = BRIDGE_HELP,
-		brief = "Place its points like a road's, then build: it's a bridge all along. Its settings are on the Bridges tab.",
+		brief = "Place its points, move the middle ones up (it runs as high as they are), then build. Its settings: Bridges tab.",
 		record = "Build Bridge", noun = "bridge",
 	},
 	{
@@ -129,7 +134,7 @@ BuildKinds.LIST = {
 		placed = "Build Rail Bridge From Placed Points", mode = "track", track = true, bridge = true,
 		says = "Building a railway bridge: place its points like a road's (its settings: Rails and Bridges tabs).",
 		help = RAIL_BRIDGE_HELP,
-		brief = "Place its points like a track's, then build: a railway bridge all along (Rails and Bridges tabs).",
+		brief = "Place its points, move the middle ones up (it runs as high as they are), then build (Rails and Bridges tabs).",
 		record = "Build Rail Bridge", noun = "rail bridge",
 	},
 	{
@@ -177,6 +182,16 @@ end
 -- What LIST has for `kind` (none: a road's).
 function BuildKinds.of(kind: string?): any
 	return byKind[kind or "Road"] or byKind.Road
+end
+-- The kinds to pick from, in order: all but those of tabs that are turned off (see Features).
+function BuildKinds.names(): { string }
+	local names = {}
+	for _, k in BuildKinds.LIST do
+		if Features.builds(k.kind) then
+			table.insert(names, k.kind)
+		end
+	end
+	return names
 end
 -- Its name in the list.
 function BuildKinds.shown(kind: string): string

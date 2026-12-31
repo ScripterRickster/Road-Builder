@@ -186,11 +186,16 @@ return function(T)
 		if by and not (by.Enabled and by:IsDescendantOf(workspace)) then
 			all.by[node.inst] = nil
 			node.inst:SetAttribute("Stop", nil)
+			node.inst:SetAttribute("BikesGo", nil)
 			stop = nil
 		end
 		return if stop == nil then node.shows else stop -- (shows: what a light that isn't Road Builder's shows there)
 	end
-
+	-- Whether one may turn at a gate at a red light now, once it has stopped (see markTurns in Signals): not while bikes have a green that cars there don't have
+	-- (attribute BikesGo of the stop node; asked each time, as it comes and goes).
+	local function turnsOnRed(gate)
+		return gate.turnsOnRed and gate.node.inst:GetAttribute("BikesGo") ~= true
+	end
 
 	-------------------- Who goes first --------------------
 
@@ -246,6 +251,9 @@ return function(T)
 				end
 			end
 		end
+		if T.others then -- (a vehicle that isn't this script's: see Others)
+			return T.others(car, found, gap)
+		end
 		return found, gap
 	end
 
@@ -261,7 +269,7 @@ return function(T)
 	-- Since when a car has waited too long; or, if that's longer ago, one that it's in the way of, or that stands behind it. now: nobody has. (One that waits to
 	-- turn at a red light hasn't, nor has who stands behind it: everybody else goes first there, for as long as it's red.)
 	local function waitedSince(car)
-		if car.waits and car.waits.turnsOnRed and lightAt(car.waits.node) == true then
+		if car.waits and turnsOnRed(car.waits) and lightAt(car.waits.node) == true then
 			return T.now
 		end
 		local since = if car.waits and T.now - car.since > car.waits.patience then car.since else T.now
@@ -279,7 +287,7 @@ return function(T)
 			return -1
 		end
 		local light = lightAt(gate.node)
-		return (if light == false then 0 elseif light and gate.turnsOnRed then CONTROL.Stop + 5 else gate.control) + gate.order
+		return (if light == false then 0 elseif light and turnsOnRed(gate) then CONTROL.Stop + 5 else gate.control) + gate.order
 			- (if car and car.first then 0.5 else 0) -- (one with a siren behind it)
 	end
 
@@ -387,6 +395,8 @@ return function(T)
 		-- (claims: whether others are to let it in; into a lane only on and off, as they may have to go on before there's room for it, and into a
 		-- roundabout only the one that has waited longest: once that's long, nobody else drives in before)
 		local claims = due and (if gate.joins then (T.now - since - gate.patience) % 12 < 8 else not car.full)
+		local others = T.othersWait ~= nil and T.othersWait(car, leg, gate, room) -- (or it waits for a vehicle of somebody else's: see Others)
+		car.full = car.full or (others and car.cause ~= true) -- (if that stands there: nobody else waits for its turn meanwhile)
 		local ring = if leg.way.turn == "Enter" then rings[leg.way.last.home] else nil
 		if ring then
 			local first, taken = claimOn(ring, car), 0
@@ -399,19 +409,24 @@ return function(T)
 			if first and first.since < since then
 				claims = false
 				free = free and T.now - first.since < PATIENCE
-			elseif due then
+			elseif due and not others then
 				claim(ring, car, since)
 			end
 		end
+		-- (it waits for bikes: others needn't let it in then; it gets its turn as its light changes, see Bikes)
+		local bikes = gate.node ~= nil and T.bikesWait ~= nil and T.bikesWait(car, leg, gate)
+		claims = claims and not others and not bikes
 		local patience = if not gate.node then PATIENCE / 2 elseif car.cause then 9 * PATIENCE else 2.5 * PATIENCE
-		free = free and (not car.full or (waited > patience and not gate.joins and not (gate.turnsOnRed and lightAt(gate.node) == true)))
+		-- (behind a vehicle that's left there nobody gets on: they don't drive in for that, however long they've waited)
+		local held = car.cause ~= true and car.cause ~= nil and car.cause ~= false
+		free = free and (not car.full or (waited > patience and not held and not gate.joins and not (turnsOnRed(gate) and lightAt(gate.node) == true)))
 		for _, hold in wanted do
 			if claims then
 				claim(hold.meet, car, since)
 			end
 			free = isFree(car, hold.leg, hold.meet, since) and free
 		end
-		if free then
+		if free and not bikes and not others then
 			for _, hold in wanted do
 				table.insert(hold.meet.takers, hold)
 				table.insert(car.holds, hold)
@@ -419,10 +434,10 @@ return function(T)
 			end
 			leg.took[gate], car.waits, car.full = true, nil, false
 		end
-		return free
+		return free and not bikes and not others
 	end
 
-	T.findMeets, T.lightAt = findMeets, lightAt
+	T.findMeets, T.lightAt, T.turnsOnRed = findMeets, lightAt, turnsOnRed
 	T.wished, T.inFront, T.nextOn, T.waitedSince, T.mayPass, T.rank = wished, inFront, nextOn, waitedSince, mayPass, rank
 	T.roomFor = roomFor
 end

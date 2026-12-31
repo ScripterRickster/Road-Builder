@@ -263,6 +263,13 @@ function TrafficTab.tab(ui: any)
 	ui.numberField("Car Speed (% of the speed limit)", "TrafficCarSpeed", 10, 300)
 	ui.numberField("Gap Between Cars (studs)", "TrafficGap", 2, 100)
 	ui.toggleField("Stop For Players", "TrafficStopForPlayers")
+	ui.toggleField("Stop For Other Vehicles", "TrafficStopForVehicles", function()
+		-- (an older script in the place doesn't know of it)
+		local old = TrafficScript.old(4, "vehicles that aren't its own")
+		if old ~= "" then
+			ui.setStatus("Stop For Other Vehicles is " .. (if S.TrafficStopForVehicles then "on" else "off") .. " now." .. old)
+		end
+	end)
 	ui.choiceField("Cars Move By", "TrafficCarsMove", TRAFFIC.MOVE_BY)
 	nameField("Car Models Folder", "TrafficCarsFolder")
 	nameField("Script Name", "TrafficScriptName")
@@ -308,7 +315,11 @@ function TrafficTab.tab(ui: any)
 			.. "have none yet. Make the traffic nodes first. Cars only drive while the game is being played: press Play to see them. Studio "
 			.. "asks once whether Road Builder may write scripts: allow it. Cars At Once: how many drive around at a time. Car Speed: 100 is "
 			.. "right at the speed limit, 80 a little slower. Gap Between Cars: how much room each leaves to the one in front when they stop. "
-			.. "Stop For Players: they wait for anyone in their way. Cars Move By: Physics pulls them along, which looks smoothest; Anchored "
+			.. "Stop For Players: they wait for anyone in their way. Stop For Other Vehicles: vehicles of players, driven or parked (anything with a "
+			.. "VehicleSeat, or that somebody sits in), are cars to them: they keep the gap behind them, let them by and don't drive into them. "
+			.. "One that's left on the road they get round where there's a lane beside it, whatever Lane Changes says, or turn off before it; who can't "
+			.. "do either is taken away after a minute. "
+			.. "Cars Move By: Physics pulls them along, which looks smoothest; Anchored "
 			.. "puts them where they go again and again, and nothing can hold them up. After changing any of these, press Add Traffic Script "
 			.. "again: it takes the place of the one there. (They're attributes of the script too, for scripts of your own to change during "
 			.. "the game.) Remove Traffic Script takes it out, and leaves the nodes and the cars. The AI Cars tab has more of how cars drive "
@@ -318,7 +329,7 @@ function TrafficTab.tab(ui: any)
 	ui.note(
 		"To use cars of your own, select their models and press Use Selected Models As Cars. Copies go in the Car Models Folder, in "
 			.. "ServerStorage, and every car that drives is made from one of those. The front of a car is the front of its model's pivot: if "
-			.. "one drives sideways or backwards, turn its pivot (Model tab > Edit Pivot) and add it again. Insert Example Cars puts in cars "
+			.. "one drives sideways or backwards, turn its pivot (Model tab > Edit Pivot, or Pivot) and add it again. Insert Example Cars puts in cars "
 			.. "made the right way, to use or to look at. Delete any you don't want from that folder.",
 		"Your own cars: select their models, press Use Selected Models As Cars. The example cars show which way is front."
 	)

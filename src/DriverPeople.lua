@@ -7,7 +7,8 @@ return {
 	SOURCE = [==[
 -- People who walk along the walking paths (Workspace > WalkingPaths, see Road Builder's AI Cars tab): MaxPeople of them, copies of the Models in the
 -- folder PeopleFolder in ServerStorage. Each keeps to its right, walks round the others, and waits at a crosswalk: for the walk signal where there is
--- one, or for the cars there to have a red light, or else until no car would have to brake hard; then cars let it cross.
+-- one, or for the cars there to have a red light, or else until no car would have to brake hard; then cars let it cross. Players may not let anybody
+-- cross: nobody sets out before a vehicle of theirs that would get there meanwhile, and round one that stands on a crosswalk they walk.
 -- A part of the script it's in, which starts it: T is what they all share.
 return function(T)
 	local Players, ServerStorage, CollectionService = game:GetService("Players"), game:GetService("ServerStorage"), game:GetService("CollectionService")
@@ -21,6 +22,11 @@ return function(T)
 	-- how wide a body counts at the most, to either side (arms may brush); how long it takes to look before crossing; how long those on foot may hold up cars
 	-- at a crosswalk without lights in a row, and how long it's the cars' turn after that; how hard a car is asked to brake for them, as a share of Braking
 	local BODY, GLANCE, HOLD, TURN, SOFT, HARD = 1.1, 0.6, 12, 6, 0.5, 0.62
+	-- Players' vehicles: how long before one's there everybody has to be out of its way (seconds), and once they're on the road; how far beside it; how
+	-- slow one is that they take for one that lets them go, if it can (studs a second); how hard one brakes that means to stop at a red light, and how
+	-- long before it's there it begins to; how much room they leave to one that stands (studs)
+	local EARLY, JUST, BESIDE, SLOW, GENTLY, LATE, CLEAR = 0.8, 0.3, 0.8, 10, 8.4, 1.3, 1.4
+	local NONE = {}
 
 	local function flat(v)
 		return Vector3.new(v.X, 0, v.Z)
@@ -30,7 +36,8 @@ return function(T)
 
 	-- Nodes: { at (on the ground), links = { { to, edge } }, crossing (where one waits at one end of it), t (how far over the crosswalk, from its first
 	-- end), road (on it) }. Edges: { a, b, long, half (how far to either side one may walk), crossing (if it's on one) }.
-	-- Crosswalks: { a, b, long, half (half as deep), lanes = { { way, s (where that crosses it), t } }, stops (the stop lines before it), signals = {
+	-- Crosswalks: { a, b, long, half (half as deep), lanes = { { way, s (where that crosses it), t, side (how squarely: 1: the way's right is where the
+	-- crosswalk goes, -1: its left) } }, stops (the stop lines before it), others (players' vehicles near it, see lookRound), signals = {
 	-- { walk, dont (what's lit), at } }, buttons, people (on it: { [person] = true }), waits ({ [end's node] = person }), claim (when somebody last
 	-- wanted to go), since (how long cars have been held up without a break), rest (till when it's the cars' turn) }.
 	local nodes, edges, crossings, ends = {}, {}, {}, {}
@@ -188,6 +195,7 @@ return function(T)
 								local t, u = ((q.X - p.X) * w.Z - (q.Z - p.Z) * w.X) / den, ((q.X - p.X) * r.Z - (q.Z - p.Z) * r.X) / den
 								if t >= 0 and t < 1 and u >= 0 and u < 1 and math.abs(q.Y - p.Y) < 5 then
 									local lane = { way = way, s = way.far[i] + (way.far[i + 1] - way.far[i]) * u, t = piece[3] + t * r.Magnitude, crossing = C }
+									lane.side = -den / math.max(flat(r).Magnitude * flat(w).Magnitude, 1e-6)
 									table.insert(C.lanes, lane)
 									crossed[way] = crossed[way] or {}
 									table.insert(crossed[way], lane)
@@ -545,7 +553,8 @@ return function(T)
 
 	-------------------- Crosswalks --------------------
 
-	-- What the lights at a crosswalk say: true: walk; false: wait; nil: there are none (or they're dark).
+	-- What the lights at a crosswalk say: true: walk; false: wait; nil: there are none (or they're dark). (Without any for those on foot: walk while the cars there have
+	-- red, but not while bikes have a green that the cars haven't: attribute BikesGo of their stop nodes, see LightScript.)
 	local function lightsSay(C)
 		if #C.signals > 0 then
 			local walk, dont = lit(C.signals[1].walk), lit(C.signals[1].dont)
@@ -558,7 +567,7 @@ return function(T)
 		for node in C.stops do
 			local light = T.lightAt(node)
 			if light ~= nil then
-				red = (red == nil or red) and light
+				red = (red == nil or red) and light and node.inst:GetAttribute("BikesGo") ~= true
 			end
 		end
 		return red
@@ -581,6 +590,205 @@ return function(T)
 			end
 		end
 		return false
+	end
+
+	-- How far ahead they look for them (seconds): as long as it takes the slowest of them to walk that far, and a little.
+	local function lookAhead(long)
+		return math.min(long / set.PeopleSpeed + EARLY + 1, 15)
+	end
+	-- Where a player's vehicle gets to crosswalks, if it drives on as it does: along its lane, wherever that leads, or straight on, or round as it
+	-- turns; worked out once for each time it's been looked at (see Others). { [crosswalk] = { { from, to (which stretch of it that is: how far over
+	-- it), near (how far its front is from there), long (how far it goes on from there till it's past it), node, left (the stop line before that, if
+	-- there's one, and how far off) } } }.
+	local function whereTo(box)
+		local over, v, reached, longest = {}, box.speed, {}, 0
+		box.over, box.overAt, box.overOf = over, box.read, crossings
+		if v == 0 then
+			return over
+		end
+		local ux, uz = box.vx / v, box.vz / v
+		local cos, sin = math.abs(ux * box.ax + uz * box.az), math.abs(uz * box.ax - ux * box.az)
+		local long, broad = box.l * cos + box.w * sin, box.l * sin + box.w * cos + BESIDE -- (as it goes: half as long and wide)
+		local function put(C, t, side, near, node, left, other)
+			local half = broad / math.max(math.abs(side), 0.5)
+			over[C] = over[C] or {}
+			table.insert(over[C], {
+				from = math.min(t, other or t) - half, to = math.max(t, other or t) + half, near = near - C.half - 1, long = 2 * C.half + 2 + 2 * long,
+				node = node, left = left,
+			})
+		end
+		for _, C in crossings do
+			longest = math.max(longest, C.long)
+		end
+		local soon = lookAhead(longest)
+		local function follow(way, at, off, depth, node, left)
+			if reached[way] then
+				return
+			end
+			reached[way] = true
+			for _, lane in crossed[way] or NONE do
+				if lane.s - at + lane.crossing.half + 2 * long > -1 then
+					local side = if lane.side < 0 then math.min(lane.side, -0.5) else math.max(lane.side, 0.5)
+					-- (as far beside the lane's middle as it is now; after a turn, or in one, it may be back there by then)
+					put(lane.crossing, lane.t + off / side, side, lane.s - at, node, left, if way.turn or depth > 0 then lane.t else nil)
+				end
+			end
+			local rest = way.length - at
+			if way.last.kind == "Stop" and rest > -2 and not node then
+				node, left = way.last, rest
+			end
+			local nexts, straight = if rest < v * soon and depth < 5 then way.nexts else NONE, false
+			for _, after in nexts do
+				straight = straight or not after.turn or after.turn == "Straight"
+			end
+			for _, after in nexts do
+				-- (it may turn where it's slow enough for that; and where there's no way straight on, it has to)
+				local turns = (not straight or v < 1.7 * after.slowest) and after.turn ~= "UTurn"
+				if not after.turn or after.turn == "Straight" or #nexts == 1 or turns then
+					follow(after, -rest, off, depth + 1, node, left)
+				end
+			end
+		end
+		local lanes = box.lanes or NONE
+		for i = #lanes, 1, -1 do -- (the last is the lane itself; those before it are turns that begin there: not if it's too fast for them)
+			local way, c = lanes[i].way, lanes[i].c
+			if #lanes == 1 or not way.turn or way.turn == "Straight" or v < 1.7 * way.slowest then
+				follow(way, c.s + c.ex, c.off, 0, nil, nil)
+			end
+		end
+		-- (the way it goes otherwise: from its rear on; in a lane, only what it's over now)
+		local track, x, z, far = { box.x - ux * long, box.z - uz * long, -long, box.x + ux * long, box.z + uz * long, long }, box.x, box.z, 0
+		if #lanes == 0 then
+			local step = 0.35
+			local c, s = math.cos(box.turn * step), math.sin(box.turn * step)
+			track = { track[1], track[2], track[3], x, z, 0 }
+			for i = 1, 5 do
+				-- (as it has turned for a second and a half, it drives straight on)
+				local by = if i < 5 then v * step else v * math.max(soon - 4 * step, 0) + long
+				if i < 5 then
+					ux, uz = ux * c - uz * s, ux * s + uz * c
+				end
+				x, z, far = x + ux * by, z + uz * by, far + by
+				table.move({ x, z, far }, 1, 3, #track + 1, track)
+			end
+		end
+		for _, C in crossings do
+			local reach = (if #lanes == 0 then v * soon else 0) + 2 * long + C.long
+			if (C.a.at.X - box.x) ^ 2 + (C.a.at.Z - box.z) ^ 2 < reach * reach and math.abs(C.a.at.Y - box.y + box.h) < 8 then
+				for _, piece in C.path do
+					local p, r = piece[1], piece[2] - piece[1]
+					for i = 1, #track - 5, 3 do
+						local qx, qz, wx, wz = track[i], track[i + 1], track[i + 3] - track[i], track[i + 4] - track[i + 1]
+						local den = r.X * wz - r.Z * wx
+						local t, u = ((qx - p.X) * wz - (qz - p.Z) * wx) / den, ((qx - p.X) * r.Z - (qz - p.Z) * r.X) / den
+						if den ~= 0 and t > -0.3 and t < 1.3 and u >= 0 and u < 1 then
+							local side = den / math.max(flat(r).Magnitude * math.sqrt(wx * wx + wz * wz), 1e-6)
+							put(C, piece[3] + t * r.Magnitude, side, track[i + 2] + (track[i + 5] - track[i + 2]) * u - long, nil, nil)
+						end
+					end
+				end
+			end
+		end
+		return over
+	end
+	-- Players' vehicles near crosswalk C (it looks round ten times a second at the most), and what its lights say.
+	local function lookRound(C)
+		if T.now >= (C.looks or 0) then
+			local middle = (C.a.at + C.b.at) / 2
+			C.looks, C.others = T.now + 0.1, T.othersNear(middle.X, middle.Z, C.long / 2 + 12, lookAhead(C.long), C.others or {})
+			C.says = if #C.others > 0 then lightsSay(C) else nil
+		end
+		return C.others
+	end
+	-- Whether a player's vehicle comes for p, at t over crosswalk C and going the way `dir`: it'd be there before p is out of its way again, if both go
+	-- on as they do. Not one that's slow and can stop before p easily, as cars do; nor one that has a red light ahead, or people the walk signal, while
+	-- it still may brake for that. `reach`: see carComes.
+	local function otherComes(p, C, t, dir, reach)
+		local pace, early = p.pace * 1.15, if reach < 100 then JUST else EARLY
+		for _, box in lookRound(C) do
+			for _, hit in (if box.overAt == box.read and box.overOf == crossings then box.over else whereTo(box))[C] or NONE do
+				local v, aside = box.speed, math.max(math.abs(p.x) - C.half, 0)
+				local gone = v * (T.now - box.read)
+				local near, a, b = hit.near - gone - aside, (hit.from - t) * dir, (hit.to - t) * dir
+				a, b = math.min(a, b), math.max(a, b) -- (how far it is to its way, and till that's crossed)
+				if b > 0 and near + hit.long + 2 * aside > 0 and (reach > 100 or (a > -0.5 and a < reach)) then
+					local comes
+					if v < SLOW then
+						comes = near < -1 or v * v > 2 * set.Braking * SOFT * math.max(near, 0) + 0.5
+					else
+						local out = (b + 2 * p.r) / pace + math.max(pace - p.speed, 0) / 40
+						comes = near / v < out + early and (near + hit.long + 2 * aside) / v > math.max(a, 0) / pace - early
+					end
+					if comes and near > 0 then
+						local node = hit.node
+						local light, control = if node then T.lightAt(node) else nil, node and node.control
+						local stops = node and (light == true or (light == nil and (control == "Stop" or control == "Yield")))
+						local left = if stops then hit.left - gone elseif C.says == true then near else 0
+						if left > 0 then
+							local need = v * v / (2 * left)
+							comes = not ((need < GENTLY and left > LATE * v) or (need < 4 * GENTLY and box.slows > 0.6 * need))
+						end
+					end
+					if comes then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	-- How p gets round what stands on crosswalk C in its way, a player's vehicle: how far to the right of the path it has to be for that (`side`: where
+	-- it'd be else), and whether it can't go on before it is; nil: there's nothing in its way. ahead: who's before it there, if anybody is.
+	local function goRound(p, C, side, way, right, ahead)
+		local shut, now = nil, false
+		local function add(x, z, long, broad)
+			local on, off = (x - p.px) * way.X + (z - p.pz) * way.Z, (x - p.from.at.X) * right.X + (z - p.from.at.Z) * right.Z
+			if on + long > 0 and on - long < 4 then
+				shut = shut or {}
+				table.insert(shut, { off - broad, off + broad, on - long })
+			end
+		end
+		for _, box in lookRound(C) do
+			if box.speed == 0 and math.abs(box.y - box.h - p.py) < 6 then
+				local cos, sin = math.abs(box.ax * way.X + box.az * way.Z), math.abs(box.ax * right.X + box.az * right.Z)
+				add(box.x, box.z, box.l * cos + box.w * sin + p.r + CLEAR, box.l * sin + box.w * cos + p.r + CLEAR)
+			end
+		end
+		if not shut then
+			return nil
+		end
+		local x = (p.at - p.from.at):Dot(right)
+		if ahead and x > 0 and ahead.look:Dot(way) < -0.3 then
+			add(ahead.px, ahead.pz, p.r + ahead.r, p.r + ahead.r + 0.1) -- (it gives way to the right, further out: the other stays close to the vehicle)
+		end
+		local best, least = nil, 30
+		local function try(to)
+			for _, one in shut do
+				if to > one[1] and to < one[2] then
+					return
+				end
+			end
+			local cost = math.abs(to - x) + (if math.abs(to) > p.edge.half - p.r + 0.1 then 3 else 0)
+			if cost < least then
+				best, least = to, cost
+			end
+		end
+		try(side)
+		for _, one in shut do
+			try(one[1] - 0.01)
+			try(one[2] + 0.01)
+		end
+		local free = true
+		for _, one in shut do
+			if x > one[1] + 0.05 and x < one[2] - 0.05 then
+				free, now = false, now or one[3] < 0.2 + p.speed * STEP + p.speed ^ 2 / 60 -- (as far ahead as it takes to stand still)
+			end
+		end
+		if not best or (free and best == side) then
+			return nil -- (there's no way round; or it's in nobody's way)
+		end
+		return best, now
 	end
 
 	-- How far on a car may drive for those on foot (a hook, see T.on.stop): up to a crosswalk ahead somebody is on, or about to go over, till they're past its
@@ -655,6 +863,9 @@ return function(T)
 		if off > 1 then
 			return false
 		end
+		if T.othersNear and otherComes(p, C, p.to.t, if p.to == C.a then 1 else -1, math.huge) then
+			return false -- (no car has to wait for it meanwhile)
+		end
 		C.claim, active[C] = T.now, true
 		return not carComes(C, p.to.t, if p.to == C.a then 1 else -1, math.huge)
 	end
@@ -711,8 +922,14 @@ return function(T)
 		if C then
 			p.t = p.from.t + (p.to.t - p.from.t) * math.clamp(p.s / p.edge.long, 0, 1)
 			-- (it looks again before each lane, as far ahead as it takes to stand still)
-			if carComes(C, p.t + p.dir * p.r, p.dir, 0.6 + p.speed * STEP + p.speed ^ 2 / 60) then
+			local reach = 0.6 + p.speed * STEP + p.speed ^ 2 / 60
+			if carComes(C, p.t + p.dir * p.r, p.dir, reach) then
 				want = 0
+			elseif T.othersNear then
+				-- (once it has stopped for one, it doesn't walk up to it as that turns away a little)
+				if otherComes(p, C, p.t + p.dir * p.r, p.dir, reach + (if T.now - (p.halted or -9) < 0.3 then 1.5 else 0)) then
+					want, p.halted = 0, T.now
+				end
 			end
 			local cut, soon = nil, nil
 			if #cuts > 0 and not swept(p, p.px, p.pz, 0.3) then
@@ -772,7 +989,20 @@ return function(T)
 				want = 0
 			end
 		end
-		p.x += math.clamp(math.clamp(side, -p.edge.half, p.edge.half) - p.x, -slide * dt, slide * dt)
+		-- a player's vehicle stands on the crosswalk: along its side, round behind it or before it, and back onto the crosswalk
+		local bound, along = p.edge.half, false
+		if C and T.othersNear then
+			local lim = math.max(p.edge.half - p.r, 0)
+			local to, now = goRound(p, C, side, way, right, ahead)
+			if to then
+				side, slide, want = to, p.pace, if now then 0 else want
+				bound, along = math.huge, now
+			elseif math.abs(p.x) > lim + 0.3 then
+				slide, want = p.pace, math.min(want, if (if p.dir > 0 then C.long - p.t else p.t) < 1 then 0 else 0.35 * p.pace)
+				bound = math.huge
+			end
+		end
+		p.x += math.clamp(math.clamp(side, -bound, bound) - p.x, -slide * dt, slide * dt)
 
 		-- on: to the point ahead on its line, unless somebody's there
 		p.speed += math.clamp(want - p.speed, -30 * dt, 20 * dt)
@@ -784,11 +1014,12 @@ return function(T)
 		if (p.waits and step.Magnitude < 0.02) or inWay(p, moved.X, moved.Z, close) then
 			-- (aside, if that's free: from where it really is, and never off what's walked on)
 			local lim, x = math.max(p.edge.half - p.r, 0), (p.at - p.from.at):Dot(right)
+			lim = if bound == math.huge then math.max(lim, math.abs(x), math.abs(side)) else lim
 			local aside = p.at + right * (math.clamp(x + math.clamp(side - x, -slide * dt, slide * dt), -lim, lim) - x)
 			moved = if p.waits or inWay(p, aside.X, aside.Z, close) then p.at else aside
 			p.x = if p.waits then p.x else math.clamp((moved - p.from.at):Dot(right), -lim, lim)
 			p.speed = math.min(p.speed, 0.5)
-			if want > 0 or behind then
+			if want > 0 or behind or along then
 				stands(p)
 			end
 			s = p.s

@@ -11,12 +11,13 @@ return function(T)
 	local set, walkers, on = T.set, T.walkers, T.on
 	local spotAt, mount, choose, move, join, leave, giveBack = T.spotAt, T.mount, T.choose, T.move, T.join, T.leave, T.giveBack
 	local lightAt, wished, inFront, waitedSince, mayPass = T.lightAt, T.wished, T.inFront, T.waitedSince, T.mayPass
-	local speedsOn, roomFor = T.speedsOn, T.roomFor
+	local speedsOn, roomFor, turnsOnRed = T.speedsOn, T.roomFor, T.turnsOnRed
 	local SIGHT, WHEELS, EASE, LINE, STUCK = T.SIGHT, T.WHEELS, T.EASE, T.LINE, T.STUCK
 
 	-------------------- Driving --------------------
 
 	T.onFoot = T.onFoot or {} -- (which of the walkers are people the script has walk there, by their numbers: see People)
+	local lying = T.lying -- (and which are players who lie there: they take up more of the road)
 
 	-- How far ahead of a car the nearest player in its way is; `far` if none is nearer than that. And which of the walkers that is.
 	local function walkerAhead(car, far)
@@ -33,7 +34,7 @@ return function(T)
 						local h = way.heading[math.clamp(math.ceil((car.odo + s - leg.from) / way.length * #way.far), 1, #way.far)]
 						away += Vector3.new(math.cos(h), 0, -math.sin(h)) * T.sideAt(car, car.odo + s)
 					end
-					if math.abs(away.Y) < 9 and away.X ^ 2 + away.Z ^ 2 < (car.kind.width / 2 + 1.5) ^ 2 then
+					if math.abs(away.Y) < 9 and away.X ^ 2 + away.Z ^ 2 < (car.kind.width / 2 + (if lying[i] then 3 else 1.5)) ^ 2 then
 						far, who = s, i
 					end
 					s += 2
@@ -64,8 +65,9 @@ return function(T)
 			for _, gate in way.gates do
 				local place = leg.from + (gate.at[size] or math.huge) - odo
 				if place < stop and odo - car.length < leg.from + gate.past[size] then
-					local held = gate.node and place > 0 and 2 * brake * place > speed * speed and lightAt(gate.node) == true and not gate.turnsOnRed
+					local held = gate.node and place > 0 and 2 * brake * place > speed * speed and lightAt(gate.node) == true and not turnsOnRed(gate)
 						and not (car.siren and not gate.node.across) -- (but not before a level crossing)
+						and not (T.bikesLast and T.bikesLast(car, gate, leg)) -- (it has waited for bikes till now: see Bikes)
 					local asks = place < far and not held and not leg.took[gate] and T.now >= car.asks
 					if held or not (leg.took[gate] or (asks and mayPass(car, leg, gate, lead, gap))) then
 						stop, car.open, car.line = place - LINE, odo + place, if gate.node then gate else nil
@@ -93,7 +95,7 @@ return function(T)
 			end
 		end
 		for _, fn in on.stop do
-			stop = math.min(stop, fn(car, lead, gap) or math.huge)
+			stop = math.min(stop, fn(car, lead, gap, stop) or math.huge)
 		end
 		-- (something in its way holds it back, so that it's far behind where it should be: it waits there for itself)
 		if car.pull and (car.box.Position - car.pull.Position).Magnitude > 5 + speed / 4 then
@@ -120,6 +122,9 @@ return function(T)
 		if lead and speed < 2 and gap < room + 6 then
 			local since = waitedSince(car)
 			lead.pushed, lead.pushedAt = if lead.pushedAt == T.now then math.min(lead.pushed, since) else since, T.now
+		end
+		if car.cause and car.cause ~= true then
+			car.held, car.heldBy = T.now, car.cause -- (a vehicle that isn't this script's stands in its way, or in that of those before it: see Others)
 		end
 		car.stood = if car.speed > 0.5 then 0 else car.stood + dt
 		car.still = if car.speed > 0.5 or car.cause then 0 else car.still + dt

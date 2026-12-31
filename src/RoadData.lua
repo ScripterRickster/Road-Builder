@@ -792,7 +792,7 @@ end
 
 -- Each selected road (see selectedRoads) rebuilt with its own settings, changed by change(its settings, its record), through
 -- ui's run and build (the panel's), all in one undo step (ui.record: a failure in any puts every one back as it was); then
--- says done (with how many) before what the builds said. generatedOnly: why a Model Template road can't take them (none
+-- says done (with how many) before what the builds said; they're all still selected. generatedOnly: why a Model Template road can't take them (none
 -- is rebuilt then); without it, any road. tracks: each selected railway track instead, or as well ("Both"). after: said last.
 -- shaping: which of SHAPING's are among what they're given ({ given, givenJoin }, each true).
 local function rebuildSelected(ui: any, change: (any, any) -> (), done: string, generatedOnly: string?, tracks: any?, after: string?, shaping: any?)
@@ -843,7 +843,7 @@ local function rebuildSelected(ui: any, change: (any, any) -> (), done: string, 
 			ui.record(if tracks == "Both" and not generatedOnly
 				then "Rebuild Selected Roads"
 				elseif tracks == true then "Apply Settings To Selected Tracks"
-				else "Apply Settings To Selected Roads", all)
+				else "Apply Settings To Selected Roads", all, nil, true)
 		else
 			all()
 		end

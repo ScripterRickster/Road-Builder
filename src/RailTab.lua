@@ -55,7 +55,7 @@ end
 
 -- The Rails tab, laid out on the tab open (see tabs.open) with ui's field makers and actions (section, note, button,
 -- previewButton, choiceField, numberField, toggleField, materialField, colorField, refreshField, run, build, record,
--- setStatus, status, pieces (see Panel)).
+-- setStatus, status (see Panel)).
 function RailTab.railsTab(ui: any)
 	ui.section("Railway Tracks")
 	ui.numberField("Tracks (side by side)", "TrackCount", 1, 8, true)
@@ -151,13 +151,10 @@ function RailTab.railsTab(ui: any)
 
 	ModelFields.section(ui, "Rails")
 
-	ui.pieces(ui.section, { { "Tracks Built From", "TracksAs" } }, "tracks (rails, sleepers, bed, the paving where they cross roads) are",
-		"Tram rails go by it too.")
-
 	ui.section("Built Tracks")
 	ui.button("Apply Rail Settings To Selected Tracks", function()
 		rebuildTracks(ui, function(set: any)
-			for _, k in RAIL.TRACK_KEYS do
+			for _, k in Config.butPieces(RAIL.TRACK_KEYS) do
 				if not RAIL.ELSEWHERE[k] then
 					set[k] = copy(S[k])
 				end
@@ -245,17 +242,21 @@ function RailTab.crossingsTab(ui: any)
 
 	ModelFields.section(ui, "Crossings")
 
-	ui.pieces(ui.section, { { "Signs And Gates Built From", "CrossingsAs" } }, "a crossing's signs, lights and gates are",
-		"Gates still open and close, lamps still flash. A crossing's paving goes with the track (Rails tab).")
-
 	ui.section("Built Crossings")
 	ui.button("Apply To Selected Tracks (all their crossings)", function()
 		rebuildTracks(ui, function(set: any, rec: any)
-			for _, k in RAIL.CROSSING_KEYS do
+			for _, k in Config.butPieces(RAIL.CROSSING_KEYS) do
 				set[k] = copy(S[k])
 			end
-			-- (those with settings of their own take these too)
-			rec.crossings = {}
+			-- (those with settings of their own take these too, but for what they're made of)
+			local own = {}
+			for _, one in rec.crossings or {} do
+				local as = if type(one) == "table" and type(one.settings) == "table" then one.settings.CrossingsAs else nil
+				if as and as ~= set.CrossingsAs then
+					table.insert(own, { road = one.road, at = one.at, settings = { CrossingsAs = as } })
+				end
+			end
+			rec.crossings = own
 		end, "Rebuilt %d railway track(s) with the panel's level crossing settings.")
 	end)
 	ui.button("Apply To Selected Crossing Only", function()
@@ -268,18 +269,20 @@ function RailTab.crossingsTab(ui: any)
 			for _, p in picked do
 				local list = byTrack[p.track.id] or { rec = p.track, own = table.clone(p.track.crossings or {}) }
 				byTrack[p.track.id] = list
-				-- (in place of any it has there already: a copied track's may name the road it was copied from)
+				-- (in place of any it has there already: a copied track's may name the road it was copied from; made of what that one is)
+				local as = nil
 				for i = #list.own, 1, -1 do
 					local own = list.own[i]
 					if type(own) == "table" and type(own.at) == "table" then
 						local d = Vector3.new((tonumber(own.at[1]) or 0) - p.at.X, 0, (tonumber(own.at[3]) or 0) - p.at.Z).Magnitude
 						if d < (if own.road == p.road then 40 else 4) then
+							as = as or (if type(own.settings) == "table" then own.settings.CrossingsAs else nil)
 							table.remove(list.own, i)
 						end
 					end
 				end
-				local set = {}
-				for _, k in RAIL.CROSSING_KEYS do
+				local set: any = { CrossingsAs = as or p.track.settings.CrossingsAs or Config.DEFAULTS.CrossingsAs }
+				for _, k in Config.butPieces(RAIL.CROSSING_KEYS) do
 					set[k] = copy(S[k])
 				end
 				table.insert(list.own, { road = p.road, at = { p.at.X, p.at.Y, p.at.Z }, settings = set })
@@ -292,7 +295,7 @@ function RailTab.crossingsTab(ui: any)
 						id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, crossings = t.own,
 					}, nil, nil, nil, nil, nil, nil, nil, true)
 				end
-			end)
+			end, nil, true)
 			ui.setStatus(string.format("Gave %d level crossing(s) the panel's settings, every other as it was. %s", #picked, ui.status()))
 		end)
 	end)
@@ -371,10 +374,6 @@ function RailTab.tracksideTab(ui: any)
 	)
 
 	ModelFields.section(ui, "Trackside")
-
-	ui.pieces(ui.section, { { "Wires And Signals Built From", "TracksideAs" } }, "masts, poles, wires, signals, buffer stops and switch gear are",
-		"Wires built as ropes (Wires As) take no parts anyway. A tram line's wires and poles go by it too.")
-	apply("Apply This To Selected Tracks", RAIL.GEAR_KEYS, "Rebuilt %d railway track(s), what stands along them built from what this tab says.")
 end
 
 return RailTab

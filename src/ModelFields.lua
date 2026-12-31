@@ -8,6 +8,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CrossingPreview = require(script.Parent.CrossingPreview)
+local Features = require(script.Parent.Features)
 local LightPreview = require(script.Parent.LightPreview)
 local ModelExamples = require(script.Parent.ModelExamples)
 local OwnModels = require(script.Parent.OwnModels)
@@ -23,7 +24,8 @@ local KINDS = OwnModels.KINDS
 local ModelFields: any = {}
 
 -- For each piece: preview, the window it's seen in, and as (optional), what that has to show to have it in; say, what's worth knowing of a
--- model for it; on(set), what has to be on for it to be built, turned on: returns what that was, if it wasn't.
+-- model for it; on(set), what has to be on for it to be built, turned on: returns what that was, if it wasn't; and of (optional), the stops it's
+-- for, where not all have it: gone from the list while none of those can be built (see Features).
 local STATION, TRAM_STOP, BUS_STOP = StopPreview.Station, StopPreview["Tram Stop"], StopPreview["Bus Stop"]
 local NAME = " {name} in a TextLabel shows the stop's name."
 local SIGN = "All of a sign with its post, its front to the cars that are to read it."
@@ -37,27 +39,27 @@ local function turnsOn(key: string, value: any, label: string, off: any?): (any)
 	end
 end
 local PIECES: { [string]: any } = {
-	Station = { preview = STATION, say = "All of a station in one: this model alone, on each side Platforms has, its front to the track." .. NAME },
-	TramStop = { preview = TRAM_STOP, say = "All of a tram stop in one: this model alone, for each direction, its front to the track." .. NAME },
+	Station = { of = { "Station" }, preview = STATION, say = "All of a station in one: this model alone, on each side Platforms has, its front to the track." .. NAME },
+	TramStop = { of = { "Tram Stop" }, preview = TRAM_STOP, say = "All of a tram stop in one: this model alone, for each direction, its front to the track." .. NAME },
 	BusStop = { preview = BUS_STOP, say = "All of a bus stop in one: this model alone, its front to the road, by the curb." .. NAME },
 	Platform = {
-		preview = STATION,
+		of = { "Station", "Tram Stop" }, preview = STATION,
 		say = "A piece of platform, its front along it and its left side by the track. Parts as long as it stretch, shorter ones repeat; the top "
 			.. "of its widest part is the floor. For stations and tram stops. Platform Edge isn't added; Platform Railings are.",
 	},
 	Roof = {
-		preview = STATION, on = turnsOn("StationRoof", "Canopy", "Platform Roof"),
+		of = { "Station" }, preview = STATION, on = turnsOn("StationRoof", "Canopy", "Platform Roof"),
 		say = "A piece of roof with its posts, its front along the platform and its left side by the track. Long parts stretch; posts repeat.",
 	},
-	Building = { preview = STATION, say = "Behind the platform, its front to it, level with its floor. Building Side picks where, with two." .. NAME },
+	Building = { of = { "Station" }, preview = STATION, say = "Behind the platform, its front to it, level with its floor. Building Side picks where, with two." .. NAME },
 	Shelter = { preview = BUS_STOP, say = "At bus stops, tram stops and on platforms, its front to the road or the track." .. NAME },
 	Bench = { preview = STATION, say = "At stops, on platforms and in the built-in shelters, its front the way one sits." },
-	Light = { preview = STATION, on = turnsOn("StationLights", true, "Platform Lights"), say = "Along platforms, its front to the track. Lights in it work." },
+	Light = { of = { "Station" }, preview = STATION, on = turnsOn("StationLights", true, "Platform Lights"), say = "Along platforms, its front to the track. Lights in it work." },
 	StopSign = {
 		preview = BUS_STOP, on = turnsOn("StopSign", "Flag", "Stop Sign Shape", "None"),
 		say = "The sign at bus and tram stops, its front to the one coming." .. NAME,
 	},
-	NameBoard = { preview = STATION, on = turnsOn("StationSigns", true, "Name Boards"), say = "Along platforms, its front to the track." .. NAME },
+	NameBoard = { of = { "Station" }, preview = STATION, on = turnsOn("StationSigns", true, "Name Boards"), say = "Along platforms, its front to the track." .. NAME },
 	Track = {
 		preview = RailPreview,
 		say = "A piece of straight track, its front along it. Its rails are the parts named Rail: crossings, switches and bridges fit them. Parts "
@@ -108,6 +110,14 @@ local PIECES: { [string]: any } = {
 		preview = LightPreview, on = turnsOn("LightsWalk", true, "Pedestrian Signals"),
 		say = "Its front to whoever waits to cross. What lights up are the parts named Walk and DWalk (don't walk).",
 	},
+	BikeSignal = {
+		preview = LightPreview, on = turnsOn("LightsBike", true, "Bike Signals"),
+		say = "Its front to the bikes that wait. Its lamps are the parts named red, yellow and green. What holds it is built by itself.",
+	},
+	LightWarning = {
+		preview = LightPreview, on = turnsOn("LightsWarn", true, "Warning Signs Ahead"),
+		say = "All of a sign with its post, its front to the cars that come. What flashes are the parts named Flasher.",
+	},
 	LightBox = {
 		preview = LightPreview, on = turnsOn("LightsBox", true, "Control Box"), say = "Beside the road at a corner, its front to the road.",
 	},
@@ -137,6 +147,15 @@ function ModelFields.section(ui: any, tab: string)
 		end
 	end
 	local info = pieces[1]
+	local function there(one: any): boolean
+		local of = PIECES[one.kind].of
+		for _, kind in of or {} do
+			if Features.builds(kind) then
+				return true
+			end
+		end
+		return of == nil
+	end
 	local function builtIn(of: any): string
 		return of.none or "Built-In"
 	end
@@ -147,6 +166,9 @@ function ModelFields.section(ui: any, tab: string)
 	local hint = ui.note("")
 	local used = ui.note("")
 	local function show()
+		for _, one in if there(info) then {} else pieces do
+			info = if there(info) or not there(one) then info else one
+		end
 		if pieceButton then
 			pieceButton.Text = info.label
 		end
@@ -165,6 +187,7 @@ function ModelFields.section(ui: any, tab: string)
 	end
 	-- (as the place has them now: undone, say)
 	table.insert(ui.shows, show)
+	table.insert(Features.changed, show)
 	for _, one in pieces do
 		local before = ui.refreshField[one.key]
 		ui.refreshField[one.key] = function()
@@ -227,8 +250,10 @@ function ModelFields.section(ui: any, tab: string)
 		ui.list(pieceButton, {
 			names = function(): { string }
 				local out = {}
-				for i, one in pieces do
-					out[i] = one.label
+				for _, one in pieces do
+					if there(one) then
+						table.insert(out, one.label)
+					end
 				end
 				return out
 			end,

@@ -29,7 +29,9 @@ return function(T)
 			end
 		end
 		local lead, gap = T.inFront(car)
-		if not lead or gap > set.Gap + 6 or lead.speed > 0.5 or lead.cause then
+		if lead and lead.other then -- (somebody else's vehicle: not at a line, where it may have to wait)
+			return gap < set.Gap + 6 and math.abs(lead.speed) < 0.5 and not lead.other.waits and lead.other.one.driven == true
+		elseif not lead or gap > set.Gap + 6 or lead.speed > 0.5 or lead.cause then
 			return false
 		elseif lead.waits and T.now - lead.since < T.PATIENCE then
 			return false -- (it waits its turn at a line)

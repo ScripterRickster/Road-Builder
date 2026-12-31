@@ -2,7 +2,8 @@
 	Sections: The panel's sections, each under a heading that folds it away or opens it again at a click, and the smaller groups in
 	one likewise; over a tab with several, Collapse All (Expand All with none open). All are open to start with; which are folded is
 	kept on this computer (like Preview Windows: no road keeps it), by their tab and title. The tutorial opens those holding what a
-	step is about (reveal), which changes nothing kept.
+	step is about (reveal), which changes nothing kept; and in the same row as Collapse All, on each tab it has a lesson for, is its Show Me
+	How (how).
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -20,9 +21,10 @@ function Sections.new(ui: any): any
 	local tabs, theme, newLabel, C = ui.tabs, ui.theme, ui.newLabel, ui.C
 	local saved = plugin:GetSetting(KEY)
 	local folded: { [string]: boolean } = if type(saved) == "table" then saved else {}
-	-- (every section and group: { key, tab, group, frame, body, arrow, open }; each tab's Collapse All, by the tab's name)
+	-- (every section and group: { key, tab, group, frame, body, arrow, open }; the row over each tab, by its name: { frame, all (Collapse All),
+	-- how (Show Me How, if it has that) })
 	local M: any = { list = {} }
-	local alls: { [string]: any } = {}
+	local tops: { [string]: any } = {}
 	local last: any = nil
 
 	-- The sections shown on a tab, and whether any of them is open.
@@ -39,10 +41,11 @@ function Sections.new(ui: any): any
 
 	-- (again whenever which are shown, or open, may have changed)
 	function M.paint()
-		for tab, b in alls do
+		for tab, top in tops do
 			local list, open = on(tab)
-			b.Visible = #list >= SEVERAL
-			b.Text = if open then "Collapse All " .. OPEN else "Expand All " .. FOLDED
+			top.all.Visible = #list >= SEVERAL
+			top.all.Text = if open then "Collapse All " .. OPEN else "Expand All " .. FOLDED
+			top.frame.Visible = top.all.Visible or top.how ~= nil
 		end
 	end
 
@@ -78,17 +81,31 @@ function Sections.new(ui: any): any
 		return f
 	end
 
-	local function collapseAll(tab: string)
+	-- (a link in the row over a tab, at its left or right)
+	local function link(parent: any, name: string, right: boolean): any
 		local b = Instance.new("TextButton")
-		b.Name = "CollapseAll"
-		b.LayoutOrder = 0
+		b.Name = name
 		b.BackgroundTransparency = 1
-		b.Size = UDim2.new(1, 0, 0, 16)
+		b.Position = UDim2.fromScale(if right then 0.4 else 0, 0)
+		b.Size = UDim2.new(if right then 0.6 else 0.4, 0, 1, 0)
 		b.Font = Enum.Font.SourceSansSemibold
 		b.TextSize = 13
-		b.TextXAlignment = Enum.TextXAlignment.Right
+		b.TextXAlignment = if right then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
 		theme(b, "TextColor3", C.LinkText)
-		b.Parent = tabs.pages[tab]
+		b.Parent = parent
+		return b
+	end
+	local function topOf(tab: string): any
+		if tops[tab] then
+			return tops[tab]
+		end
+		local f = Instance.new("Frame")
+		f.Name = "Top"
+		f.LayoutOrder = 0
+		f.BackgroundTransparency = 1
+		f.Size = UDim2.new(1, 0, 0, 16)
+		f.Parent = tabs.pages[tab]
+		local b = link(f, "CollapseAll", true)
 		b.MouseButton1Click:Connect(function()
 			local list, open = on(tab)
 			if not open then
@@ -101,16 +118,25 @@ function Sections.new(ui: any): any
 			end
 			choose(list, not open)
 		end)
-		alls[tab] = b
+		tops[tab] = { frame = f, all = b, how = nil }
+		return tops[tab]
+	end
+
+	-- Puts Show Me How over a tab: press: what a click does.
+	function M.how(tab: string, press: () -> ())
+		local top = topOf(tab)
+		if not top.how then
+			top.how = link(top.frame, "ShowMeHow", false)
+			top.how.Text = "Show Me How"
+			top.how.MouseButton1Click:Connect(press)
+		end
 	end
 
 	-- A section of the tab being laid out, headed `title`, or a group of the section laid out last: its frame, to put on the tab or in that
 	-- section, and what its rows go in.
 	function M.add(title: string, group: boolean?): (any, any)
 		local tab = tabs.at.Name
-		if not alls[tab] then
-			collapseAll(tab)
-		end
+		topOf(tab)
 		local f = rows(nil)
 		local high = if group then LOW else HIGH
 		-- (its text a label's, so no button is found by it)

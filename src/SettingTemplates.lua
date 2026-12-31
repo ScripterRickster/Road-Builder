@@ -10,6 +10,7 @@
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
+local Features = require(script.Parent.Features)
 local CrossingPreview = require(script.Parent.CrossingPreview)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local LightPreview = require(script.Parent.LightPreview)
@@ -45,7 +46,8 @@ local CHOICES = {
 	MidblockStyle = STREET.WALK_STYLES, MidblockLines = STREET.WALK_LINES, MidblockLook = STREET.LOOKS, ManholeShape = STREET.MANHOLE_SHAPES,
 	DrainStyle = STREET.DRAIN_STYLES,
 	LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
-	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
+	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, LightsBikeAt = LIGHTS.BIKES_AT, LightsBikeGo = LIGHTS.BIKES_GO,
+	LightsWarnStyle = SIGNS.STYLES, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
 	TrafficComeIn = TRAFFIC.COME_IN, TrafficLaneChanges = TRAFFIC.LANE_CHANGES, TrafficHeadlights = TRAFFIC.HEADLIGHTS,
 }
 
@@ -332,12 +334,13 @@ KINDS["Cul-De-Sac"] = {
 	},
 }
 
--- (a country's look, the times staying as they are: Pedestrian Friendly alone has some of its own)
+-- (a country's look, the times staying as they are: Pedestrian Friendly and Fast Road alone have one of their own)
 local MODELS = " Models of your own in use are remembered by name: a place without them builds the built-in ones."
 KINDS["Traffic Lights"] = {
 	noun = "traffic light", key = "RoadBuilder_TrafficLightTemplates_v1", preview = LightPreview, keys = keysOf({ LIGHTS.KEYS }, { "LightsAs" }),
 	keep = {
 		LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsYellow = true, LightsAllRed = true, LightsWalkTime = true,
+		LightsBikeLead = true, LightsBikeGreen = true, LightsWarnEarly = true,
 	},
 	say = " Working Lights and the times stay as they are with a built-in one." .. MODELS,
 	presets = {
@@ -346,21 +349,21 @@ KINDS["Traffic Lights"] = {
 			name = "United Kingdom",
 			values = {
 				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsPoleColor = { 98, 102, 106 },
-				LightsHeadColor = { 32, 33, 35 }, LightsWalkStyle = "Red And Green Person",
+				LightsHeadColor = { 32, 33, 35 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "United Kingdom",
 			},
 		},
 		{
 			name = "Europe",
 			values = {
 				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsBackplates = false,
-				LightsPoleColor = { 150, 153, 156 }, LightsHeadColor = { 44, 62, 54 }, LightsWalkStyle = "Red And Green Person",
+				LightsPoleColor = { 150, 153, 156 }, LightsHeadColor = { 44, 62, 54 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "Europe",
 			},
 		},
 		{
 			name = "Japan",
 			values = {
 				LightsHeads = "Horizontal", LightsEach = "Every Way In", LightsBackplates = false, LightsPoleColor = { 196, 198, 196 },
-				LightsHeadColor = { 188, 191, 190 }, LightsWalkStyle = "Red And Green Person",
+				LightsHeadColor = { 188, 191, 190 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "Japan",
 			},
 		},
 		{ name = "Simple", values = { LightsEach = "Every Way In", LightsBackplates = false, LightsVisors = false } },
@@ -370,6 +373,11 @@ KINDS["Traffic Lights"] = {
 				LightsWalk = true, LightsWalkTimer = true, LightsWalkButtons = true, LightsCycle = "When Someone Waits", LightsWalkTime = 12,
 			},
 		},
+		{
+			name = "Bike Friendly",
+			values = { LightsBike = true, LightsBikeAt = "Both", LightsBikeGo = "Before The Cars", LightsWalk = true },
+		},
+		{ name = "Fast Road", values = { LightsWarn = true, LightsWarnAhead = 300, LightsWarnBoth = true, LightsWarnEarly = 5 } },
 	},
 }
 -- (every kind's at once: signs that stand along the same roads look alike)
@@ -508,7 +516,21 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 	ui.section(title)
 	local kindButton = if #names > 1 then ui.control(ui.row("Template For"), "TextButton") else nil
 	local picker = ui.control(ui.row("Template"), "TextButton")
+	-- (those to pick from: no stop that can't be built, as its track's or line's tab is turned off)
+	local function kinds(): { string }
+		local list = {}
+		for _, name in names do
+			if Features.builds(name) then
+				table.insert(list, name)
+			end
+		end
+		return list
+	end
 	local function show()
+		local list = kinds()
+		if kindButton and #list > 0 and not table.find(list, kind) then
+			kind, how = list[1], KINDS[list[1]]
+		end
 		local t = picked()
 		picker.Text = if t then label(t) else "(none)"
 		if kindButton then
@@ -517,9 +539,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 	end
 	if kindButton then
 		ui.list(kindButton, {
-			names = function(): { string }
-				return names
-			end,
+			names = kinds,
 			get = function(): string
 				return kind
 			end,
@@ -569,14 +589,16 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 			for k, v in settingsOf(how, t) do
 				S[k] = v
 			end
+			-- (a railway's has its wires and signals too: not with their tab turned off)
+			local left = Features.leftOut(Features.hold())
 			save()
 			for _, k in how.keys do
 				if ui.refreshField[k] then
 					ui.refreshField[k]()
 				end
 			end
-			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. %s %s%s to use them.", t.name, how.noun,
-				if how.preview == NOTHING then "Press" else "Build one, or press", applied, if how.preview == NOTHING then "" else ","))
+			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. %s %s%s to use them.%s", t.name, how.noun,
+				if how.preview == NOTHING then "Press" else "Build one, or press", applied, if how.preview == NOTHING then "" else ",", left))
 		end)
 	end)
 	local nameBox = ui.control(ui.row("New Template Name"), "TextBox")
@@ -646,6 +668,9 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 			else "Fill in every setting at once, or save the panel's as a template of your own."
 	)
 	show()
+	if kindButton then
+		table.insert(Features.changed, show)
+	end
 end
 
 return SettingTemplates

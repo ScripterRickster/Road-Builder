@@ -162,8 +162,8 @@ return function(T)
 						elseif from.turn and from.sharpest * long > 1.6 then
 							seconds += SHARP
 						end
-						if from.bus and not bus then
-							seconds += SHUT / 10
+						if (from.bus and not bus) or (T.dead and T.dead[from]) then
+							seconds += SHUT / 10 -- (dead: a vehicle that isn't this script's stands there for good: see Others)
 						end
 						if seconds < (near[n] or math.huge) then
 							near[n] = seconds
@@ -289,7 +289,7 @@ return function(T)
 		end
 		return found
 	end
-	T.lanesBy, T.secondsOn = lanesBy, secondsOn
+	T.lanesBy, T.secondsOn, T.forgetPaths = lanesBy, secondsOn, forget
 
 	-- The lane nearest to a place, how far along it that is, and how far off; nil: there's none within 2,000 studs. look (optional): one that goes
 	-- about that way.
