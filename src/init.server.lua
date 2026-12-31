@@ -1111,7 +1111,10 @@ concern, contact:
 	its own end can't have one (the status says why).
 
 	Traffic lights (Traffic Lights tab, see TrafficLights, LightScript): press "Place Traffic Lights" and click an intersection, or select roads
-	and press "Put Traffic Lights On Selected Roads" for every one they have. It gets lights that fit its roads and lanes, on Mast Arms (a pole
+	and press "Put Traffic Lights On Selected Roads" for every one they have. The lights, arrows, bike signals, pedestrian signals, warning signs (in the
+	United States' style) and control box are those of SR Studios' own traffic light system (Light Models: SR Studios; or Simple Parts, plain ones
+	without meshes; or models of your own, see below). Lights built before version 1.26.1 stay as they are till you select them and press "Apply
+	Traffic Light Settings To Selected Lights". An intersection gets lights that fit its roads and lanes, on Mast Arms (a pole
 	at the corner, its arm out over the road), Posts beside the road or Span Wires across it (Lights On), Vertical or Horizontal, one for
 	Every Lane or two for Every Way In (How Many), the lowest of them Height Over Road up. Backplates, Visors, an Extra Light On The Pole, Lights On
 	The Near Side Too, Street Name Signs (the crossing road's Own Name, AI Traffic tab) and a Control Box are each on or off, and so are Pedestrian
@@ -1451,6 +1454,8 @@ require(script.TrafficLines)
 require(script.TrafficGraph)
 require(script.JunctionSites)
 require(script.LightScript)
+require(script.LightModelData)
+require(script.LightModels)
 require(script.LightParts)
 require(script.SignScript)
 require(script.SignParts)

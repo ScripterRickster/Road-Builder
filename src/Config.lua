@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.26.0"
+local VERSION = "1.26.1"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -253,6 +253,8 @@ local TRAFFIC = {
 -- in has, how traffic turning across the other way goes, which ways go together, what has them change; the pedestrian signals' look; where bike
 -- signals stand, and when bikes go; the names of their parts (see Materials.KINDS; what lights up has the attribute Lamp besides); and the settings each set keeps of its own (KEYS)
 local LIGHTS = {
+	-- (whose models their pieces are: SR Studios' own, or built of plain parts)
+	MODELS = { "SR Studios", "Simple Parts" },
 	HOLDERS = { "Mast Arms", "Posts", "Span Wires" },
 	HEADS = { "Vertical", "Horizontal" },
 	EACH = { "Every Lane", "Every Way In" },
@@ -268,7 +270,7 @@ local LIGHTS = {
 		"WalkHousing", "WalkVisor", "WalkBracket", "WalkButton", "ControlBox", "ControlBoxBase", "StreetName", "WarnBack", "WarnEdge", "WarnFace",
 	},
 	KEYS = {
-		"LightsOn", "LightsHeads", "LightsEach", "LightsHeight", "LightsBackplates", "LightsVisors", "LightsPoleLight", "LightsNearSide",
+		"LightsModels", "LightsOn", "LightsHeads", "LightsEach", "LightsHeight", "LightsBackplates", "LightsVisors", "LightsPoleLight", "LightsNearSide",
 		"LightsPoleMaterial", "LightsPoleColor", "LightsHeadColor", "LightsNames", "LightsBox", "LightsWalk", "LightsWalkStyle",
 		"LightsWalkTimer", "LightsWalkButtons", "LightsWorking", "LightsCycle", "LightsTurns", "LightsOrder", "LightsGreen", "LightsArrow",
 		"LightsYellow", "LightsAllRed", "LightsWalkTime", "LightsMainRoad", "LightsBike", "LightsBikeAt", "LightsBikeGo", "LightsBikeLead",
@@ -1360,6 +1362,7 @@ local DEFAULTS = {
 	-- traffic lights (Traffic Lights tab, see LIGHTS): what they hang from, how many, how high (the lowest of a light over the road, studs),
 	-- what each has (backplates, visors over its lamps, another light on the pole, others on the near side), their poles' and housings' look;
 	-- signs with the roads' names and a control box where asked for
+	LightsModels = "SR Studios",
 	LightsOn = "Mast Arms",
 	LightsHeads = "Vertical",
 	LightsEach = "Every Lane",
@@ -2185,7 +2188,11 @@ do
 		for i, put in aside do
 			back[i] = put()
 		end
+		-- (whatever runs meanwhile isn't held)
+		local was = held
+		held = 0
 		local results = table.pack(pcall(fn, ...))
+		held = was
 		for i = #back, 1, -1 do
 			back[i]()
 		end

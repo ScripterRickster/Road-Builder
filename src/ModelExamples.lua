@@ -451,7 +451,8 @@ MAKERS.TramPole = {
 -- the example's pivot goes; what shows nothing (a box a script looks in) left out.
 local function settle(from: any, at: any, model: any): any
 	for _, d in from:GetDescendants() do
-		if d:IsA("BasePart") and d.Transparency >= 1 and not d:FindFirstChildWhichIsA("SurfaceGui") then
+		-- (a clear part may have a picture on it: a sign's face)
+		if d:IsA("BasePart") and d.Transparency >= 1 and not (d:FindFirstChildWhichIsA("SurfaceGui") or d:FindFirstChildWhichIsA("Decal")) then
 			d:Destroy()
 		end
 	end
@@ -526,6 +527,8 @@ local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, pla
 			end
 			one.Parent = nil
 			built:Destroy()
+			-- (one of SR Studios' stays known as one: its lamps keep their colors, see LightScript)
+			model:SetAttribute("Look", one:GetAttribute("Look"))
 			return settle(one, turn * CFrame.new((lo.X + hi.X) / 2, y, (lo.Z + hi.Z) / 2), model)
 		end,
 	}

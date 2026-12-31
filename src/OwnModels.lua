@@ -250,6 +250,9 @@ local function layout(inst: any): any
 	}
 end
 
+-- (for a model that isn't the user's own, but used as if it were: see LightModels)
+OwnModels.layout = layout
+
 -- What of a model tells whether it changed since it was laid out.
 local function printOf(inst: any): { any }
 	local list: { any } = {

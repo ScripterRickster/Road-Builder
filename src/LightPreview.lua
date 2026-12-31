@@ -6,6 +6,7 @@
 	show(changes, title, open, fresh) and changed(): see SamplePreview.
 ]]
 
+local LightModels = require(script.Parent.LightModels)
 local RoadsideSamples = require(script.Parent.RoadsideSamples)
 local SamplePreview = require(script.Parent.SamplePreview)
 
@@ -72,6 +73,10 @@ local LightPreview = SamplePreview.new({
 		return { model }
 	end,
 	caption = function(set: any): string
+		local lacking = if set.LightsModels == "SR Studios" then LightModels.why() else nil
+		if lacking then
+			return lacking
+		end
 		-- (there's room for two lines: with bike signals or warning signs on, all of them are just counted, in what's said of the lights)
 		local walk = if set.LightsBike == true or set.LightsWarn == true then ""
 			else string.format(" Pedestrian signals: %s.", if set.LightsWalk == true then string.lower(set.LightsWalkStyle) else "none")
