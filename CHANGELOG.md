@@ -6,6 +6,16 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.27
+
+- New Terrain tab: keep ground and grass off your roads, or shape the ground to them. Off until you pick it.
+- Lay Points On The Ground: roads follow the hills.
+- Center, lane and edge lines can each have a width of their own; Marking Thickness is on the Markings tab.
+- AI Traffic speed limits are in mph or km/h now, as on signs (70 was only 35 mph).
+- Fixed: one road lay higher than the other where intersections are close together.
+- Fixed: Create Marking Texture failed; Generated Mesh roads uploaded the same meshes again.
+- Fixed: very fast AI cars ran red lights; cars stopped in the way of bikes.
+
 ## V 1.26.1
 
 - Traffic lights are SR Studios' own models now: real lenses and curved visors. Arrows, bike signals, pedestrian signals, warning signs and the control box too.

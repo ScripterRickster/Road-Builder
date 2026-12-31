@@ -117,7 +117,7 @@ end
 -- A road a ramp can join: its path and lane layout from its stored settings (nil unless Generated with part markings).
 -- level (optional; none: as it lies unbanked): the stretches of it that stay level, its curves otherwise banked where its
 -- Banked Curves are on (see Banking.bankPath, BankLevels). humps (optional): where it rises to level crossings (see
--- Crossings).
+-- Crossings), or comes up or down to the roads it stops at (see JoinHeights).
 local function roadContext(rec: any, level: { any }?, humps: { any }?): any
 	return withSettings(rec.settings, function()
 		if S.Style ~= "Generated" or S.MarkingStyle ~= "Parts" or #rec.points < 2 then
@@ -163,7 +163,9 @@ local function roadContext(rec: any, level: { any }?, humps: { any }?): any
 			twoWay = S.TwoWay,
 			W = S.Width,
 			T = S.Thickness,
+			-- (its Line Width, and how wide its lines of each kind are: see Lanes.lineWidth)
 			lw = S.LineWidth,
+			lineW = { Center = Lanes.lineWidth("Center"), Lane = Lanes.lineWidth("Lane"), Edge = Lanes.lineWidth("Edge") },
 			edgeLines = S.EdgeLines,
 			heightOffset = S.HeightOffset,
 			bt = bt,
@@ -221,8 +223,9 @@ end
 -- force): pd its centerline raised to its deck's top (pieces at the heights the template lays them: raise), buildPd as
 -- the template is swept along it, W its deck's width, template its profile (see TemplateRoad.profile), tpl the template,
 -- sidewalk[side] whether it has a verge that side (laid round a corner, verge[side]); no lanes, lines or barriers of a
--- Generated road's. Nil unless it is a template road whose template has a deck (or can be found).
-function TemplateRoad.context(rec: any): any
+-- Generated road's. humps (optional): where it comes up or down to the roads it stops at, as high as its surface is to lie there (see JoinHeights). Nil unless it
+-- is a template road whose template has a deck (or can be found).
+function TemplateRoad.context(rec: any, humps: { any }?): any
 	return withSettings(rec.settings, function(): any
 		if S.Style ~= "Model Template" or #rec.points < 2 then
 			return nil
@@ -235,6 +238,16 @@ function TemplateRoad.context(rec: any): any
 		local okPath, pd = pcall(computePath, rec.points, tpl.reach, tpl.halfWidth, tpl.halfWidth, TemplateRoad.lead(rec))
 		if not okPath then
 			return nil
+		end
+		if humps then
+			local under = {}
+			for i, h in humps do
+				under[i] = table.clone(h)
+				under[i].at = function(d: number): number
+					return h.at(d) - prof.top
+				end
+			end
+			pd = Banking.bankPath(pd, tpl.halfWidth, tpl.reach, nil, under)
 		end
 		local level = TemplateRoad.levels(pd)
 		local lift = Vector3.new(0, prof.top, 0)
@@ -253,7 +266,7 @@ function TemplateRoad.context(rec: any): any
 			rec = rec, pd = surface, hp = pathHelper(surface), buildPd = pd, tpl = tpl, template = prof,
 			layout = { laneW = halfW, lanes = 2, center = 0, median = 0, innerL = halfW, innerR = halfW }, centers = {},
 			perDir = 1, twoWay = true, W = 2 * halfW, T = prof.thick, lw = 0, edgeLines = false, heightOffset = S.HeightOffset,
-			slack = 0,
+			lineW = { Center = 0, Lane = 0, Edge = 0 }, slack = 0,
 			barrier = no, shoulder = no, shoulderParts = no, parking = no, transitCurb = no, bike = no, bikeW = 0, bikeOut = no,
 			bikeBuffer = { [1] = 0, [-1] = 0 },
 			bikeTwoWay = no, platform = false,

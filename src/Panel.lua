@@ -24,6 +24,8 @@ local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
 local TunnelTab = require(script.Parent.TunnelTab)
 local Tunnels = require(script.Parent.Tunnels)
+local Ground = require(script.Parent.Ground)
+local GroundPreview = require(script.Parent.GroundPreview)
 local OwnModels = require(script.Parent.OwnModels)
 local SamplePreview = require(script.Parent.SamplePreview)
 local BridgePreview = require(script.Parent.BridgePreview)
@@ -208,7 +210,7 @@ local function buildPanel()
 	-- page of them below, which scrolls on its own, and the status shows along the bottom whichever page is open.
 	tabs = {
 		names = { "Build", "Road", "Markings", "Median", "Barriers", "Sidewalks", "Bike Lanes", "Parking", "Transit / HOV",
-			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Ramps", "Roundabouts", "Rails", "Level Crossings",
+			"Intersections", "Street Features", "Emergency", "Platform", "Bridges", "Tunnels", "Terrain", "Ramps", "Roundabouts", "Rails", "Level Crossings",
 			"Wires / Signals", "Trams", "Stations / Stops", "Traffic Lights", "Road Signs", "AI Traffic", "AI Cars", "Advanced" },
 		buttons = {},
 		pages = {},
@@ -1211,14 +1213,19 @@ local function buildPanel()
 
 	-- (each field below first puts back whatever a build Studio stopped has left in force, so it never reads or saves a road's
 	-- settings for the panel's: see Config.during)
-	local function numberField(text, key, min, max, integer, onChange)
+	-- (per, if given: how much of the setting each 1 typed is, as for a speed: see Speeds. Returns its label)
+	local function numberField(text, key, min, max, integer, onChange, per)
 		fielded(key)
-		local box = control(row(text), "TextBox")
-		box.Text = tostring(S[key])
+		local line, label = row(text)
+		local box = control(line, "TextBox")
+		local function shown(): string
+			return if per then string.format("%.5g", S[key] / per()) else tostring(S[key])
+		end
+		box.Text = shown()
 		-- a setting can have a field in two places: each shows what is set in the other
 		local others = refreshField[key]
 		refreshField[key] = function()
-			box.Text = tostring(S[key])
+			box.Text = shown()
 			if others then
 				others()
 			end
@@ -1226,6 +1233,9 @@ local function buildPanel()
 		box.FocusLost:Connect(function()
 			Config.recover()
 			local v = tonumber(box.Text)
+			if per then
+				v = if v and box.Text ~= shown() then v * per() else nil
+			end
 			-- (a number only: not "nan" or "inf", which tonumber takes and nothing can use or save)
 			if v and v == v and v ~= math.huge and v ~= -math.huge then
 				local before = S[key]
@@ -1237,6 +1247,7 @@ local function buildPanel()
 			end
 			refreshField[key]()
 		end)
+		return label
 	end
 
 	-- (fix(typed), if given: what the setting is to be, where what's typed isn't right as it is)
@@ -1355,7 +1366,7 @@ local function buildPanel()
 			elseif table.find(Config.TUNNEL_KEYS, key) then TunnelPreview
 			else nil
 		for _, list in { { GuardrailPreview, BarrierPreview, MarkingsPreview, MedianPreview, ParkingPreview, LanePreview, BankPreview,
-			RailPreview, CrossingPreview, DrivewayPreview, LightPreview, SignPreview }, StopPreview.LIST, StreetPreview.LIST } do
+			RailPreview, CrossingPreview, DrivewayPreview, LightPreview, SignPreview, GroundPreview }, StopPreview.LIST, StreetPreview.LIST } do
 			for _, p in list do
 				if not preview and table.find(p.KEYS, key) then
 					preview = p
@@ -1810,6 +1821,9 @@ local function buildPanel()
 	-- the choice, so the builds still to come in it don't ask about them again)
 	local decided: { [string]: string } = {}
 
+	-- (whether the status has said that grass comes up through a road: once is enough)
+	local toldOfGrass = false
+
 	-- Builds a road from waypoints, or a ramp with rampParams = { lanes, taper, laneLength, start?, finish? } (start /
 	-- finish = ids of the roads its first / last point joins; found from the points when missing), with the panel's settings.
 	-- One already there through the same points is replaced (see Connect.takeOver). rebuild: one to build again, or that has
@@ -2033,6 +2047,12 @@ local function buildPanel()
 		if rebuild and rebuild.check then
 			rebuild.check(built)
 		end
+		-- (the ground under them, see Ground: `digs`: something's to be done with it, as one of them asks for that, or one of them, or one that's
+		-- gone, had it so. Their plates are taken now, while their pieces are plain parts; with nothing to do, only where there's terrain, to say so
+		-- where it stands over them)
+		local lost = Ground.gone(recs, tracks)
+		local digs = #lost > 0 or Ground.asked(built, taken)
+		local plates: any = if digs or Ground.there(built) then Ground.take(built) else nil
 		-- (what's to be of MeshPart bricks and isn't laid so: see Materials.bricks)
 		for _, b in built do
 			Materials.bricks(b.model, b.rec.settings)
@@ -2049,6 +2069,8 @@ local function buildPanel()
 		end
 		local clearing = if #jobs > 0 then Tunnels.prepare(jobs) else nil
 		local cleared: any = nil
+		-- (what the ground is to be, worked out now, as late as can be: nothing in the place changes yet)
+		local ground: any = if digs then Ground.prepare(plates, built, taken, lost) else nil
 		-- (Union Parts, or the kinds of piece set to Union: parts taken into unions, and the unions made; and the tram lines and
 		-- stops laid again, and why any weren't)
 		local unitedParts, unions = 0, 0
@@ -2129,6 +2151,8 @@ local function buildPanel()
 				end
 				ids[rec.id] = target.id
 			end
+			-- (the ground, before anything that stands on it is laid; and what was done to it, for the status)
+			ground = if digs then Ground.apply(ground) else nil
 			-- (tram lines and stops along any of them, laid again on them as they now are: see AddOns; and the lines whose poles or wires are in
 			-- their way)
 			for on in AddOnBuild.inWay(built, ids) do
@@ -2401,6 +2425,17 @@ local function buildPanel()
 				joined ..= string.format(" %d part(s) reaching into a tunnel's lining couldn't be cut (solid modeling failed "
 					.. "on them): they're left as they were.", cleared.failed)
 			end
+		end
+		if ground then
+			joined ..= Ground.describe(ground)
+		end
+		if plates and not Config.GROUND.asked(target.settings) and Features.on("Terrain") then
+			local through, grass = Ground.comesThrough(plates)
+			if through or (grass and not toldOfGrass) then
+				joined ..= string.format(" %s up through it. To keep it off, set Ground Under Roads (Terrain tab) to Keep It Off The Road, and build it again.",
+					if through then "The ground comes" else "Grass may come")
+			end
+			toldOfGrass = toldOfGrass or grass == true
 		end
 		if relaid > 0 then
 			joined ..= string.format(" Laid %d tram line(s), traffic lights, sign(s) or stop(s) along them again.", relaid)
@@ -3531,7 +3566,7 @@ local function buildPanel()
 				.. "suit nearly every road."
 		)
 		local ADVANCED_KEYS = {
-			"LevelBends", "MarkThickness", "MarkLift", "ShoulderLift", "LevelStep", "LevelGap", "SmoothStep",
+			"LevelBends", "ShoulderLift", "LevelStep", "LevelGap", "SmoothStep",
 			"MaxStrips", "FlatGrade", "FoldGap", "JointHole", "Straighten", "BarrierSink", "MinJoinAngle", "CurbCap",
 			"PointBarHeight", "PointBarLength", "ArrowTexture",
 		}
@@ -3565,17 +3600,13 @@ local function buildPanel()
 				.. "surfaces further apart in height than this are separate levels (bridges, spirals, overpasses).",
 			"How overlapping pieces are layered and climbing bends cut. The defaults suit nearly every road."
 		)
-		numberField("Marking Thickness", "MarkThickness", 0.02, 2)
-		numberField("Marking Height Above Road", "MarkLift", 0.005, 1)
 		numberField("Emergency Lane Surface Lift", "ShoulderLift", 0.005, 1)
 		numberField("Line Fold Gap", "FoldGap", 0.005, 1)
 		note(
-			"Markings are boxes this thick whose tops sit this far above the road, no further than they're thick (the rest "
-				.. "reaches into it). An "
-				.. "emergency lane's own surface sits its lift above the road. Line Fold Gap: a line crossing the fold "
+			"An emergency lane's own surface sits its lift above the road. Line Fold Gap: a line crossing the fold "
 				.. "of a piece laid as triangles, or a dash across a crest or dip, bends with the road where it would "
-				.. "sit further off than this.",
-			"How thick markings are, and how far above the road they sit."
+				.. "sit further off than this. (How thick markings are: Markings tab.)",
+			"How far above the road an emergency lane's surface sits, and how closely lines follow bends in its height."
 		)
 		numberField("Barrier Joint Hole", "JointHole", 0, 0.2)
 		numberField("Barrier Line Straightening", "Straighten", 0, 1)
@@ -4091,7 +4122,7 @@ local function buildPanel()
 				local joins = rec.ramp and storedRoads()[rec.ramp.start or rec.ramp.finish or ""]
 				local from = if joins then joins.settings else rec.settings
 				take(from, function(k: string): boolean
-					-- (a track's: its own, and the Bridges and Tunnels tabs' it was built with; a road's: all but a track's)
+					-- (a track's: its own, the ground's, and the Bridges and Tunnels tabs' it was built with; a road's: all but a track's)
 					if rec.track then
 						return Config.RAIL.TRACKS[k] == true or (Config.RAIL.WORKS[k] == true and rec.settings[k] ~= nil)
 					end
@@ -4156,8 +4187,9 @@ local function buildPanel()
 				end
 				askMeshed()
 				if rec.track then
-					setStatus("The panel has the settings that railway track was built with now (Rails, Level Crossings, Bridges and "
-						.. "Tunnels tabs; the Height Offset and the rest of Advanced stay as they were): set Build to "
+					setStatus("The panel has the settings that railway track was built with now (Rails, Level Crossings, Bridges"
+						.. (if Config.GROUND.asked(from) then ", Tunnels and Terrain" else " and Tunnels")
+						.. " tabs; the Height Offset and the rest of Advanced stay as they were): set Build to "
 						.. BuildKinds.track(wasBridge, wasTunnel).kind .. " to build more like it." .. Features.leftOut(left))
 					return
 				end
@@ -4531,10 +4563,30 @@ local function buildPanel()
 	choiceField("Left Edge Line (one-way)", "OneWayLeftEdge", { "Center Color", "Line Color" })
 	numberField("Edge Line Inset", "EdgeInset", 0, 1024)
 	numberField("Line Width", "LineWidth", 0.05, 10)
+	numberField("Center Line Width", "CenterLineWidth", 0, 10)
+	numberField("Lane Line Width", "LaneLineWidth", 0, 10)
+	numberField("Edge Line Width", "EdgeLineWidth", 0, 10)
+	note(
+		"How thick the lines are, in studs. Line Width is for every line. Center, Lane and Edge Line Width give one kind of line "
+			.. "a width of its own; at 0 (the default) it's as wide as Line Width. Center: a two-way road's center line, each of "
+			.. "the two of a Double one (the wider they are, the further apart), and the lines of a median or of a turn lane down "
+			.. "the middle (Median tab). Lane: the lines between lanes going the same way, and those beside added turn lanes, bus "
+			.. "lanes and HOV lanes. Edge: the lines along both edges of the road, of ramps and of roundabouts, and round a slip "
+			.. "lane's painted island. A bike lane's own lines and parking stalls' are always as wide as Line Width.",
+		"How thick each kind of line is, in studs (0: as Line Width)."
+	)
 	numberField("Dash Length", "DashLength", 0.5, 500)
 	numberField("Gap Length", "GapLength", 0.5, 500)
 	colorField("Line Color", "MarkingColor")
 	materialField("Line Material", "MarkingMaterial", MARK_MATERIALS)
+	numberField("Marking Thickness", "MarkThickness", 0.02, 2)
+	numberField("Marking Height Above Road", "MarkLift", 0.005, 1)
+	note(
+		"Line Width: how thick the lines are, seen from above (stop lines have a width of their own: Intersections tab). Marking Thickness: how "
+			.. "thick the paint itself is. Lines, arrows and crosswalks are boxes that thick, whose tops sit Marking Height Above Road over the "
+			.. "road, no further than they're thick (the rest reaches into it).",
+		"Line Width: how thick lines are from above. Marking Thickness and Height: how much they stand out from the side."
+	)
 	previewButton("Markings Preview", MarkingsPreview)
 	note(
 		"Markings Preview: a window showing a sample road's lines as these settings paint them (along a straight road 120 "
@@ -5432,7 +5484,7 @@ local function buildPanel()
 			.. "on that side (Transit Lane Position: Curbside, the lane by the curb; Center, the lane by the road's middle; on "
 			.. "a one-way road, the lane at that side's edge). It takes no room of its own: add a lane (Lanes Per Direction, "
 			.. "Markings tab) to keep as many for the rest of the traffic. Its line to the lane beside it is its own (Transit "
-			.. "Lane Line: Wide Solid, the default, twice the Line Width; Solid; Wide Dashed; Dashed; or Double Solid), and by "
+			.. "Lane Line: Wide Solid, the default, twice as wide as a lane line; Solid; Wide Dashed; Dashed; or Double Solid), and by "
 			.. "the curb it turns dashed for Dashed Before Intersections studs before each intersection, where traffic "
 			.. "turning crosses it (its paint stopping there). Transit Separator stands along that line wherever it isn't "
 			.. "dashed: Posts (white delineator posts every 10 studs) or Curbs (low concrete curbs, 6 studs long and 3 apart). "
@@ -5700,7 +5752,10 @@ local function buildPanel()
 		tabs.open("Stations / Stops")
 		AddOnTab.stopsTab(ui)
 		-- (what stands at intersections and beside roads: placed by a click, as what the Street Features tab has)
-		walks.section, walks.nodes, walks.drawn = section, layNodes, tabs.drawn
+		walks.section, walks.nodes, walks.drawn, walks.line = section, layNodes, tabs.drawn, linePointsUp
+		-- (the ground under roads and tracks, each Road Style's: see GroundTab)
+		tabs.open("Terrain")
+		require(script.Parent.GroundTab).tab(walks)
 		tabs.open("Traffic Lights")
 		LightsTab.tab(walks)
 		tabs.open("Road Signs")
@@ -5811,11 +5866,18 @@ local function buildPanel()
 		built = function()
 			return lastBuild
 		end,
+		-- (what was built last was a lesson's, and gone with it)
+		forget = function()
+			lastBuild = nil
+		end,
 		kind = function()
 			return buildKind
 		end,
 		shown = BuildKinds.shown,
 	})
+
+	-- (a road deleted by hand: the ground it had changed)
+	Ground.watch({ run = run, record = batch, setStatus = setStatus })
 
 	updateStyle()
 	tabs.show(plugin:GetSetting("RoadBuilder_PanelTab") or tabs.names[1])

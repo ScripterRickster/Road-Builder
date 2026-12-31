@@ -51,7 +51,8 @@ return function(T)
 		end
 		local odo, speed, size, want = car.odo, car.speed, car.size, car.limit
 		local push, brake, ease, room = set.Acceleration * car.push, set.Braking, set.Braking * EASE * car.push, roomFor(car)
-		while car.goal.to < odo + SIGHT and #car.goal.way.nexts > 0 and not car.goal.ends do
+		local sight = math.max(SIGHT, speed * speed / (2 * ease) + speed + 60) -- (as far as it takes a fast one to stop, and more)
+		while car.goal.to < odo + sight and #car.goal.way.nexts > 0 and not car.goal.ends do
 			choose(car)
 		end
 

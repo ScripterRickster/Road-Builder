@@ -102,7 +102,8 @@ function SignsTab.tab(ui: any)
 	ui.note(
 		"Speed On The Sign: the number it shows, for speed limit and speed reminder signs. Speed Unit: what that's in. Studs Per Second For "
 			.. "Each 1: how fast 1 on the sign is in your game. With 2, a sign that says 30 means 60 studs a second. For km/h, 1.25 is about as "
-			.. "fast as 2 is for mph.",
+			.. "fast as 2 is for mph. A speed limit sign is for the cars on its side of the road, from there on. For a whole road, both ways, type "
+			.. "the same number in Own Speed Limit (AI Traffic tab).",
 		"With 2 Studs Per Second For Each 1, a sign that says 30 means 60 studs a second."
 	)
 	own.reminder = ui.section("Speed Reminder")

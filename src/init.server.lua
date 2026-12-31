@@ -523,7 +523,7 @@ concern, contact:
 	    "Check For Updates" (Advanced tab) turns the checks off; "Check For Updates Now" looks at once and says what it
 	    found.
 	  * The panel's settings come in tabs (Build, Road, Markings, Median, Barriers, Sidewalks, Bike Lanes, Parking,
-	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Ramps, Roundabouts, Rails, Level Crossings,
+	    Transit / HOV, Intersections, Emergency, Platform, Bridges, Tunnels, Terrain, Ramps, Roundabouts, Rails, Level Crossings,
 	    Wires / Signals, Trams, Stations / Stops, Traffic Lights, Road Signs, AI Traffic, AI Cars, Advanced): the buttons along its top
 	    show one at a time (a few rows of them, that scroll, where the panel is short; those you don't use can be turned off, see Tabs You
 	    Use, below), and the status along its bottom shows
@@ -743,7 +743,7 @@ concern, contact:
 	that side (Transit Lane Position Curbside, by the curb, or Center, by the middle; HOV Lane Position Inside, by the
 	middle, or Outside, by the curb), on a one-way road the lane at that side's edge; a lane a transit lane takes stays
 	its. Its line to the lane beside it going its way is its own, in place of the lane line: Transit Lane Line Wide Solid
-	(twice the Line Width), Solid, Wide Dashed, Dashed or Double Solid, by the curb dashed for Dashed Before Intersections
+	(twice a lane line's width), Solid, Wide Dashed, Dashed or Double Solid, by the curb dashed for Dashed Before Intersections
 	studs before each junction where traffic turning crosses it; HOV Separation Wide Dashed, Double Solid, Buffer (two
 	solid lines HOV Buffer Width apart), Posts (the buffer with delineator posts down it) or Barrier (a concrete barrier
 	in the edge barriers' Concrete look, two solid lines either side of it). Transit Separator stands along a transit
@@ -930,6 +930,9 @@ concern, contact:
 	Emergency Lane, Bike Lane; a ring's right is its outside either way round), and template roads and custom bridges
 	come out as you made them. Roads that meet keep to one side: building a road rebuilds the roads it meets for its
 	side (the status says how many changed). Texture markings take an image made for each side (Create Marking Texture).
+
+	How thick the lines are (Markings tab): Line Width, for every line; Center Line Width, Lane Line Width and Edge Line Width
+	give one kind of line a width of its own (0, the default: as Line Width), kept with each road.
 
 	Markings As: Texture (Markings tab) puts the lines on as an image: press Create Marking Texture once for the settings you
 	build with (the line under it says whether there's one for them), and it's made and uploaded to your account. Studio lets
@@ -1193,7 +1196,8 @@ concern, contact:
 	what you like (Names): a number at the end, or where {n} is; {lane}, {road} and {kind} stand for the lane's number, the road's
 	name and what the node is. Link Nodes By is how each says which can come next: an ObjectValue for each of them, one attribute with
 	their Ids, or not at all. With "Auto Update Nodes" on, they're made again as you build. "Apply To Selected Roads" gives
-	roads a name or a speed limit of their own, and "Keep Traffic Off Selected Roads" does that. "Add Traffic Script" puts
+	roads a name or a speed limit of their own, and "Keep Traffic Off Selected Roads" does that. Speed limits are typed as a sign says them
+	(Speed Unit and Studs Per Second For Each 1, Road Signs tab; see Speeds): 25 mph is 50 studs a second on the nodes. "Add Traffic Script" puts
 	in a script (ServerScriptService; Studio asks whether Road Builder may write scripts) that drives cars along the nodes while the
 	game is played: Cars At Once of them, at Car Speed, Gap Between Cars apart, waiting for players in their way. Players' vehicles,
 	driven or parked, are cars to them (Stop For Other Vehicles): they keep the gap behind one and let it by at intersections. One that's
@@ -1257,6 +1261,23 @@ concern, contact:
 	    as Road Builder's set theirs themselves), Lane(place); and events: CarAdded(car), CarRemoved(car, why), Arrived(car, place), StoppedAt(car,
 	    stop), LeftStop(car, stop), Crashed(car, by). README.md has them one by one, and so has the top of that module.
 
+	Terrain (Terrain tab; see Ground, GroundShape, GroundBook): Ground Under Roads: what a build does with smooth terrain under a road or a railway track and
+	beside it. "Leave It" (the default): nothing; the status only says so where ground comes up through a road. "Keep It Off The Road": where it
+	stands over the road it's cut away, half a stud under the road's top (what's 14 studs or more over it, with air between, stays, and what that stands
+	on: a cave's roof, a natural arch), and no grass blades grow there or in the flat strip along each side (How Far Beside It; blades reach under 6 studs).
+	"Fit It To The Road": that, and where the road floats the ground is filled up to it. Under And Beside It
+	and Strip Beside It: their materials (As It Is But No Blades: Grass becomes Leafy Grass, which has none); How Deep; from the strip on slopes, Side
+	Slope studs out for each one up, of Slopes Made Of. Where the ground is further off than Most To Cut Or Fill it's left, and the status says so.
+	In Water: left, or filled in (a causeway, a dam). Bridges and tunnels keep what's under and over them; stops and platforms change nothing.
+	Every road and track keeps these settings of its own; "Apply Terrain Settings To Selected Roads" gives them the panel's.
+	With "Put It Back Afterwards" (on) the ground from before is kept in ServerStorage > RoadBuilderGround, by cells of 4 studs, so what a road did is
+	undone as it's deleted, or built again (moved or changed), and what's been changed there by hand since stays, as does other terrain made there since
+	(Clear, Generate, Import). A road deleted by hand: that's an undo step of its own. "Put The Ground Back Under Selected Roads" does
+	that with the road still there; "Forget The Old Ground" (pressed twice) throws all of it away. "Lay Points On The Ground" moves placed points,
+	selected ones, or the selected roads' own up or down to follow the terrain (or parts) under them, no steeper than Steepest and as closely
+	as How Closely says, with points added where the slope changes. Terrain Templates fill in the settings at once. The two lessons about all this (Show Me
+	How) are done on an island in the air over the place, which goes with them.
+
 	Turning off what you don't use (Advanced tab, "Tabs You Use", its first section; see Features): a row for every tab but Build and Advanced,
 	On or Off at a click. A tab that's off is gone from the top of the panel, and what it adds is gone from the Build list (Tunnels: Tunnel and Rail
 	Tunnel); nothing of it is built by itself any more (Auto Tunnels, a bike lane, a sidewalk, ...), and what's about it on other tabs is
@@ -1268,7 +1289,7 @@ concern, contact:
 	The Advanced tab: after that, this computer's own options - "Descriptions" (Short by default: each grey note in a line,
 	"More" showing the rest; Full: every note in full), "Preview Windows" (on by default): off, the Material, Banking,
 	Bridge, Tunnel, Guardrail, Barrier, Markings, Median, Driveway, Parking, Transit / HOV, Speed Bump, Crosswalk, Manhole, Storm
-	Drain, Cul-De-Sac, Rail, Level Crossing, Tram, Station, Stop, Traffic Light and Road Sign Preview windows (3D views) stay closed and
+	Drain, Cul-De-Sac, Rail, Level Crossing, Tram, Station, Stop, Terrain, Traffic Light and Road Sign Preview windows (3D views) stay closed and
 	nothing is built for them,
 	for a computer whose graphics struggle with
 	them; "Check For Updates" (on by default, see Updates above; not on a copy from the Creator Store) with "Check For
@@ -1288,7 +1309,7 @@ concern, contact:
 	"Reset All Settings" (pressed twice) puts every setting on every tab back to its default; Path (how the points
 	become a path: Height Offset, Smooth
 	Curves and their tolerance, Simplify Curves & Inclines, Smooth Climbing Bends, Closed Loop), then Fine Tuning, the
-	tuning behind every build - marking thickness and lift, the height steps between overlapping pieces, how climbing
+	tuning behind every build - the height steps between overlapping pieces, how climbing
 	bends are cut, barrier joints, intersection angles, placed-point bar size and more, with a reset ("Reset Advanced
 	Settings": the fine tuning). Like every setting (but those of this computer's) they are kept with each road,
 	so a road always rebuilds with its own.
@@ -1429,10 +1450,14 @@ require(script.Corners)
 require(script.BuildJoined)
 require(script.TemplateJoined)
 require(script.Connections)
+require(script.GroundShape)
+require(script.GroundCells)
+require(script.GroundBook)
 require(script.Bridges)
 require(script.Tunnels)
 require(script.Joints)
 require(script.BankLevels)
+require(script.JoinHeights)
 require(script.OwnTrack)
 require(script.OwnGear)
 require(script.Rails)
@@ -1450,6 +1475,7 @@ require(script.TramRoutes)
 require(script.Trams)
 require(script.StopSites)
 require(script.Network)
+require(script.Ground)
 require(script.TrafficLines)
 require(script.TrafficGraph)
 require(script.JunctionSites)
@@ -1462,6 +1488,7 @@ require(script.SignParts)
 require(script.Signs)
 require(script.LightWarnings)
 require(script.TrafficLights)
+require(script.Speeds)
 require(script.Traffic)
 require(script.StopParts)
 require(script.Stops)
@@ -1488,6 +1515,7 @@ require(script.TrafficScript)
 require(script.TrafficCars)
 require(script.RampChecks)
 require(script.LaneArrows)
+require(script.GroundLine)
 require(script.PlacedPoints)
 require(script.Examples)
 require(script.ModelExamples)
@@ -1509,6 +1537,7 @@ require(script.DrivewayPreview)
 require(script.StreetPreview)
 require(script.LightPreview)
 require(script.SignPreview)
+require(script.GroundPreview)
 require(script.Sections)
 require(script.ModelFields)
 require(script.SettingTemplates)
@@ -1521,6 +1550,7 @@ require(script.DrivewayTab)
 require(script.StreetTab)
 require(script.LightsTab)
 require(script.SignsTab)
+require(script.GroundTab)
 require(script.LightLinks)
 require(script.OwnSigns)
 require(script.CarModels)
@@ -1534,6 +1564,7 @@ require(script.RoadSplit)
 require(script.TemplateCheck)
 require(script.LessonsStart)
 require(script.LessonsStreets)
+require(script.LessonIsland)
 require(script.LessonsBigger)
 require(script.LessonsTraffic)
 require(script.Tutorial)

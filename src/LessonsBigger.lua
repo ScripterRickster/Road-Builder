@@ -5,15 +5,18 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local Connections = require(script.Parent.Connections)
+local LessonIsland = require(script.Parent.LessonIsland)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local RampChecks = require(script.Parent.RampChecks)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
+local SamplePreview = require(script.Parent.SamplePreview)
 local Switches = require(script.Parent.Switches)
 local TramRoutes = require(script.Parent.TramRoutes)
 
 local S = Config.S
 local DEFAULTS = Config.DEFAULTS
+local GROUND = Config.GROUND
 local ID_ATTR, DATA_ATTR = RoadData.ID_ATTR, RoadData.DATA_ATTR
 
 -- T: the tutorial (its helpers); ui: the panel, as it's given that.
@@ -548,6 +551,253 @@ return function(T: any, ui: any): { any }
 	}
 
 	--------------------------------------------------------------------------------
+	-- Terrain, on an island of its own (see LessonIsland)
+	--------------------------------------------------------------------------------
+
+	-- Whether a step of lesson id is up, once the panel isn't building anything any more: on the island, maybe.
+	local function on(id: string): boolean
+		while SamplePreview.busy() do
+			task.wait(0.2)
+		end
+		return T.step ~= nil and T.lesson ~= nil and T.lesson.id == id
+	end
+	local function arrive(id: string)
+		if on(id) then
+			LessonIsland.raise(id)
+		end
+	end
+	-- (left, or done: its island goes, but not if the lesson's been gone on with meanwhile)
+	local function leave(id: string)
+		if not on(id) and LessonIsland.lower(id, ui.setStatus) then
+			-- (what was built last is gone with it: Rebuild Last Road isn't to put it back into the air)
+			local last = ui.built()
+			local model = last and (last.model or (last.addOn and last.addOn.model))
+			if last and not (model and model.Parent) then
+				ui.forget()
+			end
+		end
+	end
+	-- The lesson with an island: from the step after `intro` on it's there, till no step of the lesson is up any more.
+	local function onIsland(lesson: any, intro: string): any
+		local there = false
+		for _, step in lesson.steps do
+			local before = step.start
+			if there then
+				step.start = function(st: any)
+					if before then
+						before(st)
+					end
+					task.spawn(arrive, lesson.id)
+					st.conn = { Disconnect = function()
+						task.defer(leave, lesson.id)
+					end }
+				end
+			end
+			there = there or step.title == intro
+		end
+		return lesson
+	end
+	-- (undone, or done again, the island can come back with no lesson on it)
+	for _, one in { { Config.ChangeHistoryService.OnUndo, "Redo (Ctrl+Y)" }, { Config.ChangeHistoryService.OnRedo, "Undo (Ctrl+Z)" } } :: { any } do
+		one[1]:Connect(function()
+			if LessonIsland.find() and not (T.step and T.lesson and LessonIsland.SHAPES[T.lesson.id]) then
+				ui.setStatus(string.format("That brought the island of a lesson back into the air over your place. %s takes it away again.", one[2]))
+			end
+		end)
+	end
+	-- (and one left in the place, Studio closed in the middle of a lesson)
+	task.defer(LessonIsland.sweep, ui.setStatus)
+
+	-- Two placed points, at the island's ends; over: what stands over the line between them, at the least.
+	local function ends(over: number): () -> any
+		return watch(function(_: any, at: { any }): any
+			local mark, far = LessonIsland.find(), 0
+			if not mark then
+				return { ok = false, why = "The island isn't there any more. Press Back, then Next: it comes again." }
+			elseif #at < 2 then
+				return { ok = false, why = string.format("Points placed: %d of 2.", #at) }
+			end
+			for i, p in at do
+				local v = p - mark:GetAttribute("At")
+				if math.abs(v.X) > LessonIsland.LONG / 2 or math.abs(v.Z) > LessonIsland.WIDE / 2 or math.abs(v.Y) > 40 then
+					far = i
+				end
+			end
+			if far > 0 then
+				return { ok = false, why = string.format("Point %d isn't on the island. Press Ctrl+Z till it's gone, and click on its grass.", far) }
+			elseif length(at) < 120 then
+				return { ok = false, why = string.format("They're only %d studs apart. Press Ctrl+Z, and click nearer to the island's end.", math.round(length(at))) }
+			elseif apart(at, true) < over then
+				return { ok = false, why = "The hill isn't between them. Press Ctrl+Z till they're gone, and click on both sides of it." }
+			end
+			return { ok = true }
+		end)
+	end
+	-- (a road built, with settings ok holds for)
+	local function madeWith(ok: ((any) -> boolean)?): (any) -> boolean
+		return function(st: any): boolean
+			local b = fresh(st)
+			return b ~= nil and b.settings ~= nil and not b.track and (ok == nil or ok(b.settings))
+		end
+	end
+	-- (what its road does to the ground has to be put back at the end)
+	local function keepStep(): any
+		return {
+			title = "Keep The Old Ground", tab = "Terrain",
+			text = "Put It Back Afterwards is off. This lesson needs it, so that nothing of its ground stays behind: set [Put It Back Afterwards] to On.",
+			when = function(): boolean
+				return S.GroundKeep == false
+			end,
+			done = function(): boolean
+				return S.GroundKeep ~= false
+			end,
+		}
+	end
+	local function goes(text: string): any
+		return {
+			title = "The Island Goes Again", tab = "Terrain",
+			text = "Have a good look. Then press Finish, and the island goes, with the road on it. " .. text,
+		}
+	end
+	local grass = onIsland({
+		id = "no-grass",
+		group = "Ramps, Bridges And Tunnels",
+		title = "No Grass On My Road",
+		words = "terrain ground blades leafy grow growing through poke clip clipping bumps land decoration",
+		tabs = { "Terrain" },
+		style = "Generated",
+		build = "Road",
+		learned = "No more grass on your roads: Ground Under Roads (Terrain tab) keeps it off every road you build.",
+		steps = {
+			clear(),
+			{
+				title = "An Island Of Grass",
+				text = "This lesson puts a small island of grass into the air over your place, so nothing of yours is touched. Press Next, and you see it. "
+					.. "At the end it goes away again.",
+			},
+			{
+				title = "First Without It",
+				tab = "Terrain",
+				text = "Ground Under Roads is on already. To see what it's good for, set [Ground Under Roads] to Leave It for now.",
+				when = function(): boolean
+					local all = if T.lesson then T.lesson.all else {}
+					local own = 0
+					for i, step in all do
+						own = if step.title == "First Without It" then i else own
+					end
+					return GROUND.asked(S) and T.at < own
+				end,
+				done = function(): boolean
+					return not GROUND.asked(S)
+				end,
+			},
+			pointStep("Road", "Place Two Points", "Press " .. place("Road Points") .. ". Then click on the grass near one end of the island, and near its other "
+				.. "end.", ends(0), madeWith()),
+			makeStep("Road", "Build It", "Press " .. make("Road") .. ". Your road lies right on the grass then, as it would without any of this.", madeWith()),
+			{
+				title = "Keep It Off",
+				tab = "Terrain",
+				text = "Fly close to your road: grass grows through it, and here and there the ground comes up. Set [Ground Under Roads] to Keep It Off The "
+					.. "Road.",
+				done = function(): boolean
+					return GROUND.asked(S)
+				end,
+			},
+			keepStep(),
+			{
+				title = "Build It Again",
+				tab = "Build",
+				text = "A new setting doesn't change a road by itself: press [Rebuild Last Road]. The ground under it goes down a little, and grass on it and "
+					.. "beside it loses its blades.",
+				done = function(st: any): boolean
+					return T.rebuilt(st, GROUND.asked)
+				end,
+			},
+			{
+				title = "Choose What's There",
+				tab = "Terrain",
+				text = "Look: nothing comes through any more. Now choose what lies under your road and in a strip along each side: set [Under And Beside It] to "
+					.. "Ground, or what you like. [How Far Beside It] is how wide the strip is.",
+				done = function(): boolean
+					return S.GroundUnder ~= GROUND.UNDER[1]
+				end,
+			},
+			{
+				title = "See The Strip",
+				tab = "Build",
+				text = "Press [Rebuild Last Road] once more, and there's a strip of it along your road.",
+				done = function(st: any): boolean
+					return T.rebuilt(st, function(set: any): boolean
+						return GROUND.asked(set) and set.GroundUnder ~= GROUND.UNDER[1]
+					end)
+				end,
+			},
+			goes("Your next roads have these settings too. Roads you've built before: select them and press [Apply Terrain Settings To Selected Roads]."),
+		},
+	}, "An Island Of Grass")
+	local hills = onIsland({
+		id = "hills",
+		group = "Ramps, Bridges And Tunnels",
+		title = "A Road Through The Hills",
+		words = "terrain ground mountain slope bank embankment cutting valley floating follow uneven fit dam causeway",
+		tabs = { "Terrain" },
+		style = "Generated",
+		build = "Road",
+		learned = "You can build roads through hills now: laid on the ground, cut into it, and banked up where they'd float.",
+		steps = {
+			clear(),
+			{
+				title = "An Island With A Hill",
+				text = "This lesson puts an island with a hill into the air over your place, so nothing of yours is touched. Press Next, and you see it. At the "
+					.. "end it goes away again.",
+			},
+			pointStep("Road", "A Point On Each Side", "Press " .. place("Road Points") .. ". Then click on the flat grass at one end of the island, and at its "
+				.. "other end, with the hill between them.", ends(5), madeWith()),
+			{
+				title = "Lay Them On The Ground",
+				tab = "Terrain",
+				text = "Straight on, your road would run right through the hill. Press [Lay Points On The Ground]: it goes over the hill now, but never "
+					.. "steeper than Steepest says.",
+				done = function(): boolean
+					return T.placed() > 2
+				end,
+			},
+			{
+				title = "Fit The Ground To It",
+				tab = "Terrain",
+				text = "Set [Ground Under Roads] to Fit It To The Road. The ground is cut away then where it's in the way, and filled up where the road would "
+					.. "float.",
+				done = function(): boolean
+					return S.GroundMode == "Fit It To The Road"
+				end,
+			},
+			keepStep(),
+			makeStep("Road", "Build It", "Press " .. make("Road") .. ". The ground is changed with it, all in one step: Ctrl+Z would take both back.",
+				madeWith(GROUND.asked)),
+			{
+				title = "Slopes Of Rock",
+				tab = "Terrain",
+				text = "Look at it from the side: your road is cut into the hill, and stands on a bank where it would float. Now set [Slopes Made Of] to Rock, "
+					.. "or what you like. ([Side Slope] makes them steeper or gentler.)",
+				done = function(): boolean
+					return S.GroundSlopeAs ~= GROUND.SLOPES[1]
+				end,
+			},
+			{
+				title = "See The Slopes",
+				tab = "Build",
+				text = "Press [Rebuild Last Road], and the slopes beside your road are what you've set.",
+				done = function(st: any): boolean
+					return T.rebuilt(st, function(set: any): boolean
+						return GROUND.asked(set) and set.GroundSlopeAs ~= GROUND.SLOPES[1]
+					end)
+				end,
+			},
+			goes("Your next roads have these settings too. Don't want that? Set [Ground Under Roads] to Leave It."),
+		},
+	}, "An Island With A Hill")
+
+	--------------------------------------------------------------------------------
 	-- Railways, and level crossings
 	--------------------------------------------------------------------------------
 
@@ -825,5 +1075,5 @@ return function(T: any, ui: any): { any }
 	T.needs(stops, trackForStation.done, "There's no track yet", { "Click The Track" })
 	T.needs(stops, roadForBus.done, "There's no road yet", { "Click The Side Of The Road" })
 
-	return { ramps, roundabouts, bridges, tunnels, rails, wires, trams, stops }
+	return { ramps, roundabouts, bridges, tunnels, grass, hills, rails, wires, trams, stops }
 end

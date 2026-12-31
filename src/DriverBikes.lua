@@ -37,7 +37,7 @@ return function(T)
 	-- so long after its light has changed, and one that has waited through all of a green has so long (seconds); and how hard one brakes who means to stop at a
 	-- yellow light (studs a second, every second)
 	local STOOD, STARTS, LAST, TURN, GENTLY = 2, 2.5, 1.4, 11, 8
-	local TIRED = 15 -- how long a car stands before the line at the most only because it couldn't get off it again (seconds)
+	local TIRED = 15 -- how long a car stands before the line only because it couldn't get off it again, till those on foot let it by; or it goes on, if it isn't for them (seconds)
 
 	local function flat(v)
 		return Vector3.new(v.X, 0, v.Z)
@@ -373,21 +373,42 @@ return function(T)
 		turners[car] = { leg = leg, node = leg.way.first, over = over, till = T.now + timeFor(car, leg.way, leg.from + over - car.odo) + 1.5 }
 	end
 
-	-- How far on a car may drive (see T.on.stop; far: how far it may by all else): up to such a line, while somebody rides there; or while somebody comes there at
-	-- all, if it'd have to stand on it, for people on the crosswalk after it, say: but not for ever, as those may go by who stands right before them; and not for
-	-- a gate it hasn't taken yet, as it only asks for that from near.
+	-- Whether a car is on such a line, that begins `place` studs before its front, or can't stop before it any more.
+	local function isOver(car, place)
+		return place <= 0.2 or (car.speed >= 2.5 and car.speed * car.speed > 2 * HARD * set.Braking * math.max(place - 1, 0))
+	end
+	-- (T.onBikes) Whether it is, and would stand there if it had to stop `far` studs on, or has waited before it for so long: nobody steps out before it then, till
+	-- it's off again (see People).
+	local function onLine(car, far)
+		local size, leg = car.size, car.tail
+		while leg and leg.from < car.odo + far do
+			for _, c in crosses[leg.way] or {} do
+				local place = if c.from[size] then leg.from + c.from[size] - car.odo else math.huge
+				if place < far and far < leg.from + c.to[size] - car.odo and (if isOver(car, place) then car.stood < TIRED else leg.tired == c) then
+					return true
+				end
+			end
+			leg = leg.next
+		end
+		return false
+	end
+
+	-- How far on a car may drive (see T.on.stop; far: how far it may by all else): up to such a line, while somebody rides there; or if it'd have to stand on it, for
+	-- people on the crosswalk after it, say, as somebody may come there any time: but not for ever, as those may go by who stands right before what it waits for; and
+	-- not for a gate it hasn't taken yet, as it only asks for that from near.
 	local function stop(car, _, _, far)
 		local size, speed, leg, least = car.size, car.speed, car.head, nil
 		far = if far + T.LINE + 0.01 < car.open - car.odo then far else math.huge
 		local ahead = car.odo + speed * speed / (2 * set.Braking * EASE * car.push) + speed + 12
 		while leg and leg.from < ahead do
 			for _, c in crosses[leg.way] or {} do
-				local place = if c.from[size] and c.lane.riders[1] then leg.from + c.from[size] - car.odo else 0
-				if place > 0.2 and (speed < 2.5 or speed * speed <= 2 * HARD * set.Braking * math.max(place - 1, 0)) then
+				local place = if c.from[size] then leg.from + c.from[size] - car.odo else 0
+				if not isOver(car, place) then
 					local past = leg.from + c.to[size] - car.odo
 					local stands = far > place - STAND and far < past
-					leg.tired = leg.tired or (stands and car.stood > TIRED)
-					if (stands and not leg.tired)
+					-- (tired: it has stood right there for so long; at its red light, say, doesn't count)
+					leg.tired = if stands and place < STAND + 1 and car.stood > TIRED then c else leg.tired
+					if (stands and (leg.tired ~= c or far == car.walks)) -- (walks: how far it may for those on foot. Nobody else steps out, so they're soon gone)
 						or isRidden(c, size, timeFor(car, leg.way, place), timeFor(car, leg.way, past), c.clear[size] and not car.siren) then
 						least = math.min(least or math.huge, math.max(place - STAND, 0))
 						car.cause = true
@@ -469,7 +490,7 @@ return function(T)
 	local function listen(yes)
 		if yes ~= listening then
 			listening = yes
-			T.bikesWait, T.bikesLast = if yes then wait else nil, if yes then last else nil
+			T.bikesWait, T.bikesLast, T.onBikes = if yes then wait else nil, if yes then last else nil, if yes then onLine else nil
 			if yes then
 				table.insert(on.stop, stop)
 			else

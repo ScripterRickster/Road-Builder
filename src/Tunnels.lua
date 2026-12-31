@@ -25,8 +25,11 @@
 	setting, for a game's scripts to find them by), in the looks of the lining, tiles, portals, walkways, railings,
 	pillars and fixtures (lights glow in Light Color).
 	What's in a tunnel's way is cleared once the build is done (Tunnels.prepare, then Tunnels.apply in its undo step):
-	with Clear Terrain the terrain in it, and in its cuts, carved out (a rock tunnel's faces left in Rock Material);
+	with Clear Terrain the terrain in it, and in its cuts, carved out (a rock tunnel's faces left in Rock Material), only the
+	cells that change written, so a place's own terrain materials and its shores stay what they are;
 	parts by Parts In The Way: Cut Out (the tunnel's shape cut out of them with solid modeling), Remove, or Keep.
+	With Ground Under Roads on (Terrain tab) the hill is looked at as it'd be without the road's own work (see Bridges.bare), and the
+	terrain of its cuts slopes as the road's own cuttings do.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -42,6 +45,9 @@ local RoadContext = require(script.Parent.RoadContext)
 local Stretches = require(script.Parent.Stretches)
 local Lanes = require(script.Parent.Lanes)
 local PieceTemplates = require(script.Parent.PieceTemplates)
+local Bridges = require(script.Parent.Bridges)
+local GroundBook = require(script.Parent.GroundBook)
+local GroundCells = require(script.Parent.GroundCells)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -1290,11 +1296,23 @@ end
 -- What's over the road, and in its way
 --------------------------------------------------------------------------------
 
--- The terrain at q (in the world): its occupancy (0 to 1) and material there, read 32 studs (8 cells) a side at a time.
+-- The terrain at q (in the world): its occupancy (0 to 1) and material there, read 32 studs (8 cells) a side at a time (with t.bare
+-- as it'd be without the road's own cuttings, banks and tunnels: a cell at a time).
 local function voxelAt(t: any, q: any): (number, any)
 	local terrain = t.terrain
 	if not terrain then
 		return 0, nil
+	end
+	if t.bare then
+		local ix, iy, iz = math.floor(q.X / 4), math.floor(q.Y / 4), math.floor(q.Z / 4)
+		local key = ix .. "," .. iy .. "," .. iz
+		local cell = t.voxels[key]
+		if not cell then
+			local material, full = GroundBook.cellWithout(t.bare, ix, iy, iz)
+			cell = { full or 0, material }
+			t.voxels[key] = cell
+		end
+		return cell[1], cell[2]
 	end
 	local cx, cy, cz = math.floor(q.X / 32), math.floor(q.Y / 32), math.floor(q.Z / 32)
 	local key = cx .. "," .. cy .. "," .. cz
@@ -1826,11 +1844,20 @@ end
 
 -- What's cleared out of a cut (no tunnel): from the road's surface up to past where the cover over a tunnel would be,
 -- as wide as a tunnel's outside at the bottom (a portal fits it), its sides sloping out one to one from 2 studs up.
--- Also its middle across and half its width at the bottom (see cutSlices).
-local function cutShape(prof: any): (any, number, number, number, number, number)
+-- Also its middle across and half its width at the bottom (see cutSlices). slope (optional): how many studs out its sides go for one up, as
+-- the road's own cuttings do (Ground Under Roads: see GroundShape); its floor a hair higher then than theirs, so where the ground's been
+-- cut for the road already, that's how it stays.
+local function cutShape(prof: any, slope: number?): (any, number, number, number, number, number)
 	local mid = (prof.lo + prof.hi) / 2
 	local half = (prof.hi - prof.lo) / 2 + PAD
 	local top = prof.cover[1][2] + 4
+	if slope then
+		local lean = math.sqrt(1 + slope * slope)
+		return function(x: number, y: number, _s: number): number
+			local out = math.abs(x - mid) - half
+			return math.max(math.min(out, (out - (y - 2) * slope) / lean), -0.3 - prof.sunk - y, y - top)
+		end, mid - half - top * slope, mid + half + top * slope, top, mid, half
+	end
 	local sdf = function(x: number, y: number, _s: number): number
 		return math.max(math.abs(x - mid) - (half + math.max(y - 2, 0)), -0.5 - prof.sunk - y, y - top)
 	end
@@ -2058,8 +2085,47 @@ local function partsInRegion(t: any, region: any, runs: { any }, found: { [any]:
 	end
 end
 
+-- Where along cut c (see cutsOf) of a road with Ground Under Roads on the terrain is the tunnel's to clear, { from, to } each: `mouth` studs before
+-- each portal, so nothing's left in front of one, and where it stands more than Most To Cut Or Fill over the road, which is left as it is for the
+-- road. All the rest of it is cut for the road as it was built (see Ground): by an intersection that can lie well over its path, and with the ground
+-- cut down to that there'd be air under it.
+local function leftTo(t: any, c: any, pieces: { any }, mouth: number): { any }
+	local out: { any } = {}
+	local hp = t.hp
+	local n = math.max(math.ceil((c[2] - c[1]) / STEP), 1)
+	for i = 0, n do
+		local s = c[1] + (c[2] - c[1]) * i / n
+		local more: number? = nil
+		for _, pc in pieces do
+			for _, lap in if hp.closed then { -hp.total, 0, hp.total } else { 0 } do
+				if math.min(math.abs(s + lap - pc[1]), math.abs(s + lap - pc[2])) < mouth then
+					more = STEP
+				end
+			end
+		end
+		local p = hp.point(s)
+		p = if Mirror.active then Mirror.point(p) else p
+		local y = GroundBook.heightWithout(nil, p.X, p.Z, p.Y + 1000)
+		if y and y - p.Y > t.most then
+			-- (that's looked at by pieces of road as long as this: see GroundShape.plates)
+			more = Config.GROUND.LENGTH
+		end
+		if more then
+			local from, to = math.max(s - more, c[1]), math.min(s + more, c[2])
+			local last = out[#out]
+			if last and from <= last[2] then
+				last[1], last[2] = math.min(last[1], from), math.max(last[2], to)
+			else
+				table.insert(out, { from, to })
+			end
+		end
+	end
+	return out
+end
+
 -- What clearing plan's tunnels and cuts out of the way takes (none for a preview's): { kind = "carve", runs, sdf, lo,
--- hi, top, shell, material } for the terrain in each (with Clear Terrain: see carvePlan), and { kind = "part", part, mode,
+-- hi, top, low, shell, material, kept } for the terrain in each (with Clear Terrain: see boresOf; kept: the road, where the ground is to come
+-- back once it's gone), and { kind = "part", part, mode,
 -- slices, inside } for each part in the way (Parts In The Way: Cut Out or Remove; inside: it reaches into the tunnel's
 -- inside or a cut, not only its lining's place; see Tunnels.prepare).
 local function clearJobs(t: any, plan: any): { any }
@@ -2083,9 +2149,15 @@ local function clearJobs(t: any, plan: any): { any }
 	end
 	if #plan.cuts > 0 then
 		local csdf, clo, chi, ctop, cmid, chalf = cutShape(prof)
+		local soil: any = nil
+		if t.slope then
+			local sloped, slo, shi = cutShape(prof, t.slope)
+			soil = { sdf = sloped, lo = slo, hi = shi }
+		end
 		for _, c in plan.cuts do
 			table.insert(regions, {
-				s0 = c[1], s1 = c[2], sdf = csdf, lo = clo, hi = chi, top = ctop, grow = 0,
+				s0 = c[1], s1 = c[2], sdf = csdf, lo = clo, hi = chi, top = ctop, grow = 0, soil = soil,
+				only = if soil then leftTo(t, c, plan.pieces, chalf + 10) else nil,
 				slices = function(run: any): { any }
 					return cutSlices(cmid, chalf, ctop, clo, chi, run, prof.sunk)
 				end,
@@ -2104,10 +2176,14 @@ local function clearJobs(t: any, plan: any): { any }
 	for _, region in regions do
 		local runs = runsOf(t, region.s0, region.s1)
 		if S.ClearTerrain and t.terrain then
-			table.insert(jobs, {
-				kind = "carve", runs = runs, sdf = region.sdf, lo = region.lo, hi = region.hi, top = region.top, low = -1 - prof.sunk,
-				shell = if region.rock and material then ROCK_SHELL else nil, material = if region.rock then material else nil,
-			})
+			local by = region.soil or region
+			for _, on in region.only or { false } do
+				table.insert(jobs, {
+					kind = "carve", runs = if on then runsOf(t, on[1], on[2]) else runs, sdf = by.sdf, lo = by.lo, hi = by.hi, top = region.top,
+					low = -1 - prof.sunk, shell = if region.rock and material then ROCK_SHELL else nil,
+					material = if region.rock then material else nil, kept = t.kept, bare = t.slope ~= nil,
+				})
+			end
 		end
 		if S.TunnelParts ~= "Keep" and (t.lookParts or S.TunnelWhole) then
 			partsInRegion(t, region, runs, found, order)
@@ -2137,117 +2213,242 @@ local function clearJobs(t: any, plan: any): { any }
 	return jobs
 end
 
--- Works out the carving of job's terrain (see clearJobs) without changing it yet: every cell in each run's slice
--- (between its planes), as much of it as lies inside the shape (sdf: its occupancy down to half a cell's worth past
--- where that's 0, none 2 studs in), water inside it taken away; a rock tunnel's faces (within `shell` of it) in its
--- material. Each run carves what the runs (and jobs) before it left: overlay, the cells changed so far by where they
--- lie (as overlay[x][y][z] = { material, occupancy }), kept up as it goes. Returns the writes to make, in order
--- ({ region, mats, occs }: see Tunnels.apply), and how many cells they change.
-local function carvePlan(job: any, overlay: any): ({ any }, number)
-	local terrain = workspace:FindFirstChildOfClass("Terrain")
-	if not terrain then
-		return {}, 0
-	end
-	local writes = {}
-	local changedCells = 0
-	local reach = math.max(math.abs(job.lo), math.abs(job.hi))
-	for _, run in job.runs do
-		breathe()
-		local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
-		for _, p in { run.a - run.f * reach, run.b + run.f * reach } do
-			for _, x in { job.lo, job.hi } do
-				for _, y in { job.low, job.top } do
-					for _, lean in { run.k0, run.k1 } do
-						local q = p + run.r * x + Vector3.new(0, y + lean * x, 0)
-						lo, hi = lo:Min(q), hi:Max(q)
+-- What the terrain jobs `jobs` (see clearJobs) take away, by their tunnels' and cuts' shapes alone, whatever ground there is: how far outside
+-- the shape (sdf; below 0: in it) the middle of each cell in a run's slice (between its planes) lies, where that's under 2 studs; and a rock
+-- tunnel's faces, within `shell` of it: their material. By page, as the ground's kept (see GroundShape: "<i>,<j>", 32 by 32 columns of 4
+-- studs): { x, z (its first column, in cells), far = { [column + 1024 * how many cells up] = studs }, rock = { [likewise] = material }, and
+-- the box of cells those are in: x0, y0, z0, x1, y1, z1 }.
+local function boresOf(jobs: { any }): { [string]: any }
+	local pages: { [string]: any } = {}
+	for _, job in jobs do
+		local sdf, shell = job.sdf, job.shell
+		-- (where there's to be no grass: what's in a cell shows up to 4 studs from its middle)
+		local reach, past = math.max(math.abs(job.lo), math.abs(job.hi)), math.max(if job.bare then 4 else 2, shell or 0)
+		for _, run in job.runs do
+			local a, b, f, r, n0, n1 = run.a, run.b, run.f, run.r, run.n0, run.n1
+			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+			for _, p in { a - f * reach, b + f * reach } do
+				for _, x in { job.lo, job.hi } do
+					for _, y in { job.low, job.top } do
+						for _, lean in { run.k0, run.k1 } do
+							local q = p + r * x + Vector3.new(0, y + lean * x, 0)
+							lo, hi = lo:Min(q), hi:Max(q)
+						end
 					end
 				end
 			end
-		end
-		local region = Region3.new(lo - Vector3.one * 2, hi + Vector3.one * 2):ExpandToGrid(4)
-		local ok, mats, occs = pcall(terrain.ReadVoxels, terrain, region, 4)
-		if not (ok and mats and occs) then
-			continue
-		end
-		local size = mats.Size
-		local corner = region.CFrame.Position - region.Size / 2
-		-- (cell ix, iy, iz of the region lies at gx + ix, gy + iy, gz + iz in the terrain's grid)
-		local gx, gy, gz = math.round(corner.X / 4) - 1, math.round(corner.Y / 4) - 1, math.round(corner.Z / 4) - 1
-		local changed = false
-		for ix = 1, size.X do
-			local mx, ox = mats[ix], occs[ix]
-			local vx = overlay[gx + ix]
-			for iy = 1, size.Y do
-				local my, oy = mx[iy], ox[iy]
-				local vy = vx and vx[gy + iy]
-				for iz = 1, size.Z do
-					-- (as the runs before this one left it)
-					local was = vy and vy[gz + iz]
-					if was then
-						my[iz], oy[iz] = was[1], was[2]
+			local y0, y1 = math.floor((lo.Y - past) / 4), math.ceil((hi.Y + 2) / 4) - 1
+			for ix = math.floor((lo.X - 2) / 4), math.ceil((hi.X + 2) / 4) - 1 do
+				if ix % 4 == 0 then
+					breathe()
+				end
+				local ax, bx = ix * 4 + 2 - a.X, ix * 4 + 2 - b.X
+				for iz = math.floor((lo.Z - 2) / 4), math.ceil((hi.Z + 2) / 4) - 1 do
+					local az, bz = iz * 4 + 2 - a.Z, iz * 4 + 2 - b.Z
+					local x = ax * r.X + az * r.Z
+					if x < job.lo - past or x > job.hi + past or ax * n0.X + az * n0.Z < 0 or bx * n1.X + bz * n1.Z >= 0 then
+						continue
 					end
-					local occ = oy[iz]
-					if occ > 0 then
-						local v = corner + Vector3.new(ix * 4 - 2, iy * 4 - 2, iz * 4 - 2)
-						local rel = v - run.a
-						if rel:Dot(run.n0) >= 0 and (v - run.b):Dot(run.n1) < 0 then
-							local along = rel.X * run.f.X + rel.Z * run.f.Z
-							local x = rel.X * run.r.X + rel.Z * run.r.Z
-							local y = v.Y - (run.a.Y + along * run.grade)
-								- (run.k0 + (run.k1 - run.k0) * math.clamp(along / run.len, 0, 1)) * x
-							local d = job.sdf(x, y, run.s0 + along * run.stretch)
-							local mat = my[iz]
-							local keep = math.clamp(0.5 + d / 4, 0, 1)
-							if mat == Enum.Material.Water and keep < occ then
-								keep = if keep < 0.5 then 0 else occ
+					local along = ax * f.X + az * f.Z
+					local lean = (run.k0 + (run.k1 - run.k0) * math.clamp(along / run.len, 0, 1)) * x
+					local on, s = a.Y + along * run.grade, run.s0 + along * run.stretch
+					local page: any, column = nil, ix % 32 + 32 * (iz % 32)
+					for iy = math.max(y0, math.floor((on + lean + job.low - past) / 4)), math.min(y1, math.ceil((on + lean + job.top + past) / 4)) do
+						local d = sdf(x, iy * 4 + 2 - on - lean, s)
+						local face = shell ~= nil and d >= -2 and d <= shell
+						if d >= 2 and not face and not (job.bare and d < 4) then
+							continue
+						end
+						if not page then
+							local name = ix // 32 .. "," .. iz // 32
+							page = pages[name]
+							if not page then
+								page = {
+									x = ix // 32 * 32, z = iz // 32 * 32, far = {}, rock = {},
+									x0 = ix, y0 = iy, z0 = iz, x1 = ix, y1 = iy, z1 = iz,
+								}
+								pages[name] = page
 							end
-							local cellChanged = false
-							if keep < occ then
-								oy[iz] = keep
-								if keep <= 0 then
-									my[iz] = Enum.Material.Air
-								end
-								cellChanged = true
-								changedCells += 1
-							end
-							if job.shell and oy[iz] > 0 and d >= -2 and d <= job.shell and mat ~= Enum.Material.Water
-								and my[iz] ~= job.material
-							then
-								my[iz] = job.material
-								cellChanged = true
-							end
-							if cellChanged then
-								changed = true
-								local ox2 = overlay[gx + ix] or {}
-								overlay[gx + ix] = ox2
-								local oy2 = ox2[gy + iy] or {}
-								ox2[gy + iy] = oy2
-								oy2[gz + iz] = { my[iz], oy[iz] }
-								vx, vy = ox2, oy2
-							end
+						end
+						page.x0, page.y0, page.z0 = math.min(page.x0, ix), math.min(page.y0, iy), math.min(page.z0, iz)
+						page.x1, page.y1, page.z1 = math.max(page.x1, ix), math.max(page.y1, iy), math.max(page.z1, iz)
+						local cell = column + 1024 * iy
+						page.far[cell] = math.min(page.far[cell] or math.huge, d)
+						if job.bare then
+							page.bare = page.bare or {}
+							page.bare[cell] = true
+						end
+						if face then
+							page.rock[cell] = job.material
 						end
 					end
 				end
 			end
 		end
-		if changed then
-			table.insert(writes, { region = region, mats = mats, occs = occs })
+	end
+	return pages
+end
+
+-- The terrain's channels: a place's own materials have numbers of their own only there (ReadVoxels calls every one of them Grass), and only
+-- there can a cell hold ground and water, as shores do.
+local CHANNELS = { "SolidMaterialIndex", "SolidOccupancy", "LiquidOccupancy" }
+
+-- The number of one of Roblox's own materials there; nil: it isn't known.
+local function numberOf(terrain: any, material: any): number?
+	for slot = 2, 22 do
+		local ok, there = pcall(function(): any
+			return terrain:GetMaterialSlot(slot)
+		end)
+		if ok and there == material then
+			return slot
 		end
 	end
-	return writes, changedCells
+	return nil
+end
+
+-- What grows in a bore, and what that becomes ({ [number] = number }): grass, where a road's to have none (one: its job, or a page: bare: Ground Under Roads).
+local function bladesOf(one: any): any
+	return if one.bare then GroundCells.blades(GroundCells.materials(), Config.GROUND.BLADES) else {}
+end
+
+-- How full a cell may be whose middle lies `far` outside what's taken away.
+local function leaves(far: number): number
+	return math.clamp(0.5 + far / 4, 0, 1)
+end
+
+-- Takes page (see boresOf) out of the terrain as it is now, by its channels: ground, and water (all of a cell's, once that lies more than
+-- half inside); what's left of a cell stays what it was, but for grass where there's to be none (page.bare: see bladesOf). Only the smallest
+-- box round what changes is written. Returns how many cells there's less in; nil where Studio has no channels.
+local function carve(terrain: any, page: any): number?
+	local x0, y0, z0 = page.x0, page.y0, page.z0
+	local ok, got = pcall(function(): any
+		return terrain:ReadVoxelChannels(Region3.new(Vector3.new(x0, y0, z0) * 4, Vector3.new(page.x1 + 1, page.y1 + 1, page.z1 + 1) * 4), 4, CHANNELS)
+	end)
+	local kinds, ground, water = nil, nil, nil
+	if ok and type(got) == "table" then
+		kinds, ground, water = got.SolidMaterialIndex, got.SolidOccupancy, got.LiquidOccupancy
+	end
+	if not (kinds and ground and water) then
+		return nil
+	end
+	local cells = 0
+	local bare, blades = page.bare or {}, bladesOf(page)
+	local i0, j0, k0, i1, j1, k1 = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
+	local function at(cell: number): (number, number, number)
+		local column = cell % 1024
+		return page.x + column % 32 - x0 + 1, (cell - column) / 1024 - y0 + 1, page.z + column // 32 - z0 + 1
+	end
+	local function changed(i: number, j: number, k: number)
+		i0, j0, k0, i1, j1, k1 = math.min(i0, i), math.min(j0, j), math.min(k0, k), math.max(i1, i), math.max(j1, j), math.max(k1, k)
+	end
+	for cell, far in page.far do
+		local most = leaves(far)
+		local i, j, k = at(cell)
+		local had, wet = ground[i][j][k], water[i][j][k]
+		local dries = most < wet and most < 0.5
+		if most < had or dries then
+			ground[i][j][k] = math.min(had, most)
+			water[i][j][k] = if dries then 0 else wet
+			if most <= 0 then
+				kinds[i][j][k] = 0
+			end
+			cells += 1
+			changed(i, j, k)
+		end
+		if bare[cell] and blades[kinds[i][j][k]] and ground[i][j][k] > 0 then
+			kinds[i][j][k] = blades[kinds[i][j][k]]
+			changed(i, j, k)
+		end
+	end
+	local numbers: { [any]: any } = {}
+	for cell, material in page.rock do
+		local i, j, k = at(cell)
+		numbers[material] = numbers[material] or numberOf(terrain, material) or -1
+		if numbers[material] > 0 and ground[i][j][k] > 0 and kinds[i][j][k] ~= numbers[material] then
+			kinds[i][j][k] = numbers[material]
+			changed(i, j, k)
+		end
+	end
+	if i1 < i0 then
+		return cells
+	end
+	local function part(of: any): any
+		local out = table.create(i1 - i0 + 1)
+		for i = i0, i1 do
+			local slab = table.create(j1 - j0 + 1)
+			for j = j0, j1 do
+				table.insert(slab, table.move(of[i][j], k0, k1, 1, table.create(k1 - k0 + 1)))
+			end
+			table.insert(out, slab)
+		end
+		return out
+	end
+	local corner = Vector3.new(x0 - 1, y0 - 1, z0 - 1)
+	terrain:WriteVoxelChannels(Region3.new((corner + Vector3.new(i0, j0, k0)) * 4, (corner + Vector3.new(i1 + 1, j1 + 1, k1 + 1)) * 4), 4, {
+		SolidMaterialIndex = part(kinds), SolidOccupancy = part(ground), LiquidOccupancy = part(water),
+	})
+	return cells
+end
+
+-- Likewise where Studio has no channels: a cell at a time, those that change.
+local function carveCells(terrain: any, page: any): number
+	local cells = 0
+	for cell, far in page.far do
+		local most, column = leaves(far), cell % 1024
+		local lo = Vector3.new(page.x + column % 32, (cell - column) / 1024, page.z + column // 32) * 4
+		local region = Region3.new(lo, lo + Vector3.one * 4)
+		local ok, mats, occs = pcall(terrain.ReadVoxels, terrain, region, 4)
+		local had = if ok and mats and occs then occs[1][1][1] else 0
+		if had > 0 then
+			local material = mats[1][1][1]
+			local wet = material == Enum.Material.Water
+			local left = if most >= had then had elseif not wet then most elseif most < 0.5 then 0 else had
+			local as = if left <= 0 then Enum.Material.Air elseif wet then material else page.rock[cell] or material
+			if left < had or as ~= material then
+				cells += if left < had then 1 else 0
+				terrain:WriteVoxels(region, 4, { { { as } } }, { { { left } } })
+			end
+		end
+	end
+	return cells
+end
+
+-- Likewise for a road that keeps the ground as it was (Put It Back Afterwards), once the ground's been shaped for it (see Ground): through the
+-- book, so the hole is closed again when the tunnel moves or goes. job: a terrain job, its pages worked out.
+local function carveKept(job: any): number
+	local cells = 0
+	for name, page in job.pages do
+		local was = GroundCells.read(name, page.y0, page.y1)
+		local box = GroundCells.copy(was)
+		cells += GroundCells.carve(box, function(x: number, y: number, z: number): number
+			local ix, iy, iz = math.floor(x / 4), math.floor(y / 4), math.floor(z / 4)
+			return page.far[ix % 32 + 32 * (iz % 32) + 1024 * iy] or math.huge
+		end, {
+			lo = Vector3.new(page.x0, page.y0, page.z0) * 4, hi = Vector3.new(page.x1 + 1, page.y1 + 1, page.z1 + 1) * 4,
+			shell = job.shell, material = if job.material then job.material.Name else nil, blades = bladesOf(job),
+		})
+		GroundCells.write(box, was)
+		GroundBook.carved(job.kept.id, box, was, job.kept.settings)
+	end
+	return cells
 end
 
 --------------------------------------------------------------------------------
 -- Tunnels
 --------------------------------------------------------------------------------
 
--- A tunnel as Tunnels.plan and Tunnels.build work with it: the road's path (hp), its cross-section (prof: see
+-- A tunnel of road rec as Tunnels.plan and Tunnels.build work with it: the road's path (hp), its cross-section (prof: see
 -- profileOf; a gallery's open side `open`), the model it's built in (parent), what's never looked at (exclude: what
 -- this build replaces, the plugin's own folders), the place's terrain and what's been read of it.
-local function newTunnel(pd: any, ctx: any, exclude: { any }, open: number): any
+local function newTunnel(rec: any, pd: any, ctx: any, exclude: { any }, open: number): any
 	local t: any = { hp = pathHelper(pd), ctx = ctx, made = 0, open = open, voxels = {}, partOk = {}, params = {} }
 	t.prof = profileOf(ctx, open)
 	t.terrain = workspace:FindFirstChildOfClass("Terrain")
+	-- (Ground Under Roads: whose work the ground's looked at without, and how its cuttings slope)
+	t.bare = Bridges.bare(rec)
+	t.slope = if t.bare and Config.GROUND.asked(rec.settings) then math.max(S.GroundSlope, 1) else nil
+	t.most = S.GroundMost
+	t.kept = if t.slope and S.GroundKeep and GroundBook.carved then { id = rec.id, settings = rec.settings } else nil
 	local list = table.clone(exclude)
 	for _, name in { Config.ROADS_FOLDER, Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER, "Saved Road Points" } do
 		local folder = workspace:FindFirstChild(name)
@@ -2283,7 +2484,7 @@ function Tunnels.plan(rec: any, ctx: any, opts: any, joins: any, exclude: { any 
 			else computePath(rec.points, halfW * math.tan(math.rad(S.MiterLimit) / 2), halfW, nil, rec.lead)
 		local preview = type(rec.previewGround) == "number"
 		local open = if S.GalleryOpenSide == "Left" then -1 else 1
-		local t = newTunnel(pd, ctx, exclude or {}, open)
+		local t = newTunnel(rec, pd, ctx, exclude or {}, open)
 		if t.hp.total <= 0 then
 			return nil
 		end
@@ -2447,23 +2648,22 @@ local function subtract(old: any, negatives: { any }): (boolean, any)
 	return ok and out ~= nil, if ok then out else nil
 end
 
--- Readies the clearing jobs (see clearJobs) before the build's undo step, giving Studio a frame now and then: the
--- terrain's carving worked out (see carvePlan), and each part to cut has what's left of it made now (solid modeling:
--- it takes a while), not yet in the place. A part in more than one road's way (roads built together) is cut once,
+-- Readies the clearing jobs (see clearJobs) before the build's undo step, giving Studio a frame now and then: what
+-- goes of the terrain worked out (see boresOf), and each part to cut has what's left of it made now (solid modeling: it takes a
+-- while), not yet in the place. A part in more than one road's way (roads built together) is cut once,
 -- every tunnel out of it, or removed if any of them removes it. One that can't be cut (solid modeling fails on it) is
 -- removed where it reaches into a tunnel's inside (or a cut), else left as it is; one with nothing left of it is
 -- removed. Returns what Tunnels.apply does.
 function Tunnels.prepare(jobs: { any }): any
-	local ready = { writes = {}, cells = 0, swaps = {}, removes = {}, failed = 0, uncut = 0 }
+	local ready: any = { bores = {}, kept = {}, swaps = {}, removes = {}, failed = 0, uncut = 0 }
 	local byPart, order = {}, {}
-	local overlay = {}
+	local carves = {}
 	for _, job in jobs do
 		if job.kind == "carve" then
-			local writes, cells = carvePlan(job, overlay)
-			for _, w in writes do
-				table.insert(ready.writes, w)
+			if job.kept then
+				job.pages = boresOf({ job })
 			end
-			ready.cells += cells
+			table.insert(if job.kept then ready.kept else carves, job)
 		elseif job.kind == "part" and job.part.Parent then
 			local m = byPart[job.part]
 			if not m then
@@ -2480,6 +2680,7 @@ function Tunnels.prepare(jobs: { any }): any
 			m.inside = m.inside or job.inside == true
 		end
 	end
+	ready.bores = boresOf(carves)
 	for _, m in order do
 		breathe()
 		local old = m.part
@@ -2543,16 +2744,21 @@ function Tunnels.prepare(jobs: { any }): any
 end
 
 -- Clears the way (in the build's undo step, see Tunnels.prepare; nothing here takes long, so it needn't give Studio a
--- frame): carves the terrain (its writes, worked out already), puts what's left of each part cut where it was (what's
+-- frame): carves the terrain as it is by now, puts what's left of each part cut where it was (what's
 -- in it moved over to it where it was in the world, the joints holding it holding that), takes away the parts
 -- removed. Returns { cells (terrain cells changed), cut, removed, uncut (of those removed, how many couldn't be cut),
 -- failed (parts that couldn't be cut, left) }.
 function Tunnels.apply(ready: any): any
 	local terrain = workspace:FindFirstChildOfClass("Terrain")
-	for _, w in (if terrain then ready.writes else {}) do
-		terrain:WriteVoxels(w.region, 4, w.mats, w.occs)
+	local cells = 0
+	for name, page in if terrain then ready.bores else {} do
+		cells += GroundBook.around(name, function(): number
+			return carve(terrain, page) or carveCells(terrain, page)
+		end)
 	end
-	local cells = if terrain then ready.cells else 0
+	for _, job in if terrain then ready.kept else {} do
+		cells += carveKept(job)
+	end
 	local cut = 0
 	for _, sw in ready.swaps do
 		local old, new = sw.old, sw.new

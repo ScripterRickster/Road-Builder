@@ -8,6 +8,7 @@
 
 local Config = require(script.Parent.Config)
 local RoadData = require(script.Parent.RoadData)
+local Speeds = require(script.Parent.Speeds)
 local Traffic = require(script.Parent.Traffic)
 local TrafficCars = require(script.Parent.TrafficCars)
 local TrafficScript = require(script.Parent.TrafficScript)
@@ -164,13 +165,15 @@ function TrafficTab.tab(ui: any)
 	ui.header("Where They Go")
 	ui.numberField("Node Spacing", "TrafficSpacing", 4, 500)
 	ui.numberField("Height Over Road", "TrafficNodeHeight", 0, 50)
-	ui.numberField("Speed Limit (studs / second)", "TrafficSpeed", 1, 500)
+	Speeds.field(ui, "Speed Limit (%s)", "TrafficSpeed", 1, 1000)
 	ui.toggleField("Transit Lanes", "TrafficBusLanes")
 	ui.toggleField("HOV Lanes", "TrafficHOVLanes")
 	ui.toggleField("Auto Update Nodes", "TrafficFollow")
 	ui.note(
 		"Node Spacing: how far apart they are on a straight; they're closer in bends. Height Over Road: how far over the road they are. "
-			.. "Speed Limit: each node carries it, for cars to keep to; a lower one in a sharp bend. Transit Lanes and HOV Lanes: whether "
+			.. "Speed Limit: how fast cars may go, as a speed limit sign says it (Speed Unit and Studs Per Second For Each 1, Road Signs tab). "
+			.. "The nodes carry it in studs a second (with 2 for each 1, 25 is 50 there), lower in sharp bends: if you change a node's SpeedLimit "
+			.. "by hand, that's in studs a second too. Where a road has a speed limit sign, the cars that pass it go by that from there on. Transit Lanes and HOV Lanes: whether "
 			.. "those lanes get nodes too. Auto Update Nodes: once there are nodes, they're made again by themselves, with the settings they "
 			.. "had, whenever you build or change a road.",
 		"How far apart they are, how fast cars may go, and which lanes have them."
@@ -234,12 +237,13 @@ function TrafficTab.tab(ui: any)
 	--------------------------------------------------------------------------------
 	ui.section("Selected Roads")
 	nameField("Own Name", "TrafficOwnName", "as Road Name")
-	ui.numberField("Own Speed Limit (0 = none)", "TrafficOwnSpeed", 0, 500)
+	Speeds.field(ui, "Own Speed Limit (%s)", "TrafficOwnSpeed", 0, 1000)
 	ui.button("Apply To Selected Roads", function()
 		local name, speed = S.TrafficOwnName, S.TrafficOwnSpeed
 		TrafficTab.give(ui, { name = name, speed = speed }, "Gave %d road(s) %s.",
 			(if name == "" then "no name of their own" else "the name '" .. name .. "'")
-				.. (if speed == 0 then " and the Speed Limit above" else string.format(" and a speed limit of %g", speed)))
+				.. (if speed == 0 then " and the Speed Limit above" else string.format(" and a speed limit of %s (%.4g studs a second on the nodes)", Speeds.say(speed),
+					speed)))
 	end)
 	ui.button("Keep Traffic Off Selected Roads", function()
 		TrafficTab.give(ui, { off = true }, "Kept traffic off %d road(s).")
@@ -250,11 +254,12 @@ function TrafficTab.tab(ui: any)
 	ui.note(
 		"Roads can have a name and a speed limit of their own, which stay with them. Select them (any part of each; ramps and "
 			.. "roundabouts too), fill in the two fields and press Apply To Selected Roads. The name is used as it is, with no number. With no "
-			.. "name, or a speed limit of 0, they go by Road Name and Speed Limit above, as the others do. Keep Traffic Off Selected Roads: "
+			.. "name, or a speed limit of 0, they go by Road Name and Speed Limit above, as the others do. Own Speed Limit is what a sign would "
+			.. "say, for both ways: 70 here is 70 on a speed limit sign. Keep Traffic Off Selected Roads: "
 			.. "those get no traffic nodes, so no cars go there (a closed street, say). Let Traffic Back On Selected Roads undoes that. "
 			.. "Nodes that are there already are made again each time, unless Auto Update Nodes is off. The AI Cars tab makes roads busier or "
 			.. "quieter, says who may drive there, and closes them for a while.",
-		"Select roads to give them a name or a speed limit of their own, or to keep traffic off them."
+		"Give selected roads a name or a speed limit of their own (0: none), or keep traffic off them."
 	)
 
 	--------------------------------------------------------------------------------

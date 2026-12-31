@@ -6,6 +6,7 @@ local Config = require(script.Parent.Config)
 local Street = require(script.Parent.Street)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Emit = require(script.Parent.Emit)
+local Lanes = require(script.Parent.Lanes)
 local RoadContext = require(script.Parent.RoadContext)
 local PlanGeometry = require(script.Parent.PlanGeometry)
 local Stretches = require(script.Parent.Stretches)
@@ -530,7 +531,7 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 	local depth = S.CrosswalkWidth
 	local sag = shape.Ri * (1 - math.cos(math.abs(shape.sweep) / math.max(shape.arcN, 1) / 2))
 	local r0 = shape.rho + 0.25
-	local r1 = rIn - 0.25 - sag - (if painted then S.LineWidth / 2 else 0)
+	local r1 = rIn - 0.25 - sag - (if painted then Lanes.lineWidth("Edge") / 2 else 0)
 	local angle = if walk and paint and r1 - r0 > 1 then Plan2.slipCrossing(ap, c, depth) else nil
 	local crossF = if angle then ((angle - a0 + math.pi) % (2 * math.pi) - math.pi) / sweep else nil
 	local ramp: any = if painted or not src.sidewalk then nil else src.sidewalk.ramp
@@ -541,6 +542,7 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 		lands, outline = Plan2.islandLandings(shape, want)
 	end
 	if painted then
+		local wide = Lanes.lineWidth("Edge")
 		for k = 1, (if paint then #outline else 0) do
 			local a, b = lift(outline[k], 0), lift(outline[k % #outline + 1], 0)
 			local d = b - a
@@ -548,8 +550,8 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 				-- (overlapping at the corners: each a hair above or below the ones beside it, and a hair longer than
 				-- reaching their sides, so a square corner's end and side faces don't lie together)
 				local level = if k == #outline then 2 else k % 2
-				local ext = d.Unit * (S.LineWidth / 2 + 0.01)
-				made += emitStrip(parent, paint, a - ext, b + ext, S.LineWidth, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 * level, "Line")
+				local ext = d.Unit * (wide / 2 + 0.01)
+				made += emitStrip(parent, paint, a - ext, b + ext, wide, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 * level, "Line")
 			end
 		end
 	else

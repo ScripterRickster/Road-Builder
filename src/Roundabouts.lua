@@ -220,7 +220,7 @@ function Ring.entryMarks(set: any, rset: any, laneW: number, walks: boolean, arr
 	local out: any = { yield = yield, stop = stop, yieldDepth = depth, zone = zone, arrows = zone, reach = zone }
 	-- (the arrows from tip to tail, behind where they're laid back from; across a slanted end, up to a lane's width more
 	-- either way as well, at most where the end slants most)
-	local size = math.clamp((laneW - (tonumber(set.LineWidth) or DEFAULTS.LineWidth)) * 0.55 / 3.15, 0.25, 2.5)
+	local size = math.clamp((laneW - Lanes.lineWidth("Lane", set)) * 0.55 / 3.15, 0.25, 2.5)
 	local slant = math.abs(skew or 1)
 	local lead = (tonumber(set.StopLineGap) or DEFAULTS.StopLineGap) + slw + 2 + (1.9 + 1.6 * slant) * size
 	local across = if spread ~= nil then spread else slant * (tonumber(set.Width) or DEFAULTS.Width)

@@ -28,7 +28,8 @@ local Features: any = {}
 
 -- Every tab that can be turned off (Build and Advanced never are), in the panel's order: name; needs, the tab it's no use without; kinds, what it
 -- adds to the Build list (see BuildKinds: one that's here twice needs both tabs); switches, the settings that have something of it built by
--- itself, each off or None by default; what, those in words (one: just one thing); and stays: every road goes by its settings all the same.
+-- itself, each off, None or Leave It by default; what, those in words (one: just one thing); and stays: every road goes by its settings all the
+-- same.
 Features.LIST = {
 	{ name = "Road", stays = true },
 	{ name = "Markings", stays = true },
@@ -46,6 +47,7 @@ Features.LIST = {
 	{ name = "Platform", switches = { "Platform" }, what = "platform", one = true },
 	{ name = "Bridges", kinds = { "Bridge", "Rail Bridge" }, switches = { "AutoBridges" }, what = "bridges" },
 	{ name = "Tunnels", kinds = { "Tunnel", "Rail Tunnel" }, switches = { "AutoTunnels" }, what = "tunnels" },
+	{ name = "Terrain", switches = { "GroundMode" }, what = "ground settings" },
 	{ name = "Ramps", kinds = { "Ramp" } },
 	{ name = "Roundabouts", kinds = { "Roundabout" } },
 	{ name = "Rails", kinds = { "Railway", "Rail Bridge", "Rail Tunnel", "Station" } },
@@ -117,7 +119,7 @@ local SWITCHES: { [string]: any } = {}
 for _, t in Features.LIST do
 	TABS[t.name] = t
 	for _, k in t.switches or {} do
-		SWITCHES[k] = if type(DEFAULTS[k]) == "boolean" then false else "None"
+		SWITCHES[k] = DEFAULTS[k]
 	end
 end
 Features.SWITCHES = SWITCHES

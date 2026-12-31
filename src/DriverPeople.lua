@@ -573,8 +573,8 @@ return function(T)
 		return red
 	end
 
-	-- Whether somebody at t over crosswalk C, going the way `dir` (1: from its first end), would step out before a car that can't stop any more, or into one
-	-- that's there: in the lanes still before it, no further on than `reach`.
+	-- Whether somebody at t over crosswalk C, going the way `dir` (1: from its first end), would step out before a car that can't stop any more (or, from the
+	-- curb, only where bikes ride), or into one that's there: in the lanes still before it, no further on than `reach`.
 	local function carComes(C, t, dir, reach)
 		local soft = 2 * set.Braking * SOFT
 		for _, lane in C.lanes do
@@ -583,7 +583,8 @@ return function(T)
 				for leg in lane.way.comers do
 					local car = leg.car
 					local near = leg.from + lane.s - C.half - 1.5 - car.odo -- (till its front is there)
-					if near + 2 * C.half + 3 + car.length > 0 and (near < -1 or car.speed ^ 2 > soft * math.max(near, 0) + 0.5) then
+					if near + 2 * C.half + 3 + car.length > 0 and (near < -1 or car.speed ^ 2 > soft * math.max(near, 0) + 0.5
+						or (reach > 100 and T.onBikes and T.onBikes(car, near - 0.5))) then -- (it'd have to stand in the way of bikes: see Bikes)
 						return true
 					end
 				end
@@ -808,6 +809,7 @@ return function(T)
 				end
 			end
 		end
+		car.walks = stop -- (see Bikes)
 		if not next(active) then
 			return stop
 		end
@@ -819,7 +821,7 @@ return function(T)
 				local C = lane.crossing
 				local near = if active[C] then leg.from + lane.s - C.half - 1.5 - car.odo else -1
 				if near > -1.2 and (speed < 2.5 or speed * speed <= hard * math.max(near, 0)) then
-					local held = T.now - C.claim < 0.4
+					local held = T.now - C.claim < 0.4 and not (T.onBikes and T.onBikes(car, near - 0.5)) -- (they let that one by: see carComes)
 					for p in if held then {} else C.people do
 						held = held or (lane.t - p.t) * p.dir > -wide - p.r
 					end
@@ -834,6 +836,7 @@ return function(T)
 			end
 			leg = leg.next
 		end
+		car.walks = stop
 		return stop
 	end
 

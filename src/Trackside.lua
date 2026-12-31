@@ -4,12 +4,14 @@
 	buffer stops at the ends nothing joins (Buffer Stops). Each is in a Model of its own in the track's (OverheadWires,
 	RailSignals, BufferStops). They keep clear of roads, of other tracks and what stands by those, and of platforms, and out from
 	under a road or track they'd reach up into (Trackside.site); they stand on a bridge's deck where the track is on one, and leave
-	tunnels be, but for the contact wire.
+	tunnels be, but for the contact wire. With Ground Under Roads on (Terrain tab) they reach down to the lower of the ground as it was
+	and as it'll be, in a cutting and on a bank.
 
 	A signal is built in a frame of its own: x to the driver's left, y up from the ground, z on the way the train goes, so what
 	the driver reads faces -z. A signal or a buffer stop can be a model of your own (see OwnGear).
 ]]
 
+local Bridges = require(script.Parent.Bridges)
 local Config = require(script.Parent.Config)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Mirror = require(script.Parent.Mirror)
@@ -21,7 +23,7 @@ local SignalScript = require(script.Parent.SignalScript)
 local Stands = require(script.Parent.Stands)
 local Wires = require(script.Parent.Wires)
 
-local DEFAULTS = Config.DEFAULTS
+local DEFAULTS, GROUND = Config.DEFAULTS, Config.GROUND
 local kit, lettering = CrossingGear.kit, CrossingGear.lettering
 
 local Trackside: any = {}
@@ -38,6 +40,8 @@ Trackside.LAMPS = LAMPS
 local ARM = { Red = 0, Yellow = 45, Green = 88 }
 -- (how far along the track a signal reaches either way, its lamps' hoods and its ladder)
 local DEEP = 1.2
+-- (how much further down something goes into ground that's shaped: cells of terrain come out up to that much lower than they're asked to)
+local INTO = 0.3
 -- (what a road is paved with, its intersections' corners too)
 local PAVED = { Road = true, RoadTaper = true, Sidewalk = true, Curb = true, Island = true, IslandCurb = true }
 -- (what of a bridge isn't beside its deck: see Trackside.site)
@@ -60,8 +64,8 @@ end
 -- stations': see StopSites.along), posts (what stands by the other roads and tracks: see Stands) }. Returns { free(q, s, room,
 -- behind, top, deep) (whether something `room` studs wide, and `deep` either way along it, can stand at q, by s along it, clear of
 -- roads, tracks, platforms and what stands by others; behind: it stands behind the platforms; top: how high over the path it
--- reaches, clear of what's carried over it), foot(q, s, x) (the height its foot stands at there, x out to the track's right, and
--- whether that's on the ground), beside (how far out from the track's middle a mast stands), bridged(s), framed(q, s, boxes, dir),
+-- reaches, clear of what's carried over it), foot(q, s, x) (the height its foot stands at there, x out to the track's right,
+-- whether that's on the ground, and how high the ground comes round it where its foot goes on down through a bank), beside (how far out from the track's middle a mast stands), bridged(s), framed(q, s, boxes, dir),
 -- under(q, s, top) (whether what's carried over it comes lower than `top` over the path there), decks(c, limit), held (the ids of the roads and tracks those are, as they've been found) }.
 function Trackside.site(id: string, T: any, info: any): any
 	local L, hp, works = T.L, T.hp, info.works
@@ -130,6 +134,21 @@ function Trackside.site(id: string, T: any, info: any): any
 	end
 	params.FilterDescendantsInstances = list
 	params.IgnoreWater = true
+	-- (the ground as it'd be without this track's own cuttings and banks, where it has any: the terrain looked at by itself, see Bridges.soil)
+	local bare = Bridges.bare(T.rec)
+	local onto = params
+	local terrain = if bare then workspace:FindFirstChildOfClass("Terrain") else nil
+	if terrain then
+		local all = table.clone(list)
+		table.insert(all, terrain)
+		onto = RaycastParams.new()
+		onto.FilterType = Enum.RaycastFilterType.Exclude
+		onto.FilterDescendantsInstances = all
+		onto.IgnoreWater = true
+	end
+	local shaped, fitted = GROUND.asked(T.rec.settings), T.rec.settings.GroundMode == GROUND.MODES[3]
+	local strip = math.max(tonumber(get(T.rec.settings, "GroundBeside")) or 0, GROUND.LOOK)
+	local slope = math.max(tonumber(get(T.rec.settings, "GroundSlope")) or 0, 0.1)
 
 	local function within(ranges: { any }, s: number, more: number): boolean
 		for _, r in ranges do
@@ -356,7 +375,7 @@ function Trackside.site(id: string, T: any, info: any): any
 		end
 		return out
 	end
-	function site.foot(q: any, s: number, x: number): (number, boolean)
+	function site.foot(q: any, s: number, x: number): (number, boolean, number?)
 		local p, sg, _, t = hp.point(s)
 		local k = if sg.k0 then sg.k0 + (sg.k1 - sg.k0) * t / math.max(sg.len, 1e-9) else 0
 		local top = p.Y + k * x + L.lift
@@ -369,8 +388,23 @@ function Trackside.site(id: string, T: any, info: any): any
 		if T.rec.previewGround then
 			return math.min(low, T.rec.previewGround), true
 		end
-		local hit = Mirror.raycast(Vector3.new(q.X, top + 0.5, q.Z), Vector3.new(0, -60, 0), params)
+		local from = Vector3.new(q.X, top + 0.5, q.Z)
+		local hit = Mirror.raycast(from, Vector3.new(0, -60, 0), onto)
 		local y: number? = if hit then hit.Position.Y else nil
+		local round: number? = nil
+		if bare and terrain then
+			local soil, buried = Bridges.soil(bare, from)
+			soil = if soil and soil > from.Y - 60 then soil else nil
+			if shaped and (buried or (soil and (y == nil or soil > y))) then
+				-- (what becomes of it there: level as low as the bed's edge, from the end of that strip on sloping up, or down; see GroundShape.wants)
+				local level = p.Y + k * math.clamp(x, -L.half, L.half) - math.max(L.under, GROUND.SINK)
+				local out = math.max(math.abs(x) - L.half - strip, 0) / slope
+				local under = math.min(soil or math.huge, level + out)
+				y, round = under - INTO, if fitted and level - out > under then level - out else under
+			elseif soil and (y == nil or soil > y) then
+				y = soil
+			end
+		end
 		-- (or on another track's bed beside it, built yet or not: the same whichever of them is built first)
 		for _, O in beds do
 			local pr = O.hp.project(Vector3.new(q.X, top, q.Z))
@@ -382,7 +416,7 @@ function Trackside.site(id: string, T: any, info: any): any
 				y = if over < top + 0.5 then math.max(y or over, over) else y
 			end
 		end
-		return if y then math.min(y, top) else low, true
+		return if y then math.min(y, top) else low, true, if y and round and round > y then math.min(round, top) else nil
 	end
 	return site
 end
@@ -526,9 +560,9 @@ Trackside.STYLES = STYLES
 
 -- One signal into parent, showing `showing`: at q, its foot at y0, for trains going along `way` (level, unit); height: how
 -- far up its head's middle is; right: the track lies to its left, as the driver sees it (a semaphore's arm reaches away from
--- the track); plate: what's on its number plate; own (optional): the model of your own it is; up (optional): how high its plate is.
--- Returns its Model and part count.
-function Trackside.signal(parent: any, kind: string, q: any, y0: number, way: any, height: number, showing: string, right: boolean, plate: string?, onGround: boolean, own: any?, up: number?): (any, number)
+-- the track); plate: what's on its number plate; own (optional): the model of your own it is; up (optional): how high its plate is; down
+-- (optional): how much further down than its foot its post goes. Returns its Model and part count.
+function Trackside.signal(parent: any, kind: string, q: any, y0: number, way: any, height: number, showing: string, right: boolean, plate: string?, onGround: boolean, own: any?, up: number?, down: number?): (any, number)
 	local frame = CFrame.fromMatrix(Vector3.new(q.X, y0, q.Z), Vector3.yAxis:Cross(way), Vector3.yAxis, way)
 	if own then
 		return OwnGear.signal(parent, own, frame, showing, ARM[showing], LAMPS, plate or "")
@@ -537,11 +571,11 @@ function Trackside.signal(parent: any, kind: string, q: any, y0: number, way: an
 	local model = Instance.new("Model")
 	model.Name = "Signal"
 	local K = kit(model, frame)
-	local long = height + style.tall
+	local long, deep = height + style.tall, down or 0
 	if style.square then
-		K.block("SignalPost", 0, long / 2, 0, 0.6, long, 0.6, style.post, PLASTIC)
+		K.block("SignalPost", 0, (long - deep) / 2, 0, 0.6, long + deep, 0.6, style.post, PLASTIC)
 	else
-		K.rod("SignalPost", 0, long / 2, 0, 0.5, long, style.post, METAL)
+		K.rod("SignalPost", 0, (long - deep) / 2, 0, 0.5, long + deep, style.post, METAL)
 	end
 	if onGround then
 		K.block("SignalFooting", 0, 0.1, 0, 1.7, 1.1, 1.7, CONCRETE, Enum.Material.Concrete)
@@ -668,7 +702,9 @@ local function signals(parent: any, T: any, site: any, masts: { number }, stands
 			local first = index + 1
 			for i, at in list do
 				index += 1
-				local foot, onGround = site.foot(at.q, at.s, at.x)
+				-- (through a bank its post goes on down to the ground under that; the rest of it is over the bank)
+				local low, onGround, round = site.foot(at.q, at.s, at.x)
+				local foot = round or low
 				local base = hp.point(at.s).Y
 				local tall = base + L.top + height - foot
 				-- (its number plate a little higher or lower where its bridge's truss would be over it)
@@ -681,10 +717,10 @@ local function signals(parent: any, T: any, site: any, masts: { number }, stands
 					end
 				end
 				local one, parts = Trackside.signal(model, kind, at.q, foot, at.way, tall, showing, hand > 0,
-					tostring(math.max(math.round(at.s / 10), 1)), onGround, mine, up)
+					tostring(math.max(math.round(at.s / 10), 1)), onGround, mine, up, foot - low)
 				one.Name = "Signal" .. index
 				made += parts
-				table.insert(stands, Stands.new(at.mid, at.r, wide / 2, DEEP, foot, foot + tall + style.tall))
+				table.insert(stands, Stands.new(at.mid, at.r, wide / 2, DEEP, low, foot + tall + style.tall))
 				-- (its block, for the script: from it to the next)
 				local after = list[i + 1] or (if hp.closed and #list > 1 then list[1] else nil)
 				local far = if after then (after.s - at.s) * dir elseif dir > 0 then hp.total - at.s else at.s

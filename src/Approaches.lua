@@ -186,7 +186,7 @@ local function junctionApproaches(j: any): { any }
 					if shoulder or (turner.bike and turner.bike[tSide] == true and not pocket) then
 						local _, outer = shoulderSpan(lay, tSide, true)
 						past = turner.W / 2 - edgeLineAt(lay, tSide)
-							- (if pocket and outer then outer + (turner.lw or S.LineWidth) / 2 - edgeLineAt(lay, tSide) else 0)
+							- (if pocket and outer then outer + turner.lineW.Lane / 2 - edgeLineAt(lay, tSide) else 0)
 					end
 					turnW = (lanes.right or 0) * lay.laneW + math.max(past, 0)
 				end

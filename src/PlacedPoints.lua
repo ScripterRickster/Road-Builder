@@ -1,6 +1,6 @@
 --[[
 	PlacedPoints: Placed and saved road points (the SavedPoints table): sorting point parts, saving roads' waypoints, and what
-	moving them changes.
+	moving them changes; and laying points, and built roads' own, on the ground.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -12,8 +12,10 @@ local Connections = require(script.Parent.Connections)
 local RampChecks = require(script.Parent.RampChecks)
 local LaneArrows = require(script.Parent.LaneArrows)
 local Mirror = require(script.Parent.Mirror)
+local GroundLine = require(script.Parent.GroundLine)
 
 local S = Config.S
+local GROUND = Config.GROUND
 local computePath = Path.computePath
 local TemplateRoad = TemplateRoads.TemplateRoad
 local HttpService = RoadData.HttpService
@@ -673,8 +675,534 @@ local function pointUpdates(folder: any, roads: any, width: number, rampWidth: n
 	return changes
 end
 
+--------------------------------------------------------------------------------
+-- Points on the ground
+--------------------------------------------------------------------------------
+
+-- A place where another road lies further over or under the ground than this has room under it (or over it): one laid on the ground passes it by.
+local PASSES = 14
+local LAID = "Lay Points On The Ground"
+
+-- Road (or track) rec, or points with settings `set`, as laid out till now: { way (see GroundLine.wayOf), half (how far it reaches to either side),
+-- meets (how far apart in height it joins another), rise (its Height Offset), closed, x0, z0, x1, z1 (all it covers) }; nil where it's no line.
+local function lineOf(points: { any }, set: any, half: number?): any
+	return RoadData.withSettings(set, function(): any
+		local pts, _, closed = GroundLine.apart(points, S.Closed)
+		if #pts < 2 then
+			return nil
+		end
+		local walks = if S.Style == "Generated"
+			then math.max(if S.LeftSidewalk then S.SidewalkWidth else 0, if S.RightSidewalk then S.SidewalkWidth else 0) else 0
+		local ok, reach = pcall(TemplateRoad.reach, set)
+		local line: any = {
+			half = half or (if ok and type(reach) == "number" then reach else S.Width / 2) + walks,
+			meets = S.JoinDistance, rise = S.HeightOffset, closed = closed, smooth = S.Smooth,
+		}
+		line.way = GroundLine.wayOf(pts, closed, line.half)
+		line.x0, line.z0, line.x1, line.z1 = math.huge, math.huge, -math.huge, -math.huge
+		for i, x in line.way.x do
+			local z = line.way.z[i]
+			line.x0, line.x1 = math.min(line.x0, x), math.max(line.x1, x)
+			line.z0, line.z1 = math.min(line.z0, z), math.max(line.z1, z)
+		end
+		return line
+	end)
+end
+
+-- How far (x, z) lies from line `way` in plan, and how high that is at the nearest place.
+local function nearestOn(way: any, x: number, z: number): (number, number)
+	local best, y = math.huge, 0
+	for i = 2, #way.x do
+		local ax, az = way.x[i - 1], way.z[i - 1]
+		local vx, vz = way.x[i] - ax, way.z[i] - az
+		local t = math.clamp(((x - ax) * vx + (z - az) * vz) / math.max(vx * vx + vz * vz, 1e-9), 0, 1)
+		local dx, dz = ax + vx * t - x, az + vz * t - z
+		local d = dx * dx + dz * dz
+		if d < best then
+			best, y = d, way.y[i - 1] + (way.y[i] - way.y[i - 1]) * t
+		end
+	end
+	return math.sqrt(best), y
+end
+
+-- Where line L meets line O, or passes over or under it: { { x, z, y (L's height there), o (O's), e (1 | 2: L's first or last point; nil: between them) } }.
+local function meetings(L: any, O: any): { any }
+	local out = {}
+	local pad = L.half + O.half + math.max(L.meets, O.meets) + 4
+	if L.x1 + pad < O.x0 or O.x1 + pad < L.x0 or L.z1 + pad < O.z0 or O.z1 + pad < L.z0 then
+		return out
+	end
+	local a, b = L.way, O.way
+	-- (its ends: on the other, or stopping by its edge)
+	for e, i in if L.closed then {} else { 1, #a.x } do
+		local d, y = nearestOn(b, a.x[i], a.z[i])
+		if d <= O.half + L.meets then
+			table.insert(out, { x = a.x[i], z = a.z[i], y = a.y[i], o = y, e = e })
+		end
+	end
+	local function add(x: number, z: number, y: number, o: number)
+		for _, m in out do
+			if (m.x - x) ^ 2 + (m.z - z) ^ 2 < 64 then
+				return
+			end
+		end
+		table.insert(out, { x = x, z = z, y = y, o = o })
+	end
+	-- (the other's, by it)
+	for _, i in if O.closed then {} else { 1, #b.x } do
+		local d, y = nearestOn(a, b.x[i], b.z[i])
+		if d <= L.half + O.half + L.meets then
+			add(b.x[i], b.z[i], y, b.y[i])
+		end
+	end
+	for i = 2, #a.x do
+		local px, pz = a.x[i - 1], a.z[i - 1]
+		local rx, rz = a.x[i] - px, a.z[i] - pz
+		if math.max(px, px + rx) < O.x0 or math.min(px, px + rx) > O.x1 or math.max(pz, pz + rz) < O.z0 or math.min(pz, pz + rz) > O.z1 then
+			continue
+		end
+		for j = 2, #b.x do
+			local qx, qz = b.x[j - 1] - px, b.z[j - 1] - pz
+			local wx, wz = b.x[j] - b.x[j - 1], b.z[j] - b.z[j - 1]
+			local den = rx * wz - rz * wx
+			if math.abs(den) > 1e-9 then
+				local t, u = (qx * wz - qz * wx) / den, (qx * rz - qz * rx) / den
+				if t >= 0 and t <= 1 and u >= 0 and u <= 1 then
+					add(px + rx * t, pz + rz * t, a.y[i - 1] + (a.y[i] - a.y[i - 1]) * t, b.y[j - 1] + (b.y[j] - b.y[j - 1]) * u)
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Points laid on the ground (see GroundLine.lay) by `how` ({ steepest, over, height, id (whose they are) }), with settings `set` (a road's, or the
+-- panel's), but where they meet what's built (others: { { line, now (its line as it's going to be; nil: as it is) } }): there they go on meeting it.
+-- line: they're a built road's, as that lies till now (nil: nothing's built from them yet); keep ({ [1 | 2] = true }): an end that stays as high as it is.
+local function laidOn(points: { any }, set: any, how: any, others: { any }, line: any, keep: any): ({ any }, any)
+	local L = line or lineOf(points, set, if how.width then how.width / 2 else nil)
+	local ends, kept = {}, {}
+	for e in keep or {} do
+		ends[e] = points[if e == 1 then 1 else #points].Y
+	end
+	-- (level with it for some way before and after, where it's the other that runs on through: a road stopping at one is laid level with that up to its corners)
+	local function landing(m: any, y: number, far: number)
+		local way = L.way
+		local at, near = 1, math.huge
+		for i, x in way.x do
+			local d = (x - m.x) ^ 2 + (way.z[i] - m.z) ^ 2
+			if d < near then
+				at, near = i, d
+			end
+		end
+		local function off(i: number): number
+			return math.sqrt((way.x[i] - m.x) ^ 2 + (way.z[i] - m.z) ^ 2)
+		end
+		for _, dir in { 1, -1 } do
+			local i = at + dir
+			while way.x[i] and off(i) < far do
+				i += dir
+			end
+			if way.x[i] then
+				-- (right where it's that far)
+				local a, b = off(i - dir), off(i)
+				local t = math.clamp((far - a) / math.max(b - a, 1e-6), 0, 1)
+				table.insert(kept, Vector3.new(way.x[i - dir] + (way.x[i] - way.x[i - dir]) * t, y, way.z[i - dir] + (way.z[i] - way.z[i - dir]) * t))
+			end
+		end
+	end
+	local met: { any } = {}
+	for _, other in if L then others else {} do
+		for _, m in meetings(L, other.line) do
+			local y = if other.now then select(2, nearestOn(other.now.way, m.x, m.z)) else m.o
+			local ground = how.height(m.x, m.z)
+			if line and math.abs(m.y - m.o) > math.max(L.meets, 0.5) then
+				-- (one over the other already: that stays, but where the other is well clear of the ground)
+				y = if ground and math.abs(y - ground) > PASSES then nil else m.y + y - m.o
+			elseif not line and ground and math.abs(y - ground) > PASSES then
+				y = nil
+			elseif y then
+				y += other.line.rise - L.rise
+				m.level = m.e ~= nil or other.line.half > L.half + 0.01
+					or (other.line.half > L.half - 0.01 and (other.id or "") < (how.id or "~"))
+				m.far = other.line.half + 20
+			end
+			if y then
+				m.keeps = y
+				table.insert(met, m)
+			end
+			if y and m.e and not ends[m.e] then
+				ends[m.e] = y
+			elseif y and not m.e then
+				table.insert(kept, Vector3.new(m.x, y, m.z))
+			end
+		end
+	end
+	for _, m in met do
+		local alone = m.level == true
+		for _, n in met do
+			alone = alone and (n == m or (n.x - m.x) ^ 2 + (n.z - m.z) ^ 2 > (3 * m.far) ^ 2)
+		end
+		if alone then
+			landing(m, m.keeps, m.far)
+		end
+	end
+	-- (Put It Back Afterwards off: nothing's known of the ground there was, only what the road made of it, a little under its top. It lies on that already:
+	-- looked at as any other ground, it would sink by that much each time)
+	local height, own, strange = how.height, 0, 0
+	if line and GROUND.asked(set) and set.GroundKeep == false then
+		height = function(x: number, z: number): number?
+			local y = how.height(x, z)
+			local _, top = nearestOn(line.way, x, z)
+			local its = y ~= nil and y < top + GROUND.SINK and y > top - GROUND.DIP - GROUND.SINK
+			own, strange = own + (if its then 1 else 0), strange + (if its then 0 else 1)
+			return if its then top else y
+		end
+	end
+	local out, info = RoadData.withSettings(set, function(): (any, any)
+		return GroundLine.lay(points, {
+			steepest = how.steepest, over = how.over, height = height, closed = S.Closed, width = if L then 2 * L.half else how.width,
+			ends = ends, kept = kept,
+		})
+	end)
+	if own > 0 and strange == 0 then
+		local steep, way = 0, line.way
+		for i = 2, #way.s do
+			steep = math.max(steep, math.abs(way.y[i] - way.y[i - 1]) / math.max(way.s[i] - way.s[i - 1], 1e-3))
+		end
+		if 100 * steep <= how.steepest * 1.01 then
+			out, info = table.clone(points), { cut = 0, fill = 0, bare = 0, from = {}, own = true }
+			for i in points do
+				info.from[i] = i
+			end
+		end
+	end
+	info.held = #met + (if next(keep or {}) then 1 else 0)
+	return out, info
+end
+
+-- What's along a road (its driveways, or what's placed along it), as high as the road is there by now: `was`, `now` its line before and after.
+local function lifted(list: any, was: any, now: any): any
+	if type(list) ~= "table" or not (was and now) then
+		return list
+	end
+	local out = table.clone(list)
+	for i, d in list do
+		if type(d) == "table" then
+			local copy = table.clone(d)
+			for _, k in { "a", "b" } do
+				local p = d[k]
+				if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
+					local _, y0 = nearestOn(was.way, p[1], p[3])
+					local _, y1 = nearestOn(now.way, p[1], p[3])
+					copy[k] = { p[1], p[2] + y1 - y0, p[3] }
+				end
+			end
+			out[i] = copy
+		end
+	end
+	return out
+end
+
+-- Point parts `parts`, in order, put where `points` are (from: which of them each of those is, or false: a new one, a copy of the one before it), numbered to
+-- stay in order: afresh from 1 (all), or the new ones between those they're between. Returns them all, in order.
+local function putAt(parts: { any }, points: { any }, from: { any }, all: boolean): { any }
+	local function key(p: any): number?
+		return p:GetAttribute("RoadPointIndex") or tonumber(p.Name:match("%d+%.?%d*"))
+	end
+	local rising = true
+	for i, p in parts do
+		local k, before = key(p), if i > 1 then key(parts[i - 1]) else -1
+		rising = rising and k ~= nil and before ~= nil and k > before
+	end
+	local out = {}
+	for j, at in points do
+		local i, p = from[j], nil
+		if i then
+			p = parts[i]
+		else
+			p = out[j - 1]:Clone()
+			for _, name in { "RoadPointJoins", "RoadPointLinkId", "RoadPointLinkEnd", "RoadPointLinkHalf" } do
+				p:SetAttribute(name, nil)
+			end
+			p.Parent = out[j - 1].Parent
+		end
+		if (p.CFrame.Position - at).Magnitude > 1e-4 then
+			p.CFrame = p.CFrame - p.CFrame.Position + at
+		end
+		out[j] = p
+	end
+	local function number(p: any, k: number)
+		local text = string.gsub(string.gsub(string.format("%.4f", k), "0+$", ""), "%.$", "")
+		if all or not rising or p:GetAttribute("RoadPointIndex") ~= nil then
+			p:SetAttribute("RoadPointIndex", tonumber(text))
+		end
+		if rising or all then
+			p.Name = if string.match(p.Name, "%d") then (string.gsub(p.Name, "%d+%.?%d*", text, 1)) else p.Name .. text
+		end
+		local gui = p:FindFirstChildWhichIsA("BillboardGui")
+		local label = gui and gui:FindFirstChildWhichIsA("TextLabel")
+		if label then
+			label.Text = text
+		end
+	end
+	for j, p in out do
+		if all or not rising then
+			number(p, j)
+		elseif not from[j] then
+			-- (how many new ones there are together, and which of them this is)
+			local a, b = j, j
+			while not from[a] do
+				a -= 1
+			end
+			while b <= #out and not from[b] do
+				b += 1
+			end
+			local lo = key(parts[from[a]]) :: number
+			local hi = if from[b] then key(parts[from[b]]) :: number else lo + 1
+			number(p, lo + (hi - lo) * (j - a) / (b - a))
+		end
+	end
+	return out
+end
+
+-- The button Lay Points On The Ground: the points placed that nothing's been built from yet, if there are any; else the points selected (a folder of
+-- them, one of a folder's, or their parts); else the roads and tracks selected, built again on it with their own settings; else the points placed, built
+-- from or not. A road and the points placed it was built from are laid together, whichever it is. All in one undo step. ui: the panel's run, record (its batch), build, setStatus, status, and line (optional: lines placed points up,
+-- inside a recording). how (optional): { steepest (%), over (studs), height ((x, z) -> the ground's height, or nil), width (what the points are to
+-- carry, across) }; else as the panel has it (LineSteepest, LineSmooth), the terrain or baseplate under them as it was before any road, the panel's road.
+local function layOnGround(ui: any, how: any?)
+	ui.run(function()
+		local asked: any = how or {}
+		local steepest = tonumber(asked.steepest) or tonumber(S.LineSteepest) or 8
+		local over = tonumber(asked.over) or GroundLine.OVER[S.LineSmooth or ""] or GroundLine.OVER.Evenly
+		local picked: { any } = Config.Selection:Get()
+		local placed: any = workspace:FindFirstChild(Config.POINTS_FOLDER)
+		local parts: { any } = if placed then sortedParts(placed) else {}
+		local mode = if #parts > 0 and placed:GetAttribute("RoadPointsBuilt") ~= true then "placed" else nil
+		-- (what's selected: anything built, any part of it, is that)
+		local recs = if mode then {} else RoadData.selected(picked)
+		-- (what was built from the points placed, while it goes through them still. On its own each would be in the other's way: the points would keep to where
+		-- the road lies, and Build, pressed again, would leave that and build another)
+		local twin: any = nil
+		if not mode and #parts >= 2 then
+			local id = placed:GetAttribute("RoadPointsRoad")
+			local rec = RoadData.storedRoads()[id] or RoadData.storedTracks()[id]
+			local same = rec ~= nil and #rec.points == #parts
+			for i, p in if same then parts else {} do
+				same = same and (p.Position - rec.points[i]).Magnitude <= 0.5
+			end
+			twin = if same then rec else nil
+		end
+		if not mode then
+			local loose, folder = {}, nil
+			local function built(o: any): boolean
+				local m = o
+				while m and m ~= workspace and not m:GetAttribute(RoadData.ID_ATTR) do
+					m = m.Parent
+				end
+				return m ~= nil and m ~= workspace
+			end
+			for _, o in picked do
+				if o:IsA("BasePart") and not o:IsA("Terrain") and not built(o) then
+					table.insert(loose, o)
+				elseif #picked == 1 and (o:IsA("Folder") or o:IsA("Model")) and not built(o) and #sortedParts(o) >= 2 then
+					folder = o
+				end
+			end
+			-- (one of a folder's: all of them; several of them: in its order)
+			local its = if #loose > 0 then SavedPoints.folderOf(loose[1]) or (if loose[1].Parent == placed then placed else nil) else nil
+			if its and #loose == 1 then
+				folder = its
+			elseif its then
+				local list = {}
+				for _, p in sortedParts(its) do
+					if table.find(loose, p) then
+						table.insert(list, p)
+					end
+				end
+				loose = if #list == #loose then list else loose
+			end
+			local chosen = if folder then sortedParts(folder) else loose
+			if #chosen >= 2 and not (twin and folder == placed) then
+				mode, parts, placed = "points", chosen, if folder == placed then placed else nil
+			elseif #recs > 0 or twin then
+				mode, recs = "roads", if #recs > 0 then recs else RoadData.selected({ twin.model })
+			elseif #parts > 0 then
+				mode = "placed"
+			else
+				error("Place some points first, or select points, or a built road or railway track (any part of it).", 0)
+			end
+		end
+
+		-- (what's built, and where; never the ground)
+		local roads, tracks = RoadData.storedRoads(), RoadData.storedTracks()
+		Connect.resolve(roads)
+		local but, top, others = {}, -math.huge, {}
+		for _, name in { Config.ROADS_FOLDER, Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER, SavedPoints.FOLDER } do
+			local f = workspace:FindFirstChild(name)
+			if f then
+				table.insert(but, f)
+			end
+		end
+		for _, list in { roads, tracks } do
+			for id, rec in list do
+				local line = if #rec.points >= 2 then lineOf(rec.points, rec.settings) else nil
+				others[id] = if line then { line = line, id = id } else nil
+				for _, p in rec.points do
+					top = math.max(top, p.Y)
+				end
+			end
+		end
+		for _, p in parts do
+			table.insert(but, p)
+			top = math.max(top, p.Position.Y)
+		end
+		local by: any = {
+			steepest = steepest, over = over, width = tonumber(asked.width),
+			height = asked.height or GroundLine.groundFrom(if top > -math.huge then top else 0, but),
+		}
+
+		local all: any = { cut = 0, fill = 0, bare = 0, held = 0, added = 0, steepest = nil }
+		local function count(info: any)
+			all.cut, all.fill = math.max(all.cut, info.cut), math.max(all.fill, info.fill)
+			all.bare, all.held, all.own = all.bare + info.bare, all.held + (info.held or 0), all.own or info.own
+			all.steepest = if info.steepest then math.max(all.steepest or 0, info.steepest) else all.steepest
+			for _, i in info.from do
+				all.added += if i then 0 else 1
+			end
+		end
+		local function bareAll(info: any, what: string)
+			if info.bare > 0 and info.cut == 0 and info.fill == 0 then
+				error(string.format("There's no ground under %s: no terrain or baseplate, straight down from above.", what), 0)
+			end
+		end
+		local function extras(): string
+			local said = if all.own and all.cut + all.fill == 0 then "" else string.format(" Deepest cut %.1f studs, highest bank %.1f.", all.cut, all.fill)
+			if all.own then
+				said ..= " Put It Back Afterwards is off, so nothing's known of the ground from before the road: it stays on what it made of it."
+			end
+			if all.steepest then
+				said ..= string.format(" It gets steeper than the %g %% you asked for: up to %.1f %%. What it joins stays as high as it is, and that's as gentle "
+					.. "as the way there can be.", steepest, all.steepest)
+			end
+			if all.bare > 1 then
+				said ..= string.format(" There's no ground under about %d studs of it: it runs straight on there.", math.ceil(all.bare))
+			end
+			return said
+		end
+
+		if mode ~= "roads" then
+			local points, keep = {}, {}
+			for i, p in parts do
+				points[i] = p.Position
+			end
+			for e, p in { parts[1], if #parts > 1 then parts[#parts] else nil } do
+				keep[e] = if p:GetAttribute("RoadPointLinkId") or p:GetAttribute("RoadPointJoins") then true else nil
+			end
+			local out, info = laidOn(points, settingsSnapshot(), by, (function(): { any }
+				local list = {}
+				for _, other in others do
+					table.insert(list, other)
+				end
+				return list
+			end)(), nil, keep)
+			bareAll(info, "these points")
+			count(info)
+			ui.record(LAID, function()
+				local list = putAt(parts, out, info.from, placed ~= nil and mode == "placed")
+				if mode == "placed" and ui.line then
+					ui.line()
+				elseif mode == "points" and #picked > 1 then
+					Config.Selection:Set(list)
+				end
+			end)
+			ui.setStatus(string.format("The %s on the ground now%s.%s%s", if #parts == 1 then "point lies" else string.format("%d points lie", #parts),
+				if all.added > 0 then string.format(", with %d more where its slope changes: %d in all", all.added, #out) else "",
+				extras(), if all.held > 0 then " Where they meet what's built, they keep to its height." else ""))
+			return
+		end
+
+		-- (roads: all but ramps and rings, which lie as what they join does, and those that are a bridge or a tunnel all along. Tracks first, then the widest:
+		-- what's laid after keeps to those where they meet)
+		local list, left = {}, 0
+		for _, rec in recs do
+			if rec.ramp or rec.roundabout or rec.settings.BridgeWhole == true or rec.settings.TunnelWhole == true or not others[rec.id] then
+				left += 1
+			else
+				table.insert(list, { rec = rec, id = rec.id, line = others[rec.id].line })
+			end
+		end
+		if #list == 0 then
+			error("Only roads and railway tracks lie on the ground: ramps and roundabouts go by the roads they join, and a bridge or a tunnel all along stays "
+				.. "as it is. Select another.", 0)
+		end
+		table.sort(list, function(a, b)
+			if (a.rec.track == true) ~= (b.rec.track == true) then
+				return a.rec.track == true
+			elseif a.line.half ~= b.line.half then
+				return a.line.half > b.line.half
+			end
+			return a.id < b.id
+		end)
+		for i, one in list do
+			local rest = {}
+			for id, other in others do
+				local later = false
+				for j = i + 1, #list do
+					later = later or list[j].id == id
+				end
+				if id ~= one.id and not later then
+					table.insert(rest, other)
+				end
+			end
+			by.id = one.id
+			one.points, one.info = laidOn(one.rec.points, one.rec.settings, by, rest, one.line, nil)
+			bareAll(one.info, if #list == 1 then "this road" else "one of these roads")
+			count(one.info)
+			one.now = lineOf(one.points, one.rec.settings)
+			others[one.id].now = one.now
+			one.driveways, one.street = lifted(one.rec.driveways, one.line, one.now), lifted(one.rec.street, one.line, one.now)
+		end
+		ui.record(LAID, function()
+			for i, one in list do
+				-- (among the others as they're going to be, so what joins it stays joined)
+				local now = RoadData.storedRoads()
+				for j = i + 1, #list do
+					local their = now[list[j].id]
+					if their then
+						their.points, their.driveways, their.street = list[j].points, list[j].driveways, list[j].street
+					end
+				end
+				local rec = RoadData.again(one.rec) or error(string.format("'%s' was deleted while this was running, so nothing was changed.",
+					one.rec.model.Name), 0)
+				ui.build(one.points, {
+					id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, crossings = rec.crossings,
+					driveways = one.driveways, street = one.street,
+				}, nil, nil, now, nil, nil, nil, nil, rec.track)
+				if twin and twin.id == one.id then
+					-- (each as far off the road's own point as it was: one on another road's end lies on its surface)
+					local at = table.clone(one.points)
+					for j, k in one.info.from do
+						at[j] += if k then parts[k].Position - twin.points[k] else Vector3.zero
+					end
+					putAt(parts, at, one.info.from, true)
+					if ui.line then
+						ui.line()
+					end
+				end
+			end
+		end, nil, true)
+		ui.setStatus(string.format("%s on the ground now%s.%s%s%s %s", if #list == 1 then "The road lies" else string.format("%d roads lie", #list),
+			if all.added > 0 then string.format(", with %d more points where the slope changes", all.added) else "", extras(),
+			if all.held > 0 then " Where they meet others, they stay together." else "",
+			if left > 0 then string.format(" %d left as they are (ramps, roundabouts, or a bridge or tunnel all along).", left) else "", ui.status()))
+	end)
+end
+
 return {
 	sortedParts = sortedParts,
 	SavedPoints = SavedPoints,
 	pointUpdates = pointUpdates,
+	layOnGround = layOnGround,
 }

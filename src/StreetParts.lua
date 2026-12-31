@@ -10,6 +10,7 @@ local Banking = require(script.Parent.Banking)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Driveways = require(script.Parent.Driveways)
 local Emit = require(script.Parent.Emit)
+local Lanes = require(script.Parent.Lanes)
 local RoadData = require(script.Parent.RoadData)
 local Street = require(script.Parent.Street)
 
@@ -413,7 +414,7 @@ local function before(model: any, it: any, env: any, off: number, depth: number,
 			l0 = if way > 0 then layout.center + clear else l0
 			l1 = if way < 0 then layout.center - clear else l1
 		end
-		l0, l1 = l0 + env.lw / 2 + 0.05, l1 - env.lw / 2 - 0.05
+		l0, l1 = l0 + Lanes.widthAt(layout, l0) / 2 + 0.05, l1 - Lanes.widthAt(layout, l1) / 2 - 0.05
 		local M = lie(env, it.s - way * (off + depth / 2), depth / 2, l0, l1, PLAN_CURB, RISE)
 		if l1 - l0 < 0.5 then
 			continue

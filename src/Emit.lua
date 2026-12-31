@@ -6,6 +6,7 @@
 local Config = require(script.Parent.Config)
 local Banking = require(script.Parent.Banking)
 local CurveFit = require(script.Parent.CurveFit)
+local Lanes = require(script.Parent.Lanes)
 
 local ROT_X = Config.ROT_X
 local MAX_PART = Config.MAX_PART
@@ -690,6 +691,8 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		return emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, top or Tuning.MARK_TOP, name or "Dash")
 	end
 	local made, sections = 0, {}
+	-- (a line beside them may be an edge line: a bike lane's dashes)
+	local beside = math.max(S.LineWidth, Lanes.lineWidth("Edge"))
 	for _, s0 in starts do
 		local s1 = s0 + dash
 		if cross then
@@ -703,7 +706,7 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 				if d.Magnitude > 1e-6 then
 					d = d.Unit
 					table.insert(sections, {
-						at = (a + b) / 2, across = Vector3.new(-d.Z, 0, d.X), reach = width / 2 + S.LineWidth + 1,
+						at = (a + b) / 2, across = Vector3.new(-d.Z, 0, d.X), reach = width / 2 + beside + 1,
 					})
 				end
 			end

@@ -1287,6 +1287,7 @@ function PanelParts.tutorial(ui: any): any
 	end
 	plugin.Unloading:Connect(function()
 		T.gen += 1
+		T.visit += 1
 	end)
 	-- (tabs turned on or off: which lessons there are is looked at again; a step does that by itself, see T.tick)
 	table.insert(Features.changed, function()

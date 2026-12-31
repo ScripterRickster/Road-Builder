@@ -726,8 +726,8 @@ function Crossings.openings(ctx: any, list: { any }, opts: any)
 		for _, side in { 1, -1 } do
 			local edge, out = side * edgeLineAt(layout, side), side * ctx.W / 2
 			local line = range(edge, edge, near)
-			line[1] = core.trim(line[1] - math.abs(c.skew) * ctx.lw / 2, 1)
-			line[2] = core.trim(line[2] + math.abs(c.skew) * ctx.lw / 2, -1)
+			line[1] = core.trim(line[1] - math.abs(c.skew) * ctx.lineW.Edge / 2, 1)
+			line[2] = core.trim(line[2] + math.abs(c.skew) * ctx.lineW.Edge / 2, -1)
 			add("lineRanges", side, line)
 			for _, field in { "bikeRanges", "bikeOuter", "bikeLineGaps", "shoulderGaps" } do
 				add(field, side, edged(range(edge, out, near)))

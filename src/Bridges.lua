@@ -22,7 +22,8 @@
 	Under a road without a platform, a box girder or I-beams hang from a slab all across the deck, out under the
 	sidewalks: no thin sheet of road shows from below (see deckStrips).
 	An abutment closes each end down to the ground. Piers stand on the ground below, moved along the road off any road
-	under them (or left out). Parts are named by role (BridgeDeck, BridgePier, BridgeAbutment, BridgeTower, BridgeTruss,
+	under them (or left out). A road with Ground Under Roads on (Terrain tab) looks for the ground as it'd be without its own
+	cuttings and banks (see Bridges.bare). Parts are named by role (BridgeDeck, BridgePier, BridgeAbutment, BridgeTower, BridgeTruss,
 	BridgeArch, BridgeBracing, BridgeCable, BridgeHanger: the kind Bridges As sets, see Materials.KINDS), in the looks
 	of the deck, the piers, the towers, steel and cables. Cables and hangers (stays, suspension lines) are ropes with
 	Cables As: Rope Constraints (the default; RopeConstraints named the same, see makeRopes), else cylinder parts.
@@ -42,6 +43,7 @@ local Stretches = require(script.Parent.Stretches)
 local PieceTemplates = require(script.Parent.PieceTemplates)
 local Lanes = require(script.Parent.Lanes)
 local Stands = require(script.Parent.Stands)
+local GroundBook = require(script.Parent.GroundBook)
 
 local S = Config.S
 local DEFAULTS = Config.DEFAULTS
@@ -68,6 +70,38 @@ local EDGE_TOP, WALK_CLEAR, STEP, DROP, CELL = 1.2, 8, 4, 4000, 32
 local DECK_SLAB = 0.3
 
 local Bridges = {}
+
+-- Whose work on the ground is left out where the ground is looked for before road or track rec is built (again): its own id, with Ground Under Roads on
+-- or where the ground still has something of it (see GroundBook) - it'd take its own bank for the ground, and lose its bridge the second time. nil:
+-- the ground is looked at as it is.
+function Bridges.bare(rec: any): string?
+	if rec.id == nil or rec.previewGround then
+		return nil
+	end
+	return if Config.GROUND.asked(rec.settings) or GroundBook.has(rec.id) then rec.id else nil
+end
+
+-- How high the terrain lies under q (as this build sees it) without anything road or track `id` did to it; nil: there's none. Then whether q is in it
+-- (nil then too: from in there a ray finds nothing either).
+function Bridges.soil(id: string, q: any): (number?, boolean)
+	local p = if Mirror.active then Mirror.point(q) else q
+	-- (how full it is there, from the middles of the eight cells round it: its surface is where that passes a half)
+	local u, v, w = (p.X - 2) / 4, (p.Y - 2) / 4, (p.Z - 2) / 4
+	local i, j, k = math.floor(u), math.floor(v), math.floor(w)
+	local full = 0
+	for n = 0, 7 do
+		local a, b, c = n % 2, n // 2 % 2, n // 4
+		local share = math.abs(1 - a - u + i) * math.abs(1 - b - v + j) * math.abs(1 - c - w + k)
+		if share > 0 then
+			local material, occ = GroundBook.cellWithout(id, i + a, j + b, k + c)
+			full += if material == Enum.Material.Water or material == Enum.Material.Air then 0 else share * (occ or 0)
+		end
+	end
+	if full > 0.5 then
+		return nil, true
+	end
+	return GroundBook.heightWithout(id, p.X, p.Z, p.Y), false
+end
 
 -- How high over the road nothing of a bridge comes (Clearance Over Road, the road's own: bracing over the deck, cross
 -- beams, an A-frame's legs, stays over its edge), for anything travelling along it; and over its sidewalks (walkers).
@@ -112,14 +146,23 @@ end
 -- how far it reaches either side of it, U = all it takes up: see Stands }), not in the Workspace yet (or left out of raycasts): their
 -- surfaces count as ground (a road's) too, as do this road's own other levels (see cellsOf). posts (optional): what stands by other
 -- roads and tracks (see Stands), for its piers to keep clear of. stands: what of it stands on the ground besides its piers and towers;
--- blocked: how many of its towers (or arch's feet) are in the way of what's under it all the same (see clearOf).
-local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }, posts: { any }?): any
+-- blocked: how many of its towers (or arch's feet) are in the way of what's under it all the same (see clearOf). bare (optional): whose
+-- work on the terrain is left out (see Bridges.bare).
+local function newBridge(pd: any, parent: any, exclude: { any }, others: { any }, posts: { any }?, bare: string?): any
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = exclude
+	local terrain = if bare then workspace:FindFirstChildOfClass("Terrain") else nil
+	if terrain then
+		-- (looked at by itself then: see ground)
+		local list = table.clone(exclude)
+		table.insert(list, terrain)
+		params.FilterDescendantsInstances = list
+	end
 	params.IgnoreWater = true
 	local b = section()
 	b.hp, b.parent, b.made, b.params = pathHelper(pd), parent, 0, params
+	b.bare = if terrain then bare else nil
 	b.roads = workspace:FindFirstChild(Config.ROADS_FOLDER)
 	-- (Cables As: Rope Constraints: the cables and hangers to make ropes of, see makeRopes)
 	b.ropes = if S.CablesAs == "Parts" then nil else {}
@@ -240,13 +283,19 @@ end
 -- the bridge's road q lies under (its own surface there, within b.near along it, is the level q is under, not ground).
 -- Besides what a raycast finds, the surfaces of the roads built with this one and of its own other levels (a spiral's
 -- turn below), within their reach of q in plan (see newBridge). grade (optional): roads above that height don't count
--- (those level with this one, where they meet it), what lies under them does.
-local function ground(b: any, q: any, s: number, grade: number?): (number?, boolean)
+-- (those level with this one, where they meet it), what lies under them does. Then, with b.bare, whether q is in the ground as it'd be
+-- without this road (in a cutting of its own, say).
+local function ground(b: any, q: any, s: number, grade: number?): (number?, boolean, boolean)
 	-- (a preview's: flat ground at that height, nothing else looked for; see BridgePreview)
 	if b.flat then
-		return b.flat, false
+		return b.flat, false, false
 	end
 	local y: number?, onRoad = nil, false
+	-- (a road whose top lies flush with what was found, as one on a baseplate: a raycast may find either)
+	local function flushAt(high: number): boolean
+		local flush = Mirror.raycast(Vector3.new(q.X, high + 0.05, q.Z), Vector3.new(0, -0.1, 0), b.flushParams)
+		return flush ~= nil and not b.excluded(flush.Instance)
+	end
 	local from = q
 	for _ = 1, 8 do
 		local hit = Mirror.raycast(from, Vector3.new(0, -DROP, 0), b.params)
@@ -260,11 +309,17 @@ local function ground(b: any, q: any, s: number, grade: number?): (number?, bool
 		else
 			y, onRoad = hit.Position.Y, road
 			if not road and b.roads then
-				-- (a road whose top lies flush with what was found, as one on a baseplate: a raycast may find either)
-				local flush = Mirror.raycast(Vector3.new(q.X, y + 0.05, q.Z), Vector3.new(0, -0.1, 0), b.flushParams)
-				onRoad = flush ~= nil and not b.excluded(flush.Instance)
+				onRoad = flushAt(hit.Position.Y)
 			end
 			break
+		end
+	end
+	local buried = false
+	if b.bare then
+		local soil: number? = nil
+		soil, buried = Bridges.soil(b.bare, q)
+		if soil and (y == nil or soil > y) then
+			y, onRoad = soil, b.roads ~= nil and flushAt(soil)
 		end
 	end
 	local total, closed = b.hp.total, b.hp.closed
@@ -295,7 +350,7 @@ local function ground(b: any, q: any, s: number, grade: number?): (number?, bool
 			end
 		end
 	end
-	return y, onRoad
+	return y, onRoad, buried
 end
 
 -- A part of the bridge named by its role, in look `look` (the prefix of its Material and Color settings): a block (a
@@ -1795,7 +1850,7 @@ local function medianMast(b: any): any?
 	if not (L and S.TwoWay) or S.MedianType == "None" or S.MedianType == "Turn Lane" then
 		return nil
 	end
-	local clear = if L.island then L.island elseif L.gap then L.gap else L.median - L.doubled - S.LineWidth / 2
+	local clear = if L.island then L.island elseif L.gap then L.gap else L.median - L.doubled - Lanes.lineWidth("Center") / 2
 	if L.barrierFace then
 		local _, mbw = barrierWidths()
 		clear = math.min(clear, L.barrierFace - (mbw or 0))
@@ -2286,8 +2341,9 @@ local function spansOf(b: any, opts: any, joins: any): ({ any }, { any })
 			local s = total * k / n
 			local p, sg, _, t = hp.point(s)
 			local level = Banking.levelY(sg, t)
-			local g = ground(b, Vector3.new(p.X, math.max(p.Y, level) + 0.05, p.Z), s, level - 3)
-			raw[k + 1] = if g then level + b.deckBottom - g else math.huge
+			local g, _, buried = ground(b, Vector3.new(p.X, math.max(p.Y, level) + 0.05, p.Z), s, level - 3)
+			-- (in a cutting it's over nothing, whatever lies under the ground there)
+			raw[k + 1] = if buried then 0 elseif g then level + b.deckBottom - g else math.huge
 		end
 		-- (round a loop, its samples from the lowest round to it again)
 		local k0 = 0
@@ -2496,7 +2552,7 @@ local function buildOf(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 	end
 	local model = Instance.new("Model")
 	model.Name = "Bridge"
-	local b = newBridge(pd, model, list, others or {}, posts)
+	local b = newBridge(pd, model, list, others or {}, posts, Bridges.bare(rec))
 	-- (a Bridge Preview's sample stands on flat ground of its own: see BridgePreview)
 	b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
 	-- (its lanes, median and lines: where a Single Mast pylon can stand, see medianMast; laid out from its own settings
@@ -2713,7 +2769,7 @@ function Bridges.beside(rec: any, ctx: any, opts: any, joins: any, exclude: { an
 		if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 or not standsBeside() then
 			return out
 		end
-		local pieces, zones = spansOf(newBridge(ctx.pd, nil, exclude, {}), opts, joins)
+		local pieces, zones = spansOf(newBridge(ctx.pd, nil, exclude, {}, nil, Bridges.bare(rec)), opts, joins)
 		for _, pc in pieces do
 			for _, sub in sidesOf(pc[1], pc[2], zones) do
 				if sub[3] then
@@ -2732,7 +2788,7 @@ function Bridges.spans(rec: any, ctx: any, opts: any, joins: any, exclude: { any
 		if S.Style ~= "Generated" or not (S.BridgeWhole or S.AutoBridges) or rec.roundabout or #rec.points < 2 then
 			return {}
 		end
-		local b = newBridge(ctx.pd, nil, exclude, others or {})
+		local b = newBridge(ctx.pd, nil, exclude, others or {}, nil, Bridges.bare(rec))
 		b.flat = if type(rec.previewGround) == "number" then rec.previewGround else nil
 		return (spansOf(b, opts, joins))
 	end)

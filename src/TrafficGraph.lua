@@ -23,6 +23,7 @@ local RingPaving = require(script.Parent.RingPaving)
 local RoadContext = require(script.Parent.RoadContext)
 local RoadData = require(script.Parent.RoadData)
 local RoadJoins = require(script.Parent.RoadJoins)
+local JoinHeights = require(script.Parent.JoinHeights)
 local RoadSurface = require(script.Parent.RoadSurface)
 local StopSites = require(script.Parent.StopSites)
 local Street = require(script.Parent.Street)
@@ -85,6 +86,7 @@ local function viewOf(recs: any, tracks: any): any
 		return StopSites.level(stations, T, { T.rec.model })
 	end, switches)
 	switches.trackOf = crossings.trackOf
+	local heights = JoinHeights.new(recs, crossings)
 	local N: any = { recs = recs, owner = owner, crossings = crossings, legs = {} }
 	local built, shown, joins, cache = {}, {}, {}, {}
 	local function builtCtx(id: string): any
@@ -92,10 +94,7 @@ local function viewOf(recs: any, tracks: any): any
 			local rec = recs[id]
 			local ctx = nil
 			if rec and not rec.ramp and #rec.points >= 2 then
-				local level: any = levelsOf(id)
-				level = level and table.clone(level)
-				local humps = crossings.humps(id, level)
-				ctx = roadContext(rec, level, humps) or TemplateRoad.context(rec)
+				ctx = heights.lay(id, levelsOf(id), crossings)
 			end
 			built[id] = ctx or false
 		end
@@ -630,7 +629,7 @@ local function addedLanes(ctx: any, dir: number, w: any, lanes: any): any
 		local function beyond(side: number): number
 			local _, outer = Lanes.shoulderSpan(layout, side, true)
 			return if outer and not layout.spans[side].out and Plan2.bikePocket(lanes, w, side, dir, laneW)
-				then outer + S.LineWidth / 2 - Lanes.edgeLineAt(layout, side)
+				then outer + Lanes.lineWidth("Lane") / 2 - Lanes.edgeLineAt(layout, side)
 				else 0
 		end
 		local edge = if keep then (if dir > 0 then a else b) elseif dir > 0 then a - w[-1] else b + w[1]
