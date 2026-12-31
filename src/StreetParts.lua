@@ -2,7 +2,7 @@
 	StreetParts: Builds what's placed along a Generated road (StreetParts.lay; see Street): a speed bump, a crosswalk, a manhole cover or
 	a storm drain, each a Model of its own on the road's surface as that lies there: round its bends, up its climbs, leaning with its
 	banking. Where the road runs as good as straight under one, it's laid in one plane, in boxes and wedges; else in slabs that follow
-	the road, bent where it bends.
+	the road, bent where it bends. And street furniture (see Furniture), upright on its sidewalk or the ground beside it.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -10,6 +10,7 @@ local Banking = require(script.Parent.Banking)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Driveways = require(script.Parent.Driveways)
 local Emit = require(script.Parent.Emit)
+local Furniture = require(script.Parent.Furniture)
 local Lanes = require(script.Parent.Lanes)
 local RoadData = require(script.Parent.RoadData)
 local Street = require(script.Parent.Street)
@@ -695,10 +696,39 @@ BUILD["Storm Drain"] = function(model: any, it: any, env: any): number
 	return made
 end
 
+-- A piece of street furniture, facing the road: on the sidewalk as that lies there, or on the ground past it or beside the road; nothing where there's none
+-- near enough under it (it.why says so).
+local DEEP, HIGH = 8, 5
+local function stand(model: any, it: any, env: any): number
+	local U, edge = Street.surfaceOf(env), env.reach(it.side, it.s)
+	local q, by = U.at(it.s, it.side * (edge + it.out)), U.at(it.s, it.side * edge)
+	local y, foot = q.Y + S.CurbHeight, 0.3
+	if not it.onWalk then
+		local g = env.ground and env.ground(q, by.Y)
+		if not g or by.Y - g > DEEP or g - by.Y > HIGH then
+			it.why = "air"
+			return 0
+		end
+		y, foot = g, 1.2
+		model:SetAttribute(Furniture.GROUND, true)
+	end
+	local at = Vector3.new(q.X, y, q.Z)
+	local frame = CFrame.lookAt(at, Vector3.new(by.X, y, by.Z))
+	local made = Furniture.build(model, it.kind, frame, S, it.seed, foot, if it.onWalk then nil else function(p: any): number?
+		return env.ground(p, by.Y)
+	end)
+	model.WorldPivot = frame
+	return made
+end
+for _, kind in Street.FURNITURE do
+	BUILD[kind] = stand
+end
+
 -- Builds `it` (one of Street.open's) into parent, a Model of its own; the road's settings are in force. env: the road there: { segs, closed,
 -- layout, walls (see Lanes.standing), lw, top(q) (its surface's height at plan point q, about q's: nil off it), reach(side, s) (how far
 -- out its edge is), sidewalk(side), barrier(side) (how wide the barrier standing on it there is, if any), edge(side, s0, s1) (its edge
--- from s0 to s1, as Driveways.lay takes it), road (a part in its look), walk (its sidewalk's template) }. Returns the part count.
+-- from s0 to s1, as Driveways.lay takes it), road (a part in its look), walk (its sidewalk's template), ground(q, y) (how high the ground is at plan
+-- point q beside it, the road y high there: nil: none's near) }. Returns the part count.
 function StreetParts.lay(parent: any, it: any, env: any): number
 	local set = table.clone(S)
 	for k, v in it.set do
@@ -712,7 +742,7 @@ function StreetParts.lay(parent: any, it: any, env: any): number
 		end
 		local made = BUILD[it.kind](model, it, env)
 		if made > 0 then
-			model.Parent = parent
+			model.Parent = if Furniture.INFO[it.kind] then Furniture.folder(parent) else parent
 		end
 		return made
 	end)

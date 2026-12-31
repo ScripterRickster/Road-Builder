@@ -174,8 +174,8 @@ end
 -- its own line past an emergency lane (see laneLayout) opens besides (marks across it); the lines beside its dashed
 -- paint dash beside its dashes. parkingGaps[side] = where a parking lane is left out besides its emergency lane's gaps
 -- (up to a stop line with no crosswalk). driveways = the driveway entrances along it (see Driveways.placed), street = the speed
--- bumps, crosswalks, manhole covers and storm drains on it (see Street.placed), gates = where a level crossing's gates come down over
--- it (see Crossings.openings).
+-- bumps, crosswalks, manhole covers, storm drains and furniture along it (see Street.placed; ground: see StreetParts.lay), gates = where a
+-- level crossing's gates come down over it (see Crossings.openings).
 -- ring: the road is a roundabout's ring (bike symbols in each stretch of its bike lane between the roads coming in).
 -- Returns the model, part counts, and { roundAt, total = centerline length, layout }.
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
@@ -959,7 +959,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				end
 			end
 			-- (by a bay: the edge lines out with the edges, the center lines and the lanes beyond them by as much as the
-			-- middle moves, the lanes coming in by as much as they do: see buildJoined's bayShifts; a bike lane's line
+			-- middle moves, the lanes coming in by as much as they do: see TurnLanes' bayShifts; a bike lane's line
 			-- with the lanes beside it, the turn lanes added past the bike lane, a bike pocket (bay.pocket[side], see
 			-- Plan2.bikePocket): not one past an emergency lane, nor one staying by the curb, which move out with the edge)
 			local pocket = line[4] and (if line[4] > 0 then S.RightBikeLane else S.LeftBikeLane) and not layout.spans[line[4]].out
@@ -1078,7 +1078,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	if opts.street and #opts.street > 0 and not src.textured then
 		local edges: { [number]: any } = {}
 		streetEnv = {
-			segs = segs, closed = closed, halfW = halfW, layout = layout, lw = lw, road = src.wedge, walk = src.sidewalk,
+			segs = segs, closed = closed, halfW = halfW, layout = layout, lw = lw, road = src.wedge, walk = src.sidewalk, ground = opts.ground,
 			walls = Lanes.standing(layout, bt and bt.width, mbt and mbt.width),
 			sidewalk = function(side: number): boolean
 				return src.sidewalk ~= nil and not opts.noSidewalks and sidewalkOn(side)
@@ -3678,7 +3678,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local made = StreetParts.lay(model, it, streetEnv)
 			stats.street += made
 			if made == 0 then
-				it.of.built, it.of.why = false, "blank"
+				it.of.built, it.of.why = false, it.why or "blank"
 			end
 		end
 	end

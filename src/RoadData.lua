@@ -260,14 +260,37 @@ end
 -- was, as it was built (nil: not known). stands: what stands on the ground by it or under it (see Stands; nil: not known). spans: where
 -- its bridges run, { { from, to } } along it, for one that may have any (nil: not known). held: the ids of the roads and tracks over a track
 -- that its wires hang from. traffic: what its traffic nodes have of their own, { name, speed, off (none on it), here (it has some, where not
--- every road does) } (see Traffic). pivot: the model's as it's read; moved: whether that's been moved since it was built.
+-- every road does) } (see Traffic); a track's: { off (no AI trains on it: see TrainLines.keepOff) }. pivot: the model's as it's read; moved: whether
+-- that's been moved since it was built.
+-- (what each model's text said when it was last read, so the same text isn't decoded again: every build reads every road there is, a city's
+-- hundreds too. Whoever reads it gets a copy, to do with as he likes)
+local remembered: { [Instance]: { raw: string, data: any } } = setmetatable({}, { __mode = "k" }) :: any
+local function copyOf(v: any): any
+	local t = table.clone(v)
+	for k, w in t do
+		if type(w) == "table" then
+			t[k] = copyOf(w)
+		end
+	end
+	return t
+end
+local function dataOf(model: any, raw: string): any
+	local known = remembered[model]
+	if not known or known.raw ~= raw then
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+		known = { raw = raw, data = if ok and type(data) == "table" then data else false }
+		remembered[model] = known
+	end
+	return if known.data then copyOf(known.data) else nil
+end
+
 local function readRoad(model)
 	local id, raw = model:GetAttribute(ID_ATTR), model:GetAttribute(DATA_ATTR)
 	if type(id) ~= "string" or type(raw) ~= "string" then
 		return nil
 	end
-	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
-	if not ok or type(data) ~= "table" or type(data.points) ~= "table" then
+	local data = dataOf(model, raw)
+	if not data or type(data.points) ~= "table" then
 		return nil
 	end
 	local moved = CFrame.identity
@@ -300,6 +323,7 @@ local function readRoad(model)
 			links = if type(data.links) == "table" then data.links else nil,
 			stands = Stands.read(data.stands, moved), spans = if type(data.spans) == "table" then data.spans else nil,
 			held = if type(data.held) == "table" then data.held else nil,
+			traffic = if type(data.traffic) == "table" then data.traffic else nil,
 		}
 	end
 	migrate(kept)

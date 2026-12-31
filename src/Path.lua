@@ -311,6 +311,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 				end
 			end
 			for k = 2, kMax do
+				Config.rest()
 				local target = list[k]
 				local ahead = flat(target - p0):Dot(way)
 				-- where the new point may go along the straight piece: short of the target where that lies ahead (pieces of 2
@@ -352,6 +353,24 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 						end
 						-- (the grade changing at the new point)
 						local crease = math.abs(math.atan2(d.Y, plan.Magnitude) - math.atan2(leg.Y, math.max(legLen, 1e-6)))
+						-- bends too sharp for their pieces to be laid level (a hair step there, see roadSurface)
+						local steps = 0
+						if halfWidth * math.tan(math.min(math.abs(gamma), 2.8) / 2) > 0.45 * math.min(tau, legLen) then
+							steps += 1
+						end
+						if nextWay and halfWidth * math.tan(math.min(math.abs(delta), 2.8) / 2) > 0.45 * math.min(legLen, nextLen) then
+							steps += 1
+						end
+						local function costOf(dev: number, lost: number): number
+							return 1000 * math.max(fold - 0.95, 0)
+								+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
+								+ 4 * math.max(dev - tol, 0) + 100 * math.max(lost, 0) + 3 * steps + 2 * (3 - k)
+								+ (if tau < reachOf(gamma) then 1000 + 100 * (reachOf(gamma) - tau) else 0)
+						end
+						-- (most are out of it already, however near the curve they'd be)
+						if costOf(0, 0) >= bestCost then
+							continue
+						end
 						-- how far it strays from the fitted curve, in plan and in height: the new point, and the vertices left out
 						local dev, lost = math.huge, 0
 						for j = 1, k - 1 do
@@ -381,18 +400,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 								lost = math.max(lost, up - math.max(mark.miss, tol))
 							end
 						end
-						-- bends too sharp for their pieces to be laid level (a hair step there, see roadSurface)
-						local steps = 0
-						if halfWidth * math.tan(math.min(math.abs(gamma), 2.8) / 2) > 0.45 * math.min(tau, legLen) then
-							steps += 1
-						end
-						if nextWay and halfWidth * math.tan(math.min(math.abs(delta), 2.8) / 2) > 0.45 * math.min(legLen, nextLen) then
-							steps += 1
-						end
-						local cost = 1000 * math.max(fold - 0.95, 0)
-							+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
-							+ 4 * math.max(dev - tol, 0) + 100 * math.max(lost, 0) + 3 * steps + 2 * (3 - k)
-							+ (if tau < reachOf(gamma) then 1000 + 100 * (reachOf(gamma) - tau) else 0)
+						local cost = costOf(dev, lost)
 						if cost < bestCost then
 							bestCost, bestK, bestQ = cost, k, q
 						end

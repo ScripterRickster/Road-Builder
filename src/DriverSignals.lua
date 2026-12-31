@@ -674,9 +674,9 @@ return function(T)
 			if light.waited and T.now - light.waited > T.OUT_OF_ORDER then
 				light.broken, light.waited = true, nil
 				say(string.format(if light.changed then "the traffic light \"%s\" stays red while AI cars wait at it (maybe it changes for players alone), so they drive "
-					.. "by it as if it were out of order until it changes; you can disconnect it on the AI Cars tab"
+					.. "by it as if it were out of order until it changes; you can disconnect it in Road Builder (Lights > Other Traffic Lights)"
 					else "the traffic light \"%s\" has been red since the game began, so cars drive by it now as if it were out of order: let a script on the server "
-					.. "change its lamps (not only one on players' screens), or disconnect it on the AI Cars tab", light.inst:GetFullName()))
+					.. "change its lamps (not only one on players' screens), or disconnect it in Road Builder (Lights > Other Traffic Lights)", light.inst:GetFullName()))
 			end
 		end
 		for model, system in systems do

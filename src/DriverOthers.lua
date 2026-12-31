@@ -17,6 +17,10 @@ return {
 -- unless it has to stop at the end and still can; or else straight on, or round as it turns. That's all others go by (blocks): who's in front of a car
 -- (T.others), whether it may drive in where ways meet (T.othersWait), change lanes (T.othersBeside, T.othersLead), or come in (T.othersAt).
 -- People who want to cross a road ask which are near there (T.othersNear: see People).
+-- ONE THAT ONLY WAITS when it stands, as a tram does, has TrafficWaits = true: though nobody's in it, it isn't left there: cars wait behind it as behind a bus. Where people get out onto
+-- the street, TrafficDoors (a Vector3: which side that's on, one stud long; two: both sides) keeps cars from driving by there, but those that are beside it already. Such a one is taken
+-- to go straight on where that's possible, by the lights but not by signs, and to speed up no harder than a tram does: cars needn't mind what else others may do. And one that has stood
+-- at its stop line for long for want of room says how much it needs behind the intersection, TrafficNeeds (studs): no car drives into that lane any more till it's through.
 -- While none is near a road nothing of this is in the way of anything: those functions are only there while one is.
 return function(T)
 	local Players = game:GetService("Players")
@@ -40,6 +44,8 @@ return function(T)
 	local OVER_IN = 34 -- in how many studs a car gets over into the lane beside from standing
 	-- How much further back than else a car drives behind one, and stands behind one that stands for good, to get round it later where there's a lane beside (studs)
 	local EXTRA, ROUND = 10, 28
+	local DOORS = 9 -- how far beside one that waits with its doors open nobody drives by (studs)
+	local TRAM_GAIN, TRAM_BRAKE = 5, 16 -- how hard a tram speeds up at the most, and brakes (studs a second, every second)
 	local NONE = {}
 
 	-------------------- Which there are --------------------
@@ -670,22 +676,24 @@ return function(T)
 	end
 
 	-- How soon one that goes at v may be `far` studs on, if it speeds up to `top` (seconds).
-	local function soonest(v, far, top)
+	local function soonest(v, far, top, gain)
 		top, far = math.max(v, top), math.max(far, 0)
-		local rise = (top * top - v * v) / (2 * BRISKLY) -- (how far it comes till it's that fast)
-		return if far < rise then (math.sqrt(v * v + 2 * BRISKLY * far) - v) / BRISKLY else (top - v) / BRISKLY + (far - rise) / top
+		local rise = (top * top - v * v) / (2 * gain) -- (how far it comes till it's that fast)
+		return if far < rise then (math.sqrt(v * v + 2 * gain * far) - v) / gain else (top - v) / gain + (far - rise) / top
 	end
 
 	-- What a box that drives along a way, its front `front` studs from where that begins, gets to: the places where others' ways meet its own.
 	local function follow(box, way, front, depth)
 		local v, size, top = box.speed, if box.l > T.LONG / 2 and T.sizes[2] then 2 else 1, way.limit[1]
-		local reach = math.max(v * AHEAD, 2 * v + 2 * BRISKLY) -- (how far on it's looked: or as far as it may get in two seconds, if it's slow)
+		local tram = box.one.waits
+		local gain = if tram then TRAM_GAIN else BRISKLY
+		local reach = math.max(v * AHEAD, 2 * v + 2 * gain) -- (how far on it's looked: or as far as it may get in two seconds, if it's slow)
 		for _, gate in way.gates do
 			for _, meet in gate.meets do
 				local twin, first, last = meet.twin, meet.first[size] or meet.first[3 - size], meet.last[size] or meet.last[3 - size]
 				if first and meet.row ~= "start" and next(twin.way.comers) then
 					local far = first - 1.5 - front
-					local tin, tout, soon = far / v, (last + 1.5 + 2 * box.l - front) / v, if far < reach then soonest(v, far, top) else nil
+					local tin, tout, soon = far / v, (last + 1.5 + 2 * box.l - front) / v, if far < reach then soonest(v, far, top, gain) else nil
 					if soon and tout > 0 and meet.row == "end" then
 						-- (both lead into one lane: those that aren't in there yet wait for it; for the others it's before them, or behind)
 						local b = add(box, twin.way, twin.first, twin.last, 0, math.max(tin, 0), tout, false)
@@ -707,15 +715,19 @@ return function(T)
 		elseif way.last.kind == "Stop" and left > -2 then
 			-- (whether it stops there: it has to, and still can)
 			local light, control = lightAt(way.last), way.last.control
-			if light == true or (light == nil and (control == "Stop" or control == "Yield")) then
+			if light == true or (light == nil and not tram and (control == "Stop" or control == "Yield")) then
 				local need = v * v / (2 * math.max(left, 0.5))
-				if need < GENTLY * 0.6 or (need < 2.5 * GENTLY and box.slows > 0.6 * need) then
+				if need < (if tram then TRAM_BRAKE else GENTLY * 0.6) or (need < 2.5 * GENTLY and box.slows > 0.6 * need) then
 					return
 				end
 			end
 		end
+		local straight = false
+		for _, after in if tram then way.nexts else NONE do
+			straight = straight or after.turn == "Straight"
+		end
 		for _, after in way.nexts do
-			if after.turn ~= "UTurn" then
+			if after.turn ~= "UTurn" and not (straight and after.turn ~= "Straight") then
 				follow(box, after, front - way.length, depth + 1)
 			end
 		end
@@ -820,6 +832,19 @@ return function(T)
 		local v, vx, vz = box.speed, box.vx, box.vz
 		box.blocks, box.near, box.lane, box.whole = {}, false, nil, v == 0
 		local ways, lanes, turns, best, fit = waysBy(x, z, box.l + box.w + 12), {}, nil, nil, math.huge
+		if box.doors and v == 0 then
+			for side = 1, if box.doors.Magnitude > 1.5 then -1 else 1, -2 do
+				local off = box.doors.Unit * (side * (box.w + DOORS / 2))
+				local there = { l = box.l + 1, w = DOORS / 2, h = box.h, y = y, hints = {} }
+				for _, way in ways do
+					local c = cover(way, there, x + off.X, z + off.Z, ax, az, true)
+					if c and c.from and math.abs(c.cos) > 0.8 then
+						box.near = true
+						add(box, way, c.from, c.to, 0, 0, math.huge, true).keeps = true
+					end
+				end
+			end
+		end
 		for _, way in ways do
 			local c = cover(way, box, x, z, ax, az, v == 0 or matters(way))
 			if c then
@@ -875,6 +900,18 @@ return function(T)
 				end
 			end
 		end
+		if box.lane and type(box.one.needs) == "number" then
+			-- (a tram that has waited at its line for long: nobody else drives into the lane it goes on in, till it's through)
+			for _, turn in box.lane.nexts do
+				for _, after in if turn.turn == "Straight" then turn.nexts else NONE do
+					local from, to = {}, {}
+					for size in T.sizes do
+						from[size], to[size] = 0, math.min(box.one.needs, after.length)
+					end
+					add(box, after, from, to, 0, 0, math.huge, false).waits = true
+				end
+			end
+		end
 		table.insert(lanes, best)
 		box.turns = turns or (if best then nil else box.turns)
 		box.lanes = lanes -- (for those on foot: see near)
@@ -908,9 +945,20 @@ return function(T)
 		return off + half > -b.left and off - half < b.right
 	end
 
+	-- Whether a car goes on by a tram's open doors, d studs before its front: it's beside that tram already (beside any of its cars), or can't stop before it any more.
+	local function goesBy(car, b, d, way)
+		local size, most = car.size, math.max(1, car.speed ^ 2 / (2 * set.Braking))
+		for _, one in blocks[way] or NONE do
+			if one.keeps and one.from[size] and one.box.one.model.Parent == b.box.one.model.Parent and d + one.from[size] - b.from[size] < most then
+				return true
+			end
+		end
+		return false
+	end
+
 	-- How much room there is before a car up to something that's in its way on `way`, from d to e studs before its front; nil: that isn't.
 	local function roomTo(car, b, d, e, way)
-		if b.waits then
+		if b.waits or (b.keeps and goesBy(car, b, d, way)) then
 			return nil
 		elseif b.aside or (b.here and car.side and not car.leaves) then
 			if not car.side or car.leaves or not isAside(car, b, d) then
@@ -930,6 +978,10 @@ return function(T)
 				if out < (b.soon or b.tin) - age - 0.5 or (out < tin and speed * speed > 5 * set.Braking * math.max(d - 1, 0)) then
 					return nil
 				end
+			end
+			if b.box.one.waits and not b.here and not b.same then
+				-- (a tram that will only get there, or is about to be out of there: that changes with every look, so it's no reason to brake as hard as for what stands there)
+				return math.max(d, T.roomFor(car) + speed * speed / set.Braking)
 			end
 			-- (close before it, but driving on: no reason to stop dead; less so if it only comes into that lane yet)
 			return if b.same and b.along > 3 then math.max(d, if b.joins and tin > 0 then 0.4 * speed else 1 + 0.1 * speed) else d
@@ -1367,6 +1419,46 @@ return function(T)
 		end
 	end
 
+	-- (T.vehicles) What players sit in, whatever StopForVehicles says: a list of { model (all of it; a part, if it's in no model), players (who sits in it), ignored
+	-- (TrafficIgnore leaves it out) }.
+	local wholes = setmetatable({}, { __mode = "k" }) -- (by seat, for what isn't known: { model, at (when that was looked up) })
+	function T.vehicles()
+		local list, by = {}, {}
+		for _, player in Players:GetPlayers() do
+			local human = player.Character and player.Character:FindFirstChildWhichIsA("Humanoid")
+			local seat = human and human.SeatPart
+			if seat and not isOurs(seat) and not seat:IsDescendantOf(player.Character) then
+				local one, kept = seatOf[seat], wholes[seat]
+				if not one and not (kept and T.now - kept.at < 10) then
+					kept = { model = (wholeOf(seat)), at = T.now }
+					wholes[seat] = kept
+				end
+				local model = if one then one.model else kept.model
+				local its = by[model]
+				if not its then
+					its = { model = model, players = {}, ignored = isIgnored(seat) }
+					by[model] = its
+					table.insert(list, its)
+				end
+				table.insert(its.players, player)
+			end
+		end
+		return list
+	end
+	-- (T.othersOn) Whether one of them is on a way from `from` to `to` studs along it, or gets there within so many seconds.
+	function T.othersOn(way, from, to, seconds)
+		for _, b in blocks[way] or NONE do
+			local age = T.now - b.at
+			if not b.aside and b.tin - age < seconds and b.tout > age then
+				local first, last, on_ = firstOf(b) + b.along * age, lastOf(b) + b.along * age, b.along * seconds
+				if math.max(last, last + on_) > from and math.min(first, first + on_) < to then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
 	-- (marked ones that are marked only now, or no longer; and those that have changed, or are gone)
 	local due = {} -- (those to be measured again, one after another)
 	local function search()
@@ -1461,6 +1553,9 @@ return function(T)
 	-- Whether one stands where it'll stay: nobody's in it, or it doesn't drive on though it's at no line and nobody's before it whom it may be waiting for. And whether
 	-- nobody's before it.
 	local function isLeft(one, box)
+		if one.marked and one.model:GetAttribute("TrafficWaits") == true then
+			return false, false
+		end
 		local waits = box.waits and one.driven ~= false
 		for _, b in if box.still and not waits then box.blocks else NONE do
 			local rear = if b.here and b.same and not b.aside then lastOf(b) else nil
@@ -1579,7 +1674,7 @@ return function(T)
 			car.heldSince = if car.heldSince and moved > car.heldSince then nil else car.heldSince
 			if by and known[by.one.model] == by.one and T.now - car.held < 15 then
 				car.heldSince = car.heldSince or T.now
-				local most = if by.one.driven == false then HELD else HELD_BY
+				local most = if by.one.driven == false and by.one.model:GetAttribute("TrafficWaits") ~= true then HELD else HELD_BY
 				if car.held - (car.blocked or -9) < 2 then
 					if T.now - math.max(car.heldSince, by.passed or -math.huge) > HELD then
 						by.shuts = by.still -- (nobody has got over there for so long: that lane's no help, as if there was none, for as long as that one stands)
@@ -1604,6 +1699,15 @@ return function(T)
 	local nextSeats, nextMark, nextExcuse = 0, 0, 0
 	local function update(one, box)
 		local before = box.blocks
+		local doors = nil
+		if one.marked then
+			local needs = one.model:GetAttribute("TrafficNeeds")
+			box.dirty = box.dirty or needs ~= one.needs or nil
+			one.waits, one.needs, doors = one.model:GetAttribute("TrafficWaits") == true, needs, one.model:GetAttribute("TrafficDoors")
+		end
+		if doors ~= box.doors then
+			box.doors, box.dirty = doors, true
+		end
 		if not box.root:IsDescendantOf(workspace) then
 			box.blocks, box.near, box.waits, box.whole = {}, false, nil, false
 			box.next = T.now + IDLE

@@ -51,7 +51,7 @@ end
 -- (what's paved, by name: for Ground.spare)
 GroundShape.TOPS = TOPS
 -- (BankFill: the wall that closes a banked road's raised side, down into the ground)
-for _, name in { "Bridge", "Tunnel", "OverheadWires", "RailSignals", "BufferStops", "SwitchGear", "BankFill" } do
+for _, name in { "Bridge", "Tunnel", "OverheadWires", "RailSignals", "BufferStops", "SwitchGear", "BankFill", "StreetFurniture" } do
 	APART[name] = true
 end
 

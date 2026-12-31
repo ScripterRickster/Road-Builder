@@ -42,10 +42,10 @@ end
 local function readNodes(): ({ any }, number)
 	local folder: any = Traffic.found()
 	if not folder then
-		error("Routes follow the traffic nodes: press Make Traffic Nodes On All Roads first (AI Traffic tab).", 0)
+		error("Routes follow the traffic nodes: press Make Traffic Nodes On All Roads first (Traffic > AI Traffic).", 0)
 	elseif folder:GetAttribute("Links") == "None" then
 		error("The traffic nodes here don't say which can come next, so nothing can follow them: set Link Nodes By to Object Values and make them "
-			.. "again first (AI Traffic tab).", 0)
+			.. "again first (Traffic > AI Traffic).", 0)
 	end
 	local height, name = tonumber(folder:GetAttribute("NodeHeight")) or 0, folder:GetAttribute("LinkName") or DEFAULTS.TrafficLinkName
 	local nodes: { any }, known: { [any]: any } = {}, {}
@@ -701,7 +701,7 @@ function Routes.finish(ui: any)
 	local driver, lanes = TrafficScript.find(), lanesNote(spots, ways)
 	ui.setStatus(string.format("Made the route '%s': %s, %d studs %s, %s on it. %s%s", want.name, counted(#list, "stop"), math.round(long),
 		if round then "round" else "long", counted(want.vehicles, "vehicle"),
-		if not driver then "Press Add Traffic Script (AI Traffic tab), then Play to see them drive."
+		if not driver then "Press Add Traffic Script (Traffic > AI Traffic), then Play to see them drive."
 			elseif TrafficScript.old() ~= "" then "The traffic script here is of an older version: press Update Traffic Script, then Play."
 			elseif lanes ~= "" then lanes
 			else "Press Play to see them drive.",
@@ -809,7 +809,7 @@ Traffic.CarRemoved:Connect(function(model, why)
 	print(model.Name .. " is gone: " .. why) -- "End" (of its road), "Stuck", "Fewer", "Removed", ...
 end)
 
--- Vehicles of a route (AI Cars tab > Routes) stop at its stops. stop has Route, Number, Name, Position and Model (the bus stop).
+-- Vehicles of a route (Traffic > AI Cars > Routes) stop at its stops. stop has Route, Number, Name, Position and Model (the bus stop).
 Traffic.StoppedAt:Connect(function(model, stop)
 	print(model.Name .. " stands at " .. stop.Name .. " of " .. stop.Route) -- (open its doors here, say)
 end)
@@ -890,7 +890,7 @@ function Routes.script(ui: any)
 	end)
 	Config.Selection:Set({ made })
 	ui.setStatus("Put in the example script (ServerScriptService > TrafficExample), turned off. Open it to read what your own scripts can do with the "
-		.. "traffic." .. (if driver then "" else " It needs the traffic script: press Add Traffic Script (AI Traffic tab)."))
+		.. "traffic." .. (if driver then "" else " It needs the traffic script: press Add Traffic Script (Traffic > AI Traffic)."))
 end
 
 return Routes

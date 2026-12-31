@@ -10,6 +10,7 @@ local RoadContext = require(script.Parent.RoadContext)
 local PlanGeometry = require(script.Parent.PlanGeometry)
 local Junctions = require(script.Parent.Junctions)
 local Approaches = require(script.Parent.Approaches)
+local Street = require(script.Parent.Street)
 
 local DEFAULTS = Config.DEFAULTS
 local Ring = RingPaving.Ring
@@ -22,6 +23,9 @@ local Plan2 = PlanGeometry.Plan2
 local roadJunctions = Junctions.roadJunctions
 local junctionApproaches = Approaches.junctionApproaches
 local Tuning = Config.Tuning
+
+-- The least there may be between two roads' crosswalks across the one both stop at (studs): with less they're one intersection (see adjust).
+local BETWEEN = 4
 
 -- Road id's intersections with the other stored roads (recs; ctxOf(id) = context, or nil if it can't join), and with
 -- itself: { cuts = approaches where it's the minor road, mouths = where it's the major, partners = set of the other
@@ -433,7 +437,8 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			end
 		end
 		-- Roads stopping at it at one spot (their junctions overlapping along it, as their legs merge in buildJoined: a
-		-- road ending on each side, say) share its turn lanes there: each way along it has one set, whichever of their
+		-- road ending on each side, say; or so close by one another that their crosswalks across it would lie on each other,
+		-- or as good as: see oneOf) share its turn lanes there: each way along it has one set, whichever of their
 		-- junctions' keys it's kept under (the first by key that has one; j.hubKeys lists them, for the panel), and its
 		-- bays are worked out from all their approaches together, so it widens on every side a road leaves from.
 		-- (Round a roundabout: which ways on round it there are from each entry, for its Entry Arrows.)
@@ -445,36 +450,58 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 			for _, ap in list do
 				local sp = spans[ap.j]
 				if not sp then
-					sp = { j = ap.j, lo = math.huge, hi = -math.huge, aps = {} }
+					sp = { j = ap.j, lo = math.huge, hi = -math.huge, from = math.huge, to = -math.huge, aps = {} }
 					spans[ap.j] = sp
 					table.insert(order, sp)
 				end
 				table.insert(sp.aps, ap)
-				for _, c in ap.corners do
-					local s = J.hp.project(c.tJ).s
+				local function sOf(q: any): number
+					local s = J.hp.project(q).s
 					if J.hp.closed then
 						s = ap.sJ + ((s - ap.sJ + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
 					end
+					return s
+				end
+				-- (from, to: where the crosswalks across the road either side of it start, see JunctionLegs' legCorners)
+				local boxed = Plan2.junctionPath(ap) == "Corner To Corner"
+				for _, c in ap.corners do
+					local s, m = sOf(c.tJ), sOf(if boxed and not (c.slip or c.between) then c.xBay or c.x else c.markJ or c.tJ)
 					sp.lo, sp.hi = math.min(sp.lo, s), math.max(sp.hi, s)
+					sp.from, sp.to = math.min(sp.from, m), math.max(sp.to, m)
 				end
 			end
 			table.sort(order, function(x: any, y: any): boolean
 				return x.lo < y.lo
 			end)
+			-- (nobody stops, or crosses, between two roads that close: all of it's one intersection, with crosswalks and stop
+			-- lines at its far ends alone, whoever goes by it: what's painted, sidewalks' ramps, traffic, people and lights)
+			local mode, deep = J.rec.settings.Crosswalks or DEFAULTS.Crosswalks, Street.walkDepth(J.rec.settings)
+			local function walked(sp: any): boolean
+				for _, ap in if mode == "Never" or J.template then {} else sp.aps do
+					local m = ap.minor
+					if not m.rec.culdesac and (mode == "Always" or J.sidewalk[1] or J.sidewalk[-1] or m.sidewalk[1] or m.sidewalk[-1]) then
+						return true
+					end
+				end
+				return false
+			end
+			local function oneOf(last: any, sp: any): boolean
+				return sp.lo <= last.hi + 1 or (sp.from < last.to + 2 * deep + BETWEEN and walked(sp) and walked(last.members[#last.members]))
+			end
 			local hubs: { any } = {}
 			for _, sp in order do
 				local last = hubs[#hubs]
-				if last and sp.lo <= last.hi + 1 then
+				if last and oneOf(last, sp) then
 					table.insert(last.members, sp)
-					last.hi = math.max(last.hi, sp.hi)
+					last.hi, last.to = math.max(last.hi, sp.hi), math.max(last.to, sp.to)
 				else
-					table.insert(hubs, { members = { sp }, hi = sp.hi })
+					table.insert(hubs, { members = { sp }, hi = sp.hi, to = sp.to })
 				end
 			end
 			for _, hub in hubs do
 				local members = hub.members
 				-- (every approach there, for the marks either side of them all following the ways in's edges: see
-				-- buildJoined's legEnd)
+				-- JunctionLegs' legEnd)
 				local hubAps = {}
 				for _, sp in members do
 					table.move(sp.aps, 1, #sp.aps, #hubAps + 1, hubAps)
@@ -627,7 +654,12 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 						local ahead = M ~= nil and before(cP, outP) and before(cQ, outQ)
 							and (M - cP.c).Magnitude < 4 * (P.minor.W + Q.minor.W)
 						plans[P], plans[Q] = plans[P] or {}, plans[Q] or {}
-						if ahead and beta > math.rad(10) and #pairAps(P.minor.rec.id, Q.minor.rec.id) == 0 then
+						-- (not where those two meet one another right here too: that's an intersection of its own)
+						local meeting = false
+						for _, ap in pairAps(P.minor.rec.id, Q.minor.rec.id) do
+							meeting = meeting or M == nil or flatOf(ap.e - M).Magnitude < 2 * (P.minor.W + Q.minor.W) + 30
+						end
+						if ahead and beta > math.rad(10) and not meeting then
 							local pr = J.hp.project(M)
 							local p, sg = roadPoint(J, pr.s)
 							local foot = Vector3.new(p.X, 0, p.Z) + flatUnit(sg.r) * (side * J.W / 2)
@@ -693,6 +725,7 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	joins.unjoined = 0
 	for other in recs do
 		if other ~= id then
+			Config.rest()
 			for _, ap in pairAps(id, other) do
 				table.insert(found, ap)
 			end

@@ -371,7 +371,7 @@ function SamplePreview.new(spec: any): any
 			l.TextYAlignment = Enum.TextYAlignment.Top
 			l.TextWrapped = not bold
 			l.TextTruncate = Enum.TextTruncate.AtEnd
-			l.TextColor3 = th:GetColor(if bold then C.MainText else C.DimmedText)
+			l.TextColor3 = th:GetColor(if bold then C.MainText else C.SubText)
 			l.Position = UDim2.fromOffset(8, if k == 1 then 4 else 22)
 			l.Size = UDim2.new(1, -16, 0, if k == 1 then 18 else 32)
 			l.Text = ""
@@ -382,7 +382,7 @@ function SamplePreview.new(spec: any): any
 			local now = settings().Studio.Theme
 			strip.BackgroundColor3 = now:GetColor(C.MainBackground)
 			labels[1].TextColor3 = now:GetColor(C.MainText)
-			labels[2].TextColor3 = now:GetColor(C.DimmedText)
+			labels[2].TextColor3 = now:GetColor(C.SubText)
 		end)
 		win = {
 			window = window, view = view, camera = camera, title = labels[1], info = labels[2], yaw = spec.yaw,

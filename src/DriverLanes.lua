@@ -103,6 +103,50 @@ return function(T)
 		end
 		return way.sides
 	end
+	-- (T.facingOf) What comes the other way right beside a lane, with no more than the center line between them as far as the nodes tell: for every 10 studs of it (by
+	-- number: 0, 1, ...) { way, at (how far along that one it's beside), off (how far apart they are) }; nil where there's none. Worked out the first time it's asked for.
+	local function facingOf(way)
+		if way.faces then
+			return way.faces
+		end
+		local faces, near, before = {}, {}, {}
+		way.faces = faces
+		for _, other in if way.turn or rings[way.last.home] then {} else T.ways do
+			if other ~= way and not other.turn and not rings[other.last.home] and (other.last.home:GetAttribute("Lane") or 1) == 1 and other.lo.X < way.hi.X + 16
+				and other.hi.X > way.lo.X - 16 and other.lo.Z < way.hi.Z + 16 and other.hi.Z > way.lo.Z - 16 then
+				table.insert(near, other)
+			end
+		end
+		for i = 0, if near[1] then way.length // 10 else -1 do
+			local k = pointAt(way, i * 10)
+			local h, up = way.heading[k], way.up[k]
+			local ahead = Vector3.new(math.sin(h), 0, math.cos(h))
+			local p = way.at[k] + ahead * (i * 10 - way.far[k])
+			for _, other in near do
+				-- (about where the last one was, a bit nearer to its beginning; or anywhere)
+				local at, j, least, last = other.at, nil, 20 ^ 2, before[other]
+				for step = if last then 1 else 8, 1, -7 do
+					local from = if step == 8 then 1 else math.max((j or last or 1) - (if last then 14 else 8), 1)
+					for n = from, if step == 8 then #at elseif j or last then math.min((j or last) + (if last then 2 else 8), #at) else 0, step do
+						local away = (at[n].X - p.X) ^ 2 + (at[n].Z - p.Z) ^ 2
+						if away < least then
+							j, least = n, away
+						end
+					end
+				end
+				before[other] = j
+				if j then
+					local q, g = at[j] - p, other.heading[j]
+					local off = (q.Z * ahead.X - q.X * ahead.Z) * (if OUTER == "Right" then -1 else 1)
+					if off >= 8 and off <= 16 and math.abs(q.X * ahead.X + q.Z * ahead.Z) < 3 and math.abs(q:Dot(up)) < 1 and math.cos(g - h) < -0.97
+						and not (faces[i] and faces[i].off <= off) then
+						faces[i] = { way = other, at = other.far[j] - q.X * math.sin(g) - q.Z * math.cos(g), off = off }
+					end
+				end
+			end
+		end
+		return faces
+	end
 	-- Says of every way which lanes beside it a car can go over into (way.beside: a list of ways), where there's enough of them for that: for who
 	-- looks for the way to somewhere (see T.path).
 	local told = false
@@ -228,7 +272,7 @@ return function(T)
 	-- Whether the traffic lets it: gentle: how hard one behind it may have to brake for it, in studs a second every second.
 	local function isFree(car, one, place, gentle)
 		local speed, ease, to = car.speed, 2 * set.Braking * EASE, one.way
-		if T.othersBeside and T.othersBeside(car, one, place) then
+		if (T.othersBeside and T.othersBeside(car, one, place)) or (T.sirens and T.isTaken(to, place.at, car.length)) then
 			return false
 		end
 		-- in front of it in its own lane: far enough off for it to be out of that before it gets there, even if that one brakes
@@ -454,10 +498,11 @@ return function(T)
 	-- A car looks round: a few times a second.
 	local function look(car)
 		local way, siren = car.head.way, if T.sirens then T.yields(car) else nil
+		local parts = siren and siren.parts -- (it lets one by between its lane and the one beside: it stays in its own)
 		siren = if siren and siren.lane then siren.to else nil
 		if car.leaves then
 			return -- (it's on its way over, and signals till it's there: see settle)
-		elseif car.aside or not car.model or not way.row then
+		elseif car.aside or parts or not car.model or not way.row then
 			return forget(car)
 		elseif set.LaneChanges == "Never" and not siren and not car.siren and not T.others then
 			return forget(car)
@@ -568,6 +613,7 @@ return function(T)
 	end)
 
 	T.besideOf, T.placeFor, T.isFree, T.moveOver, T.pointAt = besideOf, placeFor, isFree, moveOver, pointAt
+	T.facingOf = facingOf
 end
 ]==],
 }

@@ -165,7 +165,7 @@ local function within(one: any, set: any, height: (number, number) -> number?): 
 	end
 	local said = {}
 	local wide = max(2 * (tonumber(one.hold and one.hold.reach) or 0), tonumber(one.rec.settings.Width) or 0, 4)
-	for _, far in { { deep, "under", "a tunnel is meant for that (Tunnels tab)" }, { high, "over", "a bridge is meant for that (Bridges tab)" } } do
+	for _, far in { { deep, "under", "a tunnel is meant for that (Bridges > Tunnels)" }, { high, "over", "a bridge is meant for that (Bridges page)" } } do
 		local studs = math.round((far[1] :: number) / wide / 10) * 10
 		if studs >= 10 then
 			table.insert(said, string.format("For about %d studs it runs more than %g studs %s the ground, which is left as it is there: %s.", studs, most, far[2], far[3]))
@@ -821,9 +821,10 @@ function Ground.still(ready: any): { string }
 	return still
 end
 
--- Makes it so, in the undo step it's called in. Returns { cut, filled (the most it was cut down and filled up, in studs; 0: nowhere), back (how many
--- columns are as they were before any road again), left ({ string }: what stayed as it was, and why: a plain sentence each) }.
-function Ground.apply(ready: any): any
+-- Makes it so, in the undo step it's called in; each (optional) is called before each page of it (a whole city has many: frames for Studio). Returns
+-- { cut, filled (the most it was cut down and filled up, in studs; 0: nowhere), back (how many columns are as they were before any road again), left
+-- ({ string }: what stayed as it was, and why: a plain sentence each) }.
+function Ground.apply(ready: any, each: (() -> ())?): any
 	if ready then
 		Ground.still(ready)
 		if ready.again then
@@ -831,6 +832,9 @@ function Ground.apply(ready: any): any
 		end
 	end
 	for _, one in ready and ready.pages or {} do
+		if each then
+			each()
+		end
 		if ready.again or stale(one) then
 			one = ready.work(one.page.name)
 		end

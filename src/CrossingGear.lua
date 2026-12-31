@@ -483,8 +483,9 @@ local function beside(parent: any, ctx: any, c: any, w: any, room: number): numb
 	return made
 end
 
--- Where what stands beside road ctx for its crossings `list` does, as it's built (see Stands): signs and gates, and the signs on the way up.
-function CrossingGear.stands(ctx: any, list: { any }): { any }
+-- Where what stands beside road ctx for its crossings `list` does, as it's built (see Stands): signs and gates, and the signs on the way up. looks (optional):
+-- the foot of each sign, and where the eyes of a driver are on his way up to it, are added to that: { foot, eye }.
+function CrossingGear.stands(ctx: any, list: { any }, looks: { any }?): { any }
 	local out = {}
 	for _, c in list do
 		local set = c.set
@@ -498,8 +499,20 @@ function CrossingGear.stands(ctx: any, list: { any }): { any }
 				local wide = if own then math.max(-own.lo.X, own.hi.X, -own.lo.Z, own.hi.Z, least) else least
 				table.insert(out, Stands.new(p + right * (side * (Crossings.reach(ctx, side) + Crossings.POST + more)), right, wide, wide, p.Y - 2, p.Y + 14))
 			end
+			local function look(s: number, more: number)
+				if looks then
+					local p, sg = ctx.hp.point(s)
+					local d = Vector3.new(sg.d.X, 0, sg.d.Z).Unit
+					local right = d:Cross(Vector3.yAxis)
+					local foot = p + right * (w.side * (Crossings.reach(ctx, w.side) + Crossings.POST + more))
+					for _, back in { 25, 40, 60 } do
+						table.insert(looks, { foot, p + right * ((w.l0 + w.l1) / 2) - d * (w.dir * back) + Vector3.new(0, 4.6, 0) })
+					end
+				end
+			end
 			if signs or set.CrossingLights == true then
 				stand(w.gear, w.side, signOut(sign, gates), sign, 0.75)
+				look(w.gear, signOut(sign, gates))
 			end
 			for _, g in Crossings.gates(ctx, c, w) do
 				-- (of its own model, what stands by the road: its arm reaches in over that)
@@ -508,6 +521,7 @@ function CrossingGear.stands(ctx: any, list: { any }): { any }
 			local ahead = if signs then aheadAt(ctx, w, roomFor(c, w)) else nil
 			if ahead then
 				stand(w.gear - w.dir * ahead, w.side, 0, board, 0.6)
+				look(w.gear - w.dir * ahead, 0)
 			end
 		end
 	end

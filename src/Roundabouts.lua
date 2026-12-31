@@ -207,7 +207,7 @@ end
 -- settings), in studs back from just in from its end (see buildJoined): { yield (its Yield Lines), stop (a yield line
 -- at all), yieldDepth, zone (the yield line and the gap behind it, where the lines along the road stop), walk = { near,
 -- far } (with walks: its crosswalk, Crosswalk Setback back, clear of the yield line), arrows (where its turn arrows are
--- laid back from, see buildJoined's turnArrows: behind the yield line, or behind the crosswalk where they wouldn't clear
+-- laid back from, see TurnLanes' turnArrows: behind the yield line, or behind the crosswalk where they wouldn't clear
 -- it in front; skew = how far the road's end runs on along it per stud across; spread, where given, how much further
 -- either way than that the arrows reach across the end's slant: 0 where the crosswalk slants with it, see Crosswalk
 -- Path), arrowsTo (with arrows: how far back they reach), reach (how far back all of them reach) }.

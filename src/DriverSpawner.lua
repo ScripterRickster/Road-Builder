@@ -100,7 +100,7 @@ return function(T)
 			open = open or not (road.closed or road.busy == 0)
 		end
 		if others > 0 and not open and next(roads) then
-			say("no cars come in, as every road is closed (Selected Roads, on Road Builder's AI Cars tab)")
+			say("no cars come in, as every road is closed (Selected Roads, in Road Builder, under Traffic > AI Cars)")
 			return
 		end
 		for _, kind in if others > 0 then T.kinds else {} do
@@ -113,7 +113,7 @@ return function(T)
 			end
 			if not found then
 				say("the car model " .. kind.model.Name .. " drives nowhere, as no road is open to its kind (" .. kind.kind
-					.. "): see Who May Drive Here on Road Builder's AI Cars tab")
+					.. "): see Who May Drive Here in Road Builder, under Traffic > AI Cars")
 			end
 		end
 	end

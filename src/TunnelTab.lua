@@ -89,7 +89,7 @@ local function tunnelTab(ui: any): any
 	ui.choiceField("Parts In The Way", "TunnelParts", Config.TUNNEL_PART_MODES)
 	ui.numberField("Tunnel Clearance (over the road)", "TunnelClearance", 4, 500)
 	ui.note(
-		"A tunnel runs round a road (a Generated road). Build: Tunnel (Build tab) builds one: place its points like a "
+		"A tunnel runs round a road (a Generated road). Build: Tunnel (Build page) builds one: place its points like a "
 			.. "road's, and the whole road is a tunnel. Auto Tunnels (off by default) gives every road you build a tunnel "
 			.. "wherever something lies over it (Detect: the terrain, parts, or both) at least Min Cover deep over the "
 			.. "tunnel's roof, for Min Tunnel Length or more, with a portal at each end. Where something only stands in "
@@ -110,7 +110,7 @@ local function tunnelTab(ui: any): any
 	)
 	ui.button("Show Tunnel Preview", function()
 		if not Config.Previews.on then
-			ui.setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Tunnel Preview.")
+			ui.setStatus("Preview windows are off: turn them on (More > Preview Windows) to see the Tunnel Preview.")
 			return
 		end
 		TunnelPreview.show(nil, nil, true, true)
@@ -368,7 +368,7 @@ local function tunnelTab(ui: any): any
 	ui.toggleField("Walkway Railings", "WalkwayRailings")
 	ui.numberField("Railing Height", "RailingHeight", 0.5, 20)
 	ui.note(
-		"Walkways: Road's Sidewalks, the road's own sidewalks (Sidewalks tab) run through the tunnel as they are; Raised "
+		"Walkways: Road's Sidewalks, the road's own sidewalks (Road > Sidewalks) run through the tunnel as they are; Raised "
 			.. "Walkways, the tunnel's own walkways (Walkway Sides: Both, Left or Right) Walkway Width wide and Walkway Height "
 			.. "over the road, against the walls, with railings (Railing Height tall) along their road side, take the place "
 			.. "of the road's sidewalks inside it; None, nothing beside the road (the road's sidewalks, and edge barriers on "
@@ -381,7 +381,7 @@ local function tunnelTab(ui: any): any
 	ui.numberField("Pillar Spacing", "PillarSpacing", 2, 500)
 	ui.numberField("Pillar Width", "PillarWidth", 0.5, 50)
 	ui.note(
-		"Down the middle of the road (the middle of its median: give the road a median as wide, Median tab), pillars "
+		"Down the middle of the road (the middle of its median: give the road a median as wide, Road > Median), pillars "
 			.. "Pillar Width wide every Pillar Spacing under a beam, or a Wall, up to the roof: an arch tunnel's then has two "
 			.. "vaults springing from it (a double-arch tunnel), a rock tunnel's the rock left standing between its two. "
 			.. "Pillar Width is a gallery's columns' width too.",

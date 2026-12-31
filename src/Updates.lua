@@ -587,7 +587,7 @@ end
 function Updates.download(say: (string) -> ())
 	local version = Updates.newer()
 	if not version or Config.CLOUD_PLUGIN then
-		say("There's no newer Road Builder to download: Check For Updates Now (Advanced tab) looks again.")
+		say("There's no newer Road Builder to download: Check For Updates Now (More > Updates) looks again.")
 		return
 	end
 	local f = found()
@@ -783,7 +783,7 @@ function Updates.notice(ui: any)
 		asked = false
 		refresh()
 		ui.setStatus("Update banner hidden: it shows again once a newer version than that is out (or at once with Check "
-			.. "For Updates Now, Advanced tab).")
+			.. "For Updates Now, More > Updates).")
 	end)
 	-- Sliding up into view: the frame round it as tall as the banner shows of it, from none of it to all of it over
 	-- SLIDE_TIME, easing out (the banner's height as laid out each frame), then kept as tall as it is (Details unfolded

@@ -208,7 +208,7 @@ function PanelParts.exampleTemplate(kind: string?): any
 	label(guide, "PIVOT: the path runs through here, where this line starts (the road's middle, at its surface), along "
 		.. "the arrow (the pivot's front, -Z)", Vector3.zero, pivotAt)
 	label(guide, "EXAMPLE TEMPLATE: " .. string.upper(which) .. "\nTo build with it: select it, press Use Selected As Custom Template (Road "
-		.. "tab). To make your own, edit a copy. This Guide folder has RoadMode = Ignore: roads leave it out (Stretch, Tile or Repeat set how a "
+		.. "> Size And Surface). To make your own, edit a copy. This Guide folder has RoadMode = Ignore: roads leave it out (Stretch, Tile or Repeat set how a "
 		.. "part is used).", Vector3.zero, pivotAt + 4.5, true)
 	guide.Parent = model
 	model.WorldPivot = CFrame.new()
@@ -238,7 +238,7 @@ function PanelParts.exampleBarrier(): any
 	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
 	PanelParts.arrow(guide, Vector3.new(-4, 0.25, 5), Vector3.new(-4, 0.25, -9))
 	-- (stacked, each at a height of its own)
-	label(guide, "EXAMPLE BARRIER\nTo build with it: select it, press Use Selected As Custom Barrier (Barriers tab), turn on "
+	label(guide, "EXAMPLE BARRIER\nTo build with it: select it, press Use Selected As Custom Barrier (Road > Barriers), turn on "
 		.. "an edge or median barrier. It stands on its lowest point. To make your own, edit a copy. This Guide folder has "
 		.. "RoadMode = Ignore: the barrier leaves it out.", Vector3.zero, 15, true)
 	label(guide, "ROAD SIDE: the road is on its left, looking along the arrow (turn the model round to face the other way)",
@@ -299,7 +299,7 @@ function PanelParts.exampleBridge(): any
 	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
 	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
 	PanelParts.arrow(guide, Vector3.new(-5, 0.3, 7), Vector3.new(-5, 0.3, -14))
-	label(guide, "EXAMPLE BRIDGE TEMPLATE\nTo build with it: select it, press Use Selected As Custom Bridge (Bridges tab), "
+	label(guide, "EXAMPLE BRIDGE TEMPLATE\nTo build with it: select it, press Use Selected As Custom Bridge (Bridges page), "
 		.. "then build a bridge (Build: Bridge). Made for a 24-stud road: to make your own, edit a copy. This Guide folder "
 		.. "has RoadMode = Ignore: bridges leave it out.", Vector3.zero, 22, true)
 	label(guide, "PIVOT: on the road's surface at its middle; the road runs along the arrow (the pivot's front, -Z)",
@@ -307,7 +307,7 @@ function PanelParts.exampleBridge(): any
 	label(guide, "SPAN: swept along the bridge. Girders, rails, the underdeck: its whole length (16 studs), so stretched "
 		.. "along each straight run; posts repeat every 8 studs (RoadSpacing), the lamp (a nested Model) every 48",
 		Vector3.new(12.75, 3.6, 4), 5.5)
-	label(guide, "PIER: stands every Pier Spacing (Bridges tab); the column reaches its lowest point, so it's stretched "
+	label(guide, "PIER: stands every Pier Spacing (Bridges page); the column reaches its lowest point, so it's stretched "
 		.. "down to the ground, the cap stays under the deck", Vector3.new(0, -25, 0), 4)
 	label(guide, "ABUTMENT: at each end of the bridge (turned round at the far end), stretched down to the ground. A Tower "
 		.. "(optional) would stand at each end of the Main Span", Vector3.new(0, -1, 4), 9)
@@ -352,7 +352,7 @@ function PanelParts.exampleTunnel(): any
 	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
 	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
 	PanelParts.arrow(guide, Vector3.new(-5, 0.3, 7), Vector3.new(-5, 0.3, -14))
-	label(guide, "EXAMPLE TUNNEL TEMPLATE\nTo build with it: select it, press Use Selected As Custom Tunnel (Tunnels tab), "
+	label(guide, "EXAMPLE TUNNEL TEMPLATE\nTo build with it: select it, press Use Selected As Custom Tunnel (Bridges > Tunnels), "
 		.. "then build a tunnel (Build: Tunnel). Made for a 24-stud road: to make your own, edit a copy. This Guide folder "
 		.. "has RoadMode = Ignore: tunnels leave it out.", Vector3.new(0, 20, 0), 12, true)
 	label(guide, "PIVOT: on the road's surface at its middle; the road runs along the arrow (the pivot's front, -Z)",
@@ -683,58 +683,58 @@ function PanelParts.exampleRoads(ui: any): string
 			PanelParts.label(signs, text, at(x, z), height, false, 3)
 		end
 		PanelParts.label(signs, "ROAD BUILDER EXAMPLES\nEvery road here is a real one, built with settings of its own: the "
-			.. "labels say what made each. Select any part of one and press Use Selected Road's Settings (Build tab) to build "
+			.. "labels say what made each. Select any part of one and press Use Selected Road's Settings (Build page) to build "
 			.. "roads like it. Ctrl+Z takes them all away." .. (if lhd
-				then "\nTraffic keeps left here (Drive On: Left, Road tab): the same roads, mirrored."
+				then "\nTraffic keeps left here (Drive On: Left, Road > Size And Surface): the same roads, mirrored."
 				else ""), at(125, 260), 55, true, 4)
-		sign("DIVIDED HIGHWAY: Width 74, Lanes Per Direction 2 (Road, Markings tabs); Median Barrier, Left and Right Edge "
-			.. "Barrier (Barriers tab); Left and Right Emergency Lane (Emergency tab). A BUSY ROAD: twice as many AI cars, Traffic Amount 200 "
-			.. "(AI Cars tab)", -450, 0, 12)
-		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Markings tab); on the ramps' side a " .. L .. " Emergency Lane "
-			.. "and " .. L .. " Edge Barrier (Emergency, Barriers tabs); " .. R .. " Bike Lane (Bike Lanes tab) and " .. R
-			.. " Sidewalk (Sidewalks tab). A ramp can join either side of a road", -450, 160, 8)
-		sign("EXIT RAMP: Build: Highway Ramp (Build tab), 1 lane, Taper 50, Lane 60 (Ramps tab). It starts at the highway's "
+		sign("DIVIDED HIGHWAY: Width 74, Lanes Per Direction 2 (Road > Size And Surface, Road > Markings); Median Barrier, Left and Right Edge "
+			.. "Barrier (Road > Barriers); Left and Right Emergency Lane (Road > Emergency Lanes). A BUSY ROAD: twice as many AI cars, Traffic Amount 200 "
+			.. "(Traffic > AI Cars)", -450, 0, 12)
+		sign("ONE-WAY FRONTAGE ROAD: Two-Way off, 2 lanes (Road > Markings); on the ramps' side a " .. L .. " Emergency Lane "
+			.. "and " .. L .. " Edge Barrier (Road > Emergency Lanes, Road > Barriers); " .. R .. " Bike Lane (Road > Bike Lanes) and " .. R
+			.. " Sidewalk (Road > Sidewalks). A ramp can join either side of a road", -450, 160, 8)
+		sign("EXIT RAMP: Build: Highway Ramp (Build page), 1 lane, Taper 50, Lane 60 (Junctions > Ramps). It starts at the highway's "
 			.. "edge and finishes at the frontage road's: a ramp joins a road at each end", -215, 85, 10)
 		sign("ENTRANCE RAMP: from the frontage road back onto the highway, its lane merging over the Taper Length", 530, 85, 10)
-		sign("AI TRAFFIC: to see cars drive on all of these, press Make Traffic Nodes On All Roads and Add Traffic Script (AI Traffic "
-			.. "tab), then Play. How they drive is on the AI Cars tab", 330, 85, 16)
-		sign("CLOSED ROAD: no AI cars drive in here. AI Cars tab: select the road, then Close Selected Roads; Open Selected Roads lets them in "
-			.. "again", 600, 240, 12)
-		sign("BUS ROUTE: AI Cars tab: New Route, a click on each stop (a bus stop, or a road), then Finish Route. This one goes round these four "
+		sign("AI TRAFFIC: to see cars drive on all of these, press Make Traffic Nodes On All Roads and Add Traffic Script (Traffic > AI Traffic"
+			.. "), then Play. How they drive is under Traffic > AI Cars", 330, 85, 16)
+		sign("CLOSED ROAD: no AI cars drive in here. Select the road, then press Close Selected Roads (Traffic > AI Cars); Open Selected Roads lets "
+			.. "them in again", 600, 240, 12)
+		sign("BUS ROUTE: New Route (Traffic > AI Cars), a click on each stop (a bus stop, or a road), then Finish Route. This one goes round these four "
 			.. "streets, with two stops. A bus drives it once there's a traffic script", 140, 250, 14)
 		sign("T INTERSECTION: a street ending on another road joins it, with crosswalks where there are sidewalks "
-			.. "(Intersections tab: Auto Intersections)", 60, 205, 8)
-		sign(string.upper(L) .. " TURN LANE: Intersections tab: Pick Approach, click the road before the intersection, "
+			.. "(Junctions > Intersections: Auto Intersections)", 60, 205, 8)
+		sign(string.upper(L) .. " TURN LANE: Pick Approach (Junctions > Turn Lanes), click the road before the intersection, "
 			.. L .. " Turn Lanes 1, Turn Lane Style: Added Lanes, then Apply", 60, 290, 10)
-		sign("INTERSECTION: streets crossing join by themselves, with stop lines and crosswalks (Intersections tab)", 60, 360,
+		sign("INTERSECTION: streets crossing join by themselves, with stop lines and crosswalks (Junctions > Intersections)", 60, 360,
 			24)
-		sign("ROUNDABOUT: Build: Roundabout (Build tab), placed where the two streets cross: they join it, and it's made big "
-			.. "enough for them (Roundabouts tab)", 220, 360, 30)
-		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Sidewalks tab)", 60, 470, 10)
-		sign("SPEED HUMP: Street Features tab: Place Speed Bumps, then click the road; Bump Style: Speed Hump", 60, 425, 14)
-		sign("RAISED CROSSWALK: Street Features tab: Place Crosswalks, then click the road; Raised on. MANHOLES AND STORM DRAINS: Manholes "
+		sign("ROUNDABOUT: Build: Roundabout (Build page), placed where the two streets cross: they join it, and it's made big "
+			.. "enough for them (Junctions > Roundabouts)", 220, 360, 30)
+		sign("TWO-WAY STREET: Width 26, 1 lane each way, Left and Right Sidewalk (Road > Sidewalks)", 60, 470, 10)
+		sign("SPEED HUMP: Place Speed Bumps (Road > Street Features), then click the road; Bump Style: Speed Hump", 60, 425, 14)
+		sign("RAISED CROSSWALK: Place Crosswalks (Road > Street Features), then click the road; Raised on. MANHOLES AND STORM DRAINS: Manholes "
 			.. "Along Roads and Storm Drains Along Roads on, as it was built", 60, 505, 14)
-		sign("CUL-DE-SAC: Street Features tab: Place Cul-De-Sacs, then click near the road's end", 60, 725, 16)
-		sign("DRIVEWAY: Sidewalks tab: Place Driveways, then click the sidewalk where it starts (point A) and where it ends (point B); "
+		sign("CUL-DE-SAC: Place Cul-De-Sacs (Road > Street Features), then click near the road's end", 60, 725, 16)
+		sign("DRIVEWAY: Place Driveways (Road > Driveways), then click the sidewalk where it starts (point A) and where it ends (point B); "
 			.. "Length Past The Sidewalk 8", 244, 480, 12)
-		sign("RAILWAY AND LEVEL CROSSINGS: Build: Railway (Build tab), Tracks 2 (Rails tab), straight over both streets: they "
-			.. "rise to the rails by themselves. Turned on there (Level Crossings tab): Warning Signs, Flashing Lights, Gates, "
-			.. "Crossing Stop Lines, Tactile Paving; and Overhead Wires (Wires / Signals tab)", 140, 590, 30)
-		sign("SWITCH: a railway started on another's side branches off it there (Rails tab: Track Switches); a Buffer Stop at its "
-			.. "end (Wires / Signals tab)", -90, 618, 12)
-		sign("STATION: Build: Station (Build tab), one click on the track. Its platforms, shelters and name are on the Stations / "
-			.. "Stops tab", 355, 590, 34)
-		sign("TRAM LINE: Build: Tram Line (Build tab), a click at each end of this street: two tracks in its lanes, round the "
-			.. "roundabout as traffic goes; Span Wires (Trams tab)", 340, 360, 26)
-		sign("TRAM STOP: Build: Tram Stop, one click on the street (Stations / Stops tab)", -42, 382, 18)
-		sign("BUS STOP: Build: Bus Stop, one click on this side of the road; Bus Stop Marking: Box And Words (Stations / Stops tab)",
+		sign("RAILWAY AND LEVEL CROSSINGS: Build: Railway (Build page), Tracks 2 (Rail > Rails), straight over both streets: they "
+			.. "rise to the rails by themselves. Turned on there (Rail > Level Crossings): Warning Signs, Flashing Lights, Gates, "
+			.. "Crossing Stop Lines, Tactile Paving; and Overhead Wires (Rail > Wires / Signals)", 140, 590, 30)
+		sign("SWITCH: a railway started on another's side branches off it there (Track Switches, Rail > Rails); a Buffer Stop at its "
+			.. "end (Rail > Wires / Signals)", -90, 618, 12)
+		sign("STATION: Build: Station (Build page), one click on the track. Its platforms, shelters and name are under Rail > Stations / Stops",
+			355, 590, 34)
+		sign("TRAM LINE: Build: Tram Line (Build page), a click at each end of this street: two tracks in its lanes, round the "
+			.. "roundabout as traffic goes; Span Wires (Rail > Trams)", 340, 360, 26)
+		sign("TRAM STOP: Build: Tram Stop, one click on the street (Rail > Stations / Stops)", -42, 382, 18)
+		sign("BUS STOP: Build: Bus Stop, one click on this side of the road; Bus Stop Marking: Box And Words (Rail > Stations / Stops)",
 			-350, 190, 16)
-		sign("TRAFFIC LIGHTS: Traffic Lights tab: Place Traffic Lights, then click the intersection; Pedestrian Signals on, and Bike Signals, as "
+		sign("TRAFFIC LIGHTS: Place Traffic Lights (Lights > Traffic Lights), then click the intersection; Pedestrian Signals on, and Bike Signals, as "
 			.. "the one-way road has a bike lane. They change by themselves when you press Play", 254, 196, 28)
-		sign("STOP SIGN: Road Signs tab: Put Signs At An Intersection, then click it; Signs For An Intersection: Stop Signs On Side Roads", 92,
+		sign("STOP SIGN: Put Signs At An Intersection (Lights > Road Signs), then click it; Signs For An Intersection: Stop Signs On Side Roads", 92,
 			190, 16)
-		sign("SPEED LIMIT SIGN: Road Signs tab: Place Signs, then click the side of the road; Sign: Speed Limit Sign", -250, 186, 16)
-		sign("SPEED REMINDER: Road Signs tab: Sign: Speed Reminder Sign. It shows how fast whoever comes along goes, once you press Play", -60,
+		sign("SPEED LIMIT SIGN: Place Signs (Lights > Road Signs), then click the side of the road; Sign: Speed Limit Sign", -250, 186, 16)
+		sign("SPEED REMINDER: Sign: Speed Reminder Sign (Lights > Road Signs). It shows how fast whoever comes along goes, once you press Play", -60,
 			186, 16)
 		signs.Parent = workspace
 	end)

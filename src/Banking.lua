@@ -609,12 +609,19 @@ Banking.heightsAlong = heightsAlong
 -- track's rails, and eases back either side): each { s (how far along it in plan), half (it lies in that plane this far
 -- either side), y, grade, k (the plane: its height at s, how it climbs a stud along the road, and across it to its right),
 -- before, after (how long it takes to ease into it and back) }. One may follow a line instead of a plane: at(d), its height d
--- studs on from s, parted at `marks` (studs on from s) as that line is (see Switches); bend: how much a joint of what eases into it may bend. Returns at(s) -> its bank and lift for
+-- studs on from s, parted at `marks` (studs on from s) as that line is (see Switches); bend: how much a joint of what eases into it may bend; firm: { before, after }: true where it
+-- eases straight into the plane of another, as long as that one eases into its own, not by way of the road's own height. Returns at(s) -> its bank and lift for
 -- them, s studs along the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where
 -- along it each part of one starts and ends.
+-- (halfW: how far its edges lie out, for the pieces it takes where one of a road that stops at another leans, see JoinHeights)
 local HUMP_BEND = math.rad(3)
-local function humpProfile(pd: any, humps: { any }): ((number) -> (number, number, number), { number })
+local function humpProfile(pd: any, humps: { any }, halfW: number?): ((number) -> (number, number, number), { number })
 	local heightAt, total = heightsAlong(pd)
+	local mostLean = 0
+	if halfW then
+		local _, most = leanLimits(halfW)
+		mostLean = most
+	end
 	local list, edges = {}, {}
 	for _, h in humps do
 		for _, lap in if pd.closed then { -total, 0, total } else { 0 } do
@@ -644,14 +651,18 @@ local function humpProfile(pd: any, humps: { any }): ((number) -> (number, numbe
 			local out, long = math.abs(d) - h.half, math.max(if d < 0 then h.before else h.after, 1e-3)
 			if out < long then
 				local w = if out <= 0 then 1 else (1 + math.cos(math.pi * out / long)) / 2
-				local share = w / math.max(1 - w, 1e-7)
+				local share = if out > 0 and h.firm and h.firm[if d < 0 then "before" else "after"] then 1e4 * w else w / math.max(1 - w, 1e-7)
 				base = base or heightAt(s)
 				local rise = (if h.at then h.at(d) else h.y + h.grade * d) - (base :: number)
 				shares += share
 				k += share * h.k
 				y += share * rise
 				if out > 0 then
-					density = math.max(density, math.abs(rise) * math.pi ^ 2 / (2 * long * long) / (h.bend or HUMP_BEND))
+					local edge = if h.own and halfW then math.abs(h.k) * halfW else 0
+					density = math.max(density, (math.abs(rise) + edge) * math.pi ^ 2 / (2 * long * long) / (h.bend or HUMP_BEND))
+					if edge > 0 then
+						density = math.max(density, math.abs(h.k) * math.pi / (2 * long) / mostLean)
+					end
 				end
 			end
 		end
@@ -673,7 +684,7 @@ function Banking.bankPath(pd: any, halfW: number, reach: number, level: { any }?
 	end
 	local humpAt: any, marks: { number } = nil, {}
 	if humps and #humps > 0 then
-		humpAt, marks = humpProfile(pd, humps)
+		humpAt, marks = humpProfile(pd, humps, halfW)
 	end
 	if not (bankAt or humpAt) then
 		return pd
@@ -917,6 +928,7 @@ local function bankAt(pd: any, q: any): (number, number)
 	end
 	return k, lift
 end
+Banking.bankAt = bankAt
 
 -- Banks `own` (a stretch of road pd between its junctions, laid out as a path of its own: see stretchPath) as pd is there.
 function Banking.carry(own: any, pd: any)
@@ -991,6 +1003,20 @@ table.insert(Config.aside, function(): () -> ()
 		field = before
 	end
 end)
+
+-- Runs fn(...), which lays something on a plane that climbs by k a stud along r (unit, level) at p, no further than reach from there, as on a road leaning so.
+function Banking.across(p: any, r: any, k: number, reach: number, fn: any, ...: any): ...any
+	local d = Vector3.new(r.Z, 0, -r.X)
+	local a = p - d * reach
+	local before = field
+	local list = { { a = a, b = p + d * reach, d = d, r = r, len = 2 * reach, k0 = k, k1 = k } }
+	field = { grid = setmetatable({}, { __index = function(): any
+		return list
+	end }), reach = reach }
+	return Config.during(function()
+		field = before
+	end, fn, ...)
+end
 
 -- Whether the road being built is banked anywhere.
 function Banking.active(): boolean

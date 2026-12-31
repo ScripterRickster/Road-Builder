@@ -1,5 +1,5 @@
 --[[
-	StreetPreview: The Speed Bump, Crosswalk, Manhole, Storm Drain and Cul-De-Sac Preview windows (Street Features tab; the windows
+	StreetPreview: The Speed Bump, Crosswalk, Manhole, Storm Drain, Cul-De-Sac and Street Furniture Preview windows (Street Features tab; the windows
 	themselves, see SamplePreview): one as the panel's settings build it, or with a choice the mouse is over in one of its lists or in its
 	templates', on a straight road SAMPLE_LENGTH studs long (longer for a longer one), as set but for its covers, drains, bridge, tunnel
 	and platform, or at the end of one; and why, where a road like that has no room for it. StreetPreview[kind] each, StreetPreview.LIST
@@ -7,6 +7,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Furniture = require(script.Parent.Furniture)
 local SamplePreview = require(script.Parent.SamplePreview)
 local Street = require(script.Parent.Street)
 
@@ -17,16 +18,20 @@ local TAIL = ". Drag to turn it, scroll to zoom."
 local StreetPreview: any = { LIST = {} }
 
 -- One's window: at (where along the road one of them stands, which side of it, and how far out), ends (it stands at the road's end, the
--- road as long as leaves some of it before that), caption(set), its view, and keys, the settings whose lists show each choice pointed at.
+-- road as long as leaves some of it before that), caption(set), its view, and keys, the settings whose lists show each choice pointed at; piece (a
+-- setting): which kind it shows, by that.
 local function window(kind: string, how: any)
+	local function kindOf(set: any): string
+		return if not how.piece then kind elseif Furniture.INFO[set[how.piece]] then set[how.piece] else Config.DEFAULTS[how.piece]
+	end
 	local name = string.gsub(how.title, " Preview$", "")
 	local own = SamplePreview.new({
 		id = "RoadBuilder" .. string.gsub(how.title, "[ %-]", ""),
 		title = how.title,
 		default = "Your " .. name .. " Settings",
 		points = function(set: any): { any }
-			local own = Street.settings(kind, set)
-			local half = math.max(SAMPLE_LENGTH / 2, Street.takes(kind, own, set) + 25)
+			local own = Street.settings(kindOf(set), set)
+			local half = math.max(SAMPLE_LENGTH / 2, Street.takes(kindOf(set), own, set) + 25)
 			if how.ends then
 				local radius, _, corner = Street.circle(own, tonumber(set.Width) or Config.DEFAULTS.Width)
 				half = radius + corner + 30
@@ -38,7 +43,7 @@ local function window(kind: string, how: any)
 			for _, at in how.at do
 				local p = { at[1], SAMPLE_HEIGHT, 0 }
 				table.insert(out, {
-					kind = kind, a = p, b = table.clone(p), out = { 0, at[2] }, x = at[3], set = set, e = if how.ends then "finish" else nil,
+					kind = kindOf(set), a = p, b = table.clone(p), out = { 0, at[2] }, x = at[3], set = set, e = if how.ends then "finish" else nil,
 				})
 			end
 			return out
@@ -60,12 +65,13 @@ local function window(kind: string, how: any)
 		end,
 		focus = function(model: any): (any?, any?)
 			return SamplePreview.around(model, function(d: any): boolean
-				return d:FindFirstAncestor(Street.MODEL[kind]) ~= nil
+				return if how.piece then Furniture.is(d) else d:FindFirstAncestor(Street.MODEL[kind]) ~= nil
 			end)
 		end,
 		yaw = how.yaw,
 		pitch = how.pitch,
 		zoom = how.zoom,
+		least = how.least,
 	})
 	own.KEYS = how.keys
 	StreetPreview[kind] = own
@@ -119,6 +125,17 @@ window("Cul-De-Sac", {
 		local radius, island = Street.circle(Street.settings("Cul-De-Sac", set), tonumber(set.Width) or Config.DEFAULTS.Width)
 		return string.format("%.4g studs across%s%s", 2 * radius,
 			if island > 0 then string.format(", round an island %.4g studs across", 2 * island) else ", paved right across", TAIL)
+	end,
+})
+
+window("Street Furniture", {
+	title = "Street Furniture Preview", at = { { 0, 1 } }, piece = "FurniturePiece", yaw = 2.5, pitch = 0.16, zoom = 0.8, least = 4,
+	keys = { "FurniturePiece", "LampStyle", "TreeShape" },
+	caption = function(set: any): string
+		local kind = if Furniture.INFO[set.FurniturePiece] then set.FurniturePiece else Config.DEFAULTS.FurniturePiece
+		local own = set[Config.STREET.KEYS[kind][#Config.STREET.KEYS[kind]]]
+		return string.format("%s%s, %.4g studs from the curb%s", kind, if own ~= "" then " (your model '" .. tostring(own) .. "')" else "",
+			tonumber(set.FurnitureGap) or 0, TAIL)
 	end,
 })
 

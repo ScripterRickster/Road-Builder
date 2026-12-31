@@ -6,6 +6,16 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 2
+
+- A new panel: nine places at the left. Your road is drawn there: click a part to change it.
+- Import City: paste a link from openstreetmap.org and build a real town's streets, with signs, trees and that country's lights.
+- AI Trains run on your tracks, stop at stations and let players ride.
+- AI police, ambulances and fire engines drive to calls. Cars pull over for them and your players' sirens.
+- Street lamps, trees and benches. All templates on one page.
+- Fixed: Download Update failed; steps where roads meet on a slope.
+- New things are off until you use them.
+
 ## V 1.28
 
 - Traffic lights from around the world: 33 countries to pick from in Traffic Light Templates, from Australia to the United States.

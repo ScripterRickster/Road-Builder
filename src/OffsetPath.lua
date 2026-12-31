@@ -245,6 +245,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	-- inside of a bend that is tight for the road's width, a piece's square end can reach past its neighbours). known
 	-- (optional): the height of s1 and s2 there.
 	local function surfaceAt(q: any, s1: any, s2: any, v: number, known: number?): (number, number)
+		Config.rest()
 		local base = known or (pieceHeight(s1, q) + (s1.above or 0))
 		local highest, lowest = base, base
 		if s2 and not known then
@@ -284,12 +285,12 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	for _, sg in segs do
 		banked = banked or sg.k0 ~= nil
 	end
-	local function put(q: any, v: number, s1: any, s2: any)
+	local function put(q: any, v: number, s1: any, s2: any, on: number?)
 		local hi, lo
 		local prev, nxt = if v > 1 then segs[v - 1] elseif closed then segs[segCount] else nil, segs[v]
 		local k = if not banked then 0 elseif prev and prev.k1 then prev.k1 elseif nxt and nxt.k0 then nxt.k0 else 0
 		if k ~= 0 then
-			hi, lo = surfaceAt(q, s1, s2, v, path[v].Y + k * off)
+			hi, lo = surfaceAt(q, s1, s2, v, path[v].Y + k * off + (on or 0))
 		else
 			hi, lo = surfaceAt(q, s1, s2, v)
 		end
@@ -307,7 +308,9 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			local cut: any = if prev then prev.endCut else nxt.startCut
 			if cut then
 				local m = if cut:Dot(sg.r) < 0 then -cut else cut
-				put(p + m * (off / math.max(m:Dot(sg.r), 0.25)), v, sg)
+				local by = m * (off / math.max(m:Dot(sg.r), 0.25))
+				-- (on: how much a road that leans there climbs from its middle's end to there)
+				put(p + by, v, sg, nil, sg.d.Y * (by.X * sg.d.X + by.Z * sg.d.Z) / math.max(sg.d.X ^ 2 + sg.d.Z ^ 2, 1e-9))
 			else
 				put(p + sg.r * off, v, sg)
 			end
@@ -711,6 +714,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 	-- How far the road stands above the run from a to b under either edge of the line (worst point and where), the line
 	-- leaning across it as a banked road does; with below, how far the run stands above the road instead. own: see ownEdges.
 	local function worstDip(a, b, v, v2, below, own: any)
+		Config.rest()
 		local ax, ay, az, by = a.X, a.Y, a.Z, b.Y
 		local dx, dz = b.X - ax, b.Z - az
 		local dl = math.sqrt(dx * dx + dz * dz)

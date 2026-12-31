@@ -377,8 +377,31 @@ return function(T)
 			end
 			on = on.next
 		end
+		-- (also: the way after the next stop line, if that comes so soon that it'd stand in here, in others' way, while it waits there: as a truck where two intersections are
+		-- close. It goes in as it may go on there at once, by the light, who's in there and the room after that; or once it has waited for that for long)
+		local also, goes = nil, true
+		on = leg.next
+		while crossed and on and on.from < soon and not also do
+			if on.way.turn and on.way.first.kind == "Stop" then
+				for _, hold in wanted do
+					also = if hold.till > on.from - LINE + 0.1 then on else also
+				end
+				break
+			end
+			on = on.next
+		end
 		-- (room: even if none of those in front gets on any further than it may now)
 		local since, room = waitedSince(car), past + car.length + roomFor(car)
+		-- (at lights alone: at stop signs each goes in its turn, and what stands in there is soon gone)
+		local line = if also then also.way.gates[1] else nil
+		if line and line.node and lightAt(line.node) ~= nil then
+			goes, room = lightAt(line.node) ~= true, math.max(room, also.from + line.past[size] + car.length + roomFor(car))
+			for _, meet in line.meets do
+				for _, hold in meet.twin.takers do
+					goes = goes and (hold.car == car or not meet.clash[key(size, hold.car.size)])
+				end
+			end
+		end
 		if T.now - since < 0.5 and gate.node and lightAt(gate.node) == false then
 			since = T.now -- (one that has just stopped behind it at a light is no reason to go first)
 		end
@@ -392,6 +415,7 @@ return function(T)
 			car.full, car.cause = car.full or fills, car.cause or (fills and it.cause) -- (one that waits at a red light, say, further on)
 			on = on.next
 		end
+		car.full = car.full or not (goes or waited > PATIENCE)
 		-- (claims: whether others are to let it in; into a lane only on and off, as they may have to go on before there's room for it, and into a
 		-- roundabout only the one that has waited longest: once that's long, nobody else drives in before)
 		local claims = due and (if gate.joins then (T.now - since - gate.patience) % 12 < 8 else not car.full)

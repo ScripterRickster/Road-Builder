@@ -123,7 +123,7 @@ local function makeSource(
 		base.MaterialVariant = variant or ""
 	else
 		error((if marking then "Lines Use Custom Mesh" else "Road Uses Custom Mesh")
-			.. " is on, but no template or mesh ID is set (Advanced tab).", 0)
+			.. " is on, but no template or mesh ID is set (More > Part, Union Or Mesh).", 0)
 	end
 	return {
 		base = finishBase(base, marking),
@@ -136,10 +136,10 @@ end
 local function prepareSources(rises: boolean?): any
 	local textured = S.MarkingStyle == "Texture"
 	if textured and S.RoadMesh then
-		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (Advanced tab).", 0)
+		error("Texture markings need a road without a custom mesh: turn off Road Uses Custom Mesh (More > Part, Union Or Mesh).", 0)
 	end
 	if textured and S.TwoWay and S.MedianType == "Open" then
-		error("An Open median needs Parts markings: set Markings As to Parts (Markings tab), or pick another Median Type.", 0)
+		error("An Open median needs Parts markings: set Markings As to Parts (Road > Markings), or pick another Median Type.", 0)
 	end
 	-- (the edge barriers' and the median barrier's, each of its own type)
 	local barrier: any = if edgeBarriersOn() then barrierTemplate() else nil
@@ -157,8 +157,8 @@ local function prepareSources(rises: boolean?): any
 		if not uri then
 			-- (a copy from the Creator Store can't make the image: see Config.CLOUD_PLUGIN)
 			error(if Config.CLOUD_PLUGIN
-				then "No marking texture: paste an image's ID in Marking Texture ID (Markings tab)."
-				else "There's no marking texture for these settings yet: press Create Marking Texture (Markings tab), wait till it says "
+				then "No marking texture: paste an image's ID in Marking Texture ID (Road > Markings)."
+				else "There's no marking texture for these settings yet: press Create Marking Texture (Road > Markings), wait till it says "
 					.. "Uploaded, then build again. Or set Markings As to Parts there.", 0)
 		end
 		local tex: any = Instance.new("Texture")
@@ -177,7 +177,7 @@ local function prepareSources(rises: boolean?): any
 		if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
 			local symbolsUri: string? = cachedMarkingTexture(bw, mbw, true)
 			if not symbolsUri then
-				error("There's no bike symbol texture for these settings yet: press Create Marking Texture (Markings tab), wait till it says "
+				error("There's no bike symbol texture for these settings yet: press Create Marking Texture (Road > Markings), wait till it says "
 					.. "Uploaded, then build again.", 0)
 			end
 			local sym: any = Instance.new("Texture")

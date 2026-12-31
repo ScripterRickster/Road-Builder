@@ -46,14 +46,14 @@ function AddOnTab.tramsTab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Tram tracks along your streets. On the Build tab set Build to Tram Line and click along the streets it should follow: it "
-			.. "runs in the lanes between, turning at intersections by the shortest way, its rails flush in the road. Or select "
-			.. "roads and press Lay Tram Tracks Along Selected Roads: tracks all along each. Tracks: one each way, or one. Run "
-			.. "Along: the lanes nearest the middle (Inner), nearest the curbs (Outer), or the middle of the road, for a wide flat "
-			.. "median; clear of barriers, posts and curbs between lanes, shifted over a little if need be. It turns round a curve Turn Radius wide, tighter where the pavement leaves no more room: a wider Corner "
-			.. "Radius (Intersections tab) helps. Build a road it runs along again and the tracks follow. To leave the street, start "
-			.. "a railway on the line's end (Build: Railway, Track Bed: Grass or Street).",
-		"Tram tracks along streets: set Build to Tram Line and click along them, or use the button for whole roads."
+		"Tram tracks along your streets. On the Build page set Build to Tram Line and click along the streets it should follow: it runs in the lanes "
+			.. "between, turning at intersections by the shortest way, its rails flush in the road. Or select roads and press Lay Tram Tracks Along "
+			.. "Selected Roads: tracks all along each. Tracks: one each way, or one. Run Along: the lanes nearest the middle (Inner), nearest the "
+			.. "curbs (Outer), or the middle of the road, for a wide flat median; clear of barriers, posts and curbs between lanes, shifted over a "
+			.. "little if need be. It turns round a curve Turn Radius wide, tighter where the pavement leaves no more room: a wider Corner Radius "
+			.. "(Junctions > Intersections) helps. Build a road it runs along again and the tracks follow. To leave the street, start a railway on "
+			.. "the line's end (Build: Railway, Track Bed: Grass or Street).",
+		"On the Build page, set Build to Tram Line and click along streets; or use the button for whole roads."
 	)
 
 	SettingTemplates.section(ui, "Tram Templates", { "Tram" }, "Apply Tram Settings To Selected Tram Lines")
@@ -77,11 +77,11 @@ function AddOnTab.tramsTab(ui: any)
 	ui.materialField("Pole Material", "TramPoleMaterial", RAIL.MATERIALS)
 	ui.colorField("Pole Color", "TramPoleColor")
 	ui.note(
-		"None (the default). Span Wires: hung from wires across the street between poles on both sidewalks. Side Poles: from arms "
-			.. "on poles along one side (both, where the tracks run along the curbs). Center Poles: from poles between the two "
-			.. "tracks, or beside them where there's no room between (or only one). Round turns the wires are held out to poles at the corners. Poles stand beside the road, "
-			.. "clear of the streets it meets; beside a bridge with no sidewalk, on brackets off its side. Wires As and Wire Color are on the "
-			.. "Wires / Signals tab.",
+		"None (the default). Span Wires: hung from wires across the street between poles on both sidewalks. Side Poles: from arms on poles along one "
+			.. "side (both, where the tracks run along the curbs). Center Poles: from poles between the two tracks, or beside them where there's no "
+			.. "room between (or only one). Round turns the wires are held out to poles at the corners. Poles stand beside the road, clear of the "
+			.. "streets it meets; beside a bridge with no sidewalk, on brackets off its side. Wires As and Wire Color are under Rail > Wires / "
+			.. "Signals.",
 		"Overhead wires for trams: across the street, on side arms, or on poles between the tracks. None until picked."
 	)
 
@@ -108,8 +108,8 @@ function AddOnTab.tramsTab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Gives the selected tram lines (any part of each) the settings on this tab, laying them again where they run. Rebuild Selected "
-			.. "Roads (current settings), Build tab, gives them Wires As and Wire Color (Wires / Signals tab) too.",
+		"Gives the selected tram lines (any part of each) the settings on this page, laying them again where they run. Rebuild Selected "
+			.. "Roads (current settings), Build page, gives them Wires As and Wire Color (Rail > Wires / Signals) too.",
 		"Give the selected tram lines these settings, laying them again."
 	)
 end
@@ -134,12 +134,12 @@ function AddOnTab.stopsTab(ui: any)
 	ui.toggleField("Platform Lights", "StationLights")
 	ui.toggleField("Name Boards", "StationSigns")
 	ui.note(
-		"On the Build tab set Build to Station, press Place Stations and click on a railway track where each goes. Platforms: on "
+		"On the Build page set Build to Station, press Place Stations and click on a railway track where each goes. Platforms: on "
 			.. "both sides of the track, one (left or right, the way the track was laid), or between two tracks laid with room for it "
 			.. "(Track Spacing 20 or more). They follow the track's bends and slopes, down to the ground on walls, or on columns "
 			.. "where it's far below. Platform Ends: a ramp or stairs down, or none. Platform Roof: Shelters (as many as you set), a "
 			.. "Canopy all along, or none. Each station keeps its own name and settings: change them before you place the next.",
-		"Stations: set Build to Station and click on a railway track. Name and settings are kept with each one."
+		"To put one up: on the Build page, set Build to Station, then click your track. Each keeps its settings."
 	)
 
 	ui.section("Tram Stops")
@@ -158,7 +158,7 @@ function AddOnTab.stopsTab(ui: any)
 			.. "each end goes beside each track, for each direction (or only the side you click on). Where the tracks run by the curb "
 			.. "it reaches out to the sidewalk; on a wide road it's an island beside them, a lane left behind it for traffic. Keep "
 			.. "it clear of intersections and tight bends.",
-		"Tram stops: set Build to Tram Stop and click on a street with a tram line."
+		"To put one up: Build page, set Build to Tram Stop, then click a street with a tram line."
 	)
 
 	ui.section("Bus Stops")
@@ -172,7 +172,7 @@ function AddOnTab.stopsTab(ui: any)
 		"Set Build to Bus Stop, press Place Bus Stops and click on the side of a road where each goes. It stands on the sidewalk "
 			.. "there, or on a pad of its own beside a road without one, its sign at the end buses pull up to. Bus Stop Marking: a "
 			.. "yellow box on the road by it, with BUS STOP in it if you like; None until you pick one.",
-		"Bus stops: set Build to Bus Stop and click on the side of a road."
+		"To put one up: on the Build page, set Build to Bus Stop, then click the side of a road."
 	)
 
 	ui.section("Shelters And Signs")
@@ -208,9 +208,9 @@ function AddOnTab.stopsTab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Gives the selected stations, tram stops and bus stops (any part of each) the settings on this tab, their names too, building "
+		"Gives the selected stations, tram stops and bus stops (any part of each) the settings on this page, their names too, building "
 			.. "each again where it stands. To move one, move its model along the track or road and press Rebuild Selected Roads "
-			.. "(Build tab): it lines up with that again.",
+			.. "(Build page): it lines up with that again.",
 		"Give the selected stops these settings, building them again where they stand."
 	)
 end

@@ -1,7 +1,7 @@
 --[[
 	CarsTab: The AI Cars tab (CarsTab.tab), built apart from buildPanel (at the type checker's budget): how the cars of the AI Traffic tab's
-	script drive, with templates for that (see SettingTemplates); what each car model is like (see CarModels); how much traffic the selected
-	roads have, and whose; traffic lights and signs that aren't Road Builder's (see LightLinks, OwnSigns); routes from stop to stop (see
+	script drive, with templates for that (see SettingTemplates); what each car model is like (see CarModels); emergency vehicles, AI ones and
+	players', and what others do about them (see DriverCalls, DriverSigns, DriverSirens); how much traffic the selected roads have, and whose; traffic lights and signs that aren't Road Builder's (see LightLinks, OwnSigns); routes from stop to stop (see
 	Routes); people who walk along the sidewalks (see Walks, PeopleModels); and an example for a game's own scripts. Its settings are the
 	panel's alone, as that tab's are (see Config.TRAFFIC): the script takes them on when it's updated, and roads, models and routes when
 	their button is pressed. A field that counts for nothing as things are set doesn't show.
@@ -25,8 +25,10 @@ local Selection = Config.Selection
 
 local CarsTab: any = {}
 
--- (the same button twice, the second beside what's for people: by a name of its own, to tell which is meant)
-local UPDATE, UPDATE_PEOPLE = "Update Traffic Script", "Update Traffic Script (people too)"
+-- (the same button three times, beside what it's for: each by a name of its own, to tell which is meant)
+local UPDATE, UPDATE_SIRENS, UPDATE_PEOPLE = "Update Traffic Script", "Update Traffic Script (sirens too)", "Update Traffic Script (people too)"
+-- what others do about a siren: two settings in one field (whether they make way, and whether they turn on their flashers meanwhile)
+local OVER, FLASH, NOTHING = "Move Over", "Move Over And Flash", "Nothing"
 -- what the buttons that have you click in the viewport say, before and while you do (and which mode each is: see ui.modes)
 local LANES, PICK_LANES, STOP_LANES = "trafficLanes", "Pick Lanes (click them)", "Stop Picking Lanes"
 local ROUTE, NEW_ROUTE, CANCEL_ROUTE, FINISH_ROUTE = "route", "New Route (click its stops)", "Cancel This Route", "Finish Route"
@@ -38,7 +40,7 @@ local WHO = {
 	["Emergency Only"] = "emergency vehicles",
 }
 -- the settings of a car model, and those of a route: each by the attribute it keeps it as (see CarModels, Routes)
-local CAR = { "CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren" }
+local CAR = { "CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren", "CarCalls" }
 local KEPT = { RouteVehicles = "Vehicles", RouteModel = "Model", RouteDwell = "Dwell" }
 
 -- The route called `name` as the place keeps it (see Routes), or nil.
@@ -55,16 +57,19 @@ end
 function CarsTab.tab(ui: any)
 	SettingTemplates.section(ui, "AI Cars Templates", { "AI Cars" }, UPDATE)
 
-	-- The field laid out last in section `part` shows only while counts() says it does (again whenever `by`, a setting, changes).
-	local function only(part: any, by: string, counts: () -> boolean)
+	-- The field laid out last in section `part` shows only while counts() says it does (again whenever `by`, a setting or a list of them, changes).
+	local function only(part: any, by: any, counts: () -> boolean)
 		local rows = part:FindFirstChild("Rows"):GetChildren()
-		local row, before = rows[#rows], ui.refreshField[by]
+		local row = rows[#rows]
 		local function show()
 			row.Visible = counts()
 		end
-		ui.refreshField[by] = function()
-			before()
-			show()
+		for _, key in if type(by) == "table" then by else { by } do
+			local before = ui.refreshField[key]
+			ui.refreshField[key] = function()
+				before()
+				show()
+			end
 		end
 		show()
 	end
@@ -99,7 +104,6 @@ function CarsTab.tab(ui: any)
 	end)
 	ui.choiceField("Lane Changes", "TrafficLaneChanges", TRAFFIC.LANE_CHANGES)
 	ui.toggleField("Turn On Red", "TrafficTurnOnRed")
-	ui.toggleField("Make Way For Sirens", "TrafficSirens")
 	ui.toggleField("Turn Signals And Brake Lights", "TrafficSignals")
 	ui.choiceField("Headlights", "TrafficHeadlights", TRAFFIC.HEADLIGHTS)
 	ui.toggleField("Honking", "TrafficHonking")
@@ -112,17 +116,17 @@ function CarsTab.tab(ui: any)
 		TrafficTab.script(ui, true)
 	end)
 	ui.note(
-		"How the cars of the AI Traffic tab drive. To have some, press Make Traffic Nodes On All Roads and Add Traffic Script there first. "
-			.. "Whatever you change here, press Update Traffic Script after it: the script in your place takes it on then. Cars Come In: At Road "
-			.. "Ends, each starts where a road ends. Anywhere, in the middle of roads too. Near Players, only around players: no further from one "
-			.. "than How Near, and a car that everyone has left behind goes away. That's the one for big maps. Lane Changes: cars move over to "
-			.. "the lane beside theirs, to pass a slower car or to get ready for a turn. Turn On Red: they stop at a red light, then turn right "
-			.. "once nobody's coming (left where you drive on the left); not where you've set No Turn On Red (Intersections tab). Make Way For "
-			.. "Sirens: they pull over for emergency vehicles. Turn Signals And Brake Lights: they show where they turn and when they brake; a "
-			.. "car model without lamps gets small ones. Headlights: At Night goes by the time of day in Lighting. Honking: a car honks when "
-			.. "something holds it up for no reason. Horn Sound ID: the sound that makes. With none, cars that have no horn of their own flash "
-			.. "their headlights. Stop After A Crash: a car that's been hit hard stands there blinking for some seconds, then drives on (only "
-			.. "with Cars Move By: Physics, AI Traffic tab).",
+		"How AI cars drive. To have some, press Make Traffic Nodes On All Roads and Add Traffic Script first (Traffic > AI Traffic). Whatever you "
+			.. "change here, press Update Traffic Script after it: the script in your place takes it on then. Cars Come In: At Road Ends, each "
+			.. "starts where a road ends. Anywhere, in the middle of roads too. Near Players, only around players: no further from one than How Near, "
+			.. "and a car that everyone has left behind goes away. That's the one for big maps. Lane Changes: cars move over to the lane beside "
+			.. "theirs, to pass a slower car or to get ready for a turn. Turn On Red: they stop at a red light, then turn right once nobody's coming "
+			.. "(left where you drive on the left); not where you've set No Turn On Red (Junctions > Intersections). Turn Signals And Brake Lights: "
+			.. "they show where they turn and when they brake; a car model without lamps gets small ones. Headlights: At Night goes by the time of "
+			.. "day in Lighting. Honking: a car honks when something holds it up for no reason. Horn Sound ID: the sound that makes. With none, cars "
+			.. "that have no horn of their own flash their headlights. Stop After A Crash: a car that's been hit hard stands there blinking for some "
+			.. "seconds, then drives on (only with Cars Move By: Physics, Traffic > AI Traffic). What they do when a siren comes is further down, "
+			.. "under Emergency Vehicles.",
 		"How the cars drive. After changing something here, press Update Traffic Script."
 	)
 
@@ -133,6 +137,10 @@ function CarsTab.tab(ui: any)
 	ui.numberField("Speed (%)", "CarSpeed", 10, 300)
 	ui.choiceField("Driving Style", "CarStyle", TRAFFIC.STYLES)
 	ui.toggleField("Siren On", "CarSiren")
+	only(models, "CarKind", function(): boolean
+		return S.CarKind == "Emergency"
+	end)
+	ui.numberField("How Often Called (%)", "CarCalls", 0, 1000)
 	only(models, "CarKind", function(): boolean
 		return S.CarKind == "Emergency"
 	end)
@@ -150,15 +158,86 @@ function CarsTab.tab(ui: any)
 		CarModels.examples(ui)
 	end)
 	ui.note(
-		"What each of your car models is like. They're in ServerStorage, in the Car Models Folder (AI Traffic tab). Select one or more of them "
+		"What each of your car models is like. They're in ServerStorage, in the Car Models Folder (Traffic > AI Traffic). Select one or more of them "
 			.. "there, set the fields and press Apply To Selected Car Models. Kind: what it is, for roads that let only some in (Selected Roads, "
-			.. "below). How Common: a model with 200 comes twice as often as one with 100, and one with 0 never does. Speed: how fast it goes "
-			.. "next to the others; 80 is a fifth slower. Driving Style: Calm drives slower and keeps further back, Aggressive drives faster and "
-			.. "closer. Siren On, for emergency vehicles: it drives with its siren on, and the other cars make way. Use Selected Car's Settings: "
-			.. "the fields here show what that model has. Add Lamps To Selected Cars: turn signals, brake lights and headlights for models that "
-			.. "have none, small ones at their corners; move them to where they belong. Insert More Example Cars: a truck, a van, a taxi, a "
+			.. "below). How Common: a model with 200 comes twice as often as one with 100, and one with 0 never does. Speed: how fast it goes next to "
+			.. "the others; 80 is a fifth slower. Driving Style: Calm drives slower and keeps further back, Aggressive drives faster and closer. "
+			.. "Siren On, for emergency vehicles: it drives with its siren on all the time, and the other cars make way. How Often Called: with 200 "
+			.. "it's sent to emergencies twice as often as one with 100, and with 0 never (see Emergency Vehicles, below). Use Selected Car's "
+			.. "Settings: the fields here show what that model has. Add Lamps To Selected Cars: turn signals, brake lights and headlights for models "
+			.. "that have none, small ones at their corners; move them to where they belong. Insert More Example Cars: a truck, a van, a taxi, a "
 			.. "police car, an ambulance and a fire engine, besides the cars Insert Example Cars gives you.",
 		"Select car models in ServerStorage, then set what each is like: how common, how fast, how it drives."
+	)
+
+	--------------------------------------------------------------------------------
+	local emergency = ui.section("Emergency Vehicles")
+	local function calls(): boolean
+		return S.TrafficCalls ~= "Never"
+	end
+	local function heeded(): boolean
+		return S.TrafficSirens
+	end
+	ui.choiceField("Emergency Calls", "TrafficCalls", TRAFFIC.CALLS)
+	local others = ui.control(ui.row("What Others Do"), "TextButton")
+	local function doing(): string
+		return if not S.TrafficSirens then NOTHING elseif S.TrafficFlashers then FLASH else OVER
+	end
+	ui.list(others, {
+		names = function(): { string }
+			return { OVER, FLASH, NOTHING }
+		end,
+		get = doing,
+		set = function(name: string)
+			Config.recover()
+			S.TrafficSirens, S.TrafficFlashers = name ~= NOTHING, name == FLASH
+			refresh({ "TrafficSirens", "TrafficFlashers" })
+		end,
+	})
+	for _, key in { "TrafficSirens", "TrafficFlashers" } do
+		ui.refreshField[key] = function()
+			others.Text = doing()
+		end
+	end
+	ui.refreshField.TrafficSirens()
+	ui.choiceField("Siren Sound", "TrafficSirenSound", TRAFFIC.SIREN_SOUNDS)
+	only(emergency, "TrafficCalls", calls)
+	ui.textField("Siren Sound ID", "TrafficSirenId", "rbxassetid://...")
+	only(emergency, { "TrafficCalls", "TrafficSirenSound" }, function(): boolean
+		return calls() and S.TrafficSirenSound == "My Own Sound"
+	end)
+	ui.numberField("Siren Volume (%)", "TrafficSirenVolume", 0, 100)
+	only(emergency, { "TrafficCalls", "TrafficSirenSound" }, function(): boolean
+		return calls() and S.TrafficSirenSound ~= "None"
+	end)
+	ui.choiceField("Light Pattern", "TrafficSirenLights", TRAFFIC.SIREN_LIGHTS)
+	only(emergency, "TrafficCalls", calls)
+	ui.toggleField("Headlights Flash Too", "TrafficSirenHeads")
+	only(emergency, "TrafficCalls", calls)
+	ui.toggleField("Find Players' Sirens", "TrafficFindSirens")
+	only(emergency, "TrafficSirens", heeded)
+	-- (TrafficLightsOnly, what lights without a siren mean to others, gets its field once DriverSirens goes by it)
+	button("Mark As Siren Lights", function(list: { any })
+		CarModels.mark(ui, list)
+	end)
+	button(UPDATE_SIRENS, function()
+		TrafficTab.script(ui, true)
+	end)
+	ui.note(
+		"Police cars, ambulances and fire engines that hurry somewhere, and the cars that let them by. First you need some: press Insert More "
+			.. "Example Cars (under Selected Car Models), or give a car model of yours the Kind Emergency. Emergency Calls: how often one of them turns its lights on and "
+			.. "drives off to an emergency. Now And Then is about every two minutes, Often about every half minute, Always one after another. There it "
+			.. "stands a while with its lights on, then drives on like any other car. (When A Script Says So: only when a script of yours sends one.) "
+			.. "What Others Do: with Move Over, cars go to the side and let it by; with Move Over And Flash they turn on their flashers too while they "
+			.. "wait; with Nothing they don't care. Siren Sound: Road Builder has no siren sound of its own yet, so you hear nothing until you pick "
+			.. "My Own Sound and paste a sound's ID in Siren Sound ID (search for siren in Roblox's Creator Store). Light Pattern: how the lights "
+			.. "flash. Players' cars count too. When a player turns on the siren of a police car, the cars move over for it. Find Players' Sirens: "
+			.. "most sirens are noticed all by themselves, wherever you got the car. Is one of yours missed? Then the script that turns it on has to "
+			.. "say so: car:SetAttribute(\"Siren\", true), and false when it's off. A BoolValue named Siren in the car, switched on and off, works as "
+			.. "well. Lights that flash without a siren count the same: cars move over, and go round one that stands there. Mark As Siren "
+			.. "Lights: if the wrong parts of a car model flash, or none do, select the right ones and press it; press it again to take that back. "
+			.. "None of this counts in your game until you press Update Traffic Script (sirens too).",
+		"First get a police car: Insert More Example Cars, under Selected Car Models. Cars make way for players' sirens too."
 	)
 
 	--------------------------------------------------------------------------------
@@ -181,7 +260,7 @@ function CarsTab.tab(ui: any)
 			.. "Everyone; No Long Vehicles keeps trucks and buses out; Buses And Taxis and Emergency Only let just those in (what a car is: "
 			.. "Kind, above). Close Selected Roads: no cars drive in any more, and those on it drive out. Open Selected Roads undoes that. Each "
 			.. "road keeps this when it's built again or moved. A closed road can open while your game is played, if a script says so. For one "
-			.. "that should never have cars, use Keep Traffic Off Selected Roads (AI Traffic tab).",
+			.. "that should never have cars, use Keep Traffic Off Selected Roads (Traffic > AI Traffic).",
 		"Select roads to have more or fewer cars there, to let only some kinds in, or to close them."
 	)
 
@@ -265,15 +344,14 @@ function CarsTab.tab(ui: any)
 	end)
 	ui.note(
 		"For traffic lights that Road Builder didn't make: your own, or some from the Toolbox. AI cars stop at them once they're connected. Make "
-			.. "the traffic nodes first (AI Traffic tab), and have the lights stand where they belong, facing the cars. Then select them (any "
+			.. "the traffic nodes first (Traffic > AI Traffic), and have the lights stand where they belong, facing the cars. Then select them (any "
 			.. "part of each) and press Connect Selected Traffic Lights. Or press Connect Every Traffic Light: it finds those called "
 			.. "traffic light, signal or light, and those with lamps called just Red and Green. Select any it leaves out yourself, such as one "
 			.. "with a single lamp that changes its color. Lights for bikes are always left out: cars don't go by them. Each finds the lanes it's "
 			.. "for by itself (one with lamps for several directions finds them for each), and cars go by its lamps: it's best to name those red, "
 			.. "yellow and green. If one stays red for four minutes while cars wait at it, they drive on. Is one connected to the wrong lanes? "
 			.. "Select it, press Pick Lanes and click a lane, just before the intersection, to add it or take it away. Show Connections: a line "
-			.. "from each light to its lanes, just for you to see. Disconnect Selected: cars don't look at those lights any more. The lights of "
-			.. "the Traffic Lights tab need none of this.",
+			.. "from each light to its lanes, just for you to see. Disconnect Selected: cars don't look at those lights any more. Road Builder's own (Lights > Traffic Lights) need none of this.",
 		"For traffic lights Road Builder didn't make: select them, press Connect, and AI cars stop at them too."
 	)
 
@@ -295,8 +373,8 @@ function CarsTab.tab(ui: any)
 			.. "stop or yield sign at most 45 studs before where they stop at an intersection. (The front of a model is the front of its pivot: "
 			.. "Model tab > Edit Pivot, or Pivot.) Select it, pick what it is in Use Them As and press Use Selected Models As Signs. Cars stop at a stop "
 			.. "sign, give way at a yield sign, and drive no faster than Speed Limit after a speed limit sign. If you move one, press Make "
-			.. "Traffic Nodes On All Roads (AI Traffic tab) again. Stop Using Selected As Signs: the models stay, but cars don't look at them "
-			.. "any more. The signs of the Road Signs tab need none of this.",
+			.. "Traffic Nodes On All Roads (Traffic > AI Traffic) again. Stop Using Selected As Signs: the models stay, but cars don't look at them "
+			.. "any more. Road Builder's own (Lights > Road Signs) need none of this.",
 		"For sign models of your own: select them, pick what they are, and AI cars go by them."
 	)
 
@@ -424,8 +502,8 @@ function CarsTab.tab(ui: any)
 		routes()
 	end)
 	ui.note(
-		"Vehicles that drive from stop to stop, over and over, as buses do. Make the traffic nodes first (AI Traffic tab). Type a Route Name, "
-			.. "press New Route and click the stops in order: a bus stop (Stations / Stops tab), or a road right where they should stop. Then press "
+		"Vehicles that drive from stop to stop, over and over, as buses do. Make the traffic nodes first (Traffic > AI Traffic). Type a Route Name, "
+			.. "press New Route and click the stops in order: a bus stop (Rail > Stations / Stops), or a road right where they should stop. Then press "
 			.. "Finish Route. The traffic script drives them with the other cars, on top of Cars At Once. Vehicles On It: how many there are, spread "
 			.. "out along the route. Car Model: the name of the car model they are; with none, any of your buses. Time At Each Stop: how long they "
 			.. "wait there. To change a route, pick it in Selected Route: the fields show what it has. Change them and press Change Selected Route. "
@@ -469,7 +547,7 @@ function CarsTab.tab(ui: any)
 			.. "walk, or till no car is coming, and cars stop for them. Walking Speed: in studs a second; players run at 16. People Models "
 			.. "Folder: the folder in ServerStorage their models go in. Remove Walking Paths takes the markers away. Traffic lights you built "
 			.. "before version 1.25 don't notice people who wait to cross: select their roads and press Rebuild Selected Roads (their own "
-			.. "settings) on the Build tab once.",
+			.. "settings) on the Build page once.",
 		"People on your sidewalks: make walking paths, insert people, set how many, then Update Traffic Script."
 	)
 

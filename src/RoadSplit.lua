@@ -126,7 +126,8 @@ function RoadSplit.taken(ask: any, id: string, hp: any): (number) -> string?
 	end
 	for _, d in rec.street or {} do
 		local a: number? = nil
-		if type(d) == "table" and Street.NOUN[d.kind] then
+		-- (street furniture stands beside it: a piece right there steps aside)
+		if type(d) == "table" and Street.NOUN[d.kind] and not table.find(Street.FURNITURE, d.kind) then
 			a = Driveways.at(ctx, d)
 		end
 		if a then

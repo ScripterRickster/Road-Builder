@@ -292,7 +292,7 @@ return function(T: any, ui: any): { any }
 				return rec ~= nil and ok(rec.settings)
 			end,
 			progress = function(): string?
-				return unchosen() or (if ok(S) then nil else "This tab isn't set as the steps before say. Press < Back.")
+				return unchosen() or (if ok(S) then nil else "This page isn't set as the steps before say. Press < Back.")
 			end,
 		}
 	end
@@ -314,7 +314,7 @@ return function(T: any, ui: any): { any }
 		return {
 			title = "Keep The Rest As It Is",
 			tab = "Road",
-			text = "The next button gives your road everything on this tab. So that nothing else changes, first set the rest as your road has it.",
+			text = "The next button gives your road everything on this page. So that nothing else changes, first set the rest as your road has it.",
 			when = function(): boolean
 				return (need == nil or need()) and #others() > 0
 			end,
@@ -390,8 +390,8 @@ return function(T: any, ui: any): { any }
 			.. "one-way left uk japan",
 		tabs = { "Markings", "Median" },
 		style = "Generated",
-		learned = "You can give any road the lanes, lines and median you want. One-way roads are on the Markings tab, driving on the left on "
-			.. "the Road tab.",
+		learned = "You can give any road the lanes, lines and median you want. One-way roads are under Road > Markings, driving on the left under "
+			.. "Road > Size And Surface.",
 	}
 	do
 		local kind, place, build, mine = road("Markings", "You'll give a road two lanes each way, a double line and a median.")
@@ -400,7 +400,7 @@ return function(T: any, ui: any): { any }
 			local rec = chosen()
 			return rec == nil or has(rec, "Width") < 40
 		end
-		local widen = apply("Road", "Give It That Width", "Press [Apply Road Settings To Selected Roads], further down on this tab.",
+		local widen = apply("Road", "Give It That Width", "Press [Apply Road Settings To Selected Roads], further down on this page.",
 			function(set: any): boolean
 				return set.Width >= 40 and set.Width == S.Width
 			end)
@@ -430,7 +430,7 @@ return function(T: any, ui: any): { any }
 					return S.CenterLine == "Double" or T.changed(st, "CenterLine")
 				end,
 			},
-			apply("Markings", "Give Them To Your Road", "Press [Apply Marking Settings To Selected Roads], at the bottom of this tab. Your road is "
+			apply("Markings", "Give Them To Your Road", "Press [Apply Marking Settings To Selected Roads], at the bottom of this page. Your road is "
 				.. "built again, with these lanes and lines.", function(set: any): boolean
 				return set.LanesPerDirection >= 2 and set.LanesPerDirection == S.LanesPerDirection and set.CenterLine == S.CenterLine
 			end),
@@ -464,7 +464,7 @@ return function(T: any, ui: any): { any }
 				title = "The Next Roads You Build",
 				tab = "Median",
 				text = "The panel keeps what you've set: the next road you build has these lanes and a median, too. For a small street, set "
-					.. "[Median Type] to None, [Markings:Lanes Per Direction] (Markings tab) to 1, and [Road:Width] (Road tab) to 24.",
+					.. "[Median Type] to None, [Markings:Lanes Per Direction] (Road > Markings) to 1, and [Road:Width] (Road > Size And Surface) to 24.",
 				done = function(): boolean
 					return S.MedianType == "None" and S.LanesPerDirection == 1 and S.Width < 40
 				end,
@@ -483,7 +483,7 @@ return function(T: any, ui: any): { any }
 		words = "pavement footpath curb kerb ramp tactile paving people walk garage entrance parking lot house",
 		tabs = { "Sidewalks" },
 		style = "Generated",
-		learned = "Your roads can have sidewalks, and driveways through them. More kinds of both are on the Sidewalks tab.",
+		learned = "Your roads can have sidewalks, and driveways through them. More kinds of both are under Road > Sidewalks.",
 	}
 	do
 		local kind, place, build, mine = road("Sidewalks", "You'll give a road sidewalks, and a driveway through one of them.")
@@ -549,7 +549,7 @@ return function(T: any, ui: any): { any }
 		words = "guard rail fence wall concrete jersey crash edge side highway bridge railing post cable",
 		tabs = { "Barriers" },
 		style = "Generated",
-		learned = "Any road can have barriers. Other guardrails, and barriers down the middle or of your own model, are on the Barriers tab.",
+		learned = "Any road can have barriers. Other guardrails, and barriers down the middle or of your own model, are under Road > Barriers.",
 	}
 	do
 		local kind, place, build, mine = road("Barriers", "You'll put a guardrail along both sides of a road.")
@@ -565,7 +565,7 @@ return function(T: any, ui: any): { any }
 					return S.BarrierType == "Guardrail"
 				end,
 			},
-			apply("Barriers", "Give Them To Your Road", "Press [Apply Barrier Settings To Selected Roads], at the bottom of this tab. Your road is "
+			apply("Barriers", "Give Them To Your Road", "Press [Apply Barrier Settings To Selected Roads], at the bottom of this page. Your road is "
 				.. "built again, with a guardrail along each side.", function(set: any): boolean
 				return (set.LeftBarrier or set.RightBarrier) == true and set.BarrierType == "Guardrail"
 			end),
@@ -585,7 +585,7 @@ return function(T: any, ui: any): { any }
 		words = "bicycle cycle cycling cyclist transit hov carpool taxi stalls cars park shoulder emergency breakdown lane",
 		tabs = { "Bike Lanes", "Parking", "Transit / HOV", "Emergency" },
 		style = "Generated",
-		learned = "Lanes for bikes, parking and buses all go this way: turn them on, press the tab's Apply button, give the road its width.",
+		learned = "Lanes for bikes, parking and buses all go this way: turn them on, press the page's Apply button, give the road its width.",
 	}
 	do
 		local kind, place, build, mine = road("Bike Lanes",
@@ -608,7 +608,7 @@ return function(T: any, ui: any): { any }
 		bikes.steps = {
 			kind, place, build, mine,
 			turnOn,
-			apply("Bike Lanes", "Give Them To Your Road", "Press [Apply Bike Lane Settings To Selected Roads], at the bottom of this tab. Your road "
+			apply("Bike Lanes", "Give Them To Your Road", "Press [Apply Bike Lane Settings To Selected Roads], at the bottom of this page. Your road "
 				.. "is built again, with a green lane for bikes on each side.", function(set: any): boolean
 				return set.LeftBikeLane == true and set.RightBikeLane == true
 			end),
@@ -630,15 +630,15 @@ return function(T: any, ui: any): { any }
 				end,
 			},
 			keep({ "Width" }),
-			apply("Road", "Give It That Width", "Press [Apply Road Settings To Selected Roads], further down on this tab. Then the lanes for cars "
+			apply("Road", "Give It That Width", "Press [Apply Road Settings To Selected Roads], further down on this page. Then the lanes for cars "
 				.. "are as wide as before.", function(set: any): boolean
 				return set.Width == S.Width and set.Width >= wide() - 0.5
 			end),
 			{
 				title = "Parking And Bus Lanes",
 				tab = "Parking",
-				text = "Parking works the same: turn on [Right Parking], press this tab's Apply button, make the road wider. A bus lane "
-					.. "({Transit / HOV}) is one of the road's own lanes, so have two each way first. {Emergency} has empty lanes along the edges.",
+				text = "Parking works the same: turn on [Right Parking], press this page's Apply button, make the road wider. A bus lane (Road > "
+					.. "{Transit / HOV}) is one of the road's own: have two each way first. Road > {Emergency} is for the edges.",
 			},
 			off("Bike Lanes", "The panel keeps what you've set, so the next road you build has bike lanes, too. If you don't want that, turn "
 				.. "[Left Bike Lane] and [Right Bike Lane] off: this road keeps its own.", SIDES),
@@ -691,9 +691,9 @@ return function(T: any, ui: any): { any }
 			done = crossing,
 			wrong = function(): string?
 				return if not S.AutoIntersections
-					then "They didn't join. Turn on Auto Intersections (Intersections tab), then press Rebuild Last Road on this one."
+					then "They didn't join. Turn on Auto Intersections (Junctions > Intersections), then press Rebuild Last Road on this one."
 					elseif S.MarkingStyle ~= "Parts"
-					then "They didn't join. Set Markings As to Parts (Markings tab), then press Rebuild Last Road on this one."
+					then "They didn't join. Set Markings As to Parts (Road > Markings), then press Rebuild Last Road on this one."
 					else "They didn't join: they have to cross at the same height. Press Ctrl+Z, then place the points again."
 			end,
 		})
@@ -794,7 +794,7 @@ return function(T: any, ui: any): { any }
 			{
 				title = "Give Them To Both Roads",
 				tab = "Intersections",
-				text = "Press [Apply Intersection Settings To Selected Roads], at the bottom of this tab. People can cross on every side of the "
+				text = "Press [Apply Intersection Settings To Selected Roads], at the bottom of this page. People can cross on every side of the "
 					.. "intersection now.",
 				done = function(): boolean
 					return #pair == 2 and walks() >= 2
@@ -920,8 +920,8 @@ return function(T: any, ui: any): { any }
 				done = Banking.on,
 				progress = function(): string?
 					return if not S.BankedCurves then nil
-						elseif S.MarkingStyle ~= "Parts" then "Set Markings As to Parts, too (Markings tab): a road with painted lines stays level."
-						else "Turn off Road Uses Custom Mesh, too (Advanced tab): a road made of one stays level."
+						elseif S.MarkingStyle ~= "Parts" then "Set Markings As to Parts, too (Road > Markings): a road with painted lines stays level."
+						else "Turn off Road Uses Custom Mesh, too (More > Part, Union Or Mesh): a road made of one stays level."
 				end,
 			},
 			apply("Road", "Give It Banked Curves", "Press [Apply Banking To Selected Roads], further down. Your road leans into its bend now, with "

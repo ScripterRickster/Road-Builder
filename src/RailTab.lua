@@ -65,13 +65,13 @@ function RailTab.railsTab(ui: any)
 	ui.numberField("Max Track Bank (degrees)", "TrackBankAngle", 0.5, 15)
 	ui.numberField("Track Design Speed (studs / second)", "TrackBankSpeed", 1, 2000)
 	ui.note(
-		"To build one: on the Build tab set Build to Railway and place its points like a road's, straight on over any road it "
+		"To build one: on the Build page set Build to Railway and place its points like a road's, straight on over any road it "
 			.. "crosses. Tracks: how many run side by side, Track Spacing apart from middle to middle. Gauge: how far apart a "
 			.. "track's two rails are, from inside to inside (5 studs suits trains built to a character's size). Smooth Curves, Max "
-			.. "Bend and Smooth Slopes (Advanced tab) shape its path as they do a road's. Tracks and rails closer than two trains "
+			.. "Bend and Smooth Slopes (More > Path And Fine Tuning) shape its path as they do a road's. Tracks and rails closer than two trains "
 			.. "could stand side by side are built just clear of one another. Banked Track: its curves lean in, each as "
 			.. "steeply as a train at Track Design Speed needs, up to Max Track Bank; it runs level over roads it crosses.",
-		"Set Build (Build tab) to Railway to build one; here, how many tracks, how wide and whether curves lean."
+		"To build one, set Build to Railway on the Build page. Here: how many tracks, how wide, whether curves lean."
 	)
 	ui.previewButton("Rail Preview", RailPreview)
 	ui.note(
@@ -134,19 +134,19 @@ function RailTab.railsTab(ui: any)
 			.. "further along for a gentler curve. Switches Set: which way the blades stand open. Switch Gear: a motor or a lever "
 			.. "beside it (None: nothing). These go with the branch. Track Switches off: a track starting on another only lies over "
 			.. "it. A tunnel's walls don't open for a branch: split tracks outside it. Deleted a branch? Select the track it left "
-			.. "and press Rebuild Selected Roads (Build tab).",
+			.. "and press Rebuild Selected Roads (Build page).",
 		"Start or end a track on another's side: it joins by a switch. Motors and levers only if picked."
 	)
 
 	ui.section("Rail Bridges And Tunnels")
 	ui.toggleField("Walkways On Bridges", "TrackDeckWalks")
 	ui.note(
-		"For a railway bridge or tunnel, set Build (Build tab) to Rail Bridge or Rail Tunnel and place its points as a track's: "
-			.. "its kind and look are the Bridges and Tunnels tabs' (every type a road can have), fitted to the tracks. Auto "
+		"For a railway bridge or tunnel, set Build (Build page) to Rail Bridge or Rail Tunnel and place its points as a track's: "
+			.. "its kind and look are set on the Bridges page or under Bridges > Tunnels (every type a road can have), fitted to the tracks. Auto "
 			.. "Bridges and Auto Tunnels there cover plain tracks too. On a bridge the bed lies between two kerbs, on the deck; "
 			.. "Walkways On Bridges: a walkway and railing outside each. A tunnel keeps Tunnel Clearance over the rails; its "
 			.. "Middle Support stands between the two middle tracks, where there's room.",
-		"Bridges and tunnels for tracks: Build: Rail Bridge / Rail Tunnel, their type on the Bridges / Tunnels tab."
+		"Bridges and tunnels for tracks: set Build to Rail Bridge or Rail Tunnel. Their type is set under Bridges."
 	)
 
 	ModelFields.section(ui, "Rails")
@@ -162,7 +162,7 @@ function RailTab.railsTab(ui: any)
 		end, "Rebuilt %d railway track(s) with the panel's Rails settings.")
 	end)
 	ui.note(
-		"Gives the selected tracks (any part of each) the settings on this tab, their level crossings and all else staying as "
+		"Gives the selected tracks (any part of each) the settings on this page, their level crossings and all else staying as "
 			.. "built, and rebuilds them with the roads they cross.",
 		"Give the selected tracks these settings, rebuilding them."
 	)
@@ -179,7 +179,7 @@ function RailTab.crossingsTab(ui: any)
 	ui.colorField("Surface Color", "CrossingColor")
 	ui.numberField("Approach Length (studs, 0 = automatic)", "CrossingApproach", 0, 2000)
 	ui.note(
-		"Where a railway track crosses a road at its height (within Join Distance, Intersections tab), the road rises (or dips) "
+		"Where a railway track crosses a road at its height (within Join Distance, Junctions > Intersections), the road rises (or dips) "
 			.. "to the rails and is paved across them in Crossing Surface. Its lines and painted lanes (bike, transit, HOV) run right "
 			.. "up to the paving at whatever slant, its sidewalks over it, its barriers and medians opening for it: that's all a "
 			.. "crossing has until you turn on more below. The road takes Approach Length to rise (0: as long as "
@@ -190,7 +190,7 @@ function RailTab.crossingsTab(ui: any)
 	)
 	ui.previewButton("Level Crossing Preview", CrossingPreview)
 	ui.note(
-		"Level Crossing Preview: a window showing a track crossing a road as these settings, the Rails tab's and the road's own "
+		"Level Crossing Preview: a window showing a track crossing a road as these settings, those under Rail > Rails and the road's own "
 			.. "build it, kept up to date as they change. Pointing at a choice in Style, Crossing Surface, Gate Type or Gates "
 			.. "Standing shows that one instead. Drag in it to turn it, scroll to zoom.",
 		"A 3D preview of these settings; point at a style or surface to see it."
@@ -222,7 +222,7 @@ function RailTab.crossingsTab(ui: any)
 		"All off until you turn them on. Crossing Stop Lines: across the lanes coming in, before the gates. Approach Markings: "
 			.. "painted in each lane on the way up (R X R in the United States' style, P X N in Europe's, SLOW in the others), where "
 			.. "there's room. Yellow Box: a hatched box over the crossing, to keep clear, in the Center Color. Tactile Paving On "
-			.. "Sidewalks: bumpy strips where people stop, in the Tactile Color (Sidewalks tab).",
+			.. "Sidewalks: bumpy strips where people stop, in the Tactile Color (Road > Sidewalks).",
 		"Each is off until you turn it on: stop lines, painted warnings, a box to keep clear, tactile strips."
 	)
 
@@ -300,7 +300,7 @@ function RailTab.crossingsTab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Apply To Selected Tracks: every level crossing on the selected tracks takes the settings on this tab. Apply To Selected "
+		"Apply To Selected Tracks: every level crossing on the selected tracks takes the settings on this page. Apply To Selected "
 			.. "Crossing Only: just the crossings you've selected part of (their paving between the rails, a sign, a gate): a main "
 			.. "road's with gates, say, a farm track's with only a sign. Both rebuild the tracks and the roads they cross.",
 		"Give every crossing on the selected tracks these settings, or just the crossings you've selected."

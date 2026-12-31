@@ -64,6 +64,7 @@ local function pathHelper(pd: any): any
 	-- rather than jumping where the nearer piece changes)
 	-- (first, last: the only pieces to look at; nil: all of them)
 	local function project(q, first: number?, last: number?)
+		Config.rest()
 		local best = { s = 0, lateral = 0, dist = math.huge }
 		for i = first or 1, last or count do
 			local sg = segs[i]

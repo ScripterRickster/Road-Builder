@@ -386,8 +386,8 @@ function GroundBook.open(name: string): any
 	if not page then
 		return nil
 	elseif page.later then
-		error(string.format("The old ground kept in this place (ServerStorage > %s > %s) is from a newer version of this plugin, so nothing was changed: update it. "
-			.. "Or press Forget The Old Ground (Terrain tab).", GROUND.FOLDER, name), 0)
+		error(string.format("The old ground kept in this place (ServerStorage > %s > %s) is from a newer version of this plugin, so nothing was "
+			.. "changed: update it. Or press Forget The Old Ground (Land > Terrain).", GROUND.FOLDER, name), 0)
 	end
 	local by = {}
 	for id, one in page.by do
@@ -675,12 +675,16 @@ local function touched(page: any, c: number, id: string?): boolean
 end
 
 -- Whether column c of a page, as peek gives it, is the user's own by now: asked for one at a time, so what anew says is kept: in the same frame, as nobody
--- changes any ground in the middle of one, and a second long, but where a column isn't as it was left (odd) that was so then.
-local made: { [string]: any }, frame = {}, 0
-game:GetService("RunService").Heartbeat:Connect(function()
-	frame += 1
-end)
+-- changes any ground in the middle of one, and a second long, but where a column isn't as it was left (odd) that was so then. (The frames are counted from
+-- the first time on that's asked: with Ground Under Roads never used, nothing runs for it.)
+local made: { [string]: any }, frame, counts = {}, 0, false
 local function theirs(page: any, c: number, odd: boolean): boolean
+	if not counts then
+		counts = true
+		game:GetService("RunService").Heartbeat:Connect(function()
+			frame += 1
+		end)
+	end
 	local one = made[page.name]
 	if not one or one.page ~= page or (one.frame ~= frame and (os.clock() - one.at > 1 or (odd and one.marks ~= nil
 		and math.abs(buffer.readu16(one.marks, 2 * c) - buffer.readu16(page.sign.marks, 2 * c)) <= GroundCells.SAME))) then

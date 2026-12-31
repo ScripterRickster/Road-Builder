@@ -85,7 +85,7 @@ local function bridgeTab(ui: any): any
 	ui.numberField("Auto Bridge Clearance (studs)", "BridgeClearance", 0.5, 1000)
 	ui.numberField("Clearance Over Road (studs)", "OverheadClearance", 2, 500)
 	ui.note(
-		"A bridge carries a road (a Generated road) over the ground. Build: Bridge (Build tab) builds one: place its "
+		"A bridge carries a road (a Generated road) over the ground. Build: Bridge (Build page) builds one: place its "
 			.. "points like a road's (starting or ending on a road's end carries that road on, end to end), and the whole "
 			.. "road is a bridge. It runs as high as its points do: on flat ground, move the middle ones up before you build (Studio's "
 			.. "Move tool). Auto Bridges (off by default) gives every road you build a bridge wherever its bottom "
@@ -107,7 +107,7 @@ local function bridgeTab(ui: any): any
 	)
 	ui.button("Show Bridge Preview", function()
 		if not Config.Previews.on then
-			ui.setStatus("Preview windows are off: turn Preview Windows on (Advanced tab) to see the Bridge Preview.")
+			ui.setStatus("Preview windows are off: turn them on (More > Preview Windows) to see the Bridge Preview.")
 			return
 		end
 		BridgePreview.show(nil, nil, true, true)
@@ -119,7 +119,7 @@ local function bridgeTab(ui: any): any
 			.. "switched). Pointing at a choice in a bridge list (Bridge Type, "
 			.. "Tower Style, Pylon Style, ...) or at a template in Template shows that one instead; opening such a list "
 			.. "opens the window. Drag in it to turn the bridge, scroll to zoom. (Its cables are parts, as ropes don't show "
-			.. "there.) Preview Windows (Advanced tab) turns it off on a computer whose graphics struggle with it.",
+			.. "there.) More > Preview Windows turns it off on a computer whose graphics struggle with it.",
 		"A 3D preview of these settings; point at a choice or template to see that one."
 	)
 	-- each selected road rebuilt with its own settings, changed by change(its settings); says `done` (with how many)
@@ -324,7 +324,7 @@ local function bridgeTab(ui: any): any
 	ui.note(
 		"Every bridge has a deck under the road (and its platform): Box Girder (one girder narrower than the deck), "
 			.. "I-Beams (steel girders about every 7 studs across) or Slab, Deck Depth deep, one part each per straight "
-			.. "run of road. Under a road without a platform (Platform tab), a box girder or I-beams hang from a slab all "
+			.. "run of road. Under a road without a platform (Bridges > Platform), a box girder or I-beams hang from a slab all "
 			.. "across the deck (out under the sidewalks, a third of Deck Depth deep), so the road and its lanes never "
 			.. "show from below as a thin sheet. Piers stand every Pier Spacing, Pier Width thick: Hammerhead (one "
 			.. "column under a cap as wide as the deck), Twin Columns, Round Columns or Wall, each on a footing, down to "

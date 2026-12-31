@@ -346,17 +346,17 @@ KINDS["Cul-De-Sac"] = {
 }
 
 -- Traffic lights as they are in a country (values: the lists joined, a later one's first): whose they are, where they stand, how they change, what
--- people see. The bikes' settings stay as they are. No colors: whosever they are has its own (see SignalStyles), which go with them when others are
--- picked in Light Models.
+-- people see; code: its two letters (ISO 3166), Quebec's those of a part of Canada. The bikes' settings stay as they are. No colors: whosever they are
+-- has its own (see SignalStyles), which go with them when others are picked in Light Models.
 local BIKES = { LightsBike = true, LightsBikeAt = true, LightsBikeGo = true }
-local function country(name: string, drives: string, ...: any): any
+local function country(name: string, code: string, drives: string, ...: any): any
 	local values = {}
 	for _, list in { ... } do
 		for k, v in list do
 			values[k] = v
 		end
 	end
-	return { name = name, values = values, keep = BIKES, group = "Countries", drives = drives }
+	return { name = name, code = code, values = values, keep = BIKES, group = "Countries", drives = drives }
 end
 -- (what many share: two lights each way in, on arms or on posts beside the road, with signals for people)
 local ARMS = {
@@ -377,47 +377,74 @@ local CANADIAN = {
 	LightsWarnStyle = "United States",
 }
 local COUNTRIES = {
-	country("Australia", "Left", POSTS, AUSTRALIAN),
-	country("Austria", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 2, LightsGreenFlash = 4, LightsWalkButtons = false }),
-	country("Belgium", "Right", POSTS, DUTCH),
-	country("Brazil", "Right", ARMS, {
+	country("Australia", "AU", "Left", POSTS, AUSTRALIAN),
+	country("Austria", "AT", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 2, LightsGreenFlash = 4, LightsWalkButtons = false }),
+	country("Belgium", "BE", "Right", POSTS, DUTCH),
+	country("Brazil", "BR", "Right", ARMS, {
 		LightsHeight = 18, LightsYellow = 4, LightsWalkEnd = "Flashing Red", LightsWalkTimer = false, LightsWalkButtons = true, LightsWarnStyle = "United States",
 	}),
-	country("Canada", "Right", ARMS, CANADIAN, { LightsModels = "Canada" }),
-	country("China", "Right", ARMS, CHINESE, { LightsHeight = 20, LightsGreenFlash = 3 }),
-	country("Czechia", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
-	country("Denmark", "Right", POSTS, NORDIC, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
-	country("Finland", "Right", POSTS, NORDIC),
-	country("France", "Right", POSTS, {
+	country("Canada", "CA", "Right", ARMS, CANADIAN, { LightsModels = "Canada" }),
+	country("China", "CN", "Right", ARMS, CHINESE, { LightsHeight = 20, LightsGreenFlash = 3 }),
+	country("Czechia", "CZ", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
+	country("Denmark", "DK", "Right", POSTS, NORDIC, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
+	country("Finland", "FI", "Right", POSTS, NORDIC),
+	country("France", "FR", "Right", POSTS, {
 		LightsModels = "France", LightsHeight = 15, LightsFar = false, LightsWalkEnd = "Nothing", LightsWalkButtons = false,
 	}),
-	country("Germany", "Right", POSTS, EUROPEAN, { LightsModels = "Germany", LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
-	country("Hong Kong", "Left", POSTS, BRITISH, { LightsRedYellow = 2 }),
-	country("India", "Left", POSTS, BRITISH, { LightsWalkTimer = true, LightsWalkButtons = false }),
-	country("Ireland", "Left", POSTS, BRITISH, { LightsWalkEnd = "Yellow Person", LightsWarnStyle = "United States" }),
-	country("Italy", "Right", POSTS, EUROPEAN, { LightsYellow = 4, LightsWalkEnd = "Yellow Person" }),
-	country("Japan", "Left", ARMS, {
+	country("Germany", "DE", "Right", POSTS, EUROPEAN, { LightsModels = "Germany", LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
+	country("Hong Kong", "HK", "Left", POSTS, BRITISH, { LightsRedYellow = 2 }),
+	country("India", "IN", "Left", POSTS, BRITISH, { LightsWalkTimer = true, LightsWalkButtons = false }),
+	country("Ireland", "IE", "Left", POSTS, BRITISH, { LightsWalkEnd = "Yellow Person", LightsWarnStyle = "United States" }),
+	country("Italy", "IT", "Right", POSTS, EUROPEAN, { LightsYellow = 4, LightsWalkEnd = "Yellow Person" }),
+	country("Japan", "JP", "Left", ARMS, {
 		LightsModels = "Japan", LightsHeads = "Horizontal", LightsBackplates = false, LightsAllRed = 2.5, LightsWalkTimer = false, LightsWalkButtons = true,
 		LightsWarnStyle = "Japan",
 	}),
-	country("Mexico", "Right", ARMS, { LightsBackplates = false, LightsGreenFlash = 3, LightsWarnStyle = "United States" }),
-	country("Netherlands", "Right", POSTS, DUTCH),
-	country("New Zealand", "Left", POSTS, AUSTRALIAN, { LightsWalkTimer = true }),
-	country("Norway", "Right", POSTS, NORDIC),
-	country("Philippines", "Right", ARMS, CHINESE, { LightsGreenFlash = 5, LightsWalkEnd = "Flashing Red", LightsWarnStyle = "United States" }),
-	country("Poland", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1 }),
-	country("Quebec", "Right", ARMS, CANADIAN, { LightsModels = "Quebec", LightsHeads = "Horizontal", LightsBackplates = false }),
-	country("Russia", "Right", POSTS, EUROPEAN, { LightsRedYellow = 1, LightsGreenFlash = 3, LightsWalkTimer = true }),
-	country("Singapore", "Left", POSTS, BRITISH, { LightsWalkTimer = true }),
-	country("South Korea", "Right", ARMS, { LightsModels = "South Korea", LightsHeads = "Horizontal", LightsBackplates = false }),
-	country("Spain", "Right", POSTS, EUROPEAN, { LightsWalkTimer = true, LightsWalkButtons = false }),
-	country("Sweden", "Right", POSTS, NORDIC),
-	country("Switzerland", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Yellow Person" }),
-	country("Taiwan", "Right", ARMS, CHINESE, { LightsHeads = "Horizontal", LightsHeight = 16, LightsAllRed = 2 }),
-	country("Turkey", "Right", POSTS, EUROPEAN, { LightsRedYellow = 2, LightsGreenFlash = 3, LightsWalkTimer = true }),
-	country("United Kingdom", "Left", POSTS, BRITISH, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
-	country("United States", "Right"),
+	country("Mexico", "MX", "Right", ARMS, { LightsBackplates = false, LightsGreenFlash = 3, LightsWarnStyle = "United States" }),
+	country("Netherlands", "NL", "Right", POSTS, DUTCH),
+	country("New Zealand", "NZ", "Left", POSTS, AUSTRALIAN, { LightsWalkTimer = true }),
+	country("Norway", "NO", "Right", POSTS, NORDIC),
+	country("Philippines", "PH", "Right", ARMS, CHINESE, { LightsGreenFlash = 5, LightsWalkEnd = "Flashing Red", LightsWarnStyle = "United States" }),
+	country("Poland", "PL", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1 }),
+	country("Quebec", "CA-QC", "Right", ARMS, CANADIAN, { LightsModels = "Quebec", LightsHeads = "Horizontal", LightsBackplates = false }),
+	country("Russia", "RU", "Right", POSTS, EUROPEAN, { LightsRedYellow = 1, LightsGreenFlash = 3, LightsWalkTimer = true }),
+	country("Singapore", "SG", "Left", POSTS, BRITISH, { LightsWalkTimer = true }),
+	country("South Korea", "KR", "Right", ARMS, { LightsModels = "South Korea", LightsHeads = "Horizontal", LightsBackplates = false }),
+	country("Spain", "ES", "Right", POSTS, EUROPEAN, { LightsWalkTimer = true, LightsWalkButtons = false }),
+	country("Sweden", "SE", "Right", POSTS, NORDIC),
+	country("Switzerland", "CH", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Yellow Person" }),
+	country("Taiwan", "TW", "Right", ARMS, CHINESE, { LightsHeads = "Horizontal", LightsHeight = 16, LightsAllRed = 2 }),
+	country("Turkey", "TR", "Right", POSTS, EUROPEAN, { LightsRedYellow = 2, LightsGreenFlash = 3, LightsWalkTimer = true }),
+	country("United Kingdom", "GB", "Left", POSTS, BRITISH, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
+	country("United States", "US", "Right"),
 }
+-- (by their codes, with what most of Europe has, which isn't in the list; and every setting that any of them has a say in)
+local BY_CODE: { [string]: any }, SAID: { [string]: boolean } = { EU = country("Europe", "EU", "Right", POSTS, EUROPEAN) }, {}
+for _, t in COUNTRIES do
+	BY_CODE[t.code] = t
+end
+for _, t in BY_CODE do
+	for k in t.values do
+		SAID[k] = true
+	end
+end
+
+-- The traffic lights of the country with this code ("DE"; "CA-QC": Quebec; "EU": most of Europe), by its template: a copy of every setting any country has a
+-- say in, as this one has it (its default, where that's how it is there). What none has a say in isn't in it, so it stays as it's set: models of one's own,
+-- Working Lights, Green Time, the bikes', Street Name Signs, ... nil: there's no template for it.
+function SettingTemplates.countryLights(code: string?): { [string]: any }?
+	local t = if code then BY_CODE[code] else nil
+	if not t then
+		return nil
+	end
+	local out = {}
+	for k in SAID do
+		local v = t.values[k]
+		v = if v == nil then DEFAULTS[k] else v
+		out[k] = if type(v) == "table" then table.clone(v) else v
+	end
+	return out
+end
 
 -- (those for any country leave whose lights they are, and the times, as they are: Pedestrian Friendly and Fast Road alone have one of their own)
 local MODELS = " Models of your own in use are remembered by name: a place without them builds the built-in ones."
@@ -486,7 +513,7 @@ KINDS["AI Cars"] = {
 		"TrafficHonking", "TrafficHorn", "TrafficCrashes", "TrafficCars", "TrafficCarSpeed", "TrafficGap",
 	},
 	keep = { TrafficHorn = true },
-	say = " It sets Cars At Once, Car Speed and Gap Between Cars too (AI Traffic tab). Your Horn Sound ID stays as it is with a built-in one.",
+	say = " It sets Cars At Once, Car Speed and Gap Between Cars too (Traffic > AI Traffic). Your Horn Sound ID stays as it is with a built-in one.",
 	presets = {
 		{
 			name = "Quiet Town",
@@ -592,7 +619,7 @@ local function otherSide(t: any): string
 		count += 1
 	end
 	local here = if count == 0 then S.DriveOn elseif left * 2 > count then "Left" else "Right"
-	return if here == t.drives then "" else string.format(" Traffic keeps %s in %s, but your roads keep %s (Drive On, Road tab).", string.lower(t.drives),
+	return if here == t.drives then "" else string.format(" Traffic keeps %s in %s, but your roads keep %s (Drive On, Road > Size And Surface).", string.lower(t.drives),
 		(if THE[t.name] then "the " else "") .. t.name, string.lower(here))
 end
 

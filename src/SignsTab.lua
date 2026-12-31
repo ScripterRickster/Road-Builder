@@ -87,7 +87,7 @@ function SignsTab.tab(ui: any)
 		"Pick a kind in Sign, press Place Signs and click the side of a road where each one goes. It stands beside the road there, facing the "
 			.. "cars that come along that side. Press Stop Placing Signs when you're done. A sign placed where one of its kind stands takes its "
 			.. "place. Signs follow their road: when it's built again wider, moved or split, they move with it. To delete one, select it and "
-			.. "press Delete. AI cars (AI Traffic tab) stop at stop signs, give way at yield signs and keep to speed limit signs. They learn of a "
+			.. "press Delete. AI cars (Traffic > AI Traffic) stop at stop signs, give way at yield signs and keep to speed limit signs. They learn of a "
 			.. "sign you delete or move by hand when the traffic nodes are made again: build something, or press a Make Traffic Nodes button.",
 		"Pick a sign, press Place Signs, then click the side of a road where each one goes."
 	)
@@ -103,7 +103,7 @@ function SignsTab.tab(ui: any)
 		"Speed On The Sign: the number it shows, for speed limit and speed reminder signs. Speed Unit: what that's in. Studs Per Second For "
 			.. "Each 1: how fast 1 on the sign is in your game. With 2, a sign that says 30 means 60 studs a second. For km/h, 1.25 is about as "
 			.. "fast as 2 is for mph. A speed limit sign is for the cars on its side of the road, from there on. For a whole road, both ways, type "
-			.. "the same number in Own Speed Limit (AI Traffic tab).",
+			.. "the same number in Own Speed Limit (Traffic > AI Traffic).",
 		"With 2 Studs Per Second For Each 1, a sign that says 30 means 60 studs a second."
 	)
 	own.reminder = ui.section("Speed Reminder")
@@ -153,7 +153,7 @@ function SignsTab.tab(ui: any)
 			.. "and click one after another, or select roads (any part of each) and press Put Signs At Selected Roads' Intersections for all "
 			.. "they have. A side road is one that stops where it meets another. The main road is the one that runs on through. They stay at "
 			.. "their stop lines when the roads change. AI cars go by the signs then, not by the lines: a main road without one doesn't stop, "
-			.. "even if it has stop lines painted on it (Stop Lines, Intersections tab).",
+			.. "even if it has stop lines painted on it (Stop Lines, Junctions > Intersections).",
 		"Stop or yield signs for a whole intersection at once: click it, or select its roads."
 	)
 
@@ -183,8 +183,7 @@ function SignsTab.tab(ui: any)
 		"These are for every kind of sign. Sign Style: the country whose signs they look like. Sign Size: how wide a sign is, in studs. Sign "
 			.. "Height: how high its lower edge is over the ground. Distance From Road: how far it is from the edge of the road. On Both Sides Of "
 			.. "The Road: a second one across from it, for the same traffic. Sign Post and Post Color: what it stands on (Wood is brown until you "
-			.. "pick another color). AI Cars Go By It: cars "
-			.. "of the AI Traffic tab stop at stop signs, give way at yield signs and keep to speed limit signs.",
+			.. "pick another color). AI Cars Go By It: AI cars stop at stop signs, give way at yield signs and keep to speed limit signs.",
 		"The look, size and place of every kind of sign. Show Road Sign Preview shows it."
 	)
 
@@ -203,9 +202,9 @@ function SignsTab.tab(ui: any)
 		end)
 	end)
 	ui.note(
-		"Signs keep the settings they were built with. To change some, change the settings on this tab, select the signs (any part of each) and "
+		"Signs keep the settings they were built with. To change some, change the settings on this page, select the signs (any part of each) and "
 			.. "press " .. APPLY .. ". Each stays the kind of sign it is. To move one, move its model along the road and press Rebuild Selected "
-			.. "Roads (Build tab): it stands beside the road there again.",
+			.. "Roads (Build page): it stands beside the road there again.",
 		"Select signs you've built to give them these settings. Each stays the kind it is."
 	)
 

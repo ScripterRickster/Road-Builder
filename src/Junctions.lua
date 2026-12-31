@@ -2,6 +2,7 @@
 	Junctions: Intersections: where two roads meet (roadJunctions), and the ways on round a roundabout (Ring.exits).
 ]]
 
+local Config = require(script.Parent.Config)
 local Banking = require(script.Parent.Banking)
 local RingPaving = require(script.Parent.RingPaving)
 local RoadContext = require(script.Parent.RoadContext)
@@ -109,6 +110,7 @@ local function roadJunctions(a: any, b: any): { any }
 	end
 	local crossings: { any } = {}
 	for i, sa in a.pd.segs do
+		Config.rest()
 		for j, sb in b.pd.segs do
 			local p, r = sa.a, sa.b - sa.a
 			local q, w = sb.a, sb.b - sb.a

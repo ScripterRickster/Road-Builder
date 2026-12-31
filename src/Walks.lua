@@ -279,7 +279,7 @@ function Walks.make(ui: any, ids: { string }?)
 	local G = WalkGraph.new(recs, RoadData.storedTracks(), { spacing = set.TrafficSpacing, only = only })
 	if #G.nodes == 0 then
 		error((if only then "None of those roads has a sidewalk to walk on" else "No road here has a sidewalk to walk on")
-			.. ": turn on Left Sidewalk or Right Sidewalk (Sidewalks tab), then build it again.", 0)
+			.. ": turn on Left Sidewalk or Right Sidewalk (Road > Sidewalks), then build it again.", 0)
 	end
 	local folder: any = nil
 	ui.record("Make Walking Paths", function()

@@ -925,8 +925,8 @@ end
 local function stopsNow(): { any }
 	local folder: any = Traffic.found()
 	if not folder then
-		error("There are no traffic nodes yet, so a traffic light has no lanes to be connected to. Press Make Traffic Nodes On All Roads (AI Traffic tab) "
-			.. "first.", 0)
+		error("There are no traffic nodes yet, so a traffic light has no lanes to be connected to. Press Make Traffic Nodes On All Roads (Traffic > "
+			.. "AI Traffic) first.", 0)
 	end
 	local height, linkName = folder:GetAttribute("NodeHeight") or 0, folder:GetAttribute("LinkName") or "Next"
 	local list, byId = {}, {}
@@ -1549,7 +1549,7 @@ function LightLinks.show(on: boolean): number
 	draw()
 	if known > 0 and drawn == 0 then
 		LightLinks.show(false)
-		error("The traffic lights that are connected have no lanes now: make the traffic nodes (AI Traffic tab), or connect them again.", 0)
+		error("The traffic lights that are connected have no lanes now: make the traffic nodes (Traffic > AI Traffic), or connect them again.", 0)
 	end
 	if not unloads and PluginRef.plugin then
 		unloads = true

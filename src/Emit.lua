@@ -34,6 +34,7 @@ end
 -- the surface it lies on, which it is banked to where that also slopes across it; without one, leaning as the road being
 -- built does there (see Banking), as wide in plan as it says.
 local function emitStrip(parent: any, src: any, a: any, b: any, width: number, height: number, top: number, name: string, normal: any?): number
+	Config.rest()
 	local v = b - a
 	local len = v.Magnitude
 	if len < 1e-3 then
@@ -122,6 +123,7 @@ end
 -- Fills triangle (a, b, c): with one WedgePart where it has a right angle, else two, split at the foot of its altitude
 -- onto its longest side. toward: see emitRightWedge.
 local function emitTriangle(parent: any, base: any, a: any, b: any, c: any, thickness: number, name: string, toward: any?): number
+	Config.rest()
 	for _, t in { { a, b, c }, { b, c, a }, { c, a, b } } do
 		local u, v = t[2] - t[1], t[3] - t[1]
 		local lu, lv = u.Magnitude, v.Magnitude

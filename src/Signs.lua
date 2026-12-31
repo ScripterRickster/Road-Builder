@@ -15,6 +15,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local Driveways = require(script.Parent.Driveways)
+local Furniture = require(script.Parent.Furniture)
 local Lanes = require(script.Parent.Lanes)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
@@ -146,7 +147,9 @@ local function finder(rec: any, W: any): any
 	end
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ours = { rec.model }
+	-- (nor street furniture, which makes way for it: see Furniture.makeWay)
+	local ours = Furniture.folders()
+	table.insert(ours, rec.model)
 	for _, name in { Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER } do
 		local folder = workspace:FindFirstChild(name)
 		if folder then
@@ -168,7 +171,8 @@ local function finder(rec: any, W: any): any
 			return nil
 		end
 		for _, p in workspace:GetPartBoundsInBox(cf, size, params) do
-			if p == but or p:IsA("Terrain") or p.Transparency >= 1 then
+			-- (street furniture makes way: see Furniture.makeWay)
+			if p == but or p:IsA("Terrain") or p.Transparency >= 1 or Furniture.is(p) then
 				continue
 			end
 			local owner = of(p)

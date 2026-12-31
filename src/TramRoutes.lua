@@ -638,7 +638,8 @@ function TramRoutes.new(recs: any, levelsOf: any?): any
 				shut = shut or w.median
 			end
 			if c.twoWay and median > 0.01 and shut then
-				return nil, "a road it runs down the middle of has a raised, grass or open median there, or a median barrier: pick Inner Lanes or Outer Lanes, or give that road a flat one (Median tab)"
+				return nil, "a road it runs down the middle of has a raised, grass or open median there, or a median barrier: pick Inner Lanes or "
+					.. "Outer Lanes, or give that road a flat one (Road > Median)"
 			end
 			xs = if count == 1 then { L.center } else { L.center - need / 2, L.center + need / 2 }
 		elseif c.twoWay then

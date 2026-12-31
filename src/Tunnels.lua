@@ -1126,7 +1126,7 @@ local function customTemplate(): (any, any)
 	local tpl: any = getTemplate("Tunnel")
 	if not tpl then
 		error("Tunnel Type is Custom, but no custom tunnel is set: select a tunnel template model, then press 'Use "
-			.. "Selected As Custom Tunnel' (Tunnels tab).", 0)
+			.. "Selected As Custom Tunnel' (Bridges > Tunnels).", 0)
 	end
 	-- (as its Section runs, if its pivot doesn't look that way)
 	local swept = if tpl:IsA("BasePart") then nil else tpl:FindFirstChild("Section")
@@ -2648,6 +2648,14 @@ local function subtract(old: any, negatives: { any }): (boolean, any)
 	return ok and out ~= nil, if ok then out else nil
 end
 
+-- Whether there's any terrain in the place (many have none: working out what a tunnel takes of it is long work for nothing then).
+local function anyTerrain(): boolean
+	local ok, cells = pcall(function(): number
+		return (workspace:FindFirstChildOfClass("Terrain") :: any):CountCells()
+	end)
+	return not ok or cells > 0
+end
+
 -- Readies the clearing jobs (see clearJobs) before the build's undo step, giving Studio a frame now and then: what
 -- goes of the terrain worked out (see boresOf), and each part to cut has what's left of it made now (solid modeling: it takes a
 -- while), not yet in the place. A part in more than one road's way (roads built together) is cut once,
@@ -2680,7 +2688,12 @@ function Tunnels.prepare(jobs: { any }): any
 			m.inside = m.inside or job.inside == true
 		end
 	end
-	ready.bores = boresOf(carves)
+	-- (with none: worked out in apply, should there be any by then)
+	if anyTerrain() then
+		ready.bores = boresOf(carves)
+	else
+		ready.carves = carves
+	end
 	for _, m in order do
 		breathe()
 		local old = m.part
@@ -2751,6 +2764,11 @@ end
 function Tunnels.apply(ready: any): any
 	local terrain = workspace:FindFirstChildOfClass("Terrain")
 	local cells = 0
+	if ready.carves and #ready.carves > 0 and anyTerrain() then
+		ready.bores = Config.hold(function(): any
+			return boresOf(ready.carves)
+		end)
+	end
 	for name, page in if terrain then ready.bores else {} do
 		cells += GroundBook.around(name, function(): number
 			return carve(terrain, page) or carveCells(terrain, page)

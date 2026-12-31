@@ -2,6 +2,7 @@
 	Stretches: Intersections: the stretches of road between junctions, curb lines and a junction's pavement.
 ]]
 
+local Banking = require(script.Parent.Banking)
 local CurveFit = require(script.Parent.CurveFit)
 local Emit = require(script.Parent.Emit)
 local Platform = require(script.Parent.Platform)
@@ -119,13 +120,44 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		if slope < 2e-4 then
 			return -1
 		end
+		if sg.k0 and math.abs(sg.k0 + sg.k1) > 1e-4 then
+			-- (it leans so there itself, see JoinHeights: only its straight run starts there)
+			return 0
+		end
 		local limit = fitOptions(ctx.W / 2) or smoothBend()
 		if math.atan(slope) <= limit then
 			return 0
 		end
 		return math.clamp(math.ceil(math.atan(slope * math.sqrt(1.25)) / limit - 1e-6), 1, 6)
 	end
-	local roomA, roomB = room(st.start), room(st.finish)
+	-- Where it comes up or down to the road it meets at an end, and a railway track crosses it right behind (ctx.meets: see JoinHeights.lay), it lies in that road's plane
+	-- no further out than it does as laid out whole, and what's left of the way back to its own heights is over before it's in the rails' plane.
+	local meets, plan = ctx.meets, nil :: any
+	local function toRails(sEnd: number, dir: number): number
+		local least = math.huge
+		if meets then
+			plan = plan or Banking.planOf(ctx.pd, ctx.hp)
+			for _, h in meets.rails do
+				local on = (h.s - plan(sEnd)) * dir
+				least = if on > 0 then math.min(least, math.max(on - h.half, 1)) else least
+			end
+		end
+		return least
+	end
+	local function runTo(ap: any?, sEnd: number, dir: number): number
+		local rm = room(ap)
+		if ap and toRails(sEnd, dir) < math.max(30, 4 * ctx.W) then
+			local at = plan(sEnd)
+			for _, h in meets.lifts do
+				local v = h.own
+				if at > v.from - 0.5 and at < v.to + 0.5 then
+					rm = math.min(rm, math.max(if dir > 0 then v.to - at else at - v.from, least(ap)))
+				end
+			end
+		end
+		return rm
+	end
+	local roomA, roomB = runTo(st.start, st.s0, 1), runTo(st.finish, st.s1, -1)
 	local kA, kB = twists(st.start), twists(st.finish)
 	local piece = 2 * ctx.W
 	local spare = st.s1 - st.s0 - roomA - roomB
@@ -180,6 +212,7 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 				-- (from where its straight run, lying on the major's surface, ends: as far off the road's own heights as that
 				-- leaves it there, easing back to them by reach; a road climbing away from the junction comes down to the run
 				-- before it, not all at once after it)
+				reach = math.min(reach, toRails(sEnd, dir))
 				local q = roadPoint(ctx, sEnd + dir * rm)
 				local len = math.max(reach - rm, 1)
 				local d = math.max(math.abs(s - sEnd) - rm, 0)
@@ -215,7 +248,9 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 	for _, shift in (if ctx.hp.closed then { 0, total } else { 0 }) do
 		for v, p in ctx.pd.path do
 			local s = ctx.hp.cum[v] + shift
-			if s > lo + (if st.start then clear else 1e-3) and s < hi - (if st.finish then clear else 1e-3) then
+			-- (all those of what comes up to rails right behind the junction, where that runs straight on: it climbs evenly from one to the next)
+			local off = if meets and math.abs(ctx.pd.turn[v] or 0) < 1e-4 then 1 else clear
+			if s > lo + (if st.start then off else 1e-3) and s < hi - (if st.finish then off else 1e-3) then
 				table.insert(own, eased(s, p))
 			end
 		end
@@ -264,6 +299,51 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		table.insert(pts, p)
 	end
 	local toFinish = twistJoints(st.finish, st.s1, roomB, kB, 1)
+	-- (a run longer than the road leans for as the major climbs, see JoinHeights: joints along it where that ends and after, straight on in plan)
+	local function leaving(sEnd: number, rm: number, dir: number, e: any, start: any): { any }
+		local bank, path, out = ctx.pd.bank, ctx.pd.path, {}
+		local _, sg = roadPoint(ctx, sEnd)
+		if not bank or not sg.k0 or math.abs(sg.k0 + sg.k1) < 1e-4 then
+			return out
+		end
+		local along: { any } = {}
+		for v = 1, #path do
+			local on = (ctx.hp.cum[v] - sEnd) * dir
+			on = if ctx.hp.closed then on % total else on
+			if on > 2 and on < rm - 2 then
+				table.insert(along, { on, v })
+			end
+		end
+		table.sort(along, function(a: any, b: any): boolean
+			return a[1] < b[1]
+		end)
+		local all, last = (sg.k0 + sg.k1) / 2, nil :: any
+		for _, one in along do
+			local p = e:Lerp(start, one[1] / rm)
+			local q = Vector3.new(p.X, path[one[2]].Y, p.Z)
+			if math.abs(bank[one[2]] - all) < 1e-3 then
+				last = q
+			else
+				if last then
+					table.insert(out, last)
+					last = nil
+				end
+				table.insert(out, q)
+			end
+		end
+		return out
+	end
+	if st.start then
+		for i, q in leaving(st.s0, roomA, 1, st.start.e, pts[2]) do
+			table.insert(pts, 1 + i, q)
+		end
+	end
+	if st.finish then
+		local more = leaving(st.s1, roomB, -1, st.finish.e, toFinish[1])
+		for i = #more, 1, -1 do
+			table.insert(toFinish, 1, more[i])
+		end
+	end
 	local finishAt = if st.finish then st.finish.e else eased(st.s1, (roadPoint(ctx, st.s1)))
 	-- (the road's own free end past the other end of the stretch, where it has one: not one joined to another's)
 	local freeStart = if not st.start and not ctx.hp.closed and not joined.start and st.s0 <= 1e-6 then pts[1] else nil
@@ -300,6 +380,18 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		table.remove(pts, 2)
 	end
 	return pts, twisting
+end
+
+-- Whether stretch pd, W wide, that leans at its end, point e, as the major road J climbs there (see JoinHeights), has left that one's plane at its point v already:
+-- leaning less, or on its way to another road's close by.
+local function leavesPlane(pd: any, v: number, e: number, J: any, W: number): boolean
+	local lean = pd.banked and pd.bank and pd.bank[v]
+	if not lean or math.abs(pd.bank[e]) < 1e-6 then
+		return false
+	end
+	local p, sg = pd.path[v], pd.segs[math.min(v, #pd.segs)]
+	local r = sg.r * (W / 2)
+	return math.abs(surfaceHeight(J, p + r) - surfaceHeight(J, p - r) - lean * W) > 0.04 or math.abs(surfaceHeight(J, p) - p.Y) > 0.04
 end
 
 -- The curb return at corner c of approach ap: plan points round it from the minor road's edge to the major's, at the
@@ -342,6 +434,7 @@ return {
 	roadStretches = roadStretches,
 	stubOf = stubOf,
 	stretchPath = stretchPath,
+	leavesPlane = leavesPlane,
 	curbLine = curbLine,
 	cornerWalk = cornerWalk,
 	emitJunctionFill = emitJunctionFill,

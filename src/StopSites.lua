@@ -18,6 +18,7 @@ local AddOns = require(script.Parent.AddOns)
 local BankLevels = require(script.Parent.BankLevels)
 local Crossings = require(script.Parent.Crossings)
 local Driveways = require(script.Parent.Driveways)
+local Furniture = require(script.Parent.Furniture)
 local Street = require(script.Parent.Street)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
@@ -289,11 +290,12 @@ function StopSites.world(): any
 	return W
 end
 
--- Rays down (and up) past what a stop is built on: exclude: { what they never find }.
+-- Rays down (and up) past what a stop is built on: exclude: { what they never find }; nor the furniture along the streets, which makes way for it.
 local function rays(exclude: { any }): any
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local list = table.clone(exclude)
+	local list = Furniture.folders()
+	table.move(exclude, 1, #exclude, #list + 1, list)
 	for _, name in { Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER } do
 		local folder = workspace:FindFirstChild(name)
 		if folder then
@@ -417,7 +419,7 @@ function StopSites.host(W: any, what: string, q: any): (string?, string?)
 				add(id, T.hp.project(q).foot, T.L.half + NEAR)
 			end
 		end
-		return best(), "that isn't on a railway track (Build: Railway lays one)"
+		return best(), "that isn't on a railway track (to lay one, set Build to Railway on the Build page)"
 	elseif what == "Tram Stop" then
 		for id, line in W.lines do
 			local way = W.way(line)
@@ -426,7 +428,7 @@ function StopSites.host(W: any, what: string, q: any): (string?, string?)
 				add(id, (lineAlong(L, nearestOn(L, q))), 30)
 			end
 		end
-		return best(), "no tram line runs there (Build: Tram Line lays one along a street)"
+		return best(), "no tram line runs there (to lay one, set Build to Tram Line on the Build page)"
 	end
 	for _, f in W.R.locate(q) do
 		local rec = W.recs[f.id]
@@ -676,8 +678,8 @@ function StopSites.station(W: any, rec: any): (any, string?)
 			end
 		end
 		if not best then
-			return nil, if n < 2 then "a platform between tracks takes two of them side by side (Tracks, Rails tab)"
-				else string.format("its tracks lie too close for a platform between them: a Track Spacing of %d or more leaves room (Rails tab)",
+			return nil, if n < 2 then "a platform between tracks takes two of them side by side (Tracks, Rail > Rails)"
+				else string.format("its tracks lie too close for a platform between them: a Track Spacing of %d or more leaves room (Rail > Rails)",
 					math.ceil(2 * clear + 8))
 		end
 		local own = whole or OwnStops.floor(set)
@@ -686,7 +688,7 @@ function StopSites.station(W: any, rec: any): (any, string?)
 			local spare = (best.x1 - best.x0 - wide) / 2
 			if spare < 0 then
 				return nil, string.format("'%s' is %.4g studs wide, and there's room for %.4g between the tracks: a Track Spacing of %d or more "
-					.. "leaves enough (Rails tab)", (whole or own.own).name, wide, best.x1 - best.x0, math.ceil(2 * clear + wide))
+					.. "leaves enough (Rail > Rails)", (whole or own.own).name, wide, best.x1 - best.x0, math.ceil(2 * clear + wide))
 			end
 			best.x0, best.x1 = best.x0 + spare, best.x1 - spare
 		end
@@ -1212,7 +1214,7 @@ function StopSites.bus(W: any, rec: any): (any, string?)
 			return true
 		end)
 		if pad.columns or pad.down > 8 then
-			return nil, "there's no ground beside the road there for it to stand on (give the road a sidewalk: Sidewalks tab)"
+			return nil, "there's no ground beside the road there for it to stand on (give the road a sidewalk: Road > Sidewalks)"
 		end
 		for _, v in pad.line do
 			local top, inst = Y.down(v + Vector3.new(0, 8, 0), 7.8)

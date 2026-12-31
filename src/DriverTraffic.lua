@@ -27,7 +27,12 @@ return {
 		Traffic.Go(model)                       has it drive on, also from a bus stop
 		Traffic.SetSpeed(model, percent)        how fast it drives, in percent of what it would
 		Traffic.SetSiren(model, on)             turns its siren on (true) or off (false), whatever kind of car it is: the others make way for it then
-		                                        (with the setting Sirens on)
+		                                        (with the setting Sirens on). "Lights": only its lights
+		Traffic.Call(model, place, seconds) -> boolean    calls it to a place (a Vector3; nil: anywhere): it turns its siren on, drives there, stands there
+		                                        for so long with its lights on (nil: as long as usual, if others can get by there), and drives on. false, and
+		                                        why, if it can't: no way leads there, or the setting Calls is "Never"
+		Traffic.EndCall(model)                  ends that: it drives on as any other car does
+		Traffic.Siren(model) -> string?         "Siren", "Lights" (without a siren) or nil: of an AI car, or of a player's vehicle
 
 	ROADS AND LIGHTS
 		Traffic.CloseRoad(name, closed)         true: nobody drives into the road any more, those on it drive out. false: it's open again
@@ -41,6 +46,8 @@ return {
 		CarRemoved(model, why)     one is gone: "End" (of its road), "Stuck", "Fewer" (cars than there were), "Removed" (by you), "Crashed", ... Its model
 		                           has been taken out of the game by then, but you can still read its name and attributes
 		Arrived(model, place)      it's where GoTo sent it
+		CallStarted(model, place)  an emergency vehicle has turned its siren on and drives there (nil: nowhere in particular)
+		CallEnded(model, place, why)    that's over: "Arrived", "Given Up" (it didn't get there in time), "Stopped" (by a script) or "Gone"
 		StoppedAt(model, stop)     it stands at a stop of its route. stop is a table: Route (its name), Number, Name, Position, Model (the bus stop, if it's one)
 		LeftStop(model, stop)      it drives on from there
 		Crashed(model, by)         something has hit it (by: what, if that's known). Needs the setting Stop After A Crash
@@ -51,7 +58,7 @@ local T = nil -- (what the parts of the driving script share, once it drives)
 local known = setmetatable({}, { __mode = "k" }) -- (the models of all cars there have been)
 
 local events = {}
-for _, name in { "CarAdded", "CarRemoved", "Arrived", "StoppedAt", "LeftStop", "Crashed" } do
+for _, name in { "CarAdded", "CarRemoved", "Arrived", "StoppedAt", "LeftStop", "Crashed", "CallStarted", "CallEnded" } do
 	events[name] = Instance.new("BindableEvent")
 	Traffic[name] = events[name].Event
 end
@@ -293,12 +300,43 @@ end
 
 function Traffic.SetSiren(model, on)
 	check(isModel(model), "SetSiren", CAR, model)
-	check(type(on) == "boolean", "SetSiren", "the second thing it's given should be true or false", on)
+	check(type(on) == "boolean" or on == "Lights", "SetSiren", "the second thing it's given should be true, false or \"Lights\"", on)
 	local car = carOf("SetSiren", model)
 	if car then
 		model:SetAttribute("Siren", on)
 	end
 	return car ~= nil
+end
+
+function Traffic.Call(model, place, seconds)
+	check(isModel(model), "Call", CAR, model)
+	check(place == nil or typeof(place) == "Vector3", "Call", "the second thing it's given should be a Vector3 (where to), or nothing: anywhere", place)
+	check(seconds == nil or isNumber(seconds, 0), "Call", "the third thing it's given should be how many seconds it stands there (or nothing: as long as usual)", seconds)
+	local car = carOf("Call", model)
+	if not car or not T.callCar then
+		return false, "it's gone"
+	end
+	return T.callCar(car, if place then lanesAt(place, 6) else nil, place, seconds)
+end
+
+function Traffic.EndCall(model)
+	check(isModel(model), "EndCall", CAR, model)
+	local car = carOf("EndCall", model)
+	if car and T.endCall then
+		T.endCall(car)
+	end
+	return car ~= nil
+end
+
+function Traffic.Siren(model)
+	check(isModel(model), "Siren", "it takes the Model of an AI car, or of a player's vehicle", model)
+	started("Siren")
+	if known[model] then
+		local says = model:GetAttribute("Siren")
+		return if says == true then "Siren" elseif says == "Lights" then "Lights" else nil
+	end
+	local its = if T.playerSirens then T.playerSirens()[model] else nil
+	return its and its.state
 end
 
 -------------------- Roads and lights --------------------
@@ -383,6 +421,12 @@ function Traffic.Start(new)
 	end)
 	told("left", function(car, stop)
 		fire("LeftStop", car.model, stopOf(stop, car))
+	end)
+	told("called", function(car, place)
+		fire("CallStarted", car.model, place)
+	end)
+	told("callEnded", function(car, place, why)
+		fire("CallEnded", car.model, place, why)
 	end)
 	told("crashed", function(car, by)
 		fire("Crashed", car.model, by)

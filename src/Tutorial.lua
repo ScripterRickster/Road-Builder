@@ -1,6 +1,6 @@
 --[[
 	Tutorial: The tutorial (PanelParts.tutorial): a list of short lessons one picks from, each of which has one do a thing, a step at a time. The
-	lessons themselves are in LessonsStart, LessonsStreets, LessonsBigger and LessonsTraffic (how one is written: see T.lessons, below); this is the card they're
+	lessons themselves are in LessonsStart, LessonsStreets, LessonsBigger, LessonsTraffic, LessonsTrains and LessonsCity (how one is written: see T.lessons, below); this is the card they're
 	shown in, over the panel's status: the list with its search, the steps, what they name outlined, and what's kept of them.
 ]]
 
@@ -9,10 +9,12 @@ local BuildKinds = require(script.Parent.BuildKinds)
 local Config = require(script.Parent.Config)
 local Features = require(script.Parent.Features)
 local PlacedPoints = require(script.Parent.PlacedPoints)
+local Places = require(script.Parent.Places)
 local Examples = require(script.Parent.Examples)
 -- (in the order the list has them)
 local LESSONS = {
-	require(script.Parent.LessonsStart), require(script.Parent.LessonsStreets), require(script.Parent.LessonsBigger), require(script.Parent.LessonsTraffic),
+	require(script.Parent.LessonsStart), require(script.Parent.LessonsStreets), require(script.Parent.LessonsBigger), require(script.Parent.LessonsTrains),
+	require(script.Parent.LessonsTraffic), require(script.Parent.LessonsCity),
 }
 
 local plugin = PluginRef.plugin
@@ -378,10 +380,18 @@ function PanelParts.tutorial(ui: any): any
 		end
 	end
 
+	-- What a page is called where one clicks it: its row in the list of its place, or that place's own name, if it's the same. (A text says where it is itself:
+	-- "Rail > {Trams}", as every text on the panel does.)
+	local called: { [string]: string } = {}
+	for _, place in Places.LIST do
+		for _, page in place.pages do
+			called[page[1]] = called[page[1]] or (if page.part or page[1] == place.name then nil else page.shown) or nil
+		end
+	end
 	-- A step's text read: as it's shown (rich text, the names in it bold), as it's searched and counted (plain), and those names, in order:
 	--   [Label]: a control on the step's tab, `tab`: { tab, labels }: a button whose text begins so, or the row with that label; [A|B]: one that
 	--   goes by either, shown as the first; [Tab:Label]: one on another tab
-	--   {Tab}: that tab's button: { tab, button = true }
+	--   {Tab}: the way to that page: its place in the column, then its row: { tab, button = true }
 	function T.read(text: string, tab: string?): (string, string, { any })
 		local shown, plain, names, i = "", "", {}, 1
 		while true do
@@ -392,7 +402,8 @@ function PanelParts.tutorial(ui: any): any
 			end
 			local name = string.sub(text, a + 1, b - 1)
 			if string.sub(text, a, a) == "{" then
-				table.insert(names, { tab = name, button = true, shown = name })
+				table.insert(names, { tab = name, button = true, shown = called[name] or name })
+				name = called[name] or name
 			else
 				local other, label = string.match(name, "^([^:]+):(.+)$")
 				local away = other ~= nil and tabs.buttons[other] ~= nil
@@ -455,7 +466,8 @@ function PanelParts.tutorial(ui: any): any
 	-- All of them, in the order of the list. Each: id (what it's kept by: never changes), group, title, words (what else one may search for), tabs
 	-- (whose Show Me How leads to it), learned (what's said at its end), steps; style, build (optional): what Road Style, and Build, have to be all
 	-- through it: where they aren't, a step that asks for it comes first. Each step:
-	--   title, text (one thing to do: see T.read for what's in brackets), tab (opened as the step comes up; optional)
+	--   title, text (one thing to do: see T.read for what's in brackets), tab (the page opened as the step comes up; optional), part (just that section
+	--   of it, where it has a row of its own: see Places; optional)
 	--   done(st): whether it's been done: looked at four times a second; it goes on by itself then. Without it, Next goes on
 	--   progress(st): what's still missing, to be said under the text (nil: nothing)
 	--   already(st): what's said there, looked at again and again, if it was done when it came up, as with something the user has selected before
@@ -481,8 +493,8 @@ function PanelParts.tutorial(ui: any): any
 	-- (the one that asks for a tab: asks, for the step before which it comes)
 	local function asking(tab: string, step: any): any
 		return {
-			title = string.format("Turn The %s Tab On", tab), tab = "Advanced", asks = tab, before = step, lead = step.lead, tabs = {},
-			text = string.format("What comes next needs the %s tab, which you've turned off. Click [%s] here, and it's on again.", tab, tab)
+			title = string.format("Turn The %s Page On", tab), tab = "Advanced", asks = tab, before = step, lead = step.lead, tabs = {},
+			text = string.format("What comes next needs the %s page, which you've turned off. Click [%s] here, and it's on again.", tab, tab)
 				.. (if step.lead then "" else " Or press Skip Step: the lesson goes on without that."),
 			done = function(): boolean
 				return Features.on(tab)
@@ -494,9 +506,10 @@ function PanelParts.tutorial(ui: any): any
 	local function tabsFor(step: any, names: { any }): { string }
 		local list = {}
 		local function put(tab: string?)
-			for _, f in Features.LIST do
+			for _, f in if tab then Features.LIST else {} do
 				if f.name == tab and not table.find(list, f.name) then
-					put(f.needs)
+					-- (of several it takes one: the first, where none is on)
+					put(if type(f.needs) ~= "table" then f.needs elseif Features.met(f) then nil else f.needs[1])
 					table.insert(list, f.name)
 				end
 			end
@@ -700,8 +713,8 @@ function PanelParts.tutorial(ui: any): any
 	function T.welcome()
 		T.show("welcome", {
 			title = "Welcome to Road Builder!",
-			body = "New here? The first lesson has you build a road, step by step. After that, pick the lessons you need, whenever you need them: "
-				.. "nearly every tab has <b>Show Me How</b> at its top.",
+			body = "New here? The first lesson shows you where things are, the second has you build a road. After that, pick the lessons you need: "
+				.. "<b>?</b> at the top right has them all, and most pages have <b>Show Me How</b> at their top.",
 		}, {
 			Next = { "First Lesson", function()
 				T.pick(T.lessons[1])
@@ -710,7 +723,7 @@ function PanelParts.tutorial(ui: any): any
 				T.open()
 			end },
 			Quit = { "Skip", function()
-				T.close("Skipped. Show Me How, at the top of a tab, has the lessons on it; Start Tutorial (Build tab) has them all.")
+				T.close("Skipped. The ? at the top right has all the lessons; Show Me How, at the top of a page, has those about it.")
 			end },
 		})
 	end
@@ -754,7 +767,7 @@ function PanelParts.tutorial(ui: any): any
 			end
 		end
 		if out > 0 then
-			table.insert(entries, { note = true, text = string.format("%d %s about tabs you've turned off (Advanced tab).", out, if #entries == 0
+			table.insert(entries, { note = true, text = string.format("%d %s about pages you've turned off (More > What You Use).", out, if #entries == 0
 				then (if out == 1 then "lesson is" else "lessons are") else (if out == 1 then "more is" else "more are")) })
 		end
 		T.show("list", {
@@ -816,7 +829,10 @@ function PanelParts.tutorial(ui: any): any
 	-- Outlines these, and nothing else.
 	function T.mark(list: { any })
 		for _, s in T.strokes do
-			s:Destroy()
+			local whole = if s.Name == "TutorialHighlight" then s else s.Parent
+			if whole then
+				whole:Destroy()
+			end
 		end
 		table.clear(T.strokes)
 		T.marked = list
@@ -826,7 +842,18 @@ function PanelParts.tutorial(ui: any): any
 			s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			s.Color = Color3.fromRGB(255, 150, 0)
 			s.Thickness = 2
-			s.Parent = g
+			local at = g
+			if g:FindFirstAncestor("Column") or g:FindFirstAncestor("Line") then
+				-- (a place: the column cuts off what's drawn round it, and the next one covers the rest, so it's drawn inside; so is what leads back, under
+				-- the search's strip)
+				at = Instance.new("Frame")
+				at.Name, s.Name = "TutorialHighlight", "Line"
+				at.BackgroundTransparency = 1
+				local side = if g:FindFirstAncestor("Line") then 0 else 2
+				at.Position, at.Size = UDim2.fromOffset(side, 2), UDim2.new(1, -2 * side, 1, -4)
+				at.Parent = g
+			end
+			s.Parent = at
 			table.insert(T.strokes, s)
 		end
 	end
@@ -860,9 +887,10 @@ function PanelParts.tutorial(ui: any): any
 		return text, nil
 	end
 
-	-- What the step names outlined, as the panel is now: each control on the tab that's open; for one on another tab, that tab's button. (Build first,
+	-- What the step names outlined, as the panel is now: each control on the tab that's open; for one on another tab, the way there: its place in the
+	-- column, then its row (see tabs.way). (Build first,
 	-- if that's set wrong for it; and if there's a step to go back to, the button that does.) As that
-	-- changes, what's outlined comes in sight: sections folded away opened for it, the tabs' bar scrolled to it (the page: see T.bring).
+	-- changes, what's outlined comes in sight: sections folded away opened for it, the column or the list scrolled to it (the page: see T.bring).
 	function T.outline()
 		local list, has = {}, {}
 		local function put(g: any)
@@ -873,14 +901,13 @@ function PanelParts.tutorial(ui: any): any
 		end
 		local away = T.away()
 		if away then
-			put(if tabs.current == "Build" then T.row("Build", "Build") else tabs.buttons.Build)
+			put(if tabs.current == "Build" then T.row("Build", "Build") else tabs.way("Build"))
 		elseif T.lack then
 			put(T.Back)
 		end
 		for _, name in if away or T.lack then {} else T.names do
 			if name.button or name.tab ~= tabs.current then
-				local b = tabs.buttons[name.tab]
-				put(if b and b.Visible then b else nil)
+				put(tabs.way(name.tab))
 			else
 				put(T.control(name.tab, name.labels))
 			end
@@ -901,19 +928,20 @@ function PanelParts.tutorial(ui: any): any
 				tabs.folds.reveal(g)
 			end
 			for _, g in list do
-				if tabs.buttons[g.Name] == g then
-					tabs.reveal(g.Name)
+				if tabs.sight(g) then
 					break
 				end
 			end
 		end
 	end
+	-- (what leads to a page, for the tests)
+	T.way = tabs.way
 	-- (the open page scrolled to the first outlined control on it: once, as it comes up, laid out by then; at its bottom edge isn't near enough, as
 	-- the card may still grow)
 	function T.bring()
 		local page, first = tabs.pages[tabs.current], nil
 		for _, g in T.marked do
-			if not first and g:IsDescendantOf(page) then
+			if page and not first and g:IsDescendantOf(page) then
 				first = g
 			end
 		end
@@ -979,8 +1007,8 @@ function PanelParts.tutorial(ui: any): any
 				T.open()
 			end },
 			Quit = { "Quit", function()
-				T.close(if T.place(lesson) then "Stopped. Start Tutorial (Build tab) goes on with the lesson where you left it."
-					else "Stopped. Start Tutorial (Build tab) has all the lessons.")
+				T.close(if T.place(lesson) then "Stopped. The ? at the top right goes on with the lesson where you left it."
+					else "Stopped. The ? at the top right has all the lessons.")
 			end },
 		})
 	end
@@ -1123,8 +1151,8 @@ function PanelParts.tutorial(ui: any): any
 		T.text, T.plain, T.names = T.read(step.text, step.tab)
 		-- (left at its first step, it hasn't begun; and going through what was skipped, it starts with that again)
 		T.leftAt(lesson, if T.number(lesson, i) > 1 and not T.again then (step.before or step).title else nil)
-		if step.tab and tabs.current ~= step.tab and tabs.buttons[step.tab].Visible then
-			tabs.show(step.tab)
+		if step.tab and (tabs.current ~= step.tab or tabs.part ~= step.part) and tabs.buttons[step.tab].Visible then
+			tabs.show(step.tab, step.part)
 		end
 		local was = {}
 		for key, value in S do
