@@ -4,8 +4,9 @@
 	(Script Injection); without that, they stand as they were built, and install says so.
 
 	SR Studios' own models (see LightModels) light up as in that traffic light system: in the colors they have, the SpotLights in them always off.
-	The script knows them by the attribute Look = "SR Studios" on the Model of each: Light (cars', arrows, bikes'), PSignal, WLight. Lights of plain
-	parts and models of a user's own have none: their lamps get the script's colors, and lights in them go on and off with them.
+	The script knows them by the attribute Look = "SR Studios" on the Model of each: Light (cars', arrows, bikes'), PSignal, WLight. Lights in the style
+	of a country (see SignalStyles) have its name there, and on each lamp the colors it has there: Lit and Dark. Lights of plain parts and models of
+	a user's own have neither: their lamps get the script's colors, and lights in them go on and off with them.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -29,10 +30,15 @@ LightScript.SOURCE = [==[
 		ArrowTime    the same for a phase of green arrows
 		BikeTime     the same for a phase in which only bikes go
 		BikeHeadStart  how long before the cars they go with bikes get green, where they have a head start (GreenTime counts from the cars' green)
+		GreenFlashTime  how long a green light flashes before it turns yellow: the last part of its green (0, or none: it doesn't)
 		YellowTime   how long a light is yellow
 		AllRedTime   how long all of them are red after that (after a green for bikes, a few seconds more while an AI car that has let them by is still turning)
+		RedYellowTime  how long red and yellow show together after that, before green (0, or none: they don't)
 		WalkTime     how long the pedestrian signals say walk. After that they flash for as long as it takes to get across (a second for
 		             every 4 studs), and count that down; the lights beside them stay green until it's over
+		WalkEnd      what they show then: "Flashing Hand" (or none) or "Flashing Red", the hand or the red person flashing, whichever they have;
+		             "Flashing Green", the walking person flashing; "Yellow Person", the one in between (see below); "Nothing", red at once: those
+		             who are on the road walk on
 		WarnTime     how long before a green light is over the warning signs on the way to it begin to flash
 		RestPhase    When Someone Waits: the phase they go back to when nobody waits (its number); 0: they stay where they are
 		Hold         the number of a phase: they go to that one and stay there, as for a fire truck, until you take it away again (nil).
@@ -44,12 +50,14 @@ LightScript.SOURCE = [==[
 		             green arrow flashes: they may turn when nobody comes)
 
 	TO KNOW WHAT THEY SHOW, read what the script sets there: Phase (the number of the phase they're at; 0: they flash) and Showing ("Green";
-	"Yellow", once it's over; "Red", while all of them are). Of one light, the lamp that's lit is the part whose Material is Neon (of an arrow
-	that flashes, every other half second).
+	"Yellow", once it's over; "Red", while all of them are; "RedYellow", while those that go next show both). Of one light, the lamp that's lit is
+	the part whose Material is Neon (of a green one that flashes, every other half second).
 
 	TO WALK ACROSS: a part named Button in a pedestrian signal can be pushed (it gets a prompt) or clicked. Its attribute Pushed is true from
 	then until the signal says walk; set it from a script of your own for characters that aren't players. A signal without a button
-	counts who stands beside it for a second.
+	counts who stands beside it for a second. The yellow person is a part YWalk with a gui Signal, as Walk and DWalk are (without one: red at once).
+	A signal with the attribute EndsDark = true is dark with "Nothing", till they're across. With "Flashing Green", "Yellow Person" and "Nothing"
+	each signal has the attribute Go: true only while one may set out.
 
 	BIKES have lights of their own that work like the others (with the attribute bikeSignal; their Group ends in B). When Someone Waits, a bike
 	counts while its middle is in the bike lane; a car beside it doesn't. Where they stop there's an Attachment (Bike1, in DetectionParts): its attribute
@@ -58,10 +66,13 @@ LightScript.SOURCE = [==[
 	WARNING SIGNS on the way here (WLight) flash while the light they're for isn't green, and for WarnTime before its green is over: When Someone Waits,
 	it stays green for that long once its turn is over. Only a Hold (a siren) doesn't wait for them.
 
-	COLORS: lamps get those of COLORS below, but not in SR Studios' own models (their attribute Look says so): those keep the colors their parts
-	have. Their lamps turn Neon, and pedestrian signals and warning lights show the pictures in them (Signal); the SpotLights in them stay off.
+	COLORS: a lamp with the attributes Lit and Dark (colors) has those while it's on, and off; put them on the lamps of a model of your own, if its
+	green is a bluish one, say. Those in SR Studios' own models (their attribute Look says so) keep the colors their parts have. All others get
+	those of COLORS below. Lit lamps are Neon; pedestrian signals and warning lights show the pictures in them (Signal). SpotLights in models with
+	a Look stay off. Which lamp is which its attribute Lamp says, or its name, never its color.
 
-	AI CARS of Road Builder stop at them: where a lane ends, the traffic node has the attribute Stop: true unless its light is green. And
+	AI CARS of Road Builder stop at them: where a lane ends, the traffic node has the attribute Stop: true unless its light is green (and once
+	that flashes, as it's about to end: they stop if they still can). And
 	BikesGo: true while bikes have a green that the lane hasn't (a head start, or a phase of their own), when nobody turns at a red light.
 ]]
 
@@ -81,6 +92,7 @@ local NAMES = { red = "Red", yellow = "Yellow", green = "Green", lgreen = "Green
 -- How often it looks at its settings, for who waits, and for traffic nodes; how long a flashing light is lit, and dark; how long what's gone green stays so
 -- at least, whatever Hold says (seconds)
 local LOOK, WATCH, NODES, FLASH, LEAST = 0.25, 0.5, 5, 0.5, 3
+local QUICK = 0.3 -- (as FLASH, for a walking person)
 -- How much longer all are red at the most for a car that's still turning; and the longest that warning signs flash before a green is over (seconds)
 local TURNS, NOTICE = 11, 60
 -- How near to the end of a lane its traffic node is, how far one walks in a second, and how near one stands to a signal (studs)
@@ -106,14 +118,23 @@ local function glowIn(inst, theirs)
 	return list
 end
 
--- Whether a model is one of SR Studios' own.
+-- Whether a model is one of SR Studios' own, or of one of Road Builder's styles, made of the same pieces.
 local function isTheirs(model)
-	return model:GetAttribute("Look") == "SR Studios"
+	return model:GetAttribute("Look") ~= nil
+end
+-- The colors of lamp `d`, on and off: those it says itself; else `usual`, but nil in one of those (theirs): it keeps the color it has.
+local function colorsOf(d, usual, theirs)
+	local lit, dark = d:GetAttribute("Lit"), d:GetAttribute("Dark")
+	if typeof(lit) == "Color3" and typeof(dark) == "Color3" then
+		return { on = lit, off = dark }
+	end
+	return if theirs then nil else usual
 end
 
 -- The groups: lights that show the same, by the attribute Group on them and on the lanes they're for: { lamps = { { color, ... } } (see switch),
--- shows (which color is lit), since (when that began), stop (what the traffic nodes of its lanes are told), lanes (how many it has), alone (true
--- while bikes have a green that it hasn't: see tellBikes), places (where its bikes stop, if it's one for bikes: the Attachments, told when they may go) }.
+-- shows (which color is lit; "RedYellow": both), since (when that began), red (when it had turned red, before it showed both), stop (what the traffic
+-- nodes of its lanes are told), lanes (how many it has), alone (true while bikes have a green that it hasn't: see tellBikes), places (where its bikes
+-- stop, if it's one for bikes: the Attachments, told when they may go) }.
 local groups = {}
 local function groupOf(name)
 	name = tostring(name)
@@ -128,23 +149,27 @@ local function findLamps(light)
 			local color = if byName then NAMES[string.lower(d.Name)] else d:GetAttribute("Lamp")
 			if d:IsA("BasePart") and COLORS[color or ""] then
 				table.insert(marked, d)
-				table.insert(group.lamps, { part = d, color = color, colors = if theirs then nil else COLORS[color], on = nil, glow = glowIn(d, theirs) })
+				table.insert(group.lamps, { part = d, color = color, colors = colorsOf(d, COLORS[color], theirs), on = nil, glow = glowIn(d, theirs) })
 			end
 		end
 	end
 end
 
 -- The roads one can walk across, by the number of the way whose road it is: { signals (their models), walk, dont (what says walk, and don't
--- walk: guis and lights, or parts without any), timers = { { gui, label } }, buttons = { { part, prompt } }, takes (how long it takes to
--- get across), pushed (whether somebody wants to), stands (since when someone stands there) }, and what it shows: says, hand, left.
+-- walk: guis and lights, or parts without any), yellow (the same for the yellow person), dark (whether they're dark as walking ends), timers = { { gui,
+-- label, shares (it's on the walking person's own face) } }, buttons = { { part, prompt } }, takes (how long it takes to get across), pushed (whether
+-- somebody wants to), stands (since when someone stands there), may (whether one may set out now), go (what its signals are told of that) }, and what
+-- it shows: says, hand, warns.
 local crossings = {}
 local function findSignal(model, way)
-	local crossing = crossings[way] or { signals = {}, walk = {}, dont = {}, timers = {}, buttons = {}, takes = 8, pushed = false, left = 0 }
+	local crossing = crossings[way] or { signals = {}, walk = {}, dont = {}, yellow = {}, timers = {}, buttons = {}, takes = 8, pushed = false }
 	crossings[way] = crossing
+	crossing.dark = crossing.dark or model:GetAttribute("EndsDark") == true
+	local faces = { Walk = crossing.walk, DWalk = crossing.dont, YWalk = crossing.yellow }
 	table.insert(crossing.signals, model)
 	for _, d in model:GetDescendants() do
-		if d.Name == "Walk" or d.Name == "DWalk" then
-			local list = if d.Name == "Walk" then crossing.walk else crossing.dont
+		if faces[d.Name] then
+			local list = faces[d.Name]
 			local before = #list
 			for _, glow in glowIn(d, isTheirs(model)) do
 				if glow.Name ~= "PTimer" then
@@ -156,7 +181,9 @@ local function findSignal(model, way)
 			end
 		elseif d.Name == "PTimer" and d:IsA("LayerCollector") then
 			local label = d:FindFirstChild("TimeRemaining", true)
-			table.insert(crossing.timers, { gui = d, label = if label and label:IsA("TextLabel") then label else nil })
+			table.insert(crossing.timers, {
+				gui = d, label = if label and label:IsA("TextLabel") then label else nil, shares = d:FindFirstAncestor("Walk") ~= nil,
+			})
 		elseif d.Name == "Button" and d:IsA("BasePart") then
 			table.insert(crossing.buttons, { part = d })
 		end
@@ -176,7 +203,8 @@ local function findSign(model)
 	local sign, theirs = { name = name, group = groupOf(name), lamps = {}, from = nil }, isTheirs(model)
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d:GetAttribute("Lamp") == "Amber" then
-			table.insert(sign.lamps, { part = if theirs then nil else d, colors = AMBER, on = nil, glow = glowIn(d, theirs) })
+			local colors = colorsOf(d, AMBER, theirs)
+			table.insert(sign.lamps, { part = if colors then d else nil, colors = colors, on = nil, glow = glowIn(d, theirs) })
 		end
 	end
 	table.insert(signs, sign)
@@ -290,6 +318,12 @@ local function letGo()
 			at:SetAttribute("Go", nil)
 		end
 	end
+	for _, crossing in crossings do
+		for _, model in if crossing.go ~= nil then crossing.signals else {} do
+			model:SetAttribute("Go", nil)
+		end
+		crossing.go = nil
+	end
 	mine, among, nextNodes = {}, nil, 0
 end
 local function findNodes(now)
@@ -371,22 +405,28 @@ local function switch(lamp, on)
 		end
 	end
 end
--- Lights the lamps of one color in a group ("None": none of them).
+-- Lights the lamps of one color in a group ("None": none of them; "RedYellow": those of both).
 local function paint(group, color)
 	for _, lamp in group.lamps do
-		switch(lamp, lamp.color == color)
+		switch(lamp, lamp.color == color or (color == "RedYellow" and lamp.color ~= "Green"))
 	end
 end
+-- The groups whose green is about to end, and flashes (GreenFlashTime): since when.
+local closing = {}
+local tellStop
 -- What a group shows from now on (see paint); stop: what the traffic nodes there are told (nil: nothing).
 local function show(group, color, stop, now)
 	group.since = now
 	if group.shows ~= color then
-		group.shows = color
+		group.shows, closing[group] = color, nil
 		paint(group, color)
 		for _, at in group.places do
 			at:SetAttribute("Go", if color == "Green" then true else nil)
 		end
 	end
+	tellStop(group, stop)
+end
+function tellStop(group, stop)
 	if group.stop ~= stop then
 		group.stop = stop
 		for inst, of in mine do
@@ -407,8 +447,9 @@ local function turn(list, on)
 	end
 end
 
--- Shows on a crossing's signals whether one may walk (says), the hand or red person (hand), and how many seconds are left (left; nil: none).
-local function signal(crossing, says, hand, left)
+-- Shows on a crossing's signals the walking person (says), the hand or red person (hand), how many seconds are left (left; nil: none; where they're
+-- on the walking person's face, only while that's dark), and the yellow person (yellow).
+local function signal(crossing, says, hand, left, yellow)
 	if crossing.says ~= says then
 		crossing.says = says
 		turn(crossing.walk, says)
@@ -417,16 +458,30 @@ local function signal(crossing, says, hand, left)
 		crossing.hand = hand
 		turn(crossing.dont, hand)
 	end
-	if crossing.left ~= left then
-		for _, timer in crossing.timers do
-			if left and timer.label then
-				timer.label.Text = string.format("%02d", left)
-			end
-			if left == nil or crossing.left == nil then
-				timer.gui.Enabled = left ~= nil
-			end
+	if crossing.warns ~= yellow then
+		crossing.warns = yellow
+		turn(crossing.yellow, yellow)
+	end
+	for _, timer in crossing.timers do
+		local on = left ~= nil and not (says and timer.shares)
+		if on and timer.label and timer.left ~= left then
+			timer.label.Text = string.format("%02d", left)
 		end
-		crossing.left = left
+		timer.left = if on then left elseif left == nil then nil else timer.left
+		if timer.on ~= on then
+			timer.on = on
+			timer.gui.Enabled = on
+		end
+	end
+end
+-- Says whether one may set out there now; go: what its signals are told of it (nil: nothing).
+local function allow(crossing, may, go)
+	crossing.may = may
+	if crossing.go ~= go then
+		crossing.go = go
+		for _, model in crossing.signals do
+			model:SetAttribute("Go", go)
+		end
 	end
 end
 
@@ -449,7 +504,7 @@ for _, crossing in crossings do
 		button.prompt, prompt.Parent, click.Parent = prompt, button.part, button.part
 		for _, event in { prompt.Triggered, click.MouseClick } do
 			event:Connect(function()
-				push(crossing, not crossing.says)
+				push(crossing, not crossing.may)
 			end)
 		end
 	end
@@ -467,6 +522,8 @@ local phases, plan, phase, since, target, showing = nil, false, 0, 0, nil, "Red"
 local late, began, went = nil, 0, 0
 -- (When Someone Waits, where warning signs have to flash first: when the phase they're at is over, and which one comes then: { at, to }, once that's settled)
 local ends = nil
+-- (who goes green as phase `target` begins, once that's settled: { own (that phase), go = { group }, late = { group } or nil (see above) })
+local start = nil
 local ended = {} -- (when each phase was over, the last time it had half its time at least)
 local walk = { list = {}, from = 0, cut = nil }
 
@@ -519,10 +576,12 @@ local function walkOver()
 	return over, flash
 end
 
+-- (the ways walking ends in which a signal is told in Go whether one may set out; else the hand or red person flashes, and that says it)
+local TOLD = { ["Flashing Green"] = true, ["Yellow Person"] = true, Nothing = true }
 -- The signals as they have to be now; returns when that changes.
 local function signals(now)
 	local _, flash = walkOver()
-	local again = math.huge
+	local again, how = math.huge, lights:GetAttribute("WalkEnd")
 	for _, crossing in crossings do
 		local over = if table.find(walk.list, crossing) then flash + crossing.takes else -math.huge
 		for _, button in crossing.buttons do
@@ -530,16 +589,27 @@ local function signals(now)
 				push(crossing, true)
 			end
 		end
-		if over > 0 and now < flash - SOON then
-			signal(crossing, true, false, nil)
+		local may = over > 0 and now < flash - SOON
+		allow(crossing, may, if TOLD[how or ""] then may else nil)
+		if may then
+			signal(crossing, true, false, nil, false)
 			push(crossing, false)
 			again = math.min(again, flash)
 		elseif now < over - SOON then
-			local half = math.floor((now - flash + SOON) / FLASH)
-			signal(crossing, false, half % 2 == 0, math.ceil(over - now - SOON))
-			again = math.min(again, flash + (half + 1) * FLASH)
+			local green, yellow = how == "Flashing Green", how == "Yellow Person"
+			local pace = if green then QUICK else FLASH
+			local half, left = math.floor((now - flash + SOON) / pace), math.ceil(over - now - SOON)
+			local lit = half % 2 == (if green then 1 else 0)
+			if yellow and #crossing.yellow > 0 then
+				signal(crossing, false, false, left, true)
+			elseif yellow or how == "Nothing" then
+				signal(crossing, false, not crossing.dark, left, false)
+			else
+				signal(crossing, green and lit, lit and not green, left, false)
+			end
+			again = math.min(again, flash + (half + 1) * pace)
 		else
-			signal(crossing, false, true, nil)
+			signal(crossing, false, true, nil, false)
 		end
 	end
 	return again
@@ -552,13 +622,15 @@ local function flashing(now)
 		show(group, if half % 2 == 0 then "Red" else "None", nil, now)
 	end
 	for _, crossing in crossings do
-		signal(crossing, false, false, nil)
+		allow(crossing, false, nil)
+		signal(crossing, false, false, nil, false)
 	end
-	phase, target, late, ends, showing = 0, nil, nil, nil, "Red"
+	phase, target, late, ends, start, showing = 0, nil, nil, nil, nil, "Red"
 	return (half + 1) * FLASH
 end
 
--- The green arrows that go on and off in this phase (blinking: those that did at the last look). Returns when that changes.
+-- The green arrows that go on and off in this phase (blinking: those that did at the last look), and the greens that do as they're about to end (see
+-- closing). Returns when that changes.
 local blinking = nil
 local function blink(now)
 	local own = phases[phase] -- (nil on the way from a Plan with more phases to one with fewer)
@@ -574,6 +646,13 @@ local function blink(now)
 			local half = math.floor((now - group.since + SOON) / FLASH)
 			paint(group, if half % 2 == 0 then "Green" else "None")
 			again = math.min(again, group.since + (half + 1) * FLASH)
+		end
+	end
+	for group, from in closing do
+		if not (flash and flash[group]) then
+			local half = math.floor((now - from + SOON) / FLASH)
+			paint(group, if half % 2 == 0 then "None" else "Green")
+			again = math.min(again, from + (half + 1) * FLASH)
 		end
 	end
 	return again
@@ -619,8 +698,27 @@ local function isTurning(now)
 	return false
 end
 
--- One look at how far they've come on the way to phase `target`: what's green and won't be then goes yellow, what's been yellow long enough red.
--- Returns when to look again; nil once all of those have been red long enough, and nobody walks any more: it can begin. (hold: the one that's to be held.)
+-- From red and yellow back to red: that's what it was all along.
+local function redAgain(group, now)
+	show(group, "Red", true, now)
+	group.since = group.red
+end
+-- Has the groups of `list` show red and yellow first, where they're to (RedYellowTime). Returns when they may go green.
+local function prepare(list, now)
+	local both, at = seconds("RedYellowTime", 0, 0), now
+	for _, group in if both > 0 then list else {} do
+		if group.shows ~= "RedYellow" then
+			group.red = group.since
+			show(group, "RedYellow", true, now)
+		end
+		at = math.max(at, group.since + both)
+	end
+	return at
+end
+
+-- One look at how far they've come on the way to phase `target`: what's green and won't be then flashes, if it's to (GreenFlashTime), and goes yellow, what's
+-- been yellow long enough red. Returns when to look again; nil once all of those have been red long enough, and nobody walks any more: it can begin.
+-- (hold: the one that's to be held.)
 local function change(now, hold)
 	late, ends = nil, nil
 	local go, yellow, red = phases[target].go, seconds("YellowTime", 3, 0), seconds("AllRedTime", 1.5, 0)
@@ -630,26 +728,47 @@ local function change(now, hold)
 		over = walkOver()
 	end
 	local ready, again = if #walk.list > 0 then over + red else 0, math.huge
+	local blinks, yellows, both = seconds("GreenFlashTime", 0, 0), false, false
 	for name, group in groups do
 		if group.shows == "Green" and not go[name] then
-			show(group, "Yellow", true, now)
+			closing[group] = closing[group] or (if blinks > 0 then now else nil)
+			if closing[group] and now < closing[group] + blinks - SOON then
+				tellStop(group, true)
+				again = math.min(again, closing[group] + blinks)
+			else
+				show(group, "Yellow", true, now)
+			end
+		elseif closing[group] then -- (it's to stay green after all)
+			closing[group] = nil
+			paint(group, "Green")
+			tellStop(group, false)
+		elseif group.shows == "RedYellow" and not go[name] then
+			redAgain(group, now)
 		end
 		if group.shows == "Yellow" and now >= group.since + yellow - SOON then
 			show(group, "Red", true, now)
 		end
 		if group.shows == "Yellow" then
-			again = math.min(again, group.since + yellow)
+			again, yellows = math.min(again, group.since + yellow), true
+		elseif group.shows == "RedYellow" then
+			both = true
 		elseif group.shows ~= "Green" then
 			ready = math.max(ready, group.since + red)
 		end
 	end
+	-- (red and yellow come right before green: not while others are to stop first)
+	for _, group in if both and (again < math.huge or now < ready - SOON) then groups else {} do
+		if group.shows == "RedYellow" then
+			redAgain(group, now)
+		end
+	end
 	if again < math.huge then
-		showing = "Yellow"
+		showing = if yellows then "Yellow" else "Green"
 		return again
 	elseif now < ready - SOON then
 		showing = "Red"
 		return ready
-	elseif not hold and now < ready + TURNS and isTurning(now) then
+	elseif not hold and not both and now < ready + TURNS and isTurning(now) then
 		showing = "Red"
 		return now + 0.1
 	end
@@ -796,10 +915,31 @@ local function used()
 	return false
 end
 
--- How long warning signs flash before the phase they're at may be over, if phase i comes next (nil: whichever); 0: none is on the way to a light that turns red
--- then. And when those will have flashed for so long (some may since their light was red the last time).
+-- How long what's green flashes before it turns yellow, if phase i comes next (nil: whichever); 0: none of it stops then.
+local function flashFor(i)
+	local blinks = seconds("GreenFlashTime", 0, 0)
+	for name, group in if blinks > 0 then groups else {} do
+		if group.shows == "Green" and not (i and phases[i].go[name]) then
+			return blinks
+		end
+	end
+	return 0
+end
+-- When they have to begin to change for the green to be over at `over`, if phase i comes next: sooner by as long as it flashes; but not while people may
+-- still set out, nor before it has been green for LEAST. And how long it flashes.
+local function leave(over, i)
+	local blinks = flashFor(i)
+	if blinks == 0 then
+		return over, 0
+	end
+	local _, hurry = walkOver()
+	return math.max(over - blinks, went + LEAST, if #walk.list > 0 then hurry else 0), blinks
+end
+
+-- How long warning signs flash before they begin to change, if phase i comes next (nil: whichever); 0: none is on the way to a light that turns red then (or
+-- it's soon enough as it flashes). And when those will have flashed for so long (some may since their light was red the last time).
 local function notice(now, i)
-	local warn, most, ready = math.min(seconds("WarnTime", 3, 0), NOTICE), 0, now
+	local warn, most, ready = math.max(math.min(seconds("WarnTime", 3, 0), NOTICE) - flashFor(i), 0), 0, now
 	for _, sign in signs do
 		if sign.group.shows == "Green" and not (i and phases[i].go[sign.name]) then
 			most, ready = warn, math.max(ready, (sign.from or now) + warn)
@@ -816,8 +956,9 @@ local function settle(now)
 	end
 	local own, over, full, lead = phases[phase], walkOver(), whole(), notice(now)
 	local half = math.max(since + full / 2, over)
-	if now < half - lead - SOON then
-		return nil, half - lead
+	local first = leave(half)
+	if now < first - lead - SOON then
+		return nil, first - lead
 	end
 	watch(now)
 	-- (somebody waits for that one; but while more are coming through here, the whole of its time)
@@ -839,6 +980,7 @@ local function settle(now)
 	if not i then
 		return nil, math.huge
 	end
+	due = leave(due, i)
 	local warn, ready = notice(now, i)
 	if now < due - warn - SOON then
 		return nil, due - warn
@@ -855,17 +997,21 @@ local function nextPhase(now)
 		return nil, math.huge
 	elseif lights:GetAttribute("Cycle") ~= "When Someone Waits" then
 		local due = math.max(since + whole(), (walkOver()))
+		if seconds("GreenFlashTime", 0, 0) > 0 then
+			due = leave(due, longest())
+		end
 		ends = nil
 		return if now >= due - SOON then longest() else nil, due
 	end
 	return settle(now)
 end
 
--- Phase `target` begins: what's to be green in it goes green, but where some of them go first (see early), only those: the others follow later. Not
--- if all of those have green already, or When Someone Waits, if nobody waits there; nor in a phase that's to be held (hold). Returns when to look again.
-local function begin(now, hold)
-	local own, lead, first = phases[target], seconds("BikeHeadStart", 4, 0), false
-	if own.early and lead > 0 and hold ~= target then
+-- Who goes green as phase `target` begins (see start): what's to be green in it and isn't yet, but where some of them go first (see early), only those: the
+-- others follow later. Not if all of those have green already, or When Someone Waits, if nobody waits there; nor in a phase that's to be held (hold).
+local function starters(now, hold)
+	local own, first = phases[target], false
+	local list = { own = own, go = {}, late = nil }
+	if own.early and seconds("BikeHeadStart", 4, 0) > 0 and hold ~= target then
 		local waits = lights:GetAttribute("Cycle") == "When Someone Waits"
 		if waits then
 			watch(now)
@@ -877,14 +1023,36 @@ local function begin(now, hold)
 	for name in own.go do
 		local group = groups[name]
 		if group.shows ~= "Green" and first and not own.early[group] then
-			late = late or {}
-			table.insert(late, group)
+			list.late = list.late or {}
+			table.insert(list.late, group)
 		elseif group.shows ~= "Green" then
-			show(group, "Green", false, now)
+			table.insert(list.go, group)
 		end
 	end
-	phase, since, began, went, target, showing = target, if late then now + lead else now, now, now, nil, "Green"
-	walk.list, walk.from, walk.cut = own.walk, now, nil
+	return list
+end
+
+-- Phase `target` begins, once those who go green then have shown red and yellow, if they're to. Returns when to look again.
+local function begin(now, hold)
+	if not start or start.own ~= phases[target] or (start.late and hold == target) then
+		start = starters(now, hold)
+		for _, group in start.late or {} do
+			if group.shows == "RedYellow" then
+				redAgain(group, now)
+			end
+		end
+	end
+	local at = prepare(start.go, now)
+	if now < at - SOON then
+		showing = "RedYellow"
+		return at
+	end
+	for _, group in start.go do
+		show(group, "Green", false, now)
+	end
+	late = start.late
+	phase, since, began, went, target, showing = target, if late then now + seconds("BikeHeadStart", 4, 0) else now, now, now, nil, "Green"
+	walk.list, walk.from, walk.cut, start = start.own.walk, now, nil, nil
 	return now
 end
 
@@ -896,9 +1064,11 @@ local function ending(now, hold)
 	if phase == 0 or target or #phases == 1 or hold == phase then
 		return math.huge, nil
 	elseif hold then
-		return went + LEAST - seconds("WarnTime", 3, 0), hold
+		return went + LEAST + flashFor(hold) - seconds("WarnTime", 3, 0), hold
 	elseif lights:GetAttribute("Cycle") ~= "When Someone Waits" then
-		return math.max(since + whole(), (walkOver())) - seconds("WarnTime", 3, 0), longest()
+		local i = longest()
+		local at, blinks = leave(math.max(since + whole(), (walkOver())), i)
+		return at + blinks - seconds("WarnTime", 3, 0), i
 	elseif went == now and not late then
 		settle(now) -- (it has only just begun)
 	end
@@ -908,14 +1078,18 @@ end
 -- They flash while the light they're for isn't green, and for WarnTime before its green is over (see ending). Returns when that changes.
 local function warnAhead(now, hold)
 	local from, after = ending(now, hold)
-	local again = math.huge
+	local again, blinks = math.huge, if next(closing) then seconds("GreenFlashTime", 0, 0) - seconds("WarnTime", 3, 0) else 0
 	local stay = if after and now >= from - SOON then phases[after].go else nil -- (what's green in the next phase, too)
 	if now < from - SOON then
 		again = from
 	end
 	for _, sign in signs do
-		local half = 1
-		if sign.group.shows ~= "Green" or (stay and not stay[sign.name]) then
+		local half, closes = 1, closing[sign.group]
+		closes = if closes then closes + blinks else math.huge -- (its green flashes already: from then on)
+		if closes > now + SOON then
+			again = math.min(again, closes)
+		end
+		if sign.group.shows ~= "Green" or (stay and not stay[sign.name]) or now >= closes - SOON then
 			sign.from = sign.from or now
 			half = math.floor((now - sign.from + SOON) / FLASH)
 			again = math.min(again, sign.from + (half + 1) * FLASH)
@@ -943,7 +1117,7 @@ end
 local function work(now)
 	if not lights:IsDescendantOf(workspace) then
 		letGo()
-		phase, target, late, ends = 0, nil, nil, nil
+		phase, target, late, ends, start = 0, nil, nil, nil, nil
 		return now + LOOK
 	end
 	readPlan(now)
@@ -975,12 +1149,15 @@ local function work(now)
 				again = went + LEAST
 			end
 		elseif late and not target then
-			again = since
-			if now >= since - SOON then
-				for _, group in late do
-					show(group, "Green", false, now)
+			again = since - seconds("RedYellowTime", 0, 0)
+			if now >= again - SOON then
+				again = math.max(prepare(late, now), since)
+				if now >= again - SOON then
+					for _, group in late do
+						show(group, "Green", false, now)
+					end
+					late, since, went, again = nil, now, now, now
 				end
-				late, since, went, again = nil, now, now, now
 			end
 		elseif not target and not hold then
 			target, again = nextPhase(now)
@@ -1068,6 +1245,11 @@ function LightScript.install(model: any, set: any): string?
 	model:SetAttribute("BikeTime", if set.LightsBike then set.LightsBikeGreen else nil)
 	model:SetAttribute("BikeHeadStart", if set.LightsBike then set.LightsBikeLead else nil)
 	model:SetAttribute("WarnTime", if set.LightsWarn then set.LightsWarnEarly else nil)
+	-- (only where they're asked for)
+	local both, blinks, walk = tonumber(set.LightsRedYellow) or 0, tonumber(set.LightsGreenFlash) or 0, set.LightsWalkEnd
+	model:SetAttribute("RedYellowTime", if both > 0 then both else nil)
+	model:SetAttribute("GreenFlashTime", if blinks > 0 then blinks else nil)
+	model:SetAttribute("WalkEnd", if walk ~= "Flashing Hand" then walk else nil)
 	for _, d in model:GetChildren() do
 		if d.Name == LightScript.NAME and d:IsA("Script") then
 			d:Destroy()

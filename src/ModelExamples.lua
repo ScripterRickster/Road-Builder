@@ -529,6 +529,7 @@ local function light(faces: string, tune: (any) -> (), is: (any) -> boolean, pla
 			built:Destroy()
 			-- (one of SR Studios' stays known as one: its lamps keep their colors, see LightScript)
 			model:SetAttribute("Look", one:GetAttribute("Look"))
+			model:SetAttribute("EndsDark", one:GetAttribute("EndsDark"))
 			return settle(one, turn * CFrame.new((lo.X + hi.X) / 2, y, (lo.Z + hi.Z) / 2), model)
 		end,
 	}

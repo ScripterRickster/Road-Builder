@@ -6,6 +6,16 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.28
+
+- Traffic lights from around the world: 33 countries to pick from in Traffic Light Templates, from Australia to the United States.
+- Each in its own colors (Europe's green is bluish), with its own boards, posts, signals for people, and order.
+- Red and yellow together before green, a green that flashes before yellow, and 5 ways for walking to end.
+- Lights on the near side only, as in Germany.
+- Your own light models come first in every style.
+- The preview shows green and red.
+- New lesson: Lights Like In Your Country.
+
 ## V 1.27
 
 - New Terrain tab: keep ground and grass off your roads, or shape the ground to them. Off until you pick it.

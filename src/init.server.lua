@@ -1115,8 +1115,11 @@ concern, contact:
 
 	Traffic lights (Traffic Lights tab, see TrafficLights, LightScript): press "Place Traffic Lights" and click an intersection, or select roads
 	and press "Put Traffic Lights On Selected Roads" for every one they have. The lights, arrows, bike signals, pedestrian signals, warning signs (in the
-	United States' style) and control box are those of SR Studios' own traffic light system (Light Models: SR Studios; or Simple Parts, plain ones
-	without meshes; or models of your own, see below). Lights built before version 1.26.1 stay as they are till you select them and press "Apply
+	United States' style) and control box are those of SR Studios' own traffic light system (Light Models: SR Studios; or those of another country,
+	in its own colors, Europe's bluish green say: see SignalStyles; or Simple Parts, plain ones without meshes; models of your own, see below, come
+	first with any of them). For all of it as in a country, pick that in Template, under Countries: whose lights, where they stand (on the near side
+	alone, with Lights Across The Intersection off, as in Germany), how they change (Red And Yellow Before Green, Green Flashes Before Yellow, Walk
+	Ends With). Lights built before version 1.26.1 stay as they are till you select them and press "Apply
 	Traffic Light Settings To Selected Lights". An intersection gets lights that fit its roads and lanes, on Mast Arms (a pole
 	at the corner, its arm out over the road), Posts beside the road or Span Wires across it (Lights On), Vertical or Horizontal, one for
 	Every Lane or two for Every Way In (How Many), the lowest of them Height Over Road up. Backplates, Visors, an Extra Light On The Pole, Lights On
@@ -1136,8 +1139,13 @@ concern, contact:
 	again, moved or split; to delete it, select it and press Delete: the roads stay as they are. A roundabout can't have one.
 	  For a game's own scripts: that Model's attributes work it, and may be changed while the game runs. Working: false has every light flash red.
 	Hold: the number of a phase to stay in (nil: on it goes). Cycle, GreenTime, ArrowTime, YellowTime, AllRedTime, WalkTime (BikeTime and
-	BikeHeadStart too with bike signals, WarnTime with warning signs): as set. RestPhase: the phase it rests in while nobody waits (0: none). It
-	says what it's doing in Phase (the number of the one it's in) and Showing (Green, Yellow or Red). Plan lists the phases, as JSON: for each, go
+	BikeHeadStart too with bike signals, WarnTime with warning signs): as set. Only where they're on, or you set them: RedYellowTime (how long red
+	and yellow show together before green), GreenFlashTime (how long a green flashes before yellow, the last part of its time) and WalkEnd (what
+	pedestrian signals show as walking ends: Flashing Hand, Flashing Green, Flashing Red, Yellow Person or Nothing; Flashing Hand and Flashing Red
+	are the same: whichever of the two they have flashes. With the other three, a PSignal's attribute Go is true only while one may set out).
+	RestPhase: the phase it rests in while nobody waits (0: none). It says what it's doing in Phase (the number of the one it's in) and Showing
+	(Green, Yellow or Red; RedYellow, while the next ones show both). A lamp with the attributes Lit and Dark has those colors, on and off, as
+	the lamps in a country's style do; give them to your own models' lamps, too, if you like. Plan lists the phases, as JSON: for each, go
 	(which groups of lights are green), walk (across which ways people may walk) and time (which of those times it lasts); and where there are
 	any, early (which of go get green BikeHeadStart seconds before the rest) and flash (whose green arrow flashes). Each light's Group says which
 	it's in (1B: the bikes of way 1). All of it is named as the SR Studios traffic light system expects it (a Model for each way in, 1, 3, ...
@@ -1482,6 +1490,7 @@ require(script.JunctionSites)
 require(script.LightScript)
 require(script.LightModelData)
 require(script.LightModels)
+require(script.SignalStyles)
 require(script.LightParts)
 require(script.SignScript)
 require(script.SignParts)

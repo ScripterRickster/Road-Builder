@@ -27,9 +27,9 @@ local PLACE, STOP = "Place Traffic Lights (click an intersection)", "Stop Placin
 local APPLY = "Apply Traffic Light Settings To Selected Lights"
 local MODE = "lights"
 
--- The tab has come into sight: SR Studios' models are fetched then, so that they're there when lights are built.
+-- The tab has come into sight: SR Studios' models are fetched then, so that they're there when lights are built (those of a country are made of them, too).
 function LightsTab.shown()
-	if S.LightsModels == "SR Studios" then
+	if S.LightsModels ~= "Simple Parts" then
 		task.spawn(LightModels.ready)
 	end
 end
@@ -128,7 +128,7 @@ function LightsTab.tab(ui: any)
 		"Press Place Traffic Lights and click an intersection. They fit its lanes and work by themselves in your game."
 	)
 	ui.header("What They Look Like")
-	ui.choiceField("Light Models", "LightsModels", LIGHTS.MODELS)
+	ui.choiceField("Light Models", "LightsModels", SettingTemplates.LIGHT_MODELS)
 	ui.choiceField("Lights On", "LightsOn", LIGHTS.HOLDERS)
 	ui.choiceField("Light Heads", "LightsHeads", LIGHTS.HEADS)
 	ui.choiceField("How Many", "LightsEach", LIGHTS.EACH)
@@ -136,6 +136,7 @@ function LightsTab.tab(ui: any)
 	ui.toggleField("Backplates", "LightsBackplates")
 	ui.toggleField("Visors", "LightsVisors")
 	ui.toggleField("Extra Light On The Pole", "LightsPoleLight")
+	ui.toggleField("Lights Across The Intersection", "LightsFar")
 	ui.toggleField("Lights On The Near Side Too", "LightsNearSide")
 	ui.materialField("Pole Material", "LightsPoleMaterial", LIGHTS.POLE_MATERIALS)
 	ui.colorField("Pole Color", "LightsPoleColor")
@@ -144,14 +145,19 @@ function LightsTab.tab(ui: any)
 	ui.toggleField("Control Box", "LightsBox")
 	ui.note(
 		"Light Models: SR Studios has the lights, arrows, bike signals, pedestrian signals, warning signs and control box of SR Studios' own "
-			.. "traffic light system, with round lenses and curved visors. Simple Parts has plain ones without meshes. A model of your own "
-			.. "(Your Own Models, below) comes before either. Lights built before version 1.26.1 stay as they are: select them and press "
+			.. "traffic light system, with round lenses and curved visors. The others look as they do in that country, in its own colors: Europe's "
+			.. "green is bluish, Japan's is close to blue (Europe is for Austria, Poland, Italy, Spain and more, Germany's are the same in green, Nordic for Sweden, Norway, Finland and "
+			.. "Denmark). Simple Parts has plain ones without meshes. To have where they stand and how they change as there, too, pick the country in "
+			.. "Template, above. Models of your own (Your Own Models, below) come first with any of these, and Save As Template keeps them, with all "
+			.. "that's set on this tab, as a template of your own. Lights built before version 1.26.1 stay as they are: select them and press "
 			.. APPLY .. " for the new look. Lights On: Mast Arms (a pole at the corner with an arm out over the road), Posts (poles beside the road, but an arm over three lanes or "
 			.. "more, unless How Many is Every Way In) or Span Wires (cables across it). Light Heads: the lamps one over the other, or side by "
 			.. "side. How Many: Every Lane gives each lane a light of its own, Every Way In gives each road coming in two (one, where it has a "
 			.. "single lane). Height Over Road: how far over the road the lowest light "
 			.. "hangs, in studs. Backplates: a dark board behind each light. Visors: a hood over each lamp. Extra Light On The Pole: one more, "
-			.. "lower down; a pole with no room for it has none, and the status says so. Lights On The Near Side Too: more of them right where "
+			.. "lower down; a pole with no room for it has none, and the status says so. Lights Across The Intersection: those on its far side. Off, "
+			.. "as in Germany or France, there are only those right past where cars stop (on Posts: one beside a single lane, an arm with one for every "
+			.. "two lanes over a wider road). Lights On The Near Side Too: more of them right where "
 			.. "cars stop. Street Name Signs: the name of the road that crosses, for roads you've given one (Own Name, AI Traffic tab). Control "
 			.. "Box: the metal box beside the road that works real ones (SR Studios' has some 200 small parts). The fewer of these are on, the fewer "
 			.. "parts there are.",
@@ -166,7 +172,7 @@ function LightsTab.tab(ui: any)
 	ui.toggleField("Push Buttons", "LightsWalkButtons")
 	ui.note(
 		"Signals for people crossing the road, off until you turn on Pedestrian Signals. They stand where the intersection has crosswalks "
-			.. "(Intersections tab). Pedestrian Signal Style: a hand and a walking person, or a red person and a green one. Countdown: how many "
+			.. "(Intersections tab). Pedestrian Signal Style: a hand and a walking person, or a red person and a green one (a country's own lights always have those two, but not Canada's and Quebec's). Countdown: how many "
 			.. "seconds are left to cross. Push Buttons: a button by each crosswalk for players to press; with Lights Change set to When Someone "
 			.. "Waits, the lights change for whoever presses one.",
 		"Signals for people crossing the road, where there are crosswalks. Off until you turn them on."
@@ -240,7 +246,10 @@ function LightsTab.tab(ui: any)
 	ui.numberField("Green Arrow Time (seconds)", "LightsArrow", 1, 600)
 	ui.numberField("Yellow Time (seconds)", "LightsYellow", 0.5, 60)
 	ui.numberField("All Red Time (seconds)", "LightsAllRed", 0, 60)
+	ui.numberField("Red And Yellow Before Green (seconds)", "LightsRedYellow", 0, 10)
+	ui.numberField("Green Flashes Before Yellow (seconds)", "LightsGreenFlash", 0, 10)
 	ui.numberField("Walk Time (seconds)", "LightsWalkTime", 1, 600)
+	ui.choiceField("Walk Ends With", "LightsWalkEnd", LIGHTS.WALK_ENDS)
 	ui.note(
 		"Working Lights: a script in each set changes its lights while your game is played. Off, they never change. Lights Change: On A Timer, "
 			.. "each road gets its turn, over and over. When Someone Waits, the lights stay as they are until a car or a player waits at a red "
@@ -250,8 +259,11 @@ function LightsTab.tab(ui: any)
 			.. "arrow of their own (Turn Lanes, Intersections tab). On Their Own Arrow: a road without such a lane gets an arrow too, and has "
 			.. "green all by itself then. Flashing Arrow: the arrow of lanes that only turn flashes while the cars across from them have green "
 			.. "too, and they turn when nobody is coming. The times are how long each light lasts. All Red Time: how long everyone has red "
-			.. "between one green and the next. Walk Time: how long people have to start crossing. AI cars (AI Traffic tab) stop at red by "
-			.. "themselves. Scripts of your own can change all of this during the game: the top of the script in the lights says how.",
+			.. "between one green and the next. Red And Yellow Before Green: how long both are on together after that, as in the United Kingdom or "
+			.. "Germany (0: never). Green Flashes Before Yellow: the last seconds of Green Time flash, as in Austria or China (0: they don't). Walk "
+			.. "Time: how long people have to start crossing. Walk Ends With: what they see then, till those on the road are across: a flashing "
+			.. "hand (or red person), the green person flashing, the red one flashing, a yellow person, or nothing: red at once. AI cars (AI Traffic tab) "
+			.. "stop at red by themselves, and wait through red and yellow. Scripts of your own can change all of this during the game: the top of the script in the lights says how.",
 		"What makes the lights change while your game is played, and how long each one lasts."
 	)
 

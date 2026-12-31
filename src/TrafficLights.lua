@@ -25,6 +25,7 @@ local LightScript = require(script.Parent.LightScript)
 local LightWarnings = require(script.Parent.LightWarnings)
 local OwnModels = require(script.Parent.OwnModels)
 local RoadData = require(script.Parent.RoadData)
+local SignalStyles = require(script.Parent.SignalStyles)
 local StopSites = require(script.Parent.StopSites)
 
 local DEFAULTS = Config.DEFAULTS
@@ -787,8 +788,9 @@ end
 -- Where they stand
 --------------------------------------------------------------------------------
 
--- The lights way w is to have over it: { at (a point of its lane), look, group, arrow, x (how far out) }, from its innermost lane out.
-local function wanted(P: any, w: any): { any }
+-- The lights way w is to have over it: { at (a point of its lane), look, group, arrow, x (how far out) }, from its innermost lane out. alone: there are
+-- none across the intersection, only these, close to who waits: then one for every two lanes, at the least.
+local function wanted(P: any, w: any, alone: boolean?): { any }
 	local list: { any } = {}
 	local function add(g: any, l: any, m: any?, f: number?)
 		local p, look = l.at, unit(l.look)
@@ -807,7 +809,7 @@ local function wanted(P: any, w: any): { any }
 		elseif g then
 			-- (each in the middle of its share of the lanes)
 			local n = #g.lanes
-			local count = if g.arrow or n == 1 then 1 else 2
+			local count = if n == 1 or (g.arrow and not alone) then 1 elseif alone then math.max(math.ceil(n / 2), if g.arrow then 1 else 2) else 2
 			for k = 1, count do
 				local f = math.clamp(0.5 + n * (k - 0.5) / count, 1, n)
 				local i = math.min(math.floor(f), math.max(n - 1, 1))
@@ -817,9 +819,11 @@ local function wanted(P: any, w: any): { any }
 	end
 	return list
 end
--- (how far a light reaches: an arrow light of your own may be another size)
-local function reachOf(P: any, arrow: any): any
-	return if arrow then P.reach.arrow else P.reach.light
+-- (how far a light reaches: an arrow light of your own may be another size; on: "post": one on a post, which a country may have smaller ones on than over
+-- the road, see SignalStyles)
+local function reachOf(P: any, arrow: any, on: string?): any
+	local reach = if on == "post" then P.reach.post or P.reach else P.reach
+	return if arrow then reach.arrow else reach.light
 end
 
 -- Where a pole for way w belongs across the intersection from it, on its traffic's outer side (side 1) or its inner one (-1): the point, the way
@@ -882,7 +886,7 @@ local function row(P: any, w: any): ({ any }, number)
 	-- (what turns across on the road's side)
 	for _, g in { w.turn or false, w.main or false } do
 		if g then
-			local r = reachOf(P, g.arrow)
+			local r = reachOf(P, g.arrow, "post")
 			table.insert(list, { group = g.name, arrow = g.arrow, x = wide + r.side, r = r })
 			wide += 2 * r.side + 0.2
 		end
@@ -901,7 +905,8 @@ local function rowOn(P: any, w: any, foot: any, d: number, look: any): ({ any },
 	for _, l in list do
 		down, up = math.max(down, l.r.down), math.max(up, l.r.up)
 	end
-	local y = foot.Y + EYE + down + (if P.walking then 2.3 else 0)
+	-- (over a pedestrian signal: one with three lamps is higher)
+	local y = foot.Y + EYE + down + (if P.walking then 2.3 + math.max(P.walk.high - LightParts.WALK.Y, 0) else 0)
 	for _, l in list do
 		-- (the pole lies to a light's own +x, its traffic's left, as far as that hangs out to its right)
 		l.back, l.aside = LightParts.BACK + 0.15 + d / 2, l.x * P.hand
@@ -915,7 +920,7 @@ local function byLight(P: any, q: any, r: number): boolean
 	for _, l in P.lights do
 		if l.on == "post" then
 			local v = l.cf:PointToObjectSpace(at(q, l.cf.Position.Y))
-			if math.abs(v.X) < reachOf(P, l.arrow).side + r and v.Z > -LightParts.VISOR - r and v.Z < LightParts.BACK + r then
+			if math.abs(v.X) < reachOf(P, l.arrow, "post").side + r and v.Z > -LightParts.VISOR - r and v.Z < LightParts.BACK + r then
 				return true
 			end
 		end
@@ -931,7 +936,9 @@ local function rowFits(P: any, w: any, foot: any, d: number, look: any, own: any
 		for x = -1, 1, 0.5 do
 			for _, z in { -LightParts.VISOR - 0.3, -0.9, -0.2, 0.3 } do
 				local q = l.cf * Vector3.new(x * (l.r.side + 0.15), 0, z)
-				if P.G.overRoad({ q }, foot.Y) or byLight(P, q, 0.1) then
+				local high, kind = P.G.at(q, foot.Y)
+				-- (nor over a barrier along it, those of a country's style)
+				if kind == "road" or (P.style and kind == "none" and high > foot.Y + 0.6) or byLight(P, q, 0.1) then
 					return false
 				end
 			end
@@ -1284,23 +1291,40 @@ local function post(P: any, w: any, spot: any, look: any, kind: string, on: any?
 	local one = on or pole(P, w, spot, POST, 0.85, kind)
 	local list, top = rowOn(P, w, one.at, one.d, look)
 	for _, l in list do
-		table.insert(P.lights, { n = w.n, cf = l.cf, group = l.group, arrow = l.arrow, back = l.back, aside = l.aside, on = "post", by = on })
+		table.insert(P.lights, {
+			n = w.n, cf = l.cf, group = l.group, arrow = l.arrow, back = l.back, aside = l.aside, on = "post", by = on, foot = one.at.Y,
+		})
 	end
 	if not on then
 		one.top = math.max(one.top, top + 0.25)
 	end
 end
 
--- A post by way w's stop line, on its traffic's outer side. False where there's no room.
-local function nearPost(P: any, w: any): boolean
+-- Whether whoever stops first in each of way w's lanes has what's at plan point q before him, not too far to a side (he sits some 3 studs further back).
+local function seen(w: any, q: any): boolean
+	for _, lane in w.lanes do
+		local v = flat(q - lane.at)
+		if math.abs(v:Dot(rightOf(lane.look))) > 0.7 * (v:Dot(lane.look) + 3) then
+			return false
+		end
+	end
+	return true
+end
+
+-- A post by way w's stop line, on its traffic's outer side; or (alone: there are none across the intersection) as far past that as its first car needs to
+-- see it, past the crosswalk, and only if each of its lanes does. False where there's no room.
+local function nearPost(P: any, w: any, alone: boolean?): boolean
 	local way = w.way
 	local _, half = row(P, w)
 	-- (as far on as it may be before the crosswalk)
 	local on = if way.walk > 0 then math.min(3.2, (if way.line > 0 then way.line else BEFORE) - 1.3) else 3.2
+	if alone then
+		on = math.max(way.walk + 2.3, 13)
+	end
 	local e, u, look = way.edge(P.hand, -on)
-	local spot = P.G.find(e + u * (half + 0.9), u, -look, {
+	local spot = P.G.find(e + u * (half + 0.9), u, if alone then look else -look, {
 		r = 0.85, d = POST, high = 14, ref = e.Y, also = function(s: any): boolean
-			return rowFits(P, w, s.at, POST, w.d)
+			return (not alone or (seen(w, s.at) and ahead(w, s.at) < on + 6)) and rowFits(P, w, s.at, POST, w.d)
 		end,
 	})
 	if spot then
@@ -1310,8 +1334,9 @@ local function nearPost(P: any, w: any): boolean
 end
 
 -- An arm over way w's lanes from its own near corner, right past its crosswalk (or a cable, where there are poles for one on both sides of it):
--- besides those across an intersection too wide to see them well.
-local function nearArm(P: any, w: any): boolean
+-- besides those across an intersection too wide to see them well; or (alone) instead of any there, then a beam to the road's other side where an arm
+-- would be too long.
+local function nearArm(P: any, w: any, alone: boolean?): boolean
 	local way = w.way
 	local past = math.max(way.walk, way.line, 2)
 	local ends = {}
@@ -1324,7 +1349,7 @@ local function nearArm(P: any, w: any): boolean
 		end
 	end
 	if ends[1] and ends[2] and ends[1].one ~= ends[2].one then
-		cable(P, w, ends[1].one, ends[2].one, wanted(P, w))
+		cable(P, w, ends[1].one, ends[2].one, wanted(P, w, alone))
 		return true
 	end
 	local e, u, look = way.edge(P.hand, -(past + 2.3))
@@ -1346,8 +1371,18 @@ local function nearArm(P: any, w: any): boolean
 			return clearOf(P, w, s.at, w.x0)
 		end,
 	})
+	if alone and (one or spot) and out(w, (one or spot).at) - w.x0 > LONGEST then
+		local e1, u1, look1 = way.edge(-P.hand, -(past + 2.3))
+		local other = P.G.find(e1 + u1 * 2.5, u1, look1, { r = 1.8, d = 1.6, high = P.height + 6, ok = function(q: any): boolean
+			return ahead(w, q) >= past + 1
+		end })
+		if other then
+			beam(P, w, one or pole(P, w, spot, 1.6, 1.8, "arm"), pole(P, w, other, 1.6, 1.8, "arm"), wanted(P, w, true))
+		end
+		return other ~= nil
+	end
 	if one or spot then
-		arm(P, w, one or pole(P, w, spot, 1, 1.35, "arm"), wanted(P, w))
+		arm(P, w, one or pole(P, w, spot, 1, 1.35, "arm"), wanted(P, w, alone))
 	end
 	return one ~= nil or spot ~= nil
 end
@@ -1490,7 +1525,7 @@ end
 -- What light l (see P.lights) fills, and no more: boxes: its body, its lamps and visors before that, and what holds it (`short` studs of that left out
 -- at its end).
 local function fills(P: any, l: any, short: number): { any }
-	local V, r = Vector3.new, reachOf(P, l.arrow)
+	local V, r = Vector3.new, reachOf(P, l.arrow, l.on)
 	local list = { solid(l.cf, V(-r.side, -r.down, -(r.front or 0.05)), V(r.side, r.up, r.back or LightParts.BACK)) }
 	if not r.front then
 		local x, y = 0.87, 2.22
@@ -1577,10 +1612,10 @@ local function settle(P: any)
 		local function moved(l: any, x: number, up: number): any
 			local past, back = math.huge, l.back
 			for _, m in mine do
-				past = math.min(past, m.aside * P.hand + x - reachOf(P, m.arrow).side)
+				past = math.min(past, m.aside * P.hand + x - reachOf(P, m.arrow, m.on).side)
 			end
 			if past > one.d / 2 + 0.12 then
-				back = (reachOf(P, l.arrow).back or LightParts.BACK) + 0.1
+				back = (reachOf(P, l.arrow, l.on).back or LightParts.BACK) + 0.1
 			end
 			return { cf = l.cf + w.o * x + w.d * (l.back - back) + Vector3.new(0, up, 0), back = back, aside = l.aside + x * P.hand, arrow = l.arrow }
 		end
@@ -1615,7 +1650,7 @@ local function settle(P: any)
 				end
 			end
 			for _, l in if gap > 0 then mine else {} do
-				local r = reachOf(P, l.arrow)
+				local r = reachOf(P, l.arrow, l.on)
 				if P.G.crowded(moved(l, x, up).cf * CFrame.new(0, (r.up - r.down) / 2, -0.43), Vector3.new(2 * r.side, r.up + r.down, 1.9)) then
 					return false
 				end
@@ -1803,7 +1838,7 @@ local function namesOf(P: any, names: any)
 		local function before(one: any, y: number): { any }
 			local list = {}
 			for _, l in P.lights do
-				local r = reachOf(P, l.arrow)
+				local r = reachOf(P, l.arrow, l.on)
 				if l.by == one and l.cf.Y - r.down < y + high / 2 and l.cf.Y + r.up > y - high / 2 then
 					table.insert(list, { cf = l.cf, side = r.side, up = r.up })
 				end
@@ -1878,13 +1913,14 @@ local function thingsOf(P: any): { any }
 	local list = {}
 	local V = Vector3.new
 	for _, l in P.lights do
-		local r = reachOf(P, l.arrow)
+		local r = reachOf(P, l.arrow, l.on)
 		table.insert(list, solid(l.cf, V(-r.side, -r.down, -LightParts.VISOR - 0.05), V(r.side, r.up, LightParts.BACK)))
 		if l.back then
 			table.insert(list, round(l.cf * V(0, 0, LightParts.BACK), l.cf * V(l.aside or 0, 0, l.back), 0.45))
 		end
 	end
-	local own, h = LightParts.model("WalkSignal", P.set), LightParts.WALK / 2
+	local own = LightParts.model("WalkSignal", P.set)
+	local h = if own then LightParts.WALK / 2 else Vector3.new(LightParts.WALK.X, P.walk.high, LightParts.WALK.Z) / 2
 	for _, s in P.signals do
 		local lo, hi = V(-h.X, -h.Y, -h.Z - 0.55), V(h.X, h.Y, s.back)
 		if own then
@@ -2214,7 +2250,9 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 	end
 	local own, ownArrow = LightParts.model("TrafficLight", set), LightParts.model("ArrowLight", set)
 	local lying, plates = get(set, "LightsHeads") == "Horizontal", get(set, "LightsBackplates") == true
-	local light = LightParts.reach(lying, plates, own)
+	-- (a style's: see SignalStyles)
+	local style = if own then nil else SignalStyles.of(set.LightsModels)
+	local light = if style and style.head then LightParts.styleReach(style, true, lying, plates, false) else LightParts.reach(lying, plates, own)
 	local biking = get(set, "LightsBike") == true
 	local P: any = {
 		site = site, set = set, hand = if site.left then -1 else 1, across = if site.left then "Right" else "Left", ways = {}, by = {}, groups = {},
@@ -2222,12 +2260,18 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 		walking = get(set, "LightsWalk") == true, biking = biking, each = get(set, "LightsEach"),
 		height = math.max(number(set, "LightsHeight", 8, 60), o.over or 0), back = LightParts.BACK + 0.9,
 		reach = {
-			light = light, arrow = if ownArrow then LightParts.reach(lying, plates, ownArrow) else light,
+			light = light, arrow = if ownArrow then LightParts.reach(lying, plates, ownArrow)
+				elseif style and style.head then LightParts.styleReach(style, true, lying, plates, true)
+				else light,
+			post = if style and style.over then {
+				light = LightParts.styleReach(style, false, lying, plates, false),
+				arrow = if ownArrow then LightParts.reach(lying, plates, ownArrow) else LightParts.styleReach(style, false, lying, plates, true),
+			} else nil,
 			bike = LightParts.bikeReach(plates, get(set, "LightsVisors") == true, if biking then LightParts.model("BikeSignal", set) else nil),
 		},
 		-- (with SR Studios' models: poles and arms as thick as theirs; how big the other pieces are)
-		theirs = LightParts.their("Light", set) ~= nil, street = LightParts.their("Street", set),
-		walk = LightParts.walkSize(LightParts.model("WalkSignal", set)),
+		theirs = LightParts.their("Light", set) ~= nil, street = LightParts.their("Street", set), style = style,
+		walk = LightParts.walkSize(LightParts.model("WalkSignal", set), get(set, "LightsWalkEnd") == "Yellow Person"),
 		boxSize = LightParts.boxSize(LightParts.model("LightBox", set)),
 	}
 	P.G = groundOf(site, o.Y or StopSites.rays({}), o.ours, o.stripes or {})
@@ -2238,7 +2282,24 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 	phasesOf(P)
 	local on = get(set, "LightsOn")
 	local near = 0
+	-- (none across the intersection: they're where cars stop, but where there's no room for that)
+	local far = get(set, "LightsFar") ~= false
 	for _, w in P.ways do
+		if not far and #w.lanes > 0 then
+			-- (a post, if that's what they're on and each of its lanes sees it there; else an arm over those, with another light on its pole; where there's no
+			-- room for that: what there's room for by the stop line, and those across the intersection)
+			if on == "Posts" and nearPost(P, w, true) then
+				continue
+			elseif nearArm(P, w, true) then
+				if on == "Posts" then
+					onPole(P, w)
+					w.hangs = nil
+				end
+				continue
+			elseif on ~= "Posts" and get(set, "LightsNearSide") ~= true then
+				nearPost(P, w)
+			end
+		end
 		if #w.lanes > 0 and not (if on == "Posts" then posts(P, w) else overhead(P, w, on == "Span Wires")) then
 			-- (no room for a pole across from it, as where two wide roads lie on one another for a while: on its own side)
 			if not (sideArm(P, w) or nearArm(P, w) or nearPost(P, w)) then
@@ -2405,8 +2466,8 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 		return nil, "there's no intersection there any more"
 	end
 	local set = rec.settings
-	-- (SR Studios' models, read the first time any are wanted)
-	local lacking = set.LightsModels == "SR Studios" and not Config.outside(LightModels.ready)
+	-- (SR Studios' models, read the first time any are wanted: those of the world are made of them)
+	local lacking = (set.LightsModels == "SR Studios" or SignalStyles.of(set.LightsModels) ~= nil) and not Config.outside(LightModels.ready)
 	-- (trams' wires over its roads: the lights hang over those)
 	local over, names, stripes = 0, {}, {}
 	for _, line in W.lines or {} do
@@ -2460,6 +2521,7 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 			visors = get(set, "LightsVisors") == true,
 		}
 		for _, l in P.lights do
+			l.thick = if l.by then l.by.d else POST
 			LightParts.head(holder[l.n], l.cf, setmetatable(l, { __index = how }))
 		end
 		for _, b in P.bikes do
@@ -2546,6 +2608,11 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 		} do
 			model:SetAttribute(name, get(set, key))
 		end
+		-- (these only where they're on)
+		local both, blinks, ends = tonumber(get(set, "LightsRedYellow")) or 0, tonumber(get(set, "LightsGreenFlash")) or 0, get(set, "LightsWalkEnd")
+		model:SetAttribute("RedYellowTime", if both > 0 then both else nil)
+		model:SetAttribute("GreenFlashTime", if blinks > 0 then blinks else nil)
+		model:SetAttribute("WalkEnd", if ends ~= "Flashing Hand" then ends else nil)
 		if P.biking then
 			model:SetAttribute("BikeTime", get(set, "LightsBikeGreen"))
 			model:SetAttribute("BikeHeadStart", get(set, "LightsBikeLead"))

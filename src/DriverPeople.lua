@@ -56,13 +56,13 @@ return function(T)
 		end
 		return false
 	end
-	-- The pedestrian signals in the place: { walk, dont, buttons, at, number }.
+	-- The pedestrian signals in the place: { model, walk, dont, buttons, at, number }.
 	local function signalsThere()
 		local list = {}
 		for _, model in workspace:GetDescendants() do
 			local number = if model:IsA("Model") then model:GetAttribute("Crosses") else nil
 			if number and model:FindFirstAncestorWhichIsA("Model") then
-				local one = { walk = {}, dont = {}, buttons = {}, at = model:GetPivot().Position, number = number }
+				local one = { model = model, walk = {}, dont = {}, buttons = {}, at = model:GetPivot().Position, number = number }
 				for _, d in model:GetDescendants() do
 					local into = if d.Name == "Walk" then one.walk elseif d.Name == "DWalk" then one.dont else nil
 					local before = into and #into
@@ -557,6 +557,11 @@ return function(T)
 	-- red, but not while bikes have a green that the cars haven't: attribute BikesGo of their stop nodes, see LightScript.)
 	local function lightsSay(C)
 		if #C.signals > 0 then
+			-- (where it isn't the hand that flashes as walking ends, each says so itself: see LightScript)
+			local go = C.signals[1].model:GetAttribute("Go")
+			if go ~= nil then
+				return go == true
+			end
 			local walk, dont = lit(C.signals[1].walk), lit(C.signals[1].dont)
 			C.lit = if walk or dont then T.now else C.lit
 			if T.now - (C.lit or -100) < 1.5 then -- (a hand that flashes is dark half the time)

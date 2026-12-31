@@ -91,30 +91,37 @@ local BY_HAND: any = {
 	light = {
 		Cycle = "LightsCycle", GreenTime = "LightsGreen", ArrowTime = "LightsArrow", YellowTime = "LightsYellow", AllRedTime = "LightsAllRed",
 		WalkTime = "LightsWalkTime", BikeTime = "LightsBikeGreen", BikeHeadStart = "LightsBikeLead", WarnTime = "LightsWarnEarly",
+		RedYellowTime = "LightsRedYellow", GreenFlashTime = "LightsGreenFlash", WalkEnd = "LightsWalkEnd",
 	},
 	sign = { SpeedLimit = "SignSpeed", StudsPerUnit = "SignStuds" },
 }
+-- (those with a choice: which there are)
+local CHOICES: any = { Cycle = Config.LIGHTS.CYCLES, WalkEnd = Config.LIGHTS.WALK_ENDS }
 -- Rec's own settings, with what's been changed there by hand since it was built.
 local function byHand(rec: any): any
 	local set = table.clone(rec.settings)
 	for name, key in BY_HAND[rec.kind] or {} do
 		local was = if set[key] == nil then Config.DEFAULTS[key] else set[key]
 		local now = if rec.model then rec.model:GetAttribute(name) else nil
-		if type(now) == type(was) and now == now and now ~= was and (name ~= "Cycle" or table.find(Config.LIGHTS.CYCLES, now)) then
+		if type(now) == type(was) and now == now and now ~= was and (CHOICES[name] == nil or table.find(CHOICES[name], now)) then
 			set[key] = now
 		end
 	end
 	return set
 end
 
--- What there's to say of `script`, a set of traffic lights' own, that stays in it as it's built again as `model`: what's in that now which one of before V1.26
--- can't work; "": nothing.
+-- What there's to say of `script`, a set of traffic lights' own, that stays in it as it's built again as `model`: what's in that now which it can't work, as it's
+-- one of before V1.26, or V1.28; "": nothing.
 local function beyond(model: any, script: any): string
 	local ok, text = pcall(function(): any
 		return script.Source
 	end)
-	if ok and string.find(text, "BikeHeadStart", 1, true) then
-		return ""
+	local function lacks(name: string): boolean
+		return not (ok and string.find(text, name, 1, true))
+	end
+	local old, styled = lacks("BikeHeadStart"), false
+	for _, d in if lacks("RedYellowTime") then model:GetDescendants() else {} do
+		styled = styled or d:GetAttribute("Lit") ~= nil
 	end
 	local read, phases = pcall(HttpService.JSONDecode, HttpService, model:GetAttribute("Plan"))
 	local flash, early, alone, list = false, false, false, {}
@@ -122,7 +129,11 @@ local function beyond(model: any, script: any): string
 		flash, early, alone = flash or phase.flash ~= nil, early or phase.early ~= nil, alone or phase.time == "Bike"
 	end
 	for _, one in {
-		{ flash, "flashing arrows" }, { early, "the head start for bikes" }, { alone, "the bikes' own green" }, { model:FindFirstChild("WSignals", true) ~= nil, "warning signs" },
+		{ old and flash, "flashing arrows" }, { old and early, "the head start for bikes" }, { old and alone, "the bikes' own green" },
+		{ old and model:FindFirstChild("WSignals", true) ~= nil, "warning signs" }, { styled, "the colors of these lamps" },
+		{ lacks("RedYellowTime") and model:GetAttribute("RedYellowTime") ~= nil, "red and yellow before green" },
+		{ lacks("GreenFlashTime") and model:GetAttribute("GreenFlashTime") ~= nil, "a green that flashes" },
+		{ lacks("WalkEnd") and not table.find({ "Flashing Hand", "Flashing Red" }, model:GetAttribute("WalkEnd") or "Flashing Hand"), "how walking ends" },
 	} do
 		table.insert(list, if one[1] then one[2] else nil)
 	end
@@ -850,14 +861,21 @@ function AddOnBuild.lightsOn(ids: any): { any }
 	return list
 end
 
--- What there's to say where some of `list` have bike signals now, and the script that drives the cars there doesn't know those; "": nothing.
+-- What there's to say where some of `list` have bike signals now, or change in one of the ways other countries' do, and the script that drives the cars
+-- there doesn't know that; "": nothing.
 local function unknown(list: { any }): string
+	local bikes, ways = "", ""
 	for _, one in list do
 		if one.stats.bikes > 0 then
-			return TrafficScript.old(3, "bike signals")
+			bikes = TrafficScript.old(3, "bike signals")
+		end
+		for _, name in { "RedYellowTime", "GreenFlashTime", "WalkEnd" } do
+			if one.rec.model:GetAttribute(name) ~= nil then
+				ways = TrafficScript.old(5, "lights that change as these do")
+			end
 		end
 	end
-	return ""
+	return if bikes ~= "" then bikes else ways
 end
 
 -- Builds traffic lights at the intersection clicked, at `point`, with the panel's settings (or `own`), in place of those there; or a set again

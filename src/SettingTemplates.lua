@@ -16,6 +16,8 @@ local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local GroundPreview = require(script.Parent.GroundPreview)
 local LightPreview = require(script.Parent.LightPreview)
 local RailPreview = require(script.Parent.RailPreview)
+local RoadData = require(script.Parent.RoadData)
+local SignalStyles = require(script.Parent.SignalStyles)
 local SignPreview = require(script.Parent.SignPreview)
 local StopPreview = require(script.Parent.StopPreview)
 local StreetPreview = require(script.Parent.StreetPreview)
@@ -33,6 +35,10 @@ local save = Config.save
 
 local SettingTemplates: any = {}
 
+-- Whose traffic lights there are to pick from (Light Models): SR Studios' own, those of the world (see SignalStyles), and plain parts.
+SettingTemplates.LIGHT_MODELS = { "SR Studios", table.unpack(SignalStyles.NAMES) }
+table.insert(SettingTemplates.LIGHT_MODELS, "Simple Parts")
+
 -- what each choice setting may be (one saved before a choice was renamed falls back to its default)
 local CHOICES = {
 	TrackBed = RAIL.BEDS, TrackRailShape = RAIL.SHAPES, TrackSwitchSet = RAIL.SWITCH_SETS, TrackSwitchGear = RAIL.SWITCH_GEARS,
@@ -47,7 +53,8 @@ local CHOICES = {
 	BumpStyle = STREET.BUMP_STYLES, BumpAcross = STREET.BUMP_ACROSS, BumpMarks = STREET.BUMP_MARKS, BumpLook = STREET.LOOKS,
 	MidblockStyle = STREET.WALK_STYLES, MidblockLines = STREET.WALK_LINES, MidblockLook = STREET.LOOKS, ManholeShape = STREET.MANHOLE_SHAPES,
 	DrainStyle = STREET.DRAIN_STYLES,
-	LightsModels = LIGHTS.MODELS, LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
+	LightsModels = SettingTemplates.LIGHT_MODELS, LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH,
+	LightsWalkStyle = LIGHTS.WALKS, LightsWalkEnd = LIGHTS.WALK_ENDS, LightsCycle = LIGHTS.CYCLES,
 	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, LightsBikeAt = LIGHTS.BIKES_AT, LightsBikeGo = LIGHTS.BIKES_GO,
 	LightsWarnStyle = SIGNS.STYLES, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
 	TrafficComeIn = TRAFFIC.COME_IN, TrafficLaneChanges = TRAFFIC.LANE_CHANGES, TrafficHeadlights = TRAFFIC.HEADLIGHTS,
@@ -75,8 +82,9 @@ local CONCRETE, DARK_GREEN = { 168, 165, 158 }, { 44, 72, 58 }
 
 -- Each kind: noun, what it's called; key, where yours are kept; keys, the settings one holds (never what a stop is called, nor
 -- what things are built from); keep, those a built-in one leaves as they are (what works by itself, and how); say, what else to know of
--- them (nil: as for the rail tabs'); preview (NOTHING: there's none to see them in, nor anything to build with them; fills: what they do fill
--- in); and the built-in ones ({ name, values: the rest go back to their defaults }).
+-- them (nil: as for the rail tabs'), and short, the note's short version (optional); preview (NOTHING: there's none to see them in, nor anything to build with them; fills: what they do fill
+-- in); and the built-in ones ({ name, values: the rest go back to their defaults }; optional: keep, more settings that one leaves as they are;
+-- group, the heading it stands under in the list; drives, which side traffic keeps to in that country).
 local KINDS: { [string]: any } = {}
 SettingTemplates.KINDS = KINDS
 local NOTHING = {
@@ -337,52 +345,114 @@ KINDS["Cul-De-Sac"] = {
 	},
 }
 
--- (a country's look, the times staying as they are: Pedestrian Friendly and Fast Road alone have one of their own)
+-- Traffic lights as they are in a country (values: the lists joined, a later one's first): whose they are, where they stand, how they change, what
+-- people see. The bikes' settings stay as they are. No colors: whosever they are has its own (see SignalStyles), which go with them when others are
+-- picked in Light Models.
+local BIKES = { LightsBike = true, LightsBikeAt = true, LightsBikeGo = true }
+local function country(name: string, drives: string, ...: any): any
+	local values = {}
+	for _, list in { ... } do
+		for k, v in list do
+			values[k] = v
+		end
+	end
+	return { name = name, values = values, keep = BIKES, group = "Countries", drives = drives }
+end
+-- (what many share: two lights each way in, on arms or on posts beside the road, with signals for people)
+local ARMS = {
+	LightsEach = "Every Way In", LightsWalk = true, LightsWalkStyle = "Red And Green Person", LightsWalkEnd = "Flashing Green", LightsWarnStyle = "Europe",
+}
+local POSTS = table.clone(ARMS)
+POSTS.LightsOn, POSTS.LightsNearSide, POSTS.LightsWalkTimer, POSTS.LightsWalkButtons = "Posts", true, false, true
+local BRITISH = { LightsModels = "United Kingdom", LightsHeight = 20, LightsAllRed = 2, LightsWarnStyle = "United Kingdom" }
+local EUROPEAN = { LightsModels = "Europe", LightsHeight = 15 }
+local NORDIC = { LightsModels = "Nordic", LightsHeight = 15, LightsYellow = 4, LightsRedYellow = 1 }
+local DUTCH = { LightsModels = "Netherlands", LightsHeight = 15, LightsFar = false }
+local CHINESE = { LightsModels = "China", LightsBackplates = false }
+local AUSTRALIAN = {
+	LightsModels = "Australia", LightsHeight = 18, LightsYellow = 4, LightsAllRed = 2, LightsWalkEnd = "Flashing Red", LightsWarnStyle = "United States",
+}
+local CANADIAN = {
+	LightsYellow = 4, LightsAllRed = 2, LightsWalkStyle = "Hand And Person", LightsWalkEnd = "Flashing Hand", LightsWalkButtons = true,
+	LightsWarnStyle = "United States",
+}
+local COUNTRIES = {
+	country("Australia", "Left", POSTS, AUSTRALIAN),
+	country("Austria", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 2, LightsGreenFlash = 4, LightsWalkButtons = false }),
+	country("Belgium", "Right", POSTS, DUTCH),
+	country("Brazil", "Right", ARMS, {
+		LightsHeight = 18, LightsYellow = 4, LightsWalkEnd = "Flashing Red", LightsWalkTimer = false, LightsWalkButtons = true, LightsWarnStyle = "United States",
+	}),
+	country("Canada", "Right", ARMS, CANADIAN, { LightsModels = "Canada" }),
+	country("China", "Right", ARMS, CHINESE, { LightsHeight = 20, LightsGreenFlash = 3 }),
+	country("Czechia", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
+	country("Denmark", "Right", POSTS, NORDIC, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
+	country("Finland", "Right", POSTS, NORDIC),
+	country("France", "Right", POSTS, {
+		LightsModels = "France", LightsHeight = 15, LightsFar = false, LightsWalkEnd = "Nothing", LightsWalkButtons = false,
+	}),
+	country("Germany", "Right", POSTS, EUROPEAN, { LightsModels = "Germany", LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Nothing" }),
+	country("Hong Kong", "Left", POSTS, BRITISH, { LightsRedYellow = 2 }),
+	country("India", "Left", POSTS, BRITISH, { LightsWalkTimer = true, LightsWalkButtons = false }),
+	country("Ireland", "Left", POSTS, BRITISH, { LightsWalkEnd = "Yellow Person", LightsWarnStyle = "United States" }),
+	country("Italy", "Right", POSTS, EUROPEAN, { LightsYellow = 4, LightsWalkEnd = "Yellow Person" }),
+	country("Japan", "Left", ARMS, {
+		LightsModels = "Japan", LightsHeads = "Horizontal", LightsBackplates = false, LightsAllRed = 2.5, LightsWalkTimer = false, LightsWalkButtons = true,
+		LightsWarnStyle = "Japan",
+	}),
+	country("Mexico", "Right", ARMS, { LightsBackplates = false, LightsGreenFlash = 3, LightsWarnStyle = "United States" }),
+	country("Netherlands", "Right", POSTS, DUTCH),
+	country("New Zealand", "Left", POSTS, AUSTRALIAN, { LightsWalkTimer = true }),
+	country("Norway", "Right", POSTS, NORDIC),
+	country("Philippines", "Right", ARMS, CHINESE, { LightsGreenFlash = 5, LightsWalkEnd = "Flashing Red", LightsWarnStyle = "United States" }),
+	country("Poland", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1 }),
+	country("Quebec", "Right", ARMS, CANADIAN, { LightsModels = "Quebec", LightsHeads = "Horizontal", LightsBackplates = false }),
+	country("Russia", "Right", POSTS, EUROPEAN, { LightsRedYellow = 1, LightsGreenFlash = 3, LightsWalkTimer = true }),
+	country("Singapore", "Left", POSTS, BRITISH, { LightsWalkTimer = true }),
+	country("South Korea", "Right", ARMS, { LightsModels = "South Korea", LightsHeads = "Horizontal", LightsBackplates = false }),
+	country("Spain", "Right", POSTS, EUROPEAN, { LightsWalkTimer = true, LightsWalkButtons = false }),
+	country("Sweden", "Right", POSTS, NORDIC),
+	country("Switzerland", "Right", POSTS, EUROPEAN, { LightsFar = false, LightsRedYellow = 1, LightsWalkEnd = "Yellow Person" }),
+	country("Taiwan", "Right", ARMS, CHINESE, { LightsHeads = "Horizontal", LightsHeight = 16, LightsAllRed = 2 }),
+	country("Turkey", "Right", POSTS, EUROPEAN, { LightsRedYellow = 2, LightsGreenFlash = 3, LightsWalkTimer = true }),
+	country("United Kingdom", "Left", POSTS, BRITISH, { LightsRedYellow = 2, LightsWalkEnd = "Nothing" }),
+	country("United States", "Right"),
+}
+
+-- (those for any country leave whose lights they are, and the times, as they are: Pedestrian Friendly and Fast Road alone have one of their own)
 local MODELS = " Models of your own in use are remembered by name: a place without them builds the built-in ones."
+local ANY, ANYWHERE = {
+	LightsModels = true, LightsYellow = true, LightsAllRed = true, LightsRedYellow = true, LightsGreenFlash = true,
+}, "For Any Country"
 KINDS["Traffic Lights"] = {
 	noun = "traffic light", key = "RoadBuilder_TrafficLightTemplates_v1", preview = LightPreview, keys = keysOf({ LIGHTS.KEYS }, { "LightsAs" }),
 	keep = {
-		LightsModels = true, LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsYellow = true, LightsAllRed = true, LightsWalkTime = true,
-		LightsBikeLead = true, LightsBikeGreen = true, LightsWarnEarly = true,
+		LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsWalkTime = true, LightsBikeLead = true, LightsBikeGreen = true,
+		LightsWarnEarly = true, LightHeadModel = true, LightArrowModel = true, BikeSignalModel = true, WalkSignalModel = true, LightWarningModel = true,
+		LightBoxModel = true,
 	},
-	say = " Light Models, Working Lights and the times stay as they are with a built-in one." .. MODELS,
+	short = "Pick a country and press Apply Template to have its lights, or save the panel's settings as your own.",
+	say = " Countries: whose lights they are and in what colors, where they stand and how they change, as in that country; Working Lights, Green Time "
+		.. "and the Bike Signals settings stay as they are. For Any Country: these leave Light Models and all the times as they are. Models of your own "
+		.. "stay in use with any of them." .. MODELS,
 	presets = {
-		{ name = "United States", values = {} },
+		{ name = "Simple", keep = ANY, group = ANYWHERE, values = { LightsEach = "Every Way In", LightsBackplates = false, LightsVisors = false } },
 		{
-			name = "United Kingdom",
-			values = {
-				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsPoleColor = { 98, 102, 106 },
-				LightsHeadColor = { 32, 33, 35 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "United Kingdom",
-			},
-		},
-		{
-			name = "Europe",
-			values = {
-				LightsOn = "Posts", LightsEach = "Every Way In", LightsHeight = 10, LightsNearSide = true, LightsBackplates = false,
-				LightsPoleColor = { 150, 153, 156 }, LightsHeadColor = { 44, 62, 54 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "Europe",
-			},
-		},
-		{
-			name = "Japan",
-			values = {
-				LightsHeads = "Horizontal", LightsEach = "Every Way In", LightsBackplates = false, LightsPoleColor = { 196, 198, 196 },
-				LightsHeadColor = { 188, 191, 190 }, LightsWalkStyle = "Red And Green Person", LightsWarnStyle = "Japan",
-			},
-		},
-		{ name = "Simple", values = { LightsEach = "Every Way In", LightsBackplates = false, LightsVisors = false } },
-		{
-			name = "Pedestrian Friendly",
+			name = "Pedestrian Friendly", keep = ANY, group = ANYWHERE,
 			values = {
 				LightsWalk = true, LightsWalkTimer = true, LightsWalkButtons = true, LightsCycle = "When Someone Waits", LightsWalkTime = 12,
 			},
 		},
 		{
-			name = "Bike Friendly",
+			name = "Bike Friendly", keep = ANY, group = ANYWHERE,
 			values = { LightsBike = true, LightsBikeAt = "Both", LightsBikeGo = "Before The Cars", LightsWalk = true },
 		},
-		{ name = "Fast Road", values = { LightsWarn = true, LightsWarnAhead = 300, LightsWarnBoth = true, LightsWarnEarly = 5 } },
+		{ name = "Fast Road", keep = ANY, group = ANYWHERE, values = { LightsWarn = true, LightsWarnAhead = 300, LightsWarnBoth = true, LightsWarnEarly = 5 } },
 	},
 }
+for _, t in COUNTRIES do
+	table.insert(KINDS["Traffic Lights"].presets, t)
+end
 -- (every kind's at once: signs that stand along the same roads look alike)
 KINDS["Road Signs"] = {
 	noun = "road sign", key = "RoadBuilder_RoadSignTemplates_v1", preview = SignPreview,
@@ -483,10 +553,10 @@ end
 local function all(how: any): { any }
 	local list = {}
 	for _, t in how.presets do
-		table.insert(list, { name = t.name, values = t.values })
+		table.insert(list, { name = t.name, values = t.values, keep = t.keep, group = t.group, drives = t.drives })
 	end
 	for _, t in saved(how) do
-		table.insert(list, { name = t.name, values = t.values, own = true })
+		table.insert(list, { name = t.name, values = t.values, own = true, group = "Yours" })
 	end
 	return list
 end
@@ -500,13 +570,31 @@ local function settingsOf(how: any, t: any): { [string]: any }
 		local v = t.values[k]
 		if v == nil or type(v) ~= type(DEFAULTS[k]) or (CHOICES[k] and not table.find(CHOICES[k], v)) then
 			-- (one of yours from before there was a choice of Light Models leaves that as it is)
-			v = if how.keep[k] and (not t.own or k == "LightsModels") then S[k] else DEFAULTS[k]
+			local kept = if t.own then k == "LightsModels" else how.keep[k] or (t.keep and t.keep[k])
+			v = if kept then S[k] else DEFAULTS[k]
 		end
 		out[k] = if type(v) == "table" then table.clone(v) else v
 	end
 	return out
 end
 SettingTemplates.settingsOf = settingsOf
+
+-- What to say where a country's traffic (see drives) keeps to another side than the roads here do: most of those there are, or, where there are none
+-- yet, the next one; "": nothing.
+local THE = { Netherlands = true, Philippines = true, ["United Kingdom"] = true, ["United States"] = true }
+local function otherSide(t: any): string
+	if not t.drives then
+		return ""
+	end
+	local left, count = 0, 0
+	for _, rec in RoadData.storedRoads() do
+		left += if (rec.settings.DriveOn or DEFAULTS.DriveOn) == "Left" then 1 else 0
+		count += 1
+	end
+	local here = if count == 0 then S.DriveOn elseif left * 2 > count then "Left" else "Right"
+	return if here == t.drives then "" else string.format(" Traffic keeps %s in %s, but your roads keep %s (Drive On, Road tab).", string.lower(t.drives),
+		(if THE[t.name] then "the " else "") .. t.name, string.lower(here))
+end
 
 -- A templates section titled `title` for `names` (of KINDS; several: one picked in a row of its own), laid out on the tab open
 -- with ui's field makers and actions (section, row, control, list, button, note, refreshField, run, setStatus); applied: what
@@ -590,6 +678,11 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 		leave = function()
 			how.preview.show()
 		end,
+		heading = function(name: string): string?
+			local list = all(how)
+			local i = table.find(labels(), name) or 1
+			return if list[1] and list[1].group and (i == 1 or list[i - 1].group ~= list[i].group) then list[i].group else nil
+		end,
 		opened = function()
 			openedIt = not how.preview.isOpen()
 			how.preview.show(nil, nil, true)
@@ -617,7 +710,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 				end
 			end
 			ui.setStatus(string.format("Template '%s': the panel has its %s settings now. %s %s%s to use them.%s", t.name, how.noun,
-				if how.preview == NOTHING then "Press" else "Build one, or press", applied, if how.preview == NOTHING then "" else ",", left))
+				if how.preview == NOTHING then "Press" else "Build one, or press", applied, if how.preview == NOTHING then "" else ",", left .. otherSide(t)))
 		end)
 	end)
 	local nameBox = ui.control(ui.row("New Template Name"), "TextBox")
@@ -629,16 +722,17 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 			if name == "" then
 				error("Type a name for the template in New Template Name first.", 0)
 			end
-			for _, t in how.presets do
-				if t.name == name then
-					error(string.format("'%s' is a built-in template's name: pick another.", name), 0)
-				end
-			end
 			local list, again = saved(how), false
 			local values = settingsOf(how, { values = S, own = true })
 			for _, t in list do
 				if t.name == name then
 					t.values, again = values, true
+				end
+			end
+			-- (one of yours may have the name of one that's built in since)
+			for _, t in if again then {} else how.presets do
+				if t.name == name then
+					error(string.format("'%s' is a built-in template's name: pick another.", name), 0)
 				end
 			end
 			if not again then
@@ -682,7 +776,7 @@ function SettingTemplates.section(ui: any, title: string, names: { string }, app
 			.. "own)." .. (if how.say then how.say elseif table.find(names, "Driveway") or table.find(names, "Speed Bump") then ""
 				else " A stop's name is never part of one, and what works by itself (working lights and signals) stays as it is with a "
 					.. "built-in one. Models of your own in use are remembered by name: a place without them builds the built-in ones."),
-		if how.fills
+		if how.short then how.short elseif how.fills
 			then "Fill in all of " .. how.fills .. " at once, or save what's set there as a template of your own."
 			else "Fill in every setting at once, or save the panel's as a template of your own."
 	)

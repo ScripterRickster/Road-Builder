@@ -299,6 +299,75 @@ return function(T: any, ui: any): { any }
 	-- Traffic lights
 	--------------------------------------------------------------------------------
 
+	local country
+	do
+		local TAB = "Traffic Lights"
+		local kind, cross = aRoad("Two Roads That Cross", "You'll have traffic lights as in your own country. They stand where roads meet.", true, meet)
+		-- (the country's template that's picked, if it's one)
+		local function chosenOne(): any
+			local name = shows(TAB, "Template")
+			for _, t in SettingTemplates.all(SettingTemplates.KINDS[TAB]) do
+				if t.drives and t.name == name then
+					return t
+				end
+			end
+			return nil
+		end
+		country = {
+			id = "country-lights",
+			group = "Traffic",
+			title = "Lights Like In Your Country",
+			words = "uk british england london europe germany france japan australia canada signal stoplight style color blue green amber preset template",
+			tabs = { TAB },
+			learned = "You can have traffic lights as in any of these countries, in their own colors, changing as they do there.",
+			steps = {
+				kind, cross,
+				{
+					title = "Pick Your Country",
+					tab = TAB,
+					text = "You'll have traffic lights as in your own country. Click [Template] and pick it: under Countries they go by the alphabet. Point at "
+						.. "one to see its lights in the preview.",
+					done = function(): boolean
+						return chosenOne() ~= nil
+					end,
+				},
+				{
+					title = "Set It All At Once",
+					tab = TAB,
+					text = "Press [Apply Template]. Now all of it is set as there: the lights and their colors, where they stand and how they change.",
+					done = function(): boolean
+						return chosenOne() ~= nil and applied(TAB)
+					end,
+					progress = function(): string?
+						return if chosenOne() then nil else "Pick a country in Template first."
+					end,
+				},
+				{
+					title = "Put Them Up",
+					tab = TAB,
+					text = "Press [Place Traffic Lights|Stop Placing Traffic Lights], then click the middle of an intersection. If there are lights already, "
+						.. "these take their place.",
+					start = function(st: any)
+						st.n = LightsTab.count
+					end,
+					done = function(st: any): boolean
+						return LightsTab.count > st.n
+					end,
+					progress = function(): string?
+						return if T.button(TAB, "^Stop Placing") then "Now click where two roads meet." else nil
+					end,
+				},
+				putAway(TAB, "Stop Placing Traffic Lights", "Place Traffic Lights", "traffic lights"),
+				{
+					title = "With Your Own Models",
+					tab = TAB,
+					text = "Have you made lights of your own? Select one and press [Use Selected Model]: yours come before any country's. To keep it all for "
+						.. "other places, type a name in [New Template Name] and press [Save As Template].",
+				},
+			},
+		}
+	end
+
 	local lights
 	do
 		-- (whether it was this lesson that had them turned on)
@@ -1265,6 +1334,7 @@ return function(T: any, ui: any): { any }
 	end
 	local NONE, APART = "There's no road yet", "No two roads meet yet"
 	T.needs(lights, two, APART, { "Put Them Up" })
+	T.needs(country, two, APART, { "Put Them Up" })
 	T.needs(signs, any, NONE, { "Put It Up" })
 	T.needs(signs, two, APART, { "Put Up All Of Them" })
 	T.needs(traffic, any, NONE, { "Show Cars The Way" })
@@ -1273,5 +1343,5 @@ return function(T: any, ui: any): { any }
 	T.needs(people, any, NONE, { "Show Cars The Way", "Click Where It Stops", "Paths For People" })
 	T.needs(fewer, any, NONE, { "Pick A Road", "Build Your Road Again" })
 
-	return { lights, signs, traffic, cars, others, people, templates, fewer, less, tuning }
+	return { lights, country, signs, traffic, cars, others, people, templates, fewer, less, tuning }
 end

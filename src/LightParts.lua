@@ -11,6 +11,9 @@
 	LightModels, LightParts.model), as they are but for what the settings say of them; what's plain parts here has their measures. A light, an
 	arrow light, a bike signal, a pedestrian signal and the control box can each be a model of your own (see OwnModels): its lamps are the parts
 	named Red, Yellow and Green, a pedestrian signal's the parts named Walk and DWalk.
+
+	With one of the world's Light Models (see SignalStyles) they're built as that says (styled), of SR Studios' lenses and visors where those can be had:
+	each lamp has the colors it takes, lit and dark, in its attributes Lit and Dark, and its Model has that style's name as its attribute Look.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -18,6 +21,7 @@ local CustomMaterials = require(script.Parent.CustomMaterials)
 local LightModels = require(script.Parent.LightModels)
 local Mirror = require(script.Parent.Mirror)
 local OwnModels = require(script.Parent.OwnModels)
+local SignalStyles = require(script.Parent.SignalStyles)
 
 local S = Config.S
 local toColor = Config.toColor
@@ -69,7 +73,8 @@ local THEIR_PLATE, THEIR_VISORS = "Cube", { ["Cube.001"] = true, ["Cube.002"] = 
 -- SR Studios' piece `name` (see LightModels), where settings `set` ask for those and it can be had; nil: it's built of plain parts. (Sets built before there
 -- were any have no such setting: those stay as they are.)
 function LightParts.their(name: string, set: any): any
-	local own = if set.LightsModels == "SR Studios" then LightModels.get(name) else nil
+	local style = SignalStyles.of(set.LightsModels)
+	local own = if set.LightsModels == "SR Studios" or (style and style.theirs) then LightModels.get(name) else nil
 	if own then
 		theirs[own] = name
 	end
@@ -88,13 +93,14 @@ end
 function LightParts.stand(parent: any, own: any, frame: any, o: any?): any
 	local model = OwnModels.stand(parent, own, frame, o)
 	if theirs[own] then
-		model:SetAttribute("Look", "SR Studios")
+		model:SetAttribute("Look", if SignalStyles.of(S.LightsModels) then S.LightsModels else "SR Studios")
 	end
 	return model
 end
--- Whether built one `model` has that attribute: SR Studios' own, or one of yours made from an example of theirs.
+-- Whether built one `model` has that attribute: SR Studios' own, a style's (see SignalStyles), or one of yours made from an example of those.
 function LightParts.looksTheirs(model: any): boolean
-	return model:GetAttribute("Look") == "SR Studios"
+	local look = model:GetAttribute("Look")
+	return look == "SR Studios" or SignalStyles.of(look) ~= nil
 end
 -- Whether `own` (see there) is one of SR Studios'.
 function LightParts.isTheirs(own: any): boolean
@@ -145,13 +151,15 @@ end
 -- The looks a set's pieces have by its settings (those in force): poles, heads, and the models of your own there are.
 function LightParts.look(set: any): any
 	local material, variant = Materials.forKey("LightsPoleMaterial")
-	-- (their own metal, unless it was given another color)
-	local metal, was = S.LightsPoleColor, Config.DEFAULTS.LightsPoleColor
-	if LightParts.their("Light", set) and metal[1] == was[1] and metal[2] == was[2] and metal[3] == was[3] then
-		metal = THEIR_METAL
+	local style = SignalStyles.of(set.LightsModels)
+	-- (their own metal, and a style's own colors, unless those were given another color)
+	local function color(key: string, its: any?): any
+		local now, was = S[key], Config.DEFAULTS[key]
+		return if its and now[1] == was[1] and now[2] == was[2] and now[3] == was[3] then its else now
 	end
+	local metal = color("LightsPoleColor", if style and style.pole then style.pole elseif LightParts.their("Light", set) then THEIR_METAL else nil)
 	return {
-		pole = { metal, material, variant }, head = { S.LightsHeadColor, PLASTIC }, foot = { PAD, CONCRETE }, cable = { { 40, 41, 43 }, METAL },
+		style = style, pole = { metal, material, variant }, head = { color("LightsHeadColor", if style then style.color else nil), PLASTIC }, foot = { PAD, CONCRETE }, cable = { { 40, 41, 43 }, METAL },
 		own = {
 			light = LightParts.model("TrafficLight", set), arrow = LightParts.model("ArrowLight", set), walk = LightParts.model("WalkSignal", set),
 			box = LightParts.model("LightBox", set), bike = if set.LightsBike == true then LightParts.model("BikeSignal", set) else nil,
@@ -187,14 +195,24 @@ function LightParts.dress(model: any, look: any)
 	metalAs(model, look, true)
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") and p.Material == PLASTIC and p:GetAttribute("Lamp") == nil then
-			p.Color = toColor(S.LightsHeadColor)
+			p.Color = toColor(look.head[1])
 		end
 	end
 end
 
+-- (the color lamp p has of its own, lit or dark: what LightScript gives it; nil: none)
+local function ownColor(p: any, on: boolean): any
+	local color = p:GetAttribute(if on then "Lit" else "Dark")
+	return if typeof(color) == "Color3" then color else nil
+end
+-- Lamp p in the colors style `style` has for a `kind` one.
+local function colored(p: any, kind: string, style: any)
+	p:SetAttribute("Dark", toColor(style.lamps[kind][1]))
+	p:SetAttribute("Lit", toColor(style.lamps[kind][2]))
+end
 -- Lamp p lit or dark, any light in it with it.
 local function light(p: any, kind: string, on: boolean)
-	p.Color = toColor(LAMPS[kind][if on then 2 else 1])
+	p.Color = ownColor(p, on) or toColor(LAMPS[kind][if on then 2 else 1])
 	p.Material = if on then NEON else PLASTIC
 	for _, d in p:GetDescendants() do
 		if d:IsA("Light") then
@@ -284,6 +302,7 @@ end
 -- (lamp p of SR Studios' lit or not as theirs are: by its material alone, in the color it has, the SpotLight in it off; any other light is one of your own)
 local function lightTheir(p: any, on: boolean)
 	p.Material = if on then NEON else PLASTIC
+	p.Color = ownColor(p, on) or p.Color
 	for _, d in p:GetDescendants() do
 		if d:IsA("Light") then
 			d.Enabled = on and not d:IsA("SpotLight")
@@ -291,23 +310,36 @@ local function lightTheir(p: any, on: boolean)
 	end
 end
 
+-- (where what's at `rel`, in a light's own frame, is in its mirror image; turned: which way it lies then, too)
+local function mirrored(rel: any, turned: boolean): any
+	if not turned then
+		return CFrame.new(-rel.X, rel.Y, rel.Z) * rel.Rotation
+	end
+	local x, y, z, a, b, c, d, e, f, g, h, i = rel:GetComponents()
+	return CFrame.new(-x, y, z, a, -b, -c, -d, e, f, -g, h, i)
+end
+
 -- A model of your own as a light: its middle (or its pivot, where that says so) where the built-in one's is, its back no further back (back: how far
 -- that is); what: what it's one of. (One made from an example of SR Studios' has their Look, and its lamps the colors they have.)
 local function ownHead(parent: any, own: any, cf: any, o: any, back: number, what: string): any
 	local at = if own.pivoted then cf else cf * CFrame.new(-(own.lo.X + own.hi.X) / 2, -(own.lo.Y + own.hi.Y) / 2, math.min(back - own.hi.Z,
 		-(own.lo.Z + own.hi.Z) / 2))
-	-- (one that points the other way: its mirror image; of SR Studios', whose meshes have a front, each lamp turned about: see theirHead)
+	-- (one that points the other way: its mirror image; of SR Studios' meshes, which can't be mirrored, each where it'd be then, a lamp turned about: it's
+	-- round, so only the arrow on it changes)
 	local turned = o.arrow ~= nil and own == o.look.own.arrow and pointsRight(own) ~= (o.arrow == "Right")
 	local his = LightParts.looksTheirs(own.model)
 	local model = if turned and not his then Mirror.building(true, OwnModels.stand, parent, own, at) else (OwnModels.stand(parent, own, at))
 	local count = 0
 	for _, p in model:GetDescendants() do
 		local kind = if p:IsA("BasePart") then colorOf(p) else nil
-		if kind then
-			if turned and his then
-				local rel = cf:ToObjectSpace(p.CFrame)
-				p.CFrame = cf * CFrame.new(rel.Position) * CFrame.Angles(0, 0, math.pi) * rel.Rotation
+		if turned and his and p:IsA("BasePart") then
+			local mesh = p:IsA("MeshPart") or p:IsA("PartOperation")
+			p.CFrame = cf * mirrored(cf:ToObjectSpace(p.CFrame), not mesh)
+			if mesh and kind then
+				p.CFrame = cf.Rotation * CFrame.Angles(0, 0, math.pi) * cf.Rotation:Inverse() * p.CFrame.Rotation + p.Position
 			end
+		end
+		if kind then
 			p.Name = nameOf(kind, o.arrow)
 			p:SetAttribute("Lamp", kind)
 			if his then
@@ -350,23 +382,260 @@ local function theirHead(parent: any, own: any, cf: any, o: any): any
 		if kind then
 			p.Name = nameOf(kind, o.arrow)
 			p:SetAttribute("Lamp", kind)
+			if o.look.style then
+				colored(p, kind, o.look.style)
+				-- (the light in it has SR Studios' color, and never goes on)
+				for _, d in p:GetDescendants() do
+					if d:IsA("Light") then
+						d:Destroy()
+					end
+				end
+			end
 			lightTheir(p, kind == "Red")
 		else
-			p.Color = toColor(S.LightsHeadColor)
+			p.Color = toColor(if visor and o.look.style and o.look.style.black then BLACK else o.look.head[1])
 		end
 	end
 	return model
 end
 
+--------------------------------------------------------------------------------
+-- Those of a style (see SignalStyles)
+--------------------------------------------------------------------------------
+
+-- (how far before a light's middle its housing's front is; how big the box with an arrow under a light is; how high over the ground the middle of a small
+-- one more is)
+local FRONT, BOX, EYES = -0.09, 1.6, 5
+
+-- How far one reaches from its middle, as LightParts.reach says it for the others; over: it's over the road; arrow: an arrow light.
+function LightParts.styleReach(style: any, over: boolean, flat: boolean, plates: boolean, arrow: boolean): any
+	local h = if over then style.over or style.head else style.head
+	local across, along = math.max(h.wide / 2, h.lamp * 0.57), h.high / 2
+	if h.board and plates then
+		across, along = math.max(across, h.board[1] / 2), math.max(along, h.board[2] / 2)
+	end
+	local r = if flat then { side = along, up = across, down = across } else { side = across, up = along, down = along }
+	if arrow and style.arrows == "Box" then
+		r.down += BOX + 0.03
+	end
+	return r
+end
+
+-- A board w by h with round corners (r: how round) into model, its middle at `at`, `thick` thick.
+local function rounded(model: any, name: string, at: any, w: number, h: number, r: number, thick: number, look: any)
+	r = math.min(r, w / 2 - 0.03, h / 2 - 0.03)
+	piece(model, name, Vector3.new(w - 2 * r, h, thick), at, look)
+	piece(model, name, Vector3.new(w, h - 2 * r, thick), at, look)
+	for _, x in { 1, -1 } do
+		for _, y in { 1, -1 } do
+			piece(model, name, Vector3.new(thick, 2 * r, 2 * r), at * CFrame.new(x * (w / 2 - r), y * (h / 2 - r), 0) * CFrame.Angles(0, math.pi / 2, 0), look,
+				false, Enum.PartType.Cylinder)
+		end
+	end
+end
+
+-- Part p as what shines in color `kind` (see LightScript); arrow: where the arrow light it's of points.
+local function lamp(p: any, kind: string, arrow: string?, style: any)
+	p.Name = nameOf(kind, arrow)
+	p.CastShadow = false
+	p:SetAttribute("Lamp", kind)
+	colored(p, kind, style)
+	light(p, kind, kind == "Red")
+end
+
+-- (an arrow of three bars, k times as big as one on a light's lens, at `at`; s: 1: it points to its traffic's left, -1: right)
+local function bars(model: any, at: any, s: number, k: number, look: any): { any }
+	local list = { piece(model, "LightLens", Vector3.new(0.86 * k, 0.2 * k, 0.05), at * CFrame.new(-0.04 * s * k, 0, 0), look) }
+	for _, e in { 1, -1 } do
+		table.insert(list, piece(model, "LightLens", Vector3.new(0.6 * k, 0.2 * k, 0.05), at * CFrame.new(0.24 * s * k, 0.17 * e * k, -0.005)
+			* CFrame.Angles(0, 0, -math.rad(43) * s * e), look))
+	end
+	return list
+end
+
+-- SR Studios' lens `name` (its glass, and what's on that) of their piece `from` into model, `big` across, its front `front` before `at`, turned about its
+-- middle or not; nil: it can't be had.
+local function glass(model: any, from: string, name: string, at: any, big: number, front: number, about: boolean): any
+	local own = LightModels.get(from)
+	local p = own and own.model:FindFirstChild(name)
+	if not p then
+		return nil
+	end
+	local c = p:Clone()
+	for _, d in c:GetDescendants() do
+		if d:IsA("Light") then
+			d:Destroy()
+		elseif d:IsA("Texture") then
+			d.StudsPerTileU *= big / p.Size.Y
+			d.StudsPerTileV *= big / p.Size.Y
+		end
+	end
+	c.Name = "LightLens"
+	c.Anchored, c.CanCollide, c.CanTouch = true, false, false
+	c.Size = Vector3.new(0.2, big, big)
+	c.CFrame = at * CFrame.new(0, 0, 0.1 - front) * CFrame.Angles(0, 0, if about then math.pi else 0) * own.F:ToObjectSpace(p.CFrame).Rotation
+	c.Parent = model
+	return c
+end
+
+-- The lens at place `at` (its housing's front) of a light: kind: which lamp it is (nil: none: it stays dark, in the color `off` has then); what: "Round",
+-- "Square", "Diamond", "Arrow", "DarkArrow" or "Bike"; big: how big; front: how far before `at` its front is; o.arrow: where an arrow points.
+local function lens(model: any, at: any, kind: string?, off: string, what: string, big: number, front: number, o: any, style: any)
+	local s = if o.arrow == "Right" then -1 else 1
+	local black, dark = { BLACK, PLASTIC }, { style.lamps[off][1], PLASTIC }
+	local list: { any } = {}
+	if what == "Square" or what == "Diamond" then
+		local side = if what == "Square" then big else big * 0.81
+		list = { piece(model, "LightLens", Vector3.new(side, side, 0.2), at * CFrame.new(0, 0, 0.1 - front)
+			* CFrame.Angles(0, 0, if what == "Diamond" then math.pi / 4 else 0), dark) }
+	else
+		local from = if what == "Arrow" then "Arrow" elseif what == "Bike" then "Bike" else "Light"
+		local p = glass(model, from, if what == "Arrow" and off == "Green" then "lgreen" else string.lower(off), at, big, front, what == "Arrow" and s == -1)
+		if p then
+			p.Color = toColor(dark[1])
+			list = { p }
+		else
+			-- (of plain parts)
+			local disc = piece(model, "LightLens", Vector3.new(0.2, big, big), at * CFrame.new(0, 0, 0.1 - front) * CFrame.Angles(0, math.pi / 2, 0),
+				if what == "Arrow" then black else dark, false, Enum.PartType.Cylinder)
+			list = if what == "Arrow" then bars(model, at * CFrame.new(0, 0, -front - 0.01), s, big / LAMP, dark) else { disc }
+		end
+	end
+	if what == "DarkArrow" then
+		bars(model, at * CFrame.new(0, 0, -front - 0.012), s, big / LAMP, black)
+	end
+	for _, p in if kind then list else {} do
+		lamp(p, kind :: string, o.arrow, style)
+	end
+end
+
+-- The visor over a lens `big` across at place `at`; i: which one from the red end; look: its color.
+local function visor(model: any, at: any, how: string, big: number, out: number, i: number, look: any)
+	local own = if how == "Cut" then LightModels.get("Light") else nil
+	local p = own and own.model:FindFirstChild(({ "Cube.002", "Cube.001", "Cube.003" })[math.min(i, 3)])
+	if p then
+		-- (with a plate at its back, just in the housing)
+		local c = p:Clone()
+		local long, round = out + 0.22, p.Size.Y * big / LAMP
+		c.Name = "LightVisor"
+		c.Anchored, c.CanCollide, c.CanTouch = true, false, false
+		c.Size = Vector3.new(long, round, round)
+		c.CFrame = at * CFrame.new(0, 0, 0.05 - long / 2) * own.F:ToObjectSpace(p.CFrame).Rotation
+		c.Color = toColor(look[1])
+		c.Parent = model
+	elseif how == "Hood" then
+		piece(model, "LightVisor", Vector3.new(big + 0.1, 0.05, out), at * CFrame.new(0, big / 2 + 0.06, -out / 2 + 0.02), look)
+	else
+		local r, n, wide = big / 2 + 0.06, 9, if how == "Cut" then 292 else 200
+		for k = 0, n - 1 do
+			piece(model, "LightVisor", Vector3.new(2 * r * math.tan(math.rad(wide / 2 / n)) + 0.02, 0.05, out),
+				at * CFrame.Angles(0, 0, math.rad(wide * ((k + 0.5) / n - 0.5))) * CFrame.new(0, r, -out / 2 + 0.02), look)
+		end
+	end
+end
+
+-- A light of a style into parent, its middle at cf (see LightParts.head for o), red lit; h: which of its heads; bike: a bicycle on each lens.
+local function styled(parent: any, cf: any, o: any, style: any, h: any, bike: boolean?): any
+	local look = o.look
+	local model: any = Instance.new("Model")
+	local body = if o.flat then cf * CFrame.Angles(0, 0, -math.pi / 2 * o.hand) else cf
+	local shade = if style.black then { BLACK, PLASTIC } else look.head
+	if h.round then
+		rounded(model, "LightHousing", body * CFrame.new(0, 0, FRONT + h.deep / 2), h.wide, h.high, h.wide / 2, h.deep, look.head)
+	else
+		piece(model, "LightHousing", Vector3.new(h.wide, h.high, h.deep), body * CFrame.new(0, 0, FRONT + h.deep / 2), look.head)
+	end
+	if h.face then
+		piece(model, "LightBackplate", Vector3.new(h.wide - 0.2, h.high - 0.2, 0.06), body * CFrame.new(0, 0, FRONT), { h.face, PLASTIC })
+	end
+	if h.board and o.plates then
+		local w, high, r, edge, color = table.unpack(h.board, 1, 5)
+		if edge > 0 then
+			-- (white in front only)
+			rounded(model, "LightBackplate", body * CFrame.new(0, 0, FRONT + 0.15), w, high, r, 0.06, { WHITE, PLASTIC })
+			rounded(model, "LightBackplate", body * CFrame.new(0, 0, FRONT + 0.205), w, high, r, 0.05, { color, PLASTIC })
+		end
+		rounded(model, "LightBackplate", body * CFrame.new(0, 0, FRONT + 0.1), w - 2 * edge, high - 2 * edge, math.max(r - edge, 0.05), 0.08, { color, PLASTIC })
+	end
+	-- (a lens' front comes out before the plate a visor of SR Studios' has at its back)
+	local front = if h.visor == "Cut" and o.visors then 0.242 * (h.out + 0.22) - 0.05 + 0.08 * h.lamp / LAMP else 0.13
+	local row = h.row or ORDER
+	for i, place in row do
+		-- (upright whichever way the housing lies)
+		local at = cf.Rotation + (body * CFrame.new(0, ((#row + 1) / 2 - i) * h.apart, FRONT)).Position
+		local off: string = if place == "Arrow" then "Green" else place
+		local kind: string? = off
+		local what = if bike then "Bike" elseif h.shapes then h.shapes[i] else "Round"
+		if place == "Arrow" and not o.arrow then
+			-- (an arrow light beside this one lights that)
+			what, kind = "Arrow", nil
+		elseif o.arrow and not bike then
+			local all = style.arrows == "All" or (style.arrows == "Place" and off == "Green" and (place == "Arrow" or not table.find(row, "Arrow")))
+			if all or (off == "Green" and (style.arrows == "Green" or style.arrows == "Dark")) then
+				what = "Arrow"
+			elseif style.arrows == "Dark" then
+				what = "DarkArrow"
+			elseif off == "Green" then
+				-- (the round green one isn't an arrow light's)
+				kind = nil
+			end
+		end
+		lens(model, at, kind, off, what, h.lamp, front, o, style)
+		if o.visors and h.visor then
+			visor(model, at, h.visor, h.lamp, h.out, i, shade)
+		end
+	end
+	if o.arrow and not bike and style.arrows == "Box" then
+		-- (lying: under the lamp at the end it points to)
+		local x = if o.flat then (body * CFrame.new(0, h.apart * (if (o.arrow == "Right") == (o.hand < 0) then 1 else -1), 0)).Position else cf.Position
+		local at = cf.Rotation + (x - cf.UpVector * ((if o.flat then h.wide else h.high) / 2 + BOX / 2 + 0.02))
+		piece(model, "LightHousing", Vector3.new(BOX, BOX, h.deep), at * CFrame.new(0, 0, FRONT + h.deep / 2), look.head)
+		lens(model, at * CFrame.new(0, 0, FRONT), "Green", "Green", "Arrow", h.lamp, 0.13, o, style)
+		if o.visors then
+			visor(model, at * CFrame.new(0, 0, FRONT), "Cap", h.lamp, h.out, 1, shade)
+		end
+	end
+	model:SetAttribute("Look", S.LightsModels)
+	-- (built as it is, whatever the rest is made of, as SR Studios' own are)
+	model:SetAttribute(OwnModels.ATTR, true)
+	model.Parent = parent
+	return model
+end
+
+-- The small one more of a style into light `model`, on the post it's on (o: see LightParts.head).
+local function smallOne(model: any, cf: any, o: any, style: any)
+	local more: any = Instance.new("Model")
+	more.Name = "Repeater"
+	local big, apart, deep = style.small.lamp, style.small.apart, 0.3
+	-- (before the pole, turned to who stops right by it)
+	local at = cf * CFrame.new(o.aside or 0, o.foot + EYES - cf.Position.Y, o.back) * CFrame.Angles(0, -math.rad(25) * o.hand, 0)
+		* CFrame.new(0, 0, -(o.thick or 0.55) / 2 - deep)
+	piece(more, "LightHousing", Vector3.new(big + 0.17, 3 * apart + 0.1, deep), at * CFrame.new(0, 0, deep / 2), o.look.head)
+	for i, kind in ORDER do
+		lens(more, at * CFrame.new(0, (2 - i) * apart, 0), kind, kind, "Round", big, 0.06, o, style)
+		if o.visors then
+			piece(more, "LightVisor", Vector3.new(big + 0.06, 0.05, 0.2), at * CFrame.new(0, (2 - i) * apart + big / 2 + 0.03, -0.12), o.look.head)
+		end
+	end
+	more.Parent = model
+end
+
 -- A light (Model Light) into parent, in frame cf (see at the top), red lit. o = { look (see LightParts.look), group, arrow ("Left", "Right", or
 -- nil), flat (its lamps side by side, the red one nearest the road's middle), hand (1: traffic keeps right, -1: left), plates, visors, back (how
 -- far behind its middle the arm or post it's on runs; nil: none), aside (how far that lies to its +x), hang (how far over its middle the cable
--- it hangs from is) }.
+-- it hangs from is), on ("arm", "cable" or "post"), foot (how high the ground is where its post stands), thick (that's) }.
 function LightParts.head(parent: any, cf: any, o: any): any
 	local look = o.look
 	local own = (if o.arrow then look.own.arrow else nil) or look.own.light
 	local model: any
-	if own and theirs[own] == (if o.arrow then "Arrow" else "Light") then
+	local style = if own then nil else look.style
+	local h = if style and style.head then (if o.on == "arm" or o.on == "cable" then style.over or style.head else style.head) else nil
+	if h then
+		model = styled(parent, cf, o, style, h)
+		if style.small and o.on == "post" and o.foot and not o.arrow then
+			smallOne(model, cf, o, style)
+		end
+	elseif own and theirs[own] == (if o.arrow then "Arrow" else "Light") then
 		model = theirHead(parent, own, cf, o)
 	elseif own and not theirs[own] then
 		model = ownHead(parent, own, cf, o, BACK, if o.arrow then "Arrow Light" else "Traffic Light")
@@ -397,15 +666,19 @@ function LightParts.head(parent: any, cf: any, o: any): any
 				p.Name = nameOf(kind, o.arrow)
 				p.CastShadow = false
 				p:SetAttribute("Lamp", kind)
+				if look.style then
+					colored(p, kind, look.style)
+				end
 				light(p, kind, kind == "Red")
 			end
 			-- (over it and down both sides of it, open below)
 			for _, turn in if o.visors then { 0, 1, -1 } else {} do
 				local deep = if turn == 0 then VISOR else VISOR * 0.84
 				piece(model, "LightVisor", Vector3.new(2 * (ROUND + 0.035) * math.tan(math.rad(36)), 0.07, deep),
-					at * CFrame.Angles(0, 0, math.rad(72) * turn) * CFrame.new(0, ROUND, 0.02 - deep / 2), look.head)
+					at * CFrame.Angles(0, 0, math.rad(72) * turn) * CFrame.new(0, ROUND, 0.02 - deep / 2), if look.style and look.style.black then { BLACK, PLASTIC } else look.head)
 			end
 		end
+		model:SetAttribute("Look", if look.style then S.LightsModels else nil)
 		model.Parent = parent
 	end
 	model.Name = "Light"
@@ -414,10 +687,11 @@ function LightParts.head(parent: any, cf: any, o: any): any
 	model:SetAttribute("Group", o.group)
 	model:SetAttribute("Arrow", o.arrow)
 	if o.back then
-		local from = cf * Vector3.new(0, 0, BACK - 0.08)
+		local from = cf * Vector3.new(0, 0, if h then FRONT + h.deep - 0.08 else BACK - 0.08)
 		LightParts.bar(model, "LightBracket", from, cf * Vector3.new(o.aside or 0, 0, o.back), 0.34, 0.5, look.pole)
 	elseif o.hang then
-		local top = if own and not theirs[own] then LightParts.reach(o.flat, false, own).up - 0.05
+		local top = if h then (if o.flat then h.wide else h.high) / 2 - 0.05
+			elseif own and not theirs[own] then LightParts.reach(o.flat, false, own).up - 0.05
 			elseif o.flat then HOUSING.X / 2 - 0.05
 			else HOUSING.Y / 2 + UNDER - 0.05
 		LightParts.tube(model, "LightBracket", cf * Vector3.new(0, top, BEHIND), cf * Vector3.new(0, o.hang, BEHIND), 0.16, look.pole)
@@ -432,7 +706,7 @@ end
 
 -- A lens with a bicycle on it into model, its middle at `at`: rings of a disc and a smaller black one over it, bars over those; what lights up named for
 -- and in color `kind`.
-local function bicycle(model: any, at: any, kind: string)
+local function bicycle(model: any, at: any, kind: string, style: any?)
 	local black = { BLACK, PLASTIC }
 	local function disc(name: string, p: any, d: number, front: number, deep: number): any
 		return piece(model, name, Vector3.new(deep, d, d), at * CFrame.new(p.X, p.Y, deep / 2 - front) * CFrame.Angles(0, math.pi / 2, 0), black, false,
@@ -454,6 +728,9 @@ local function bicycle(model: any, at: any, kind: string)
 		p.Name = nameOf(kind)
 		p.CastShadow = false
 		p:SetAttribute("Lamp", kind)
+		if style then
+			colored(p, kind, style)
+		end
 		light(p, kind, kind == "Red")
 	end
 end
@@ -465,9 +742,16 @@ function LightParts.bike(parent: any, cf: any, o: any): any
 	local model: any
 	if own and theirs[own] then
 		-- (upright, whatever the other lights are)
-		model = theirHead(parent, own, cf, { plates = o.plates, visors = o.visors })
+		model = theirHead(parent, own, cf, { look = look, plates = o.plates, visors = o.visors })
 	elseif own then
 		model = ownHead(parent, own, cf, o, BACK * SMALL, "Bike Signal")
+	elseif look.style and look.style.head and LightModels.get("Bike") then
+		-- (as big as the built-in one, in the shape and the colors that style's lights have)
+		local h, plate = look.style.head, PLATE * SMALL
+		model = styled(parent, cf, { look = look, plates = o.plates, visors = o.visors }, look.style, {
+			lamp = LAMP * SMALL, apart = APART * SMALL, wide = 1.02, high = 2.95, deep = 0.35, round = h.round, face = h.face, visor = h.visor,
+			out = math.min(h.out, 0.55), board = if h.board then { plate.X, plate.Y, h.board[3] * 0.8, h.board[4] * 0.8, h.board[5] } else nil,
+		}, true)
 	else
 		model = Instance.new("Model")
 		piece(model, "LightHousing", HOUSING * SMALL, cf * CFrame.new(0, UNDER * SMALL, BEHIND * SMALL), look.head)
@@ -476,11 +760,13 @@ function LightParts.bike(parent: any, cf: any, o: any): any
 		end
 		for i, kind in ORDER do
 			local at = cf * CFrame.new(0, APART * SMALL * (2 - i), 0)
-			bicycle(model, at, kind)
+			bicycle(model, at, kind, look.style)
 			if o.visors then
-				piece(model, "LightVisor", Vector3.new(0.86, 0.05, HOOD), at * CFrame.new(0, 0.445, -LENS - HOOD / 2) * CFrame.Angles(math.rad(-6), 0, 0), look.head)
+				piece(model, "LightVisor", Vector3.new(0.86, 0.05, HOOD), at * CFrame.new(0, 0.445, -LENS - HOOD / 2) * CFrame.Angles(math.rad(-6), 0, 0),
+					if look.style and look.style.black then { BLACK, PLASTIC } else look.head)
 			end
 		end
+		model:SetAttribute("Look", if look.style then S.LightsModels else nil)
 		model.Parent = parent
 	end
 	model.Name = "Light"
@@ -542,7 +828,10 @@ end
 -- The gui a signal's two faces have, as the script lights them (see LightScript): Signal on each, the hand's (or the red person's) shown; and
 -- PTimer on Walk, for the countdown.
 local function signs(walk: any, wait: any, o: any)
-	local euro = o.style == "Red And Green Person"
+	-- (in a style's own green and red; and a red and a green person where they have no hands, whatever Pedestrian Signal Style says)
+	local style = if o.look.own.walk then nil else o.look.style
+	local euro = o.style == "Red And Green Person" or (style ~= nil and not style.people.hand)
+	local GO, STAND = if style then style.lamps.Green[2] else GO, if style then style.lamps.Red[2] else STAND
 	if theirs[o.look.own.walk] then
 		-- (SR Studios' signal has a hand and a walking person: the other two are drawn in their place)
 		for _, f in if euro then { { walk, GO, WALKING }, { wait, STAND, STANDING } } else {} do
@@ -566,6 +855,10 @@ local function signs(walk: any, wait: any, o: any)
 			draw(gui, f[3], f[2])
 		end
 		gui.Enabled = f[1] == wait
+	end
+	-- (a yellow person between the two, for those still on the road: see Walk Ends With)
+	if o.yellow then
+		draw(face(o.yellow, "Signal", false), STANDING, if style then style.lamps.Yellow[2] else LAMPS.Yellow[2])
 	end
 	if o.timer and not walk:FindFirstChild("PTimer") then
 		local gui = face(walk, "PTimer", false)
@@ -592,9 +885,11 @@ local function faceOf(model: any, names: { string }): any
 	return nil
 end
 
--- How big one is: high; how far behind its middle the front of its pole is, less 0.15 (deep), and how far out before that it reaches (front).
-function LightParts.walkSize(own: any): any
-	return if theirs[own] then { high = 2.4, deep = 0.45, front = 1.65 } else { high = WALK.Y, deep = WALK.Z / 2, front = 1.3 }
+-- How big one is: high; how far behind its middle the front of its pole is, less 0.15 (deep), and how far out before that it reaches (front); three:
+-- those that aren't somebody's own model have a yellow person too.
+function LightParts.walkSize(own: any, three: boolean?): any
+	return if theirs[own] then { high = 2.4, deep = 0.45, front = 1.65 }
+		else { high = WALK.Y + (if three and not own then FACE + 0.12 else 0), deep = WALK.Z / 2, front = 1.3 }
 end
 
 -- A pedestrian signal (Model PSignal) into parent, its middle at cf, its front (-z) to who comes across. o = { look, crosses, number (see
@@ -618,16 +913,29 @@ function LightParts.walk(parent: any, cf: any, o: any): any
 		end
 	else
 		model = Instance.new("Model")
-		piece(model, "WalkHousing", WALK, cf, look.head)
-		for i, name in { "DWalk", "Walk" } do
-			local y = (1.5 - i) * (FACE + 0.12)
-			local p = piece(lights, name, Vector3.new(FACE, FACE, 0.1), cf * CFrame.new(0, y, -WALK.Z / 2), { BLACK, PLASTIC })
-			walk, wait = if i == 2 then p else walk, if i == 1 then p else wait
+		local names = if S.LightsWalkEnd == "Yellow Person" then { "DWalk", "YWalk", "Walk" } else { "DWalk", "Walk" }
+		local size = Vector3.new(WALK.X, WALK.Y + (#names - 2) * (FACE + 0.12), WALK.Z)
+		local round = look.style and look.style.people.round
+		piece(model, "WalkHousing", size, cf, look.head)
+		for i, name in names do
+			local y = ((#names + 1) / 2 - i) * (FACE + 0.12)
+			if round then
+				piece(model, "LightLens", Vector3.new(0.12, 1.12, 1.12), cf * CFrame.new(0, y, -size.Z / 2) * CFrame.Angles(0, math.pi / 2, 0), { BLACK, PLASTIC },
+					false, Enum.PartType.Cylinder)
+			end
+			local wide = if round then 0.79 else FACE
+			local p = piece(lights, name, Vector3.new(wide, wide, 0.1), cf * CFrame.new(0, y, -size.Z / 2 - (if round then 0.03 else 0)), { BLACK, PLASTIC })
+			walk, wait = if name == "Walk" then p else walk, if name == "DWalk" then p else wait
+			o.yellow = if name == "YWalk" then p else o.yellow
 			-- (a hood over each, a little way down its sides)
 			piece(model, "WalkVisor", Vector3.new(WALK.X, 0.06, 0.55), cf * CFrame.new(0, y + FACE / 2 + 0.03, -WALK.Z / 2 - 0.27), look.head)
 		end
 		for _, e in { 1, -1 } do
-			piece(model, "WalkVisor", Vector3.new(0.06, WALK.Y - 0.1, 0.4), cf * CFrame.new(e * (WALK.X / 2 - 0.03), 0, -WALK.Z / 2 - 0.2), look.head)
+			piece(model, "WalkVisor", Vector3.new(0.06, size.Y - 0.1, 0.4), cf * CFrame.new(e * (WALK.X / 2 - 0.03), 0, -WALK.Z / 2 - 0.2), look.head)
+		end
+		if look.style then
+			model:SetAttribute("Look", S.LightsModels)
+			model:SetAttribute("EndsDark", if look.style.people.dark then true else nil)
 		end
 		model.Parent = parent
 	end
@@ -643,7 +951,7 @@ function LightParts.walk(parent: any, cf: any, o: any): any
 	if theirs[own] then
 		for _, p in model:GetDescendants() do
 			if p:IsA("BasePart") and p ~= walk and p ~= wait and p.Material == PLASTIC then
-				p.Color = toColor(S.LightsHeadColor)
+				p.Color = toColor(look.head[1])
 			end
 		end
 	elseif o.back > WALK.Z / 2 then
@@ -654,7 +962,7 @@ end
 
 -- Its push button into `model`, its back at cf (on a pole's side), its front (-z) to who waits there.
 function LightParts.button(model: any, cf: any, look: any): any
-	piece(model, "WalkButton", Vector3.new(0.5, 0.95, 0.22), cf * CFrame.new(0, 0, -0.11), { { 226, 182, 32 }, PLASTIC })
+	piece(model, "WalkButton", Vector3.new(0.5, 0.95, 0.22), cf * CFrame.new(0, 0, -0.11), { look.style and look.style.button or { 226, 182, 32 }, PLASTIC })
 	piece(model, "WalkButton", Vector3.new(0.4, 0.3, 0.03), cf * CFrame.new(0, 0.25, -0.235), { WHITE, PLASTIC })
 	return piece(model, "Button", Vector3.new(0.12, 0.3, 0.3), cf * CFrame.new(0, -0.16, -0.26) * CFrame.Angles(0, math.pi / 2, 0), { SILVER, METAL },
 		false, Enum.PartType.Cylinder)
