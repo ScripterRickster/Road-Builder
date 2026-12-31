@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.26.1"
+local VERSION = "1.27.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -312,6 +312,58 @@ function SIGNS.keysOf(kind: string): { string }
 	end
 	return keys
 end
+-- the ground under and beside roads and tracks (Terrain tab, see Ground): whether it's left as it is, kept off them (cut away where it stands
+-- over one, no grass blades on it or beside it) or fitted to them (that, and a bank under one that floats); what lies under and beside one, in
+-- the strip along it, and on the slopes from there on; what happens in water; and how closely points are laid on the ground (see GroundLine);
+-- the settings each road and track keeps of its own (KEYS: only where its ground isn't left as it is, see RAIL.forRoad), and the panel's alone
+-- (PANEL); the least and the most each number may be (RANGES); and over how many studs the ground is evened out for each of CLOSELY (EVEN)
+local GROUND: any = {
+	MODES = { "Leave It", "Keep It Off The Road", "Fit It To The Road" },
+	MATERIALS = {
+		"Ground", "Rock", "Asphalt", "Concrete", "Pavement", "Cobblestone", "Sand", "Mud", "Slate", "Basalt", "Limestone", "Sandstone", "Brick",
+		"Snow", "Salt",
+	},
+	UNDER = { "As It Is But No Blades" },
+	STRIPS = { "Same As Under It" },
+	SLOPES = { "As The Ground There" },
+	WATERS = { "Leave It", "Fill It In (Causeway)" },
+	CLOSELY = { "Evenly", "Closely", "Gently" },
+	KEYS = {
+		"GroundMode", "GroundUnder", "GroundBeside", "GroundStrip", "GroundDepth", "GroundSlope", "GroundSlopeAs", "GroundMost", "GroundWater",
+		"GroundKeep",
+	},
+	PANEL = { "LineSteepest", "LineSmooth" },
+	RANGES = {
+		GroundBeside = { 6, 60 }, GroundDepth = { 4, 40 }, GroundSlope = { 1, 10 }, GroundMost = { 4, 200 }, LineSteepest = { 1, 30 },
+	},
+	EVEN = { Evenly = 100, Closely = 40, Gently = 250 },
+	-- What was chosen, or goes by how Studio draws terrain (with GroundCells.occupancy: all there is of that): how far under a road's top the
+	-- ground lies at its edges, and under its middle, where nobody sees it (from afar terrain is drawn coarser: less of it shows through)
+	SINK = 0.5,
+	DIP = 3,
+	-- (ground with air between it and the road stays from that many studs over it on: a natural arch, a cave's roof, and what they stand on)
+	ROOF = 14,
+	-- (the thinnest piece that counts as pavement: paint is thinner; how long a piece of road is looked at at once, for Most To Cut Or Fill; what
+	-- heights are rounded to before they're kept, so the ground comes out the same each time)
+	THICK = 0.3,
+	LENGTH = 16,
+	ROUND = 1 / 50,
+	-- (how far from a cell's middle its look reaches, blades and all; how far past a tunnel's lining the ground over it is left alone)
+	LOOK = 5.7,
+	LINING = 6,
+	-- (what has blades, and what it is without them: nearly the same color)
+	BLADES = { Grass = "LeafyGrass" },
+	-- (where the ground as it was is kept, in ServerStorage; and how many seconds after a road's model is gone by hand its ground comes back)
+	FOLDER = "RoadBuilderGround",
+	WAIT = 0.5,
+}
+for _, list in { GROUND.UNDER, GROUND.STRIPS, GROUND.SLOPES } do
+	table.move(GROUND.MATERIALS, 1, #GROUND.MATERIALS, #list + 1, list)
+end
+-- Whether settings `set` ask for anything to be done with the ground: Leave It doesn't, nor does what was built before there was a choice.
+function GROUND.asked(set: any): boolean
+	return set.GroundMode ~= nil and set.GroundMode ~= GROUND.MODES[1]
+end
 -- banked curves (see Banking): how steeply each banks (by its radius, for traffic at Design Speed; or every one at the
 -- Bank Angle), and what stays where the road lay unbanked
 local BANK_BY = { "Design Speed", "Fixed Angle" }
@@ -592,6 +644,12 @@ local DEFAULTS = {
 	OneWayLeftEdge = "Center Color",
 	EdgeInset = 1,
 	LineWidth = 0.5,
+	-- how wide each kind of line is, where that's not the Line Width (0: it is; see Lanes.lineWidth): center lines (a median's and a
+	-- turn lane's down the middle too), lane lines (what parts turn, transit and HOV lanes off too), edge lines (ramps' and
+	-- roundabouts' too)
+	CenterLineWidth = 0,
+	LaneLineWidth = 0,
+	EdgeLineWidth = 0,
 	DashLength = 8,
 	GapLength = 12,
 	MarkingColor = { 240, 240, 240 },
@@ -1114,6 +1172,24 @@ local DEFAULTS = {
 	TunnelLightName = "TunnelLight",
 	TunnelFanName = "TunnelFan",
 	TunnelsAs = "Part",
+	-- the ground under and beside a road or a track (Terrain tab, see GROUND, Ground): left as it is; or no higher than its underside (and no
+	-- blades), and with Fit It To The Road up to it too. What lies there, Ground Depth deep: under it and in a strip Ground Beside wide along it
+	-- (or that in another material); from there on slopes, Ground Slope studs out for each one up or down. Where the ground is further off than
+	-- Ground Most it's left; Ground Water: water is, or a road through it is built up from the bottom. Ground Keep: the ground as it was is kept in
+	-- the place, for when the road goes, or is built again elsewhere
+	GroundMode = "Leave It",
+	GroundUnder = "As It Is But No Blades",
+	GroundBeside = 6,
+	GroundStrip = "Same As Under It",
+	GroundDepth = 4,
+	GroundSlope = 2,
+	GroundSlopeAs = "As The Ground There",
+	GroundMost = 30,
+	GroundWater = "Leave It",
+	GroundKeep = true,
+	-- (laying points on the ground, see GroundLine: no steeper than that, in percent, and how closely they follow it)
+	LineSteepest = 8,
+	LineSmooth = "Evenly",
 	-- railway tracks (Build: Railway; Rails tab, see Rails): Tracks of them side by side, Track Spacing apart (middle to
 	-- middle), the rails of each Gauge apart (inside to inside), on a Track Bed (see RAIL.BEDS) Bed Depth deep, its level top
 	-- Bed Shoulder wider each side than the sleepers. Rails Rail Height by Rail Width; sleepers every Sleeper Spacing,
@@ -1579,22 +1655,24 @@ RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
 -- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's, a
--- cul-de-sac's, a set of traffic lights' or a sign's alone, or the panel's (traffic's): no road keeps it)
+-- cul-de-sac's, a set of traffic lights' or a sign's alone, or the panel's (traffic's, laying points on the ground): no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
 	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
 	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, TRAFFIC.KEYS, LIGHTS.KEYS, SIGNS.KEYS, SIGNS.PANEL, SIGNS.OWN["Stop Sign"],
 	SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"], SIGNS.OWN["Do Not Enter Sign"],
-	SIGNS.OWN["One Way Sign"],
+	SIGNS.OWN["One Way Sign"], GROUND.PANEL,
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
 	end
 end
--- (TRACKS[key]: whether it's one a railway track keeps)
+-- (TRACKS[key]: whether it's one a railway track keeps, whatever else is asked for)
 RAIL.TRACKS = {}
-for _, list in { RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS } do
+for _, list in {
+	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, GROUND.KEYS,
+} do
 	for _, k in list do
 		RAIL.TRACKS[k] = true
 	end
@@ -1615,7 +1693,14 @@ function RAIL.keep(set: any, keys: { string }): any
 	end
 	return out
 end
--- Settings `set` as a road keeps them, and as a track does: copies.
+-- Settings `set` as a road keeps them, and as a track does: copies. (None about the ground where that's left as it is, nor a kind of line's own
+-- width where that's as the Line Width, as they say nothing then: one is kept as it was before there were any.)
+local function groundless(out: any): any
+	for _, k in if GROUND.asked(out) then {} else GROUND.KEYS do
+		out[k] = nil
+	end
+	return out
+end
 function RAIL.forRoad(set: any): any
 	local out = {}
 	for k, v in set do
@@ -1623,20 +1708,25 @@ function RAIL.forRoad(set: any): any
 			out[k] = v
 		end
 	end
-	return out
+	for _, k in { "CenterLineWidth", "LaneLineWidth", "EdgeLineWidth" } do
+		if out[k] == 0 then
+			out[k] = nil
+		end
+	end
+	return groundless(out)
 end
 function RAIL.forTrack(set: any): any
 	local out = {}
 	for _, list in {
 		RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.PATH_KEYS, RAIL.WORKS_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS,
-		RAIL.GEAR_KEYS,
+		RAIL.GEAR_KEYS, GROUND.KEYS,
 	} do
 		for _, k in list do
 			local v = set[k]
 			out[k] = if type(v) == "table" then table.clone(v) else v
 		end
 	end
-	return out
+	return groundless(out)
 end
 
 -- The look { material, color } an island takes as settings `set` get Median Type `kind`: a raised median's and a grass one's
@@ -2118,6 +2208,12 @@ do
 	end
 end
 
+-- A key for a table that's kept with plugin:SetSetting: Studio hands such a table back with every period in its keys made an underscore, so one that has periods is
+-- never found again.
+local function keptKey(key: string): string
+	return (string.gsub(key, "%.", "_"))
+end
+
 local function save()
 	plugin:SetSetting(SETTINGS_KEY, S)
 	applyTuning()
@@ -2254,6 +2350,7 @@ return {
 	VERSION = VERSION,
 	VERSION_NAME = VERSION_NAME,
 	versionName = versionName,
+	keptKey = keptKey,
 	ICON = ICON,
 	POINTS_FOLDER = POINTS_FOLDER,
 	ROADS_FOLDER = ROADS_FOLDER,
@@ -2301,6 +2398,7 @@ return {
 	TRAFFIC = TRAFFIC,
 	LIGHTS = LIGHTS,
 	SIGNS = SIGNS,
+	GROUND = GROUND,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
 	CLOUD_PLUGIN = CLOUD_PLUGIN,

@@ -586,8 +586,10 @@ CrossingGear.painter = painter
 -- The lanes, across, traffic coming up the way w has, clear of the lines either side of them; and those with a bike lane beside
 -- them, for a stop line across both.
 local function laneSpan(ctx: any, w: any): (number, number, number, number)
-	local clear = if ctx.edgeLines then ctx.lw / 2 + Tuning.LEVEL_STEP else 0
-	local l0, l1 = w.l0 + clear, w.l1 - clear
+	local function clear(at: number): number
+		return if ctx.edgeLines then Lanes.widthAt(ctx.layout, at, ctx.rec.settings) / 2 + Tuning.LEVEL_STEP else 0
+	end
+	local l0, l1 = w.l0 + clear(w.l0), w.l1 - clear(w.l1)
 	local out0, out1 = l0, l1
 	local _, outer = shoulderSpan(ctx.layout, w.dir, true)
 	if ctx.bike[w.dir] and outer then
@@ -777,11 +779,11 @@ local function build(parent: any, ctx: any, list: { any }): (number, string?)
 		if set.CrossingBox == true then
 			-- (from edge line to edge line: one each side of a median nobody drives on)
 			local yellow = painter(parent, ctx, S.CenterColor)
-			local layout, clear = ctx.layout, ctx.lw / 2 + 0.3
+			local layout, clear, middle = ctx.layout, ctx.lineW.Edge / 2 + 0.3, ctx.lineW.Center / 2 + 0.3
 			local l0, l1 = -edgeLineAt(layout, -1) + clear, edgeLineAt(layout, 1) - clear
 			if ctx.twoWay and layout.median > 0.5 and S.MedianType ~= "Turn Lane" then
-				yellowBox(yellow, ctx, c, l0, layout.center - layout.median - clear)
-				yellowBox(yellow, ctx, c, layout.center + layout.median + clear, l1)
+				yellowBox(yellow, ctx, c, l0, layout.center - layout.median - middle)
+				yellowBox(yellow, ctx, c, layout.center + layout.median + middle, l1)
 			else
 				yellowBox(yellow, ctx, c, l0, l1)
 			end

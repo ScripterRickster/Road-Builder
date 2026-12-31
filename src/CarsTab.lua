@@ -14,6 +14,7 @@ local OwnSigns = require(script.Parent.OwnSigns)
 local PeopleModels = require(script.Parent.PeopleModels)
 local Routes = require(script.Parent.Routes)
 local SettingTemplates = require(script.Parent.SettingTemplates)
+local Speeds = require(script.Parent.Speeds)
 local TrafficTab = require(script.Parent.TrafficTab)
 local Walks = require(script.Parent.Walks)
 
@@ -279,7 +280,7 @@ function CarsTab.tab(ui: any)
 	--------------------------------------------------------------------------------
 	local signs = ui.section("Signs Of Your Own")
 	ui.choiceField("Use Them As", "OwnSignKind", TRAFFIC.OWN_SIGNS)
-	ui.numberField("Speed Limit (studs / second)", "OwnSignSpeed", 1, 500)
+	Speeds.field(ui, "Speed Limit (%s)", "OwnSignSpeed", 1, 1000)
 	only(signs, "OwnSignKind", function(): boolean
 		return S.OwnSignKind == "Speed Limit Sign"
 	end)

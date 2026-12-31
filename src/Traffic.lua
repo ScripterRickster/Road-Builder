@@ -24,6 +24,7 @@ local PlacedPoints = require(script.Parent.PlacedPoints)
 local RoadData = require(script.Parent.RoadData)
 local Signs = require(script.Parent.Signs)
 local Sources = require(script.Parent.Sources)
+local Speeds = require(script.Parent.Speeds)
 local TrafficGraph = require(script.Parent.TrafficGraph)
 local TramRoutes = require(script.Parent.TramRoutes)
 
@@ -397,7 +398,10 @@ local function signsThere(recs: any): any
 					s = at.s, dir = if at.dir == -1 then -1 else 1, kind = kind, to = if type(at.to) == "table" and #at.to > 0 then at.to else nil,
 				})
 			elseif speed > 0 then
-				table.insert(by[at.id], { s = at.s, dir = if at.dir == -1 then -1 else 1, speed = speed })
+				table.insert(by[at.id], {
+					s = at.s, dir = if at.dir == -1 then -1 else 1, speed = speed,
+					says = string.format("%.4g %s", tonumber(own.SignSpeed) or 0, tostring(own.SignUnit or DEFAULTS.SignUnit)),
+				})
 			end
 		end
 	end
@@ -573,6 +577,8 @@ end
 function Traffic.give(ui: any, ids: { string }, own: any): string
 	local done = 0
 	local nodes: number?, why: string? = nil, nil
+	-- (what a speed limit sign on one of them says, if that's another speed than the road's own from now on; and how many do)
+	local says, others = "", 0
 	ui.record("Traffic On Selected Roads", function()
 		local recs = RoadData.storedRoads()
 		SavedPoints.rekey(RoadData.settle(recs, {}))
@@ -609,13 +615,23 @@ function Traffic.give(ui: any, ids: { string }, own: any): string
 			error("Select one or more roads this plugin built first (in the viewport, or in Workspace > Roads).", 0)
 		end
 		SavedPoints.traffic(told)
+		for id, signs in if (own.speed or 0) > 0 then signsThere(recs) else {} do
+			for _, sign in if told[id] then signs else {} do
+				if sign.speed and math.abs(sign.speed - own.speed) > 0.5 then
+					says, others = sign.says or Speeds.say(sign.speed), others + 1
+				end
+			end
+		end
 		nodes, why = Traffic.follow()
 	end)
-	return if nodes == 0 then "There are no traffic nodes now: no road they're for has a lane for traffic."
+	local more = if others == 1 then string.format(" A speed limit sign there says %s: cars that pass it go by that.", tostring(says))
+		elseif others > 1 then string.format(" %d speed limit signs there say something else: cars that pass them go by those.", others)
+		else ""
+	return (if nodes == 0 then "There are no traffic nodes now: no road they're for has a lane for traffic."
 		elseif nodes then string.format("The traffic nodes were made again: %d now.", nodes)
 		elseif why then "The traffic nodes stay as they are: " .. why
 		elseif Traffic.found() then "Press a Make Traffic Nodes button for the nodes to have it too."
-		else "It's used once there are traffic nodes."
+		else "It's used once there are traffic nodes.") .. more
 end
 
 return Traffic

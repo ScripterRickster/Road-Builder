@@ -389,7 +389,7 @@ local function rampOpenings(plan: any, pts)
 			table.insert(o.bikeRanges[side], weave)
 			-- its outer line, on the road or on the region's pavement past its edge once that reaches far enough, on to where
 			-- the ramp's line facing the road parts from it (see emitRamp), walking out along the ramp from the junction
-			local lw = e.ctx.lw
+			local lw = e.ctx.lineW.Lane
 			local need = rg.from + lw / 2 + 0.1 - e.ctx.W / 2
 			local w0 = if need > 0 then math.min(need * rg.Lt / math.max(rg.laneW + rg.shift, 1e-3), rg.Lt) else 0
 			local part: number? = nil
@@ -400,7 +400,7 @@ local function rampOpenings(plan: any, pts)
 				local p, sg = hp.point(s)
 				local r = Vector3.new(sg.r.X, 0, sg.r.Z)
 				local pr = e.ctx.hp.project(p + (if r.Magnitude > 1e-6 then r.Unit else r) * (towardRoad * half))
-				if side * pr.lateral - rg.from >= lw then
+				if side * pr.lateral - rg.from >= (lw + Lanes.lineWidth("Edge")) / 2 then
 					part = pr.s
 				end
 				s += step
@@ -602,7 +602,7 @@ function Plan2.rampLanes(ctx: any, side: number): (number, number)
 		return edge, 0
 	end
 	local plain = edge + Plan2.bikeRoom(ctx.rec.settings, ctx.bt and ctx.bt.width, side, ctx.layout)
-	local from = math.max(plain, sp.bike[2] + ctx.lw / 2)
+	local from = math.max(plain, sp.bike[2] + ctx.lineW.Lane / 2)
 	return from, from - plain
 end
 
@@ -945,7 +945,7 @@ local function emitRamp(plan: any)
 			end
 		end
 
-		local lw: number, lanes: number, laneW: number = S.LineWidth, plan.lanes, plan.laneW
+		local lanes: number, laneW: number = plan.lanes, plan.laneW
 		-- strips on the ramp stop short of its free ends (joined to no road), so their end faces don't lie in the
 		-- pavement's (as shortOfEnds in buildGenerated: lines a level step, emergency lanes 2); not where it carries on
 		-- into a roundabout's entry (plan.flush, see Plan2.ringLeg), whose own run on from there flush
@@ -978,7 +978,7 @@ local function emitRamp(plan: any)
 		end
 		local lines: any = markingLines()
 		for _, line in lines do
-			local off: number = line[1]
+			local off: number, lw: number = line[1], line.width
 			local poly, lift, _, chordDip = offsetPath(plan.pd.path, plan.pd.segs, false, plan.roundAt, off, S.Width / 2, lw)
 			local pts, lifts, dip = rampLine(plan, poly, lift, chordDip, function(e: any): any
 				local ctx, att, rg = e.ctx, e.att, e.rg
@@ -988,12 +988,15 @@ local function emitRamp(plan: any)
 				-- which lane boundary this line is beside the road: 0 = the road's edge line, lanes = the outer edge
 				local kappa: number = math.round(lanes / 2 + att.side * att.tau * off / laneW)
 				if kappa <= 0 then
-					-- the road's own (dashed) edge line runs here; this one starts where the two have parted
+					-- the road's own (dashed) edge line runs here, or past a bike lane the line just outside that; this one starts
+					-- where the two have parted
+					local sp = ctx.layout.spans and ctx.layout.spans[att.side]
+					local theirs = if ctx.bike and ctx.bike[att.side] and sp and sp.bike then ctx.lineW.Lane else ctx.lineW.Edge
 					return {
 						measure = function(p)
 							return att.side * ctx.hp.project(p).lateral - inner
 						end,
-						limit = lw,
+						limit = (theirs + lw) / 2,
 					}
 				elseif kappa >= lanes then
 					-- the outer edge carries on from where the road's edge line stops, at the start of the taper

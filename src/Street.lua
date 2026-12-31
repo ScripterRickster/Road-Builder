@@ -526,7 +526,8 @@ function Street.spans(one: any, env: any, s: number, half: number): ({ any }, st
 	local gap = math.max(set.BumpGap, 0)
 	local lo, hi = -edge(-1) + gap, edge(1) - gap
 	if set.BumpAcross == "Side You Click" and S.TwoWay then
-		local off = if layout.median > 0 then lw / 2 + 0.1 else 1.5 * lw + 0.1
+		local wide = Lanes.lineWidth("Center")
+		local off = if layout.median > 0 then wide / 2 + 0.1 else 1.5 * wide + 0.1
 		if one.side > 0 then
 			local _, middle = where(layout.center + layout.median)
 			lo = math.max(lo, middle + off)
@@ -578,7 +579,10 @@ function Street.spans(one: any, env: any, s: number, half: number): ({ any }, st
 				for _, other in { sp.bike, sp.buffer, sp.shoulder, sp.parking } do
 					past = if math.abs(other[1] - across[2]) < 2 * lw + 0.1 then lw else past
 				end
-				local a0, a1 = where(side * (across[1] - lw - 0.1), side, lane[3])
+				-- (on its near side the edge line, or the line of a bike lane's own)
+				local wide = Lanes.lineWidth("Edge")
+				local near = if across[1] - edgeLineAt(layout, side) < wide / 2 + 0.01 then wide else lw
+				local a0, a1 = where(side * (across[1] - near - 0.1), side, lane[3])
 				local b0, b1 = where(side * (across[2] + past + 0.1), side, lane[4])
 				without(math.min(a0, b0), math.max(a1, b1))
 			end
@@ -592,7 +596,7 @@ function Street.spans(one: any, env: any, s: number, half: number): ({ any }, st
 				return reservedReach(rl) + 0.1
 			end
 		end
-		return 1.5 * lw + 0.1
+		return 1.5 * Lanes.widthAt(layout, at) + 0.1
 	end
 	for _, rl in reserved do
 		if (if rl.kind == "Transit" then set.BumpSkipTransit else set.BumpSkipHOV) == true then
@@ -843,9 +847,10 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 		end
 		-- (whether it runs across what lies l out to the road's right, moving with `with` on `on` (see env.moved))
 		local function covers(l: number, on: number?, with: string?): boolean
+			local wide = if with == nil or with == "edge" then Lanes.widthAt(layout, l) else env.lw
 			l += env.moved(l, s, on, with)
 			for _, r in it.spans do
-				if l > r[1] - env.lw / 2 and l < r[2] + env.lw / 2 then
+				if l > r[1] - wide / 2 and l < r[2] + wide / 2 then
 					return true
 				end
 			end
@@ -948,7 +953,7 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 			local wide = Street.drain(set, out, env.sidewalk(side))
 			local line = edgeLineAt(layout, side)
 			line += side * env.moved(side * line, s, side, "edge")
-			if wide and line + env.lw / 2 > out - wide - 0.05 then
+			if wide and line + Lanes.lineWidth("Edge") / 2 > out - wide - 0.05 then
 				add("lineRanges", side, { it.lo - 0.1, it.hi + 0.1, "Gap" })
 			end
 		end

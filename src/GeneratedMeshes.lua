@@ -983,19 +983,36 @@ local function keyOf(laid: any, size: any): string
 	for _, i in laid.tris do
 		mix(i)
 	end
-	return string.format("%08x%08x:%d:%d:%.3f,%.3f,%.3f", h1, h2, #laid.pos, #laid.tris // 3, size.X, size.Y, size.Z)
+	return Config.keptKey(string.format("%08x%08x:%d:%d:%.3f,%.3f,%.3f", h1, h2, #laid.pos, #laid.tris // 3, size.X, size.Y, size.Z))
 end
 
 --------------------------------------------------------------------------------
 -- Uploading
 --------------------------------------------------------------------------------
 
+-- What's kept: ids, each mesh's by its key, and order, those keys, the oldest first. (Till V 1.26 the keys had periods in order, and underscores in ids: see
+-- Config.keptKey. So none was ever found, and each was kept again and again.)
 local function readCache(): any
-	local c = plugin:GetSetting(CACHE_KEY)
-	if type(c) ~= "table" or type(c.ids) ~= "table" or type(c.order) ~= "table" then
-		c = { ids = {}, order = {} }
+	local kept: any = plugin:GetSetting(CACHE_KEY)
+	local out: any = { ids = {}, order = {} }
+	if type(kept) == "table" and type(kept.ids) == "table" and type(kept.order) == "table" then
+		local ids = {}
+		for key, uri in kept.ids do
+			ids[Config.keptKey(tostring(key))] = uri
+		end
+		local last = {}
+		for i, key in kept.order do
+			last[Config.keptKey(tostring(key))] = i
+		end
+		for key in ids do
+			table.insert(out.order, key)
+		end
+		table.sort(out.order, function(a: string, b: string): boolean
+			return if last[a] == last[b] then a < b else (last[a] or 0) < (last[b] or 0)
+		end)
+		out.ids = ids
 	end
-	return c
+	return out
 end
 
 local function remember(key: string, uri: string?)

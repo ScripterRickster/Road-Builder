@@ -49,7 +49,7 @@ return function(T)
 	-- where it was then), stale (something has come into it or gone out of it since) }. A box: { one (whose), root (the part it goes by), rel (its middle from there), l, w, h
 	-- (half as long, wide and high as it is), x, y, z, ax, az (where it is, and its front's direction), vx, vz, speed, turn (how fast it turns, radians a second), slows (how
 	-- hard it brakes), still (since when it stands), was (where it was), blocks, waits (the line it stands at, and since when), lead (what a car behind it takes it for),
-	-- passed (when somebody last got round it, over the lane beside), shuts (the same as still, if nobody does though there is one: see survey) }.
+	-- turns (those it was found on last, by their ways; nil: it's on none), passed (when somebody last got round it, over the lane beside), shuts (the same as still, if nobody does though there is one: see survey) }.
 	local known, seatOf, waiting = {}, {}, {}
 	-- How big one may be that's anchored (what's bigger is a house, or the map); how wide any other; and how long a box gets: longer ones have several (studs)
 	local LONGEST, WIDEST, HIGHEST, BROAD, BOX = 400, 20, 25, 80, 64
@@ -819,7 +819,7 @@ return function(T)
 		-- (backing up, its front is where it goes)
 		local v, vx, vz = box.speed, box.vx, box.vz
 		box.blocks, box.near, box.lane, box.whole = {}, false, nil, v == 0
-		local ways, lanes, best, fit = waysBy(x, z, box.l + box.w + 12), {}, nil, math.huge
+		local ways, lanes, turns, best, fit = waysBy(x, z, box.l + box.w + 12), {}, nil, nil, math.huge
 		for _, way in ways do
 			local c = cover(way, box, x, z, ax, az, v == 0 or matters(way))
 			if c then
@@ -858,12 +858,15 @@ return function(T)
 						add(box, way, from, to, along, tin, math.huge, true)
 					end
 				end
-				-- (which lane, or turn, it drives along)
+				-- (which lane, or turn, it drives along: one gets onto a turn only where that begins. At its end it'd look as if it came that way, too, when it goes
+				-- straight on into the same lane; and cars that turn behind it would stop dead for that)
 				if v > 1.5 and along > 0.93 * v and math.abs(c.off) < (if way.turn then 3 else 4.5) then
 					local bad = math.abs(c.off) + 20 * (1 - along / v)
 					if not way.turn and bad < fit then
 						fit, best = bad, { way = way, c = c }
-					elseif way.turn then
+					elseif way.turn and (c.s - c.ex < 4 or not box.turns or box.turns[way]) then
+						turns = turns or {}
+						turns[way] = true
 						table.insert(lanes, { way = way, c = c })
 					end
 				elseif v == 0 and not way.turn and way.last.kind == "Stop" and way.nexts[1] and c.cos > 0.8 and math.abs(c.off) < 4.5
@@ -873,6 +876,7 @@ return function(T)
 			end
 		end
 		table.insert(lanes, best)
+		box.turns = turns or (if best then nil else box.turns)
 		box.lanes = lanes -- (for those on foot: see near)
 		for _, lane in lanes do
 			follow(box, lane.way, lane.c.s + lane.c.ex, 0)

@@ -551,8 +551,11 @@ builders["Bus Stop"] = function(model: any, extras: any, plan: any, set: any, ou
 		withSettings(c.rec.settings, function()
 			local layout = c.layout
 			local edge = Lanes.edgeLineAt(layout, side)
-			local lw = math.max(c.lw or 0.5, 0.3)
-			local a, b = edge - lw / 2 - 0.35, edge - math.min(layout.laneW, 12) + lw / 2 + 0.35
+			-- (clear of the lines either side of the lane)
+			local function line(at: number): number
+				return math.max(Lanes.widthAt(layout, side * at), 0.3) / 2
+			end
+			local a, b = edge - line(edge) - 0.35, edge - math.min(layout.laneW, 12) + line(edge - layout.laneW) + 0.35
 			if a - b > 3 then
 				box = true
 				local P = CrossingGear.painter(model, c, S.CenterColor, function(q: any): number

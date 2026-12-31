@@ -585,18 +585,11 @@ local function onPieces(pd: any, bank: { number }, lift: { number })
 	end
 end
 
--- A road's humps (see Crossings: where a railway track crosses it, it comes up, or down, to lie in the plane of the
--- track's rails, and eases back either side): each { s (how far along it in plan), half (it lies in that plane this far
--- either side), y, grade, k (the plane: its height at s, how it climbs a stud along the road, and across it to its right),
--- before, after (how long it takes to ease into it and back) }. One may follow a line instead of a plane: at(d), its height d
--- studs on from s, parted at `marks` (studs on from s) as that line is (see Switches). Returns at(s) -> its bank and lift for
--- them, s studs along the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where
--- along it each part of one starts and ends.
-local HUMP_BEND = math.rad(3)
-local function humpProfile(pd: any, humps: { any }): ((number) -> (number, number, number), { number })
+-- How high path pd lies s studs along it in plan, as a function of s; and how long it is in plan.
+local function heightsAlong(pd: any): ((number) -> number, number)
 	local _, starts, total = planLengths(pd)
 	local segs, count = pd.segs, #pd.segs
-	local function heightAt(s: number): number
+	return function(s: number): number
 		local lo, hi = 1, count
 		while lo < hi do
 			local mid = (lo + hi + 1) // 2
@@ -608,7 +601,20 @@ local function humpProfile(pd: any, humps: { any }): ((number) -> (number, numbe
 		end
 		local len = math.max(starts[lo + 1] - starts[lo], 1e-9)
 		return segs[lo].a.Y + (segs[lo].b.Y - segs[lo].a.Y) * math.clamp((s - starts[lo]) / len, 0, 1)
-	end
+	end, total
+end
+Banking.heightsAlong = heightsAlong
+
+-- A road's humps (see Crossings: where a railway track crosses it, it comes up, or down, to lie in the plane of the
+-- track's rails, and eases back either side): each { s (how far along it in plan), half (it lies in that plane this far
+-- either side), y, grade, k (the plane: its height at s, how it climbs a stud along the road, and across it to its right),
+-- before, after (how long it takes to ease into it and back) }. One may follow a line instead of a plane: at(d), its height d
+-- studs on from s, parted at `marks` (studs on from s) as that line is (see Switches); bend: how much a joint of what eases into it may bend. Returns at(s) -> its bank and lift for
+-- them, s studs along the road in plan (pd, as it lies without), and how many pieces a stud it takes to follow them; and where
+-- along it each part of one starts and ends.
+local HUMP_BEND = math.rad(3)
+local function humpProfile(pd: any, humps: { any }): ((number) -> (number, number, number), { number })
+	local heightAt, total = heightsAlong(pd)
 	local list, edges = {}, {}
 	for _, h in humps do
 		for _, lap in if pd.closed then { -total, 0, total } else { 0 } do
@@ -645,13 +651,15 @@ local function humpProfile(pd: any, humps: { any }): ((number) -> (number, numbe
 				k += share * h.k
 				y += share * rise
 				if out > 0 then
-					density = math.max(density, math.abs(rise) * math.pi ^ 2 / (2 * long * long) / HUMP_BEND)
+					density = math.max(density, math.abs(rise) * math.pi ^ 2 / (2 * long * long) / (h.bend or HUMP_BEND))
 				end
 			end
 		end
 		return k / (1 + shares), y / (1 + shares), density
 	end, edges
 end
+
+Banking.humpProfile = humpProfile
 
 -- Road pd (as computePath lays it out, halfW to either side; reach as pathData takes it) with its curves banked (where its
 -- Banked Curves are on), and its humps, if any (see humpProfile), its settings in force: raised by its lift and in as many
@@ -915,6 +923,7 @@ function Banking.carry(own: any, pd: any)
 	if not pd.banked then
 		return
 	end
+	own.unfilled = pd.unfilled
 	local n = #own.path
 	local bank, lift, any = table.create(n, 0), table.create(n, 0), false
 	for v, p in own.path do

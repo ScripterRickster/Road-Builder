@@ -1,8 +1,8 @@
 --[[
-	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Street Features, Traffic
+	SettingTemplates: Templates of settings on the rail tabs, a driveway's on the Sidewalks tab, and those of the Terrain, Street Features, Traffic
 	Lights, Road Signs and AI Cars tabs (section): fill in every setting of a kind at once - a railway's, a level crossing's, a tram line's, a
 	station's, a tram stop's, a bus stop's, a driveway's, a speed bump's, a crosswalk's, a manhole's, a storm drain's, a cul-de-sac's, those of
-	traffic lights, those of every kind of road sign together, how AI cars drive - from a built-in one or one of
+	traffic lights, those of every kind of road sign together, how AI cars drive, what's done with the ground - from a built-in one or one of
 	your own, saved from the panel and kept in the plugin's settings for every place. As the Bridges and Tunnels tabs' templates (see
 	BridgeTab), one pointed at in the list shows in the preview window, where the kind has one. Models of your own (see OwnModels) are kept
 	by name: a place without them has the built-in ones.
@@ -13,6 +13,7 @@ local Config = require(script.Parent.Config)
 local Features = require(script.Parent.Features)
 local CrossingPreview = require(script.Parent.CrossingPreview)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
+local GroundPreview = require(script.Parent.GroundPreview)
 local LightPreview = require(script.Parent.LightPreview)
 local RailPreview = require(script.Parent.RailPreview)
 local SignPreview = require(script.Parent.SignPreview)
@@ -27,6 +28,7 @@ local STREET = Config.STREET
 local LIGHTS = Config.LIGHTS
 local SIGNS = Config.SIGNS
 local TRAFFIC = Config.TRAFFIC
+local GROUND = Config.GROUND
 local save = Config.save
 
 local SettingTemplates: any = {}
@@ -49,6 +51,7 @@ local CHOICES = {
 	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, LightsBikeAt = LIGHTS.BIKES_AT, LightsBikeGo = LIGHTS.BIKES_GO,
 	LightsWarnStyle = SIGNS.STYLES, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
 	TrafficComeIn = TRAFFIC.COME_IN, TrafficLaneChanges = TRAFFIC.LANE_CHANGES, TrafficHeadlights = TRAFFIC.HEADLIGHTS,
+	GroundMode = GROUND.MODES, GroundUnder = GROUND.UNDER, GroundStrip = GROUND.STRIPS, GroundSlopeAs = GROUND.SLOPES, GroundWater = GROUND.WATERS,
 }
 
 -- Lists of settings joined, but those in `out`.
@@ -445,6 +448,21 @@ KINDS["AI Cars"] = {
 				TrafficCars = 120, TrafficCarSpeed = 75, TrafficGap = 4, TrafficComeIn = "Anywhere", TrafficLaneChanges = "Often",
 				TrafficTurnOnRed = true, TrafficSignals = true, TrafficHeadlights = "At Night", TrafficHonking = true,
 			},
+		},
+	},
+}
+-- (the ground under roads and tracks: whether it's kept, to be put back, is for the whole place to say)
+KINDS.Terrain = {
+	noun = "terrain", key = "RoadBuilder_TerrainTemplates_v1", preview = GroundPreview, keys = keysOf({ GROUND.KEYS }, {}),
+	keep = { GroundKeep = true }, say = " Put It Back Afterwards stays as it is with a built-in one.",
+	presets = {
+		{ name = "Country Road", values = { GroundMode = "Fit It To The Road", GroundStrip = "Ground", GroundSlope = 2 } },
+		{ name = "City Street", values = { GroundMode = "Fit It To The Road", GroundUnder = "Pavement", GroundBeside = 6 } },
+		{ name = "Desert Road", values = { GroundMode = "Fit It To The Road", GroundUnder = "Sand", GroundBeside = 12 } },
+		{ name = "Mountain Road", values = { GroundMode = "Fit It To The Road", GroundSlopeAs = "Rock", GroundSlope = 1 } },
+		{
+			name = "Dam Across Water",
+			values = { GroundMode = "Fit It To The Road", GroundWater = "Fill It In (Causeway)", GroundSlopeAs = "Rock" },
 		},
 	},
 }

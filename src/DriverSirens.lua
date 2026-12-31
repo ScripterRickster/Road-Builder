@@ -216,10 +216,24 @@ return function(T)
 	-------------------- What they do --------------------
 
 	local hooks = {}
+	-- How fast one with a siren goes where others want to go `want`: FASTER times that, but so that it can still slow down to FASTER times what others go in the
+	-- bends ahead of it. (Those ease off for them early; that many times as fast it'd have to brake harder for that than it can.)
+	local function faster(car, want)
+		local fast, leg, hard = want * FASTER, car.head, 1.8 * set.Braking
+		local at = car.odo - WHEELS * car.length
+		while leg and leg.from < at + fast * fast / hard do
+			local far, speeds = leg.way.far, T.speedsOn(leg.way, car.rush)
+			for i = math.clamp(math.ceil((at - leg.from) / leg.way.length * #far), 1, #far), #far, 4 do
+				fast = math.min(fast, math.sqrt((speeds[i] * car.scale * FASTER) ^ 2 + hard * math.max(leg.from + far[i] - at, 0)))
+			end
+			leg = leg.next
+		end
+		return fast
+	end
 	-- (faster with a siren, but slowly past a red light; those who make way for a player's: slowly to the side, then they stand)
 	function hooks.want(car, want)
 		if car.siren then
-			local fast, leg = want * FASTER, car.head
+			local fast, leg = faster(car, want), car.head
 			while leg and leg.from < car.odo + 150 do
 				if leg.from > car.odo and leg.way.first.kind == "Stop" and lightAt(leg.way.first) == true then
 					fast = math.min(fast, math.sqrt(SLOWLY ^ 2 + 2 * set.Braking * EASE * math.max(leg.from - car.odo - 4, 0)))

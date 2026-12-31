@@ -181,6 +181,8 @@ end
 local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 	opts = opts or {}
 	local W, T, lw = S.Width, S.Thickness, S.LineWidth
+	-- (lw: how wide a bike lane's lines are, stalls' and what's hatched; those between its lanes and along its edges, see Lanes.lineWidth)
+	local laneLineW, edgeLineW = Lanes.lineWidth("Lane"), Lanes.lineWidth("Edge")
 	local halfW = W / 2
 	local path, closed, segs = pd.path, pd.closed, pd.segs
 	local bias = (opts.levelBias or 0) * Tuning.LEVEL_STEP
@@ -1007,7 +1009,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					else (J.edge[1] + J.edge[-1]) / layout.lanes)
 			target = J.center + side * (J.median + (math.abs(a) - layout.median) / layout.laneW * laneW)
 		end
-		if target > J.edge[1] - lw or target < lw - J.edge[-1] then
+		-- (none on top of an edge line there)
+		local apart = ((line.width or laneLineW) + edgeLineW) / 2
+		if target > J.edge[1] - apart or target < apart - J.edge[-1] then
 			return 0
 		end
 		return target - line[1]
@@ -1746,9 +1750,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local paired = S.CenterLine == "Double" or S.CenterLine == "Double Double" or S.CenterLine == "Solid | Dashed"
 				or S.CenterLine == "Dashed | Solid"
 			if S.TwoWay and layout.median <= 1e-3 and paired and math.abs(at - layout.center) < 1e-3 then
-				return 1.375 * lw
+				return 1.375 * Lanes.lineWidth("Center")
 			end
-			return lw / 2
+			return Lanes.widthAt(layout, at) / 2
 		end
 		local lo, hi = rl.lo + clear(rl.lo), rl.hi - clear(rl.hi)
 		local width = hi - lo
@@ -1842,8 +1846,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			if line.bike then
 				continue
 			end
-			-- (a transit or HOV lane's own line may be wide, see Lanes.reservedLines)
-			local lwl = lw * (line.wide or 1)
+			-- (as wide as its kind of line is, a transit or HOV lane's own maybe twice that: see Lanes.markingLines)
+			local lwl = line.width
 			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, line[1], halfW, lwl)
 			chordDip = taper(poly, lift, along, chordDip, function(fl: any): number
 				return lineShift(line, fl)
@@ -1863,7 +1867,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right, and
 			-- wider by spread, what the marks along that edge reach past it across the line's width; or, its marks following
 			-- that edge round a bend (shift: how much further along at l across), as far as that moves them at the line; a
-			-- wide line's sides, further out, as much more as the slant moves them)
+			-- line wider than the Line Width, its sides further out, as much more as the slant moves them; a narrower one, less)
 			local extra = (lwl - lw) / 2
 			local function slanted(list: { any }): { any }
 				local moved: any = nil
@@ -1878,8 +1882,8 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						local fl = if r.at then flares[r.at] else nil
 						local at = line[1] + (if fl then lineShift(line, fl) else 0)
 						local by, spread = r.shift(at), r.spread or 0
-						if extra > 0 then
-							spread += math.abs(r.shift(at + extra) - r.shift(at - extra)) / 2
+						if extra ~= 0 then
+							spread += math.sign(extra) * math.abs(r.shift(at + extra) - r.shift(at - extra)) / 2
 						end
 						m[1] += by - spread
 						m[2] += by + spread
@@ -1942,13 +1946,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		end
 		-- the lines between added turn lanes and the lanes going on, and among them (see buildJoined), over their stretch
 		for _, bl in opts.bayLines or {} do
-			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, bl.off, halfW, lw)
+			local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, bl.off, halfW, laneLineW)
 			local ranges: { any } = { { -1e9, bl.lo, "Gap" }, { bl.hi, 1e9, "Gap" } }
 			-- (and across a roundabout's crosswalk, see buildJoined)
 			if bl.gap then
 				table.insert(ranges, bl.gap)
 			end
-			stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, bl.style, ranges, chordDip)
+			stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, laneLineW, bl.style, ranges, chordDip)
 		end
 		-- along a bike lane's outer side where it crosses the mouth of a road joining this one (opts.bikeOuter[side], see
 		-- buildJoined), and just past it where traffic weaves across it to turn lanes added past it (opts.bikePast[side]: a
@@ -1959,12 +1963,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local inner, outer = shoulderSpan(layout, side, true)
 				if inner and outer and #list > 0 then
 					-- (a level step in from the lane's outer side, so its own side lies inside the paint's; or where the bay's
-					-- line lies, just outside it)
-					local off = if field == "bikeOuter" then outer - lw / 2 - Tuning.LEVEL_STEP else outer + lw / 2
-					local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, side * off, halfW, lw)
-					chordDip = taper(poly, lift, along, chordDip, bikeShift(side), lw / 2)
+					-- line lies, just outside it, as wide as that)
+					local wide = if field == "bikeOuter" then lw else laneLineW
+					local off = if field == "bikeOuter" then outer - lw / 2 - Tuning.LEVEL_STEP else outer + wide / 2
+					local poly, lift, _, chordDip, along = offsetPath(path, segs, closed, roundAt, side * off, halfW, wide)
+					chordDip = taper(poly, lift, along, chordDip, bikeShift(side), wide / 2)
 					shortOfEnds(poly, Tuning.LEVEL_STEP)
-					stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, lw, "Gap", list, chordDip,
+					stats.marking += emitLineRanges(model, src.white, poly, lift, along, closed, total, wide, "Gap", list, chordDip,
 						bikeDashes(side))
 				end
 			end
@@ -2555,7 +2560,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					return if not atEnd then math.max(S.ParkingSetback, 0) elseif linked then 0.5 else 2
 				end
 				-- (no line along its side by the traffic where something lies between it and the edge line)
-				local bare = inner > edgeLineAt(layout, side) + lw / 2 + 0.05
+				local bare = inner > edgeLineAt(layout, side) + edgeLineW / 2 + 0.05
 				along(off, width, gaps, function(poly: any, _: any, isClosed: boolean, from: number?, to: number?, atStart: boolean?, atFinish: boolean?): number
 					stalls(poly, isClosed, side, width, if isClosed then 0 else clear(atStart, opts.linkStart, from),
 						if isClosed then 0 else clear(atFinish, opts.linkFinish, to), tops, bare)
@@ -3141,6 +3146,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			local sw = if painted then math.clamp(S.BikeLaneWidth / 4, 1, 2) else math.clamp(S.BikeLaneWidth / 5, 0.8, 1.4)
 			if buf then
 				sw = math.min(sw, math.max(buf[2] - buf[1] - lw, 0.3))
+			elseif painted and edgeLineW > lw and not (spans.out and spans.line) then
+				-- (its two lines either side of an edge line wider than they are)
+				sw = math.max(sw, edgeLineW + lw)
 			end
 			local h, thick = S.CurbHeight, S.Thickness
 			local depth = h + math.max(thick - Tuning.LEVEL_STEP, 0.01)
@@ -3655,7 +3663,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 
 	-- the wall under its raised side where it's banked, and under both where it rises to a level crossing (a ramp's
 	-- sidewalks are laid apart from it, see emitRamp)
-	if pd.banked and src.fill then
+	if pd.banked and src.fill and not pd.unfilled then
 		stats.fill += emitFill(model, pd, src.fill, src.platform ~= nil and not opts.noPlatform, sidewalkOn)
 	end
 

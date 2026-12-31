@@ -68,6 +68,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- (Raised Crosswalks, see Street.risen: how high they lie, and how long their ramps are, which their depth takes in)
 	local rise, riseRamp = Street.risen(S)
 	local cwDepth, stopDepth = Street.walkDepth(S), S.StopLineGap + S.StopLineWidth
+	-- (how wide the lines between its lanes are, those carried on through a junction too, and its edge lines: see Lanes.lineWidth; and the
+	-- widest along its sides, a bike lane's own with them, for what all of those keep clear of)
+	local laneLineW, edgeLineW = Lanes.lineWidth("Lane"), Lanes.lineWidth("Edge")
+	local sideLineW = math.max(edgeLineW, S.LineWidth)
 	-- (the lanes across the road, as buildGenerated lays them out)
 	local endLayout = laneLayout(src.barrier and src.barrier.width, src.medianBarrier and src.medianBarrier.width)
 	-- (the ranges restyling a bike lane's line on `side` with its paint: beside the edge line, that line's (lineRanges)
@@ -85,7 +89,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			table.insert(o[field][side], { math.min(s0, s1), math.max(s0, s1), "Dotted" })
 		end
 		local _, outer = shoulderSpan(endLayout, side, true)
-		local grow, need = w - side * laneBy, (outer or 0) + S.LineWidth + 0.5 - ctx.W / 2
+		local grow, need = w - side * laneBy, (outer or 0) + laneLineW + 0.5 - ctx.W / 2
 		local f = if need <= 0 then 0 elseif grow > 0.05 then math.min(need / grow, 1) else 1
 		local from = s0 + (s1 - s0) * f
 		if f > 0 then
@@ -137,7 +141,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	end
 	-- marks across the road (crosswalks, stop lines) stop a level step inside its edge lines, never lying over them (an
 	-- edge line's runs take two heights round a bend, one of them theirs)
-	local edgeClear = if S.EdgeLines then S.LineWidth / 2 + Tuning.LEVEL_STEP else 0
+	local edgeClear = if S.EdgeLines then edgeLineW / 2 + Tuning.LEVEL_STEP else 0
 	local markLo, markHi = -endLayout.innerL + edgeClear, endLayout.innerR - edgeClear
 	-- At a slant (skew studs further along per stud right) the marks reach further back than their zone across a line's
 	-- width: the outermost, a stop line or the crosswalk's bars, as a box turned along the slant, deeper along the road
@@ -152,8 +156,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				then (tonumber(look.LineWidth) or DEFAULTS.LineWidth) * 0.75 * slant
 			else math.abs(skew) * (tonumber(look.StripeWidth) or DEFAULTS.StripeWidth) / 2
 	end
-	local function reachPast(skew: number, cw: boolean, stop: boolean): number
-		return math.abs(skew) * S.LineWidth / 2 + marksReach(skew, cw, stop)
+	-- (wide: that line's width, the Line Width by default: what the lines among the lanes are given their gaps by, each making up for its
+	-- own there, see buildGenerated)
+	local function reachPast(skew: number, cw: boolean, stop: boolean, wide: number?): number
+		return math.abs(skew) * (wide or S.LineWidth) / 2 + marksReach(skew, cw, stop)
 	end
 	local function wantCrosswalk(other: any): boolean
 		if other.rec.culdesac then
@@ -664,7 +670,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					tilt = math.max(tilt, math.abs(by) / 2)
 				end
 			end
-			local reach = tilt * S.LineWidth / 2 + math.max(marksReach(tilt, cw, false), marksReach(tilt, false, stop))
+			local reach = tilt * sideLineW / 2 + math.max(marksReach(tilt, cw, false), marksReach(tilt, false, stop))
 			local moved = table.clone(r)
 			if clear then
 				local by = if dir > 0 then a1 - r[2] - reach else b0 - r[1] + reach
@@ -791,11 +797,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			if inner and outer then
 				local a, b = sm.side * inner, sm.side * outer
 				if (kLo ~= 0 or boxLo) and (cw or dir > 0) then
-					local reach = math.abs(kLo) * S.LineWidth / 2 + math.max(marksReach(kLo, cw, false), marksReach(kLo, false, stop))
+					local reach = math.abs(kLo) * sideLineW / 2 + math.max(marksReach(kLo, cw, false), marksReach(kLo, false, stop))
 					sm.s0 = math.max(sm.s0, lo + math.max(kLo * a, kLo * b) + reach)
 				end
 				if (kHi ~= 0 or boxHi) and (cw or dir < 0) then
-					local reach = math.abs(kHi) * S.LineWidth / 2 + math.max(marksReach(kHi, cw, false), marksReach(kHi, false, stop))
+					local reach = math.abs(kHi) * sideLineW / 2 + math.max(marksReach(kHi, cw, false), marksReach(kHi, false, stop))
 					sm.s1 = math.min(sm.s1, hi + math.min(kHi * a, kHi * b) - reach)
 				end
 			end
@@ -1290,7 +1296,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local gaps: { any } = {}
 		local function beyond(side: number): number
 			local _, outer = shoulderSpan(endLayout, side, true)
-			return if outer and not endLayout.spans[side].out then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side) else 0
+			return if outer and not endLayout.spans[side].out then outer + laneLineW / 2 - edgeLineAt(endLayout, side) else 0
 		end
 		if right > 0 and beyond(dir) > 0 and Plan2.bikePocket(lanes, widen, dir, dir, w) then
 			table.insert(gaps, { after = n - right, by = beyond(dir) })
@@ -1314,7 +1320,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		local function past(side: number): number
 			local _, outer = shoulderSpan(endLayout, side, true)
 			return if outer and not endLayout.spans[side].out and Plan2.bikePocket(lanes, widen, side, dir, w)
-				then outer + S.LineWidth / 2 - edgeLineAt(endLayout, side)
+				then outer + laneLineW / 2 - edgeLineAt(endLayout, side)
 				else 0
 		end
 		if lanes and lanes.keep then
@@ -1454,7 +1460,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		whiteWedge()
 		local made = 0
 		-- (drawn 3.15 wide and 4.9 long at size 1: the shaft at v = -1.3, the head's tip at v = 1.6)
-		local size = math.clamp((sp.w - S.LineWidth) * 0.55 / 3.15, 0.25, 2.5)
+		local size = math.clamp((sp.w - laneLineW) * 0.55 / 3.15, 0.25, 2.5)
 		local slant = skew or 0
 		local laneUse = sp.entry and (sp.style == "Lane Use" or sp.style == "Fish-Hook")
 		local lanes = {}
@@ -1556,7 +1562,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				if dot then
 					reach(dot[1], dot[2], dot[3])
 				end
-				local f = math.min(size, size * 4.9 / (uHi - uLo), math.max(sp.w - S.LineWidth, 0.5) * 0.8 / (vHi - vLo))
+				local f = math.min(size, size * 4.9 / (uHi - uLo), math.max(sp.w - laneLineW, 0.5) * 0.8 / (vHi - vLo))
 				local vMid = (vLo + vHi) / 2
 				local function P(u: number, v: number): any
 					return onSurface(geo, at + dir * (1.9 * size + (u - uHi) * f), mid - sp.toRight * (v - vMid) * f)
@@ -1640,7 +1646,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		if #pts < 2 then
 			return 0
 		end
-		return (emitDashed(model, src.white, pts, false, S.LineWidth, 3, 3, table.create(#pts, 0), nil, Tuning.MARK_TOP + 0.003 * level,
+		return (emitDashed(model, src.white, pts, false, laneLineW, 3, 3, table.create(#pts, 0), nil, Tuning.MARK_TOP + 0.003 * level,
 			"GuideLine"))
 	end
 	-- (across this road, the boundary between two of its turn lanes, sp: see turnSpans: the k-th from their side by the
@@ -1684,7 +1690,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					d0 = math.max(d0, q:Dot(away) - q:Dot(rM) * ratio)
 				end
 				return d0 + l1 * ratio
-					+ (if walks then -(math.abs(ratio) * S.LineWidth / 2 + marksReach(ratio, true, false, mset))
+					+ (if walks then -(math.abs(ratio) * laneLineW / 2 + marksReach(ratio, true, false, mset))
 						elseif near then 0
 						else stopsAt)
 			end
@@ -2204,7 +2210,9 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						-- step sooner, so its end doesn't lie in theirs: beside the lanes leaving (a two-way road's left side
 						-- going in), at the crosswalk, the stop line reaching across the lanes coming in alone)
 						local leaving = S.TwoWay and side ~= dir and not entry
-						local depth = if leaving then (if cw then cwDepth else 0) + reachPast(tilt, cw, false) else zone + reachOut
+						local depth = if leaving
+							then (if cw then cwDepth else 0) + reachPast(tilt, cw, false, sideLineW)
+							else zone + reachPast(tilt, cw and not entry, stop, sideLineW)
 						-- (where the edge line runs, bays and all)
 						local edgeL = side * edgeLineAt(endLayout, side) + (if follow then edgeShift(side) else 0)
 						local zoneAt = if follow then base - dir * depth + slant(base - dir * depth, edgeL)
@@ -2408,7 +2416,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								lineBand, laneBand = table.clone(walkBand), table.clone(walkBand)
 								-- (and as far as it slants across the line's own width)
 								local function reach(s: number): number
-									return math.abs(slant(s, edgeL + S.LineWidth / 2) - slant(s, edgeL - S.LineWidth / 2)) / 2
+									return math.abs(slant(s, edgeL + edgeLineW / 2) - slant(s, edgeL - edgeLineW / 2)) / 2
 								end
 								lineBand[1] += slant(walkBand[1], edgeL) - reach(walkBand[1])
 								lineBand[2] += slant(walkBand[2], edgeL) + reach(walkBand[2])
@@ -2643,8 +2651,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								for _, bl in lines do
 									if bl.side == side and not (mixing and bl.group == "right" and bl.style == "Solid") then
 										-- (clear of the marks at a slant across its width, as the lines ending there are)
-										local stopAt = base - dir * (zone + reachOut)
-											+ slantBy(base - dir * (zone + reachOut), bl.off)
+										local back = zone + reachPast(tilt, cw and not entry, stop, laneLineW)
+										local stopAt = base - dir * back + slantBy(base - dir * back, bl.off)
 										if nose and bl.group == "right" and dir * (stopAt - nose) > 0 then
 											stopAt = nose
 										end
@@ -2713,15 +2721,15 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						local s1b = s1 + dir * 0.05
 						table.insert(opts.bikeOuter[swapSide], { math.min(s1b, to), math.max(s1b, to), "Solid" })
 						-- (that line left out from where the edge line moving in comes within a line's width of it)
-						local from = s1 - dir * math.min((S.LineWidth + 0.1) * l / math.max(T, 0.1), l)
+						local from = s1 - dir * math.min(((laneLineW + edgeLineW) / 2 + 0.1) * l / math.max(T, 0.1), l)
 						table.insert(opts.turnRanges, { off = at, lo = math.min(from, base), hi = math.max(from, base), style = "Gap" })
 						-- (and those among them, moving out by its width as it moves in past them - both along the taper alike,
 						-- see buildGenerated's flares: each left out where it crosses the bike lane and its lines, a little clear)
 						for j = 1, spans.right - 1 do
 							local off = at + spans.toRight * j * spans.w
 							local lineAt = swapSide * off
-							local fa = math.clamp((inner - S.LineWidth - 0.3 - lineAt) / (B + T), 0, 1)
-							local fb = math.clamp(((outer or inner) + S.LineWidth / 2 + 0.3 - lineAt) / (B + T), 0, 1)
+							local fa = math.clamp((inner - math.max(edgeLineW, laneLineW) - 0.3 - lineAt) / (B + T), 0, 1)
+							local fb = math.clamp(((outer or inner) + laneLineW / 2 + 0.3 - lineAt) / (B + T), 0, 1)
 							if fb > fa then
 								local sa, sb = endS - dir * (h + (1 - fa) * l), endS - dir * (h + (1 - fb) * l)
 								table.insert(opts.turnRanges, { off = off, lo = math.min(sa, sb), hi = math.max(sa, sb), style = "Gap" })
@@ -2750,7 +2758,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 						walked = walked, risen = risen, ramps = ramps, arrows = arrowSpans, slipCut = slipCut, slipNose = slipNose, swap = swapBy,
 						slipArrow = slipArrow, slipEnd = slipEnd, follow = follow, slant = if follow then slant else nil,
 						-- (by the junction the crosswalk's outermost, if any)
-						reachIn = if follow then reachPast(tilt, cw, stop and not cw) else nil,
+						reachIn = if follow then reachPast(tilt, cw, stop and not cw, math.max(sideLineW, laneLineW)) else nil,
 						refuge = refugeHere, lineEnd = lineEnd,
 					})
 				end
@@ -3079,11 +3087,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				local d = (b - a).Unit
 				local function past(other: any): number
 					local v = if other then flatUnit(other) else d
-					return S.LineWidth / 2 * math.tan(math.acos(math.clamp(v:Dot(flatUnit(d)), -1, 1)) / 2)
+					return edgeLineW / 2 * math.tan(math.acos(math.clamp(v:Dot(flatUnit(d)), -1, 1)) / 2)
 				end
 				a -= d * (if k > 2 then past(a - pts[k - 2]) else 0.06)
 				b += d * (if k < n then past(pts[k + 1] - b) else 0.06)
-				made += emitStrip(model, source, a, b, S.LineWidth, Tuning.MARK_H, Tuning.MARK_TOP, "Line", Vector3.yAxis)
+				made += emitStrip(model, source, a, b, edgeLineW, Tuning.MARK_H, Tuning.MARK_TOP, "Line", Vector3.yAxis)
 			end
 			return made
 		end
@@ -3291,7 +3299,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								if not slipJ then
 									-- (clear of its crosswalk there, the stripes' or bars' square ends and the line's own reaching
 									-- past that slant: see reachPast)
-									local reachJ = if jcw then math.abs(kJ) * S.LineWidth / 2 + marksReach(kJ, true, false, jset) else 0
+									local reachJ = if jcw then math.abs(kJ) * laneLineW / 2 + marksReach(kJ, true, false, jset) else 0
 									c1, sg1 = J.hp.point(atJ + kJ * lat + dirJ * (jzone - reachJ))
 								end
 								local r1, d1 = flatUnit(sg1.r), flatUnit(sg1.d) * dirJ
@@ -3618,6 +3626,11 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			then side * (en.widen[side] or 0)
 			else bayShiftAt(en.widen, en.dir, en.ap.bayLanes, side * edgeLineAt(endLayout, side))
 	end
+	-- (how wide the line along the inner side of its bike lane on `side` is, carried across a road: the edge line's, where that's what runs
+	-- there, else the bike lane's own)
+	local function bikeInner(side: number): number
+		return if endLayout.spans[side].line then S.LineWidth else edgeLineW
+	end
 	-- Guide Lines (Turns And Straight): where this road crosses one at a junction, its lines between lanes going the
 	-- same way carried straight across it (see guideLine), from where its marks begin on the one side to the other
 	-- (moved over with its bays at either); not those among turn lanes going on round a slip lane's island on the way in
@@ -3641,9 +3654,10 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 							local lo, hi = shoulderSpan(endLayout, bs, true)
 							local bin = if not S.TwoWay or bs > 0 then a.en else b.en
 							if ctx.bike[bs] and lo and hi and not (bin.slipEnd and bin.slipEnd[bs]) then
-								for _, at in { lo - lw / 2, hi - lw / 2 - Tuning.LEVEL_STEP } do
-									onBike = onBike or math.abs(offA - (bs * at + crossShift(a.en, bs))) < lw
-										or math.abs(offB - (bs * at + crossShift(b.en, bs))) < lw
+								for _, ln in { { lo - bikeInner(bs) / 2, bikeInner(bs) }, { hi - lw / 2 - Tuning.LEVEL_STEP, lw } } do
+									local at, apart = bs * ln[1], (laneLineW + ln[2]) / 2
+									onBike = onBike or math.abs(offA - (at + crossShift(a.en, bs))) < apart
+										or math.abs(offB - (at + crossShift(b.en, bs))) < apart
 								end
 							end
 						end
@@ -3662,12 +3676,14 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 	-- along a curve (Plan2.crossingPath) where its bays move it over at either (with the lanes beside it, or past an
 	-- emergency lane with the edge). A hair over the other road's crossing over this one's mouth and its guide lines, so
 	-- none lie in one plane where they cross.
-	-- (one along curve(off), off = its unsigned offset across, lo..hi as shoulderSpan has it, on road J's surface: the
-	-- paint's top `top`, the lines' lineTop; each of the lines' dashes beside one of the paint's, square to it, where they
-	-- lie whether painted or not: so they keep to its sides round its bends, as lines each along a curve of its own,
-	-- bending at its own places, wouldn't; twoWay: and down its middle, in the Center Color, as along the road; avoid
-	-- (optional, a test of a point on J): left out where its paint would lie over such points, the runs either side kept)
-	local function bikeCrossing(J: any, curve: any, lo: number, hi: number, top: number, lineTop: number?, twoWay: boolean?, avoid: ((any) -> boolean)?)
+	-- (one along curve(off), off = its unsigned offset across, lo..hi as shoulderSpan has it, inner = how wide the line along its
+	-- inner side is, see bikeInner, on road J's surface: the paint's top `top`, the lines' lineTop; each of the lines' dashes beside
+	-- one of the paint's, square to it, where they lie whether painted or not: so they keep to its sides round its bends, as lines
+	-- each along a curve of its own, bending at its own places, wouldn't; twoWay: and down its middle, in the Center Color, as along
+	-- the road; avoid (optional, a test of a point on J): left out where its paint would lie over such points, the runs either side
+	-- kept)
+	local function bikeCrossing(J: any, curve: any, lo: number, hi: number, inner: number, top: number, lineTop: number?, twoWay: boolean?,
+		avoid: ((any) -> boolean)?)
 		local lw = S.LineWidth
 		local paint = src.bike.surface
 		local m = (lo + hi) / 2
@@ -3690,21 +3706,21 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 				end
 			end
 		end
-		-- (a dash from a to b on J's surface in lineSrc's look, bent where it would stand off it by more than the fold gap)
-		local function dashOn(a: any, b: any, depth: number, lineSrc: any): number
+		-- (a dash from a to b on J's surface in lineSrc's look, `wide` across, bent where it would stand off it by more than the fold gap)
+		local function dashOn(a: any, b: any, depth: number, lineSrc: any, wide: number): number
 			local ha, hb = surfaceHeight(J, a), surfaceHeight(J, b)
 			local c = (a + b) / 2
 			local bow = surfaceHeight(J, c) - (ha + hb) / 2
 			if math.abs(bow) > Tuning.FOLD_GAP and depth < 3 then
-				return dashOn(a, c, depth + 1, lineSrc) + dashOn(c, b, depth + 1, lineSrc)
+				return dashOn(a, c, depth + 1, lineSrc, wide) + dashOn(c, b, depth + 1, lineSrc, wide)
 			end
 			local up = math.max(bow, 0)
-			return emitStrip(model, lineSrc, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), lw,
+			return emitStrip(model, lineSrc, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), wide,
 				Tuning.MARK_H + math.abs(bow), lineTop or Tuning.MARK_TOP, "Dash")
 		end
-		local lines: { any } = { { lo - lw / 2, src.white }, { hi - lw / 2 - Tuning.LEVEL_STEP, src.white } }
+		local lines: { any } = { { lo - inner / 2, src.white, inner }, { hi - lw / 2 - Tuning.LEVEL_STEP, src.white, lw } }
 		if twoWay and src.center then
-			table.insert(lines, { m, src.center })
+			table.insert(lines, { m, src.center, lw })
 		end
 		for _, mid in runs do
 			if #mid >= 2 then
@@ -3720,7 +3736,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					for _, sec in sections do
 						local c = Vector3.new(sec.at.X, 0, sec.at.Z) + sec.across * (sgn * (ln[1] - m))
 						local along = Vector3.new(sec.across.Z, 0, -sec.across.X) * 1.5
-						stats.bike += dashOn(c - along, c + along, 0, ln[2])
+						stats.bike += dashOn(c - along, c + along, 0, ln[2], ln[3])
 					end
 				end
 			end
@@ -3762,8 +3778,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								local lA, lB = side * off + shA, side * off + shB
 								return Plan2.crossingPath(J, onSurface(a.geo, fromA, lA), dA, a.en.ap.e,
 									a.en.ap.along, onSurface(b.geo, fromB, lB), dB, b.en.ap.e, b.en.ap.along,
-									(hi - lo) / 2 + S.LineWidth, straight)
-							end, lo, hi, Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021, endLayout.spans[side].twoWay,
+									(hi - lo) / 2 + math.max(bikeInner(side), S.LineWidth), straight)
+							end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021, endLayout.spans[side].twoWay,
 								avoid)
 						end
 					end
@@ -3795,7 +3811,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			bikeCrossing(ctx, function(off: number): { any }
 				return Plan2.guideCurve(ctx, onSurface(ctx, sm.s0, side * off + sh0), d0, onSurface(ctx, sm.s1, side * off + sh1),
 					d1)
-			end, lo, hi, Tuning.SHOULDER_TOP + 0.0025, nil, endLayout.spans[side].twoWay)
+			end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0025, nil, endLayout.spans[side].twoWay)
 		end
 	end
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform

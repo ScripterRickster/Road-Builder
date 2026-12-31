@@ -81,6 +81,11 @@ local Connect: any = (function(): any
 		BANK_ONLY[k] = k ~= "BankedCurves"
 	end
 
+	-- Settings of the ground under a road (see Ground): they change nothing where it's left as it is.
+	local GROUND_ONLY: { [string]: boolean } = {}
+	for _, k in Config.GROUND.KEYS do
+		GROUND_ONLY[k] = true
+	end
 	-- Settings of the manhole covers and storm drains a road has all along it, and of raised crosswalks (see Street): they change its
 	-- look only where it has them ({ [setting] = the one that turns them on }).
 	local STREET_ONLY: { [string]: string } = {}
@@ -138,9 +143,10 @@ local Connect: any = (function(): any
 		local bridged = a.AutoBridges == true or a.BridgeWhole == true or b.AutoBridges == true or b.BridgeWhole == true
 		local tunneled = a.AutoTunnels == true or a.TunnelWhole == true or b.AutoTunnels == true or b.TunnelWhole == true
 		local banked = a.BankedCurves == true or b.BankedCurves == true
+		local grounded = Config.GROUND.asked(a) or Config.GROUND.asked(b)
 		for k, default in DEFAULTS do
 			if not LOOK_FREE[k] and not (twoWay and k == "OneWayLeftEdge") and (bridged or not BRIDGE_ONLY[k])
-				and (tunneled or not TUNNEL_ONLY[k]) and (banked or not BANK_ONLY[k])
+				and (tunneled or not TUNNEL_ONLY[k]) and (banked or not BANK_ONLY[k]) and (grounded or not GROUND_ONLY[k])
 				and not (STREET_ONLY[k] and a[STREET_ONLY[k]] ~= true and b[STREET_ONLY[k]] ~= true)
 			then
 				local x, y = a[k], b[k]

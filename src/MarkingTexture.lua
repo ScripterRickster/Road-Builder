@@ -24,14 +24,14 @@ local ARROW_STROKES = Lanes.BIKE_ARROW
 local barrierWidths = PieceTemplates.barrierWidths
 
 local TEXTURE_CACHE_KEY = "RoadBuilder_MarkingTextures_v1"
--- the images asked for and not made yet, by their settings' keys
+-- the images asked for and not made yet, by their settings' keys; and those made since Studio started
 local owed: { [string]: boolean } = {}
+local made: { [string]: string } = {}
 
 -- What a marking texture shows across the road (see bakeMarkingImage): bands { lo, hi (lateral offsets, + right), color,
 -- dashed, line (none for paint) }, the bike lanes' paint first (Bike Lanes In Texture), then the lines over it. bw, mbw as
 -- for laneLayout.
 function Materials.markingContent(bw: number?, mbw: number?): { any }
-	local lw = S.LineWidth
 	local lines: any, layout: any = markingLines(bw, mbw)
 	local out: { any } = {}
 	if S.BikeLanesInTexture and S.BikeLanePaint then
@@ -46,8 +46,7 @@ function Materials.markingContent(bw: number?, mbw: number?): { any }
 		end
 	end
 	for _, line in lines do
-		-- (a transit or HOV lane's own line may be wide: see Lanes.reservedLines)
-		local half = lw * (line.wide or 1) / 2
+		local half = line.width / 2
 		table.insert(out, {
 			lo = line[1] - half, hi = line[1] + half, line = true,
 			color = toColor(if line[3] or line.centerColor then S.CenterColor else S.MarkingColor), dashed = line[2] == "Dashed",
@@ -78,6 +77,15 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 		S.Width, S.LineWidth, S.EdgeInset, tostring(S.TwoWay), S.LanesPerDirection, S.CenterLine, S.LaneLines,
 		tostring(S.EdgeLines), S.DashLength, S.GapLength, table.concat(S.CenterColor, ","), table.concat(S.MarkingColor, ","),
 	}, "|")
+	-- (each kind of line's width, where any has its own: see Lanes.lineWidth)
+	local widths, own = {}, false
+	for i, kind in { "Center", "Lane", "Edge" } do
+		local wide = Lanes.lineWidth(kind)
+		widths[i], own = string.format("%.4f", wide), own or wide ~= S.LineWidth
+	end
+	if own then
+		key ..= "|line widths " .. table.concat(widths, " ")
+	end
 	-- barriers, emergency lanes and a median can move the lines (see laneLayout)
 	if S.TwoWay and S.MedianType ~= "None" then
 		key ..= "|" .. S.MedianType .. "|" .. S.MedianWidth
@@ -137,9 +145,24 @@ local function markingTextureKey(bw: number?, mbw: number?, symbols: boolean?): 
 	return key
 end
 
+-- That key as it's kept (see Config.keptKey), and every image there is by those: what's kept, and what was made since Studio started (several Studio windows at once,
+-- and Studio may say for a moment that nothing's kept).
+local function imageKey(bw: number?, mbw: number?, symbols: boolean?): string
+	return Config.keptKey(markingTextureKey(bw, mbw, symbols))
+end
+local function images(): { [string]: any }
+	local all: { [string]: any } = {}
+	local kept = plugin:GetSetting(TEXTURE_CACHE_KEY)
+	for _, list in { if type(kept) == "table" then kept else {}, made } do
+		for key, uri in list do
+			all[Config.keptKey(tostring(key))] = uri
+		end
+	end
+	return all
+end
+
 local function cachedMarkingTexture(bw: number?, mbw: number?, symbols: boolean?)
-	local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-	return if type(cache) == "table" then cache[markingTextureKey(bw, mbw, symbols)] else nil
+	return images()[imageKey(bw, mbw, symbols)]
 end
 
 -- One tile = full road width x one dash period: across from the road's right edge to its left, as a Front-face Texture
@@ -331,28 +354,29 @@ end
 -- The images the settings take: { key, symbols } of each, the lines' first.
 local function wanted(): { any }
 	local bw, mbw = barrierWidths()
-	local list: { any } = { { key = markingTextureKey(bw, mbw) } }
+	local list: { any } = { { key = imageKey(bw, mbw) } }
 	if S.BikeLanesInTexture and S.BikeSymbols and (S.LeftBikeLane or S.RightBikeLane) then
-		table.insert(list, { key = markingTextureKey(bw, mbw, true), symbols = true })
+		table.insert(list, { key = imageKey(bw, mbw, true), symbols = true })
 	end
 	return list
 end
 
 -- Bakes and uploads the marking texture for the settings (or settings `set`; and, with bike symbols painted in, theirs too), keeping
--- each by its settings' key, as the build looks for it (see uploadImage; progress, optional, told of each wait). Where one of them was
--- asked for before and couldn't be made, that alone: the other's there. Returns their asset URIs.
+-- each by its settings' key, as the build looks for it (see uploadImage; progress, optional, told of each wait). Where one of them is
+-- missing, or was asked for before and couldn't be made, that alone; with both there, both anew. Returns their asset URIs.
 local function uploadMarkingTexture(progress: ((string) -> ())?, set: any?): (string, string?)
 	-- (baked and keyed before anything uploads, which waits: the settings as the build sees them only meanwhile)
 	local function bake(): any
 		return asBuilt(function(): any
 			local bw, mbw = barrierWidths()
-			local list = wanted()
+			local list, there = wanted(), images()
 			local some = false
 			for _, job in list do
-				some = some or owed[job.key] == true
+				job.due = owed[job.key] == true or type(there[job.key]) ~= "string"
+				some = some or job.due
 			end
 			for _, job in list do
-				if owed[job.key] or not some then
+				if job.due or not some then
 					job.img = bakeMarkingImage(bw, mbw, job.symbols)
 					owed[job.key] = true
 				end
@@ -361,18 +385,12 @@ local function uploadMarkingTexture(progress: ((string) -> ())?, set: any?): (st
 		end)
 	end
 	local jobs = if set then RoadData.withSettings(set, bake) else bake()
-	local function kept(): any
-		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
-		return if type(cache) == "table" then cache else {}
-	end
 	local done, why = pcall(function()
 		for _, job in jobs do
 			if job.img then
 				local uri = "rbxassetid://" .. uploadImage(job, progress or function() end)
-				local cache = kept()
-				cache[job.key] = uri
-				plugin:SetSetting(TEXTURE_CACHE_KEY, cache)
-				owed[job.key] = nil
+				made[job.key], owed[job.key] = uri, nil
+				plugin:SetSetting(TEXTURE_CACHE_KEY, images())
 			end
 		end
 	end)
@@ -384,8 +402,8 @@ local function uploadMarkingTexture(progress: ((string) -> ())?, set: any?): (st
 	if not done then
 		error(why, 0)
 	end
-	local cache = kept()
-	return cache[jobs[1].key], jobs[2] and cache[jobs[2].key]
+	local all = images()
+	return all[jobs[1].key], jobs[2] and all[jobs[2].key]
 end
 
 -- Whether a road with settings `set` takes a marking texture of the plugin's making (none with one pasted, or lines as parts).
@@ -426,9 +444,9 @@ local function state(): (string, string?)
 		return if S.MarkingTextureId ~= "" then "pasted" else "none"
 	end
 	local ok, found = pcall(asBuilt, function(): any
-		local cache = plugin:GetSetting(TEXTURE_CACHE_KEY)
+		local all = images()
 		for _, one in wanted() do
-			if type(cache) ~= "table" or type(cache[one.key]) ~= "string" then
+			if type(all[one.key]) ~= "string" then
 				return "none"
 			end
 		end

@@ -225,9 +225,10 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 	-- The fitted open path with ends that must run a set way (carrying on from other roads, or free ones along their own
 	-- spans): its first (last) piece runs exactly that way, so two roads meet straight on and a free end stops square
 	-- across its last span. Where the fitted path doesn't already, the end is laid again: a straight piece that way out to
-	-- a point on it, then on to one of the next few vertices (those between go), as keeps the road from folding, turning
-	-- least, closest to the curve, its bends level and with the fewest pieces (and at a free end, nothing past it).
-	local function leadIn(path: { any }, ends: any): { any }
+	-- a point on it, then on to one of the next few vertices (those between go), as keeps the road from folding, its waypoints
+	-- (points) at their heights, turning least, closest to the curve, its bends level and with the fewest pieces (and at a free
+	-- end, nothing past it).
+	local function leadIn(path: { any }, ends: any, points: { any }): { any }
 		local function flat(v: any): any
 			return Vector3.new(v.X, 0, v.Z)
 		end
@@ -241,12 +242,20 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 			local theta = math.acos(math.clamp(a:Dot(b), -1, 1))
 			return if a:Cross(b).Y > 0 then theta else -theta
 		end
-		-- distance in plan from p to the segment a-b
-		local function off(p: any, a: any, b: any): number
-			p, a, b = flat(p), flat(a), flat(b)
-			local ab = b - a
-			local t = math.clamp((p - a):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
-			return (a + ab * t - p).Magnitude
+		-- distance in plan from p to the segment a-b, and how far over or under it p lies there
+		local function off(p: any, a: any, b: any): (number, number)
+			local q, from = flat(p), flat(a)
+			local ab = flat(b) - from
+			local t = math.clamp((q - from):Dot(ab) / math.max(ab:Dot(ab), 1e-9), 0, 1)
+			return (from + ab * t - q).Magnitude, math.abs(a.Y + (b.Y - a.Y) * t - p.Y)
+		end
+		-- whether piece v, from p, runs the way d already: its far end within a hair of that line, a 4000th of its length. (By how far off it
+		-- that is, not by the cosine: numbers are kept to seven digits, so that comes out a little under 1 by rounding alone; and the further
+		-- from the middle of the world, the coarser places are.)
+		local function runs(v: any, d: any, p: any): boolean
+			local w = d.Unit
+			local along = v:Dot(w)
+			return along > 1e-3 and (v - w * along).Magnitude <= 2.5e-4 * v.Magnitude + 3e-7 * p.Magnitude
 		end
 		-- how far a bend's inside edge is cut back along each piece beside it, on side (1 = left): 0 on its outside
 		local function cut(turn: number, side: number): number
@@ -270,8 +279,8 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 				return halfWidth * (math.sin(t) + math.tan(t / 2)) + 0.5
 			end
 			local firstTurn = if m >= 3 then turnOf(first, list[3] - list[2]) else 0
-			if plan.Magnitude < 1e-6 or (first.Magnitude > 1e-3 and first.Unit:Dot(d.Unit) >= 1 - 1e-9
-				and flat(first).Magnitude >= math.max(least or 0, reachOf(firstTurn)) - 1e-3)
+			if plan.Magnitude < 1e-6
+				or (runs(first, d, p0) and flat(first).Magnitude >= math.max(least or 0, reachOf(firstTurn)) - 1e-3)
 			then
 				return list
 			end
@@ -286,6 +295,20 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 					k += 1
 				end
 				kMax = math.max(kMax, math.min(k + 3, m - keep))
+			end
+			-- (the waypoints by the pieces that may go: by which each lies, and how far over or under it the path is there)
+			local marks = {}
+			for _, p in points do
+				local near, by, miss = halfWidth / 4 + 1, nil :: number?, 0
+				for j = 1, kMax - 1 do
+					local far, up = off(p, list[j], list[j + 1])
+					if far < near and up < 2 then
+						near, by, miss = far, j, up
+					end
+				end
+				if by then
+					table.insert(marks, { p = p, by = by, miss = miss })
+				end
 			end
 			for k = 2, kMax do
 				local target = list[k]
@@ -329,13 +352,34 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 						end
 						-- (the grade changing at the new point)
 						local crease = math.abs(math.atan2(d.Y, plan.Magnitude) - math.atan2(leg.Y, math.max(legLen, 1e-6)))
-						-- how far it strays from the fitted curve: the new point, and the vertices left out
-						local dev = math.huge
+						-- how far it strays from the fitted curve, in plan and in height: the new point, and the vertices left out
+						local dev, lost = math.huge, 0
 						for j = 1, k - 1 do
-							dev = math.min(dev, off(q, list[j], list[j + 1]))
+							local far, up = off(q, list[j], list[j + 1])
+							if far < dev then
+								dev, lost = far, up
+							end
+						end
+						local function strays(p: any): (number, number)
+							local far, up = off(p, p0, q)
+							local far2, up2 = off(p, q, target)
+							if far2 < far then
+								return far2, up2
+							end
+							return far, up
 						end
 						for j = 2, k - 1 do
-							dev = math.max(dev, math.min(off(list[j], p0, q), off(list[j], q, target)))
+							local far, up = strays(list[j])
+							dev, lost = math.max(dev, far), math.max(lost, up)
+						end
+						-- (in height by no more than pieces may leave it by, the Slope Step; and no waypoint by more than the Curve Tolerance, or
+						-- than it was off already)
+						lost -= math.max(S.SlopeTolerance, 2 * tol)
+						for _, mark in marks do
+							if mark.by < k then
+								local _, up = strays(mark.p)
+								lost = math.max(lost, up - math.max(mark.miss, tol))
+							end
 						end
 						-- bends too sharp for their pieces to be laid level (a hair step there, see roadSurface)
 						local steps = 0
@@ -347,7 +391,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 						end
 						local cost = 1000 * math.max(fold - 0.95, 0)
 							+ math.deg(math.max(math.abs(gamma), math.abs(delta), crease))
-							+ 4 * math.max(dev - tol, 0) + 3 * steps + 2 * (3 - k)
+							+ 4 * math.max(dev - tol, 0) + 100 * math.max(lost, 0) + 3 * steps + 2 * (3 - k)
 							+ (if tau < reachOf(gamma) then 1000 + 100 * (reachOf(gamma) - tau) else 0)
 						if cost < bestCost then
 							bestCost, bestK, bestQ = cost, k, q
@@ -377,7 +421,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 		end
 		if ends.finish then
 			local last = out[#out] - out[#out - 1]
-			if ends.start and #out == 2 and not (last.Magnitude > 1e-3 and last.Unit:Dot(ends.finish.Unit) >= 1 - 1e-9) then
+			if ends.start and #out == 2 and not runs(last, ends.finish, out[#out]) then
 				-- (one straight piece, already the start's way: split, so the finish's straight piece leaves it be)
 				out = { out[1], (out[1] + out[2]) / 2, out[2] }
 			end
@@ -493,7 +537,7 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 			clear = { start = own.start ~= nil, finish = own.finish ~= nil },
 		}
 		-- (tried many ways, each time it's asked for: kept, see CurveFit's keeper)
-		local key = { string.format("%.17g %.17g %.17g", outer, halfWidth, S.CurveTolerance) }
+		local key = { string.format("%.17g %.17g %.17g %.17g", outer, halfWidth, S.CurveTolerance, S.SlopeTolerance) }
 		local function put(v: any)
 			table.insert(key, if v then string.format("%.9g,%.9g,%.9g", v.X, v.Y, v.Z) else "")
 		end
@@ -501,11 +545,14 @@ local function computePath(rawPoints: any, reach: number, halfWidth: number, fil
 			put(ends[e])
 			table.insert(key, string.format("%.17g %s", least[e] or -1, tostring(ends.clear[e])))
 		end
-		for _, p in path do
-			put(p)
+		for _, list in { path, pts } do
+			table.insert(key, tostring(#list))
+			for _, p in list do
+				put(p)
+			end
 		end
 		path = table.clone(keepEnds(table.concat(key, ";"), function(): any
-			return leadIn(path, ends)
+			return leadIn(path, ends, pts)
 		end)[1])
 	end
 	if lead and lead.rise and #path >= 2 then
