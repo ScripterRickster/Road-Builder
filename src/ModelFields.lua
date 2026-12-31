@@ -1,5 +1,5 @@
 --[[
-	ModelFields: The Your Own Models section of the rail tabs, the Traffic Lights tab and the Road Signs tab (section): for what's
+	ModelFields: The Your Own Models section of the rail tabs, the Traffic Lights, Road Signs and Street Features tabs (section): for what's
 	built there, a model of your own in place of the built-in piece (see OwnModels). Piece picks what it's for and Model one of
 	those the place has (each shown in the preview as it's pointed at); buttons take in the selected model, turn it, put the
 	example in the Workspace (see ModelExamples), show it in the Explorer and take it out again.
@@ -16,6 +16,7 @@ local RailPreview = require(script.Parent.RailPreview)
 local SignPreview = require(script.Parent.SignPreview)
 local StopPreview = require(script.Parent.StopPreview)
 local Stops = require(script.Parent.Stops)
+local StreetPreview = require(script.Parent.StreetPreview)
 
 local S = Config.S
 local save = Config.save
@@ -128,6 +129,16 @@ local PIECES: { [string]: any } = {
 	RoadNoEntrySign = { preview = SignPreview, as = { SignKind = "Do Not Enter Sign" }, say = SIGN },
 	RoadOneWaySign = { preview = SignPreview, as = { SignKind = "One Way Sign" }, say = SIGN },
 }
+for kind, one in {
+	StreetLamp = { "Street Lamp", "All of a street lamp, its front to the road. Lights in it work." },
+	StreetTree = { "Tree", "All of a tree, on its lowest point. Each one placed is turned another way." },
+	StreetBench = { "Bench", "All of a bench, its front (the way one sits) to the road." },
+	TrashCan = { "Trash Can", "All of a trash can, its front to the road." },
+	FireHydrant = { "Fire Hydrant", "All of a fire hydrant, its front to the road." },
+	Bollard = { "Bollard", "All of a bollard, its front to the road." },
+} do
+	PIECES[kind] = { preview = StreetPreview["Street Furniture"], as = { FurniturePiece = one[1] }, say = one[2] }
+end
 ModelFields.PIECES = PIECES
 
 -- What gives built ones the panel's settings, by tab.
@@ -135,6 +146,7 @@ local APPLY = {
 	Stops = "Apply Stop Settings To Selected Stops", Rails = "Apply Rail Settings To Selected Tracks",
 	Trackside = "the Apply buttons above", Crossings = "Apply To Selected Tracks", Trams = "Apply Tram Settings To Selected Lines",
 	Lights = "Apply Traffic Light Settings To Selected Lights", Signs = "Apply Sign Settings To Selected Signs",
+	Street = "Apply Settings To Selected Street Features",
 }
 
 -- The section for tab `tab` (see Config.RAIL.MODELS), laid out on the tab open with ui's field makers and actions (section, row,
@@ -183,7 +195,7 @@ function ModelFields.section(ui: any, tab: string)
 				table.insert(list, string.format("%s: %s", one.label, S[one.key]))
 			end
 		end
-		used.Text = if #list > 0 then "Yours in use on this tab: " .. table.concat(list, "; ") .. "." else "None of yours in use on this tab yet."
+		used.Text = if #list > 0 then "Yours in use on this page: " .. table.concat(list, "; ") .. "." else "None of yours in use on this page yet."
 	end
 	-- (as the place has them now: undone, say)
 	table.insert(ui.shows, show)
@@ -356,7 +368,7 @@ function ModelFields.section(ui: any, tab: string)
 				.. "built again.", name, string.lower(info.label), if info.none then "none" else "the built-in one"))
 		end)
 	end)
-	if tab == "Lights" or tab == "Signs" then
+	if tab == "Lights" or tab == "Signs" or tab == "Street" then
 		ui.note(
 			"Your own models in place of the built-in ones. Pick what you have one for in Piece, select it in the Workspace (a Model, a part or a "
 				.. "mesh) and press Use Selected Model: a copy goes into the place's library (ServerStorage > RoadBuilderModels) and is used from "

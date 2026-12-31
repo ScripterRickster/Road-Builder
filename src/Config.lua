@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.28.0"
+local VERSION = "2.0.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -186,6 +186,12 @@ local STREET = {
 	MANHOLE_PLACES = { "Alternate Lanes", "Right Lanes", "Left Lanes", "Road Middle" },
 	DRAIN_STYLES = { "Grate", "Curb Opening", "Grate And Curb Opening" },
 	DRAIN_SIDES = { "Both Sides", "Right Side", "Left Side" },
+	-- (street furniture, see Furniture: the pieces, in the page's order, which sides of a road a row of one goes on, how a lamp's arm and a tree's crown are)
+	FURNITURE = { "Street Lamp", "Tree", "Bench", "Trash Can", "Fire Hydrant", "Bollard" },
+	FURNITURE_SIDES = { "Both Sides", "Right Side", "Left Side", "Alternate Sides" },
+	FURNITURE_PANEL = { "FurniturePiece", "FurnitureSides", "FurnitureSpacing" },
+	LAMP_STYLES = { "Curved Arm", "Straight Arm", "Globe On Top" },
+	TREE_SHAPES = { "Mixed", "Round", "Wide", "Tall" },
 	KEYS = {
 		["Speed Bump"] = {
 			"BumpStyle", "BumpHeight", "BumpLength", "BumpTop", "BumpCushion", "BumpGap", "BumpAcross", "BumpSkipBike", "BumpSkipTransit",
@@ -201,6 +207,12 @@ local STREET = {
 			"CulDeSacRadius", "CulDeSacCorner", "CulDeSacIsland", "CulDeSacIslandRadius", "CulDeSacIslandHeight", "CulDeSacIslandCurb",
 			"CulDeSacIslandMaterial", "CulDeSacIslandColor",
 		},
+		["Street Lamp"] = { "FurnitureGap", "LampStyle", "LampHeight", "LampLight", "FurnitureColor", "StreetLampModel" },
+		Tree = { "FurnitureGap", "TreeShape", "TreeHeight", "StreetTreeModel" },
+		Bench = { "FurnitureGap", "FurnitureColor", "StreetBenchModel" },
+		["Trash Can"] = { "FurnitureGap", "FurnitureColor", "TrashCanModel" },
+		["Fire Hydrant"] = { "FurnitureGap", "FireHydrantModel" },
+		Bollard = { "FurnitureGap", "FurnitureColor", "BollardModel" },
 	},
 	ROAD_KEYS = {
 		"Manholes", "ManholeSpacing", "ManholePlace", "ManholeShape", "ManholeSize", "ManholeMaterial", "ManholeColor", "StormDrains",
@@ -229,6 +241,12 @@ local TRAFFIC = {
 	CAR_KINDS = { "Car", "Truck", "Bus", "Taxi", "Emergency" },
 	STYLES = { "Normal", "Calm", "Aggressive" },
 	OWN_SIGNS = { "Stop Sign", "Yield Sign", "Speed Limit Sign" },
+	-- (emergency vehicles: when AI ones are called somewhere (Never: none of what follows counts for them); what their sirens sound like (Wail and Yelp come
+	-- in here once their sounds are uploaded: see SOUNDS in DriverCalls); how their lights flash; and what lights without a siren mean to others)
+	CALLS = { "Never", "Now And Then", "Often", "Always", "When A Script Says So" },
+	SIREN_SOUNDS = { "None", "My Own Sound" },
+	SIREN_LIGHTS = { "Taking Turns", "Double Flash", "Slow" },
+	LIGHTS_ONLY = { "Slow Down And Pass Wide", "Make Way", "Nothing" },
 	-- (what the driving script goes by, each one of its attributes, and the setting it comes from: see TrafficScript)
 	DRIVER = {
 		MaxCars = "TrafficCars", SpeedPercent = "TrafficCarSpeed", Gap = "TrafficGap", StopForPlayers = "TrafficStopForPlayers",
@@ -236,16 +254,54 @@ local TRAFFIC = {
 		CarsFolder = "TrafficCarsFolder", ComeIn = "TrafficComeIn", NearPlayers = "TrafficNear", LaneChanges = "TrafficLaneChanges", TurnOnRed = "TrafficTurnOnRed",
 		Sirens = "TrafficSirens", TurnSignals = "TrafficSignals", Headlights = "TrafficHeadlights", Honking = "TrafficHonking", HornSound = "TrafficHorn",
 		Crashes = "TrafficCrashes", MaxPeople = "TrafficPeople", PeopleSpeed = "TrafficPeopleSpeed", PeopleFolder = "TrafficPeopleFolder",
+		Calls = "TrafficCalls", SirenSound = "TrafficSirenSound", SirenSoundId = "TrafficSirenId", SirenVolume = "TrafficSirenVolume",
+		SirenLights = "TrafficSirenLights", SirenHeadlights = "TrafficSirenHeads", Flashers = "TrafficFlashers", FindSirens = "TrafficFindSirens",
+		LightsOnly = "TrafficLightsOnly",
 	},
 	KEYS = {
 		"TurnNoRed", "TrafficComeIn", "TrafficNear", "TrafficLaneChanges", "TrafficTurnOnRed", "TrafficSirens", "TrafficSignals", "TrafficHeadlights",
 		"TrafficHonking", "TrafficHorn", "TrafficCrashes", "TrafficPeople", "TrafficPeopleSpeed", "TrafficPeopleFolder", "TrafficBusy", "TrafficAllow",
+		"TrafficCalls", "TrafficSirenSound", "TrafficSirenId", "TrafficSirenVolume", "TrafficSirenLights", "TrafficSirenHeads", "TrafficFlashers",
+		"TrafficFindSirens", "TrafficLightsOnly", "CarCalls",
 		"CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren", "OwnSignKind", "OwnSignSpeed", "RouteName", "RouteVehicles", "RouteModel", "RouteDwell",
 		"TrafficNodesAs", "TrafficSpacing", "TrafficNodeSize", "TrafficNodeHeight", "TrafficShow", "TrafficColor", "TrafficArrows",
 		"TrafficSpeed", "TrafficBusLanes", "TrafficHOVLanes", "TrafficFollow", "TrafficFolderName", "TrafficRoadName", "TrafficLaneName",
 		"TrafficJunctionName", "TrafficTurnName", "TrafficNodeName", "TrafficStartName", "TrafficEndName", "TrafficStopName",
 		"TrafficTurnNodeName", "TrafficLinks", "TrafficLinkName", "TrafficOwnName", "TrafficOwnSpeed", "TrafficCars", "TrafficCarSpeed",
 		"TrafficGap", "TrafficStopForPlayers", "TrafficStopForVehicles", "TrafficCarsMove", "TrafficCarsFolder", "TrafficScriptName", "ArrowTexture", "PointArrows",
+	},
+}
+-- AI trains and trams (AI Trains tab, see TrainScript): where they run, what comes with the plugin (MODELS; TRAMS: for tram lines), how their cars
+-- are moved, what becomes of a player one hits, when their lights are on and when they sound the horn; how low and high each number may be; what
+-- the script in a game goes by, each an attribute of it, and the setting it comes from (DRIVER); what everything of them in a place is found by,
+-- whatever it's called, each an attribute (MARKS: the paths' folder, the lines', the models', the script, the running trains' folder in a game);
+-- and every setting of it (KEYS): the panel's alone, no road or track keeps them
+local TRAINS = {
+	RUN = { "Whole Network", "Lines You Made" },
+	MODELS = { "Commuter Train", "Metro", "Freight Train", "Steam Train" },
+	TRAMS = { "Tram" },
+	MOVE_BY = { "Physics", "Anchored" },
+	HITS = { "Pushed Aside", "Die" },
+	LIGHTS = { "Off", "At Night", "Always" },
+	HORN = { "Never", "At Crossings", "At Crossings And Stations" },
+	RANGES = {
+		TrainCount = { 0, 40 }, TrainCars = { 0, 20 }, TrainSpeed = { 10, 300 }, TramSpeed = { 10, 150 }, TrainDwell = { 0, 600 },
+		TrainLineTrains = { 1, 20 }, TrainLineCars = { 0, 20 }, TrainLineSpeed = { 0, 300 }, TrainLineDwell = { 0, 600 },
+	},
+	DRIVER = {
+		Run = "TrainRun", Model = "TrainModel", TramModel = "TramModel", Trains = "TrainCount", Cars = "TrainCars", Speed = "TrainSpeed", TramSpeed = "TramSpeed",
+		StopAtStations = "TrainStops", Dwell = "TrainDwell", Doors = "TrainDoors", Ride = "TrainRide", StopForThings = "TrainStopFor", Hits = "TrainHits",
+		Lights = "TrainLights", Horn = "TrainHorn", HornSound = "TrainHornId", RunningSound = "TrainSoundId", DoorSound = "TrainDoorId", MoveBy = "TrainMove",
+		TrainsFolder = "TrainsFolder", ModelsFolder = "TrainModelsFolder",
+	},
+	MARKS = {
+		PATHS = "RoadBuilderTrains", LINES = "RoadBuilderTrainLines", MODELS = "RoadBuilderTrainModels", SCRIPT = "RoadBuilderTrainScript",
+		RUNNING = "RoadBuilderTrainCars",
+	},
+	KEYS = {
+		"TrainRun", "TrainModel", "TramModel", "TrainCount", "TrainCars", "TrainSpeed", "TramSpeed", "TrainStops", "TrainDwell", "TrainDoors", "TrainRide",
+		"TrainStopFor", "TrainHits", "TrainLights", "TrainHorn", "TrainHornId", "TrainSoundId", "TrainDoorId", "TrainMove", "TrainsFolder",
+		"TrainModelsFolder", "TrainScriptName", "TrainLineName", "TrainLineTrains", "TrainLineModel", "TrainLineCars", "TrainLineSpeed", "TrainLineDwell",
 	},
 }
 -- traffic lights at intersections (Traffic Lights tab, see TrafficLights, LightScript): what the lights hang from (Mast Arms: a pole at the
@@ -318,6 +374,44 @@ function SIGNS.keysOf(kind: string): { string }
 	end
 	return keys
 end
+-- a city from OpenStreetMap (Import City tab, see CityTags for what's made of the map): how big a square of it (METERS: how many across each
+-- is), what of it is built (ON: what each choice of Build turns on, one of PARTS: bridges and roundabouts in each, as streets that pass over one
+-- another would overlap without; Everything On The Map: all of them; My Choice: those switched on), at what scale (STUDS: how many a meter is), the
+-- side they drive on (Automatic: as in that country) and where it goes; what there is to switch on and off for My Choice, in the tab's order ({ its
+-- setting, its label }); how many streets and parts there's a warning from, and how many streets are too many; and every setting of it (KEYS):
+-- the panel's alone, no road keeps them
+local CITY = {
+	SIZES = { "Small (300 m)", "Medium (600 m)", "Large (1 km)" },
+	METERS = { ["Small (300 m)"] = 300, ["Medium (600 m)"] = 600, ["Large (1 km)"] = 1000 },
+	BUILDS = { "Streets Only", "Streets And Sidewalks", "Everything On The Map", "My Choice" },
+	ON = {
+		["Streets Only"] = { "CityBridges", "CityRoundabouts" },
+		["Streets And Sidewalks"] = { "CitySidewalks", "CityCrosswalks", "CityBridges", "CityRoundabouts" },
+	},
+	SCALES = { "Real Size", "Smaller" },
+	STUDS = { ["Real Size"] = 1 / 0.28, Smaller = 3 },
+	DRIVE_ON = { "Automatic", "Right", "Left" },
+	WHERE = { "Middle Of The Place", "In Front Of The Camera" },
+	PARTS = {
+		{ "CitySidewalks", "Sidewalks" }, { "CityCrosswalks", "Crosswalks" }, { "CityParking", "Street Parking" }, { "CityBikeLanes", "Bike Lanes" },
+		{ "CityBusLanes", "Bus Lanes" }, { "CityTurnLanes", "Turn Lanes" }, { "CityRoundabouts", "Roundabouts" },
+		{ "CityBridges", "Bridges And Tunnels" }, { "CityRamps", "Ramps" }, { "CityLights", "Traffic Lights" },
+		{ "CitySigns", "Stop And Yield Signs" }, { "CitySpeeds", "Speed Limits" }, { "CityBumps", "Speed Bumps" }, { "CityBusStops", "Bus Stops" },
+		{ "CityDriveways", "Driveways" }, { "CityServiceRoads", "Service Roads" }, { "CityRails", "Rails" }, { "CityTrams", "Trams" },
+		{ "CityFurniture", "Street Furniture" },
+	},
+	-- (trees, lamps, benches and the like: with sidewalks or without, by a switch of its own; so many of them at the most)
+	MOST_FURNITURE = 2000,
+	WARN_STREETS = 300,
+	WARN_PARTS = 20000,
+	MOST_STREETS = 1000,
+	KEYS = {
+		"CityPlace", "CitySize", "CityBuild", "CityScale", "CitySidewalks", "CityCrosswalks", "CityParking", "CityBikeLanes", "CityBusLanes",
+		"CityTurnLanes", "CityRoundabouts", "CityBridges", "CityRamps", "CityLights", "CitySigns", "CitySpeeds", "CityBumps", "CityBusStops",
+		"CityDriveways", "CityServiceRoads", "CityRails", "CityTrams", "CityFurniture", "CityFillIn", "CityCountryLooks", "CityDriveOn", "CityGround",
+		"CityDetailedSidewalks", "CityWhere", "CityThoseToo",
+	},
+}
 -- the ground under and beside roads and tracks (Terrain tab, see Ground): whether it's left as it is, kept off them (cut away where it stands
 -- over one, no grass blades on it or beside it) or fitted to them (that, and a bank under one that floats); what lies under and beside one, in
 -- the strip along it, and on the slopes from there on; what happens in water; and how closely points are laid on the ground (see GroundLine);
@@ -496,6 +590,12 @@ RAIL.MODELS = {
 	{ kind = "RoadReminderSign", key = "RoadReminderSignModel", label = "Speed Reminder Sign", folder = "Speed Reminder Signs", tab = "Signs" },
 	{ kind = "RoadNoEntrySign", key = "RoadNoEntrySignModel", label = "Do Not Enter Sign", folder = "Do Not Enter Signs", tab = "Signs" },
 	{ kind = "RoadOneWaySign", key = "RoadOneWaySignModel", label = "One Way Sign", folder = "One Way Signs", tab = "Signs" },
+	{ kind = "StreetLamp", key = "StreetLampModel", label = "Street Lamp", folder = "Street Lamps", tab = "Street" },
+	{ kind = "StreetTree", key = "StreetTreeModel", label = "Tree", folder = "Trees", tab = "Street" },
+	{ kind = "StreetBench", key = "StreetBenchModel", label = "Bench", folder = "Street Benches", tab = "Street" },
+	{ kind = "TrashCan", key = "TrashCanModel", label = "Trash Can", folder = "Trash Cans", tab = "Street" },
+	{ kind = "FireHydrant", key = "FireHydrantModel", label = "Fire Hydrant", folder = "Fire Hydrants", tab = "Street" },
+	{ kind = "Bollard", key = "BollardModel", label = "Bollard", folder = "Bollards", tab = "Street" },
 }
 local MESH_COLLISIONS = { "Invisible Parts", "Mesh" }
 -- bridges (see Bridges): the kinds, and each one's choices: the girders under the deck, the piers, a truss's place
@@ -948,6 +1048,24 @@ local DEFAULTS = {
 	CulDeSacIslandCurb = 1,
 	CulDeSacIslandMaterial = "Grass",
 	CulDeSacIslandColor = { 85, 115, 55 },
+	-- (street furniture: the piece placed next, its middle Gap out from the curb; a row of them along a road one every Spacing studs, on the sides
+	-- set; how a street lamp and a tree are, and what color the metal of lamps, benches, trash cans and bollards has; none along any road by itself)
+	FurniturePiece = "Street Lamp",
+	FurnitureSides = "Both Sides",
+	FurnitureSpacing = 80,
+	FurnitureGap = 2.5,
+	LampStyle = "Curved Arm",
+	LampHeight = 24,
+	LampLight = false,
+	TreeShape = "Mixed",
+	TreeHeight = 22,
+	FurnitureColor = { 62, 66, 70 },
+	StreetLampModel = "",
+	StreetTreeModel = "",
+	StreetBenchModel = "",
+	TrashCanModel = "",
+	FireHydrantModel = "",
+	BollardModel = "",
 	Platform = false,
 	PlatformDepth = 2,
 	PlatformOverhang = 0,
@@ -1426,6 +1544,19 @@ local DEFAULTS = {
 	TrafficPeople = 0,
 	TrafficPeopleSpeed = 8,
 	TrafficPeopleFolder = "TrafficPeople",
+	-- (emergency vehicles, AI Cars tab: when AI ones are called somewhere; their siren's sound (an id of one's own), how loud it is in percent, how their lights
+	-- flash, and whether their headlights do; whether those who make way turn their flashers on; whether players' sirens and light bars are found by
+	-- themselves, and what lights without a siren mean; and how often the selected car models are called, in percent of the others)
+	TrafficCalls = "Never",
+	TrafficSirenSound = "None",
+	TrafficSirenId = "",
+	TrafficSirenVolume = 50,
+	TrafficSirenLights = "Taking Turns",
+	TrafficSirenHeads = false,
+	TrafficFlashers = false,
+	TrafficFindSirens = true,
+	TrafficLightsOnly = "Slow Down And Pass Wide",
+	CarCalls = 100,
 	-- (what the selected roads are given: how much traffic, in percent, and whose; what the selected car models are: how common and how fast in
 	-- percent; what selected models stand for as signs; and a route: its name, how many vehicles, of which model ("": any bus), how long they stand)
 	TrafficBusy = 100,
@@ -1441,6 +1572,40 @@ local DEFAULTS = {
 	RouteVehicles = 1,
 	RouteModel = "",
 	RouteDwell = 8,
+	-- AI trains and trams (AI Trains tab, see TRAINS, TrainScript): nothing of them is in a place until Run Trains is pressed. Where they run, which
+	-- train and which tram; how many at once (0: one for every line), how many cars each (0: as fit the platforms), how fast at the most (studs a
+	-- second); whether they stop at stations, for how many seconds, with their doors open; whether players can ride, whether they stop for what's on
+	-- the track, what becomes of a player one hits; their lights, horn and sounds (ids; "": silent); how their cars are moved; what it's all called
+	TrainRun = "Whole Network",
+	TrainModel = "Commuter Train",
+	TramModel = "Tram",
+	TrainCount = 0,
+	TrainCars = 0,
+	TrainSpeed = 70,
+	TramSpeed = 40,
+	TrainStops = true,
+	TrainDwell = 12,
+	TrainDoors = true,
+	TrainRide = true,
+	TrainStopFor = true,
+	TrainHits = "Pushed Aside",
+	TrainLights = "Always",
+	TrainHorn = "At Crossings",
+	TrainHornId = "",
+	TrainSoundId = "",
+	TrainDoorId = "",
+	TrainMove = "Physics",
+	TrainsFolder = "AITrains",
+	TrainModelsFolder = "TrainModels",
+	TrainScriptName = "TrainDriver",
+	-- (a line one makes by clicking its stops: its name ("": Line 1, ...), how many trains, which ("": the tab's), how many cars, how fast, how long
+	-- they stand; 0: as the tab has it)
+	TrainLineName = "",
+	TrainLineTrains = 1,
+	TrainLineModel = "",
+	TrainLineCars = 0,
+	TrainLineSpeed = 0,
+	TrainLineDwell = 0,
 	-- traffic lights (Traffic Lights tab, see LIGHTS): what they hang from, how many, how high (the lowest of a light over the road, studs),
 	-- what each has (backplates, visors over its lamps, another light on the pole, others on the near side), their poles' and housings' look;
 	-- signs with the roads' names and a control box where asked for
@@ -1534,6 +1699,40 @@ local DEFAULTS = {
 	RoadNoEntrySignModel = "",
 	RoadOneWaySignModel = "",
 	SignsAs = "Part",
+	-- a city from OpenStreetMap (Import City tab, see CITY): the place as it was pasted, how big a square of it, what's built, at what scale
+	CityPlace = "",
+	CitySize = "Medium (600 m)",
+	CityBuild = "Streets And Sidewalks",
+	CityScale = "Real Size",
+	-- (what's switched on for My Choice: as Streets And Sidewalks, until more is)
+	CitySidewalks = true,
+	CityCrosswalks = true,
+	CityParking = false,
+	CityBikeLanes = false,
+	CityBusLanes = false,
+	CityTurnLanes = false,
+	CityRoundabouts = true,
+	CityBridges = true,
+	CityRamps = false,
+	CityLights = false,
+	CitySigns = false,
+	CitySpeeds = false,
+	CityBumps = false,
+	CityBusStops = false,
+	CityDriveways = false,
+	CityServiceRoads = false,
+	CityRails = false,
+	CityTrams = false,
+	CityFurniture = true,
+	-- (what the map doesn't say guessed from the kind of street it is; lines, signs and lights as in that country; the side they drive on; flat
+	-- ground under it all; sidewalks Detailed; where it goes; and Build It Again: streets changed by hand since built again too)
+	CityFillIn = true,
+	CityCountryLooks = true,
+	CityDriveOn = "Automatic",
+	CityGround = true,
+	CityDetailedSidewalks = false,
+	CityWhere = "Middle Of The Place",
+	CityThoseToo = false,
 	-- Advanced Settings: the constants above, kept with each road (see applyTuning)
 	MarkThickness = 0.12,
 	MarkLift = 0.08,
@@ -1666,15 +1865,17 @@ RAIL.TRAM_STOP_KEYS = {
 RAIL.BUS_STOP_KEYS = {
 	"BusStopName", "BusStopLength", "BusStopShelter", "BusStopBench", "BusStopMarking", "BusStopModel", table.unpack(STOP_LOOK),
 }
--- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's, a
--- cul-de-sac's, a set of traffic lights' or a sign's alone, or the panel's (traffic's, laying points on the ground): no road keeps it)
+-- (OWN[key]: whether a setting is a track's, a tram line's, a stop's, a driveway's, a speed bump's, a placed crosswalk's, street furniture's, a
+-- cul-de-sac's, a set of traffic lights' or a sign's alone, or the panel's (traffic's, a city's, laying points on the ground): no road keeps it)
 RAIL.OWN = {}
 for _, list in {
 	RAIL.TRACK_KEYS, RAIL.CROSSING_KEYS, RAIL.WIRE_KEYS, RAIL.SIGNAL_KEYS, RAIL.BUFFER_KEYS, RAIL.GEAR_KEYS, RAIL.TRAM_KEYS, RAIL.STATION_KEYS,
 	RAIL.TRAM_STOP_KEYS, RAIL.BUS_STOP_KEYS, DRIVEWAY.KEYS, STREET.KEYS["Speed Bump"], STREET.KEYS.Crosswalk,
-	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, TRAFFIC.KEYS, LIGHTS.KEYS, SIGNS.KEYS, SIGNS.PANEL, SIGNS.OWN["Stop Sign"],
+	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, STREET.FURNITURE_PANEL, STREET.KEYS["Street Lamp"], STREET.KEYS.Tree, STREET.KEYS.Bench,
+	STREET.KEYS["Trash Can"], STREET.KEYS["Fire Hydrant"], STREET.KEYS.Bollard,
+	TRAFFIC.KEYS, TRAINS.KEYS, LIGHTS.KEYS, SIGNS.KEYS, SIGNS.PANEL, SIGNS.OWN["Stop Sign"],
 	SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"], SIGNS.OWN["Do Not Enter Sign"],
-	SIGNS.OWN["One Way Sign"], GROUND.PANEL,
+	SIGNS.OWN["One Way Sign"], CITY.KEYS, GROUND.PANEL,
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -2203,7 +2404,7 @@ do
 	end
 end
 
--- The preview windows (the Material Preview and the Bridge Preview, 3D views: see Panel's pickers.preview and
+-- The preview windows (the Material Preview and the Bridge Preview, 3D views: see PanelFields' pickers.preview and
 -- BridgePreview) on or off (Advanced tab: Preview Windows; off for a computer whose graphics struggle with them). This
 -- computer's own choice, kept apart from the settings: never kept with a road, taken from one or reset with them.
 -- set(on) keeps it and tells each of changed (a window open closes itself when they're turned off).
@@ -2283,14 +2484,15 @@ end
 -- (aside: functions, each putting something aside and returning how it's taken up again: the settings, see
 -- RoadData.withSettings, ...). outside(fn, ...) runs fn(...) so, for anything else that waits; returns its results.
 -- breathDue() says whether breathe would give one now (a second gone by since the last). hold(fn) runs fn with none (a
--- build that must not let anything else run meanwhile: see SamplePreview).
+-- build that must not let anything else run meanwhile: see SamplePreview); breatheEvery(seconds, fn) with one that often (a whole city).
 local aside: { () -> (() -> ()) } = {}
 local outside: (fn: any, ...any) -> ...any
 local breathe: () -> ()
 local breathDue: () -> boolean
 local hold: (fn: () -> any) -> any
+local breatheEvery: (seconds: number, fn: () -> any) -> any
 do
-	local last, held = os.clock(), 0
+	local last, held, every = os.clock(), 0, 1
 	function outside(fn: any, ...: any): ...any
 		local back = {}
 		for i, put in aside do
@@ -2310,7 +2512,7 @@ do
 		return table.unpack(results, 2, results.n)
 	end
 	function breathDue(): boolean
-		return held == 0 and task ~= nil and os.clock() - last > 1
+		return held == 0 and task ~= nil and os.clock() - last > every
 	end
 	function breathe()
 		if breathDue() then
@@ -2323,6 +2525,13 @@ do
 		held += 1
 		return during(function()
 			held = before
+		end, fn)
+	end
+	function breatheEvery(seconds: number, fn: () -> any): any
+		local before = every
+		every = seconds
+		return during(function()
+			every = before
 		end, fn)
 	end
 end
@@ -2408,8 +2617,10 @@ return {
 	DRIVEWAY = DRIVEWAY,
 	STREET = STREET,
 	TRAFFIC = TRAFFIC,
+	TRAINS = TRAINS,
 	LIGHTS = LIGHTS,
 	SIGNS = SIGNS,
+	CITY = CITY,
 	GROUND = GROUND,
 	BANK_BY = BANK_BY,
 	BANK_PIVOTS = BANK_PIVOTS,
@@ -2487,10 +2698,12 @@ return {
 	during = during,
 	recover = recover,
 	aside = aside,
+	rest = function() end, -- (called in the middle of what takes long for one road: gives a frame while a city is built, see CityBuild.build)
 	outside = outside,
 	breathe = breathe,
 	breathDue = breathDue,
 	hold = hold,
+	breatheEvery = breatheEvery,
 	UPLOAD_WAITS = UPLOAD_WAITS,
 	UPLOAD_RETRY = UPLOAD_RETRY,
 	uploadLimited = uploadLimited,

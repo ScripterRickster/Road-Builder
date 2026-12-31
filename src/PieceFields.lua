@@ -206,7 +206,7 @@ function PieceFields.section(ui: any): any
 				end
 				save()
 				ui.setStatus(string.format("Every kind of piece is built from %s now. What's built already stays as it is till you press Rebuild Last "
-					.. "Road (Build tab), or select it and press Apply Piece Settings To Selected Roads, below.", if class == "Generated Mesh"
+					.. "Road (Build page), or select it and press Apply Piece Settings To Selected Roads, below.", if class == "Generated Mesh"
 						then "Parts made into meshes after each build (uploaded to Roblox)"
 						elseif class == "MeshPart" then "MeshParts (wedges and cylinders stay parts)"
 						elseif class == "Union" then "Parts (merged into unions after each build)"
@@ -257,7 +257,7 @@ function PieceFields.section(ui: any): any
 			.. "curbs and driveways too. Bike Lanes and Transit / HOV: their paint. Parking and Emergency Lanes: where they have a surface of their "
 			.. "own, and wheel stops. Street Features: speed bumps, raised crosswalks, manhole covers and storm drains. Bridges and Tunnels: roads' "
 			.. "and railways'. Tracks: rails, sleepers, bed and the paving where they cross roads, a tram line's rails and paving too. Signs And "
-			.. "Gates: what stands at level crossings. Wires And Signals: masts, poles, wires built as parts (Wires As, Wires / Signals tab), "
+			.. "Gates: what stands at level crossings. Wires And Signals: masts, poles, wires built as parts (Wires As, Rail > Wires / Signals), "
 			.. "signals, buffer stops and switch gear, a tram line's wires and poles too. Stops: stations, tram stops and bus stops. Traffic Lights: "
 			.. "poles, arms, lights, signals and warning signs. Road Signs: signs and their posts. What moves, lights up or has text on it stays a "
 			.. "part of its own, so all of it still works, and models of your own, a custom barrier or bridge too, keep their own parts.",
@@ -306,9 +306,9 @@ function PieceFields.section(ui: any): any
 	end)
 	ui.note(
 		"Builds what you've selected (any part of each: roads, railway tracks, tram lines, stops, traffic lights, road signs; not ramps or roundabouts) "
-			.. "again, made of what this section says, what's below too. All else about them stays as they were built, and Apply on any other tab "
+			.. "again, made of what this section says, what's below too. All else about them stays as they were built, and Apply on any other page "
 			.. "leaves what they're made of as it is. To give what's selected all of the panel's settings at once: Rebuild Selected Roads (current "
-			.. "settings), Build tab.",
+			.. "settings), Build page.",
 		"Rebuilds the roads, tracks, stops, lights and signs you've selected, made of what's set here."
 	)
 

@@ -6,6 +6,7 @@
 local Config = require(script.Parent.Config)
 local Emit = require(script.Parent.Emit)
 local Barrier = require(script.Parent.Barrier)
+local Banking = require(script.Parent.Banking)
 local Platform = require(script.Parent.Platform)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 local RoadContext = require(script.Parent.RoadContext)
@@ -418,18 +419,23 @@ end
 function Plan2.cornerRamp(parent: any, tpl: any, line: { any }, m: number, o: any, joins: any, mirror: boolean, keep: number): number?
 	local ramp = tpl.ramp
 	local A, B = line[m], line[m + 1]
-	local a = Vector3.new(B.X - A.X, 0, B.Z - A.Z)
+	-- (where the road climbs past the corner, all of this lies in its plane: see emitCorner)
+	local leaning = Banking.active()
+	local a = if leaning then B - A else Vector3.new(B.X - A.X, 0, B.Z - A.Z)
 	local L = a.Magnitude
 	if L < 0.5 then
 		return nil
 	end
 	a /= L
-	local n = Vector3.new(-a.Z, 0, a.X)
+	local n, up = Vector3.new(-a.Z, 0, a.X), Vector3.yAxis
+	if leaning then
+		n, up = Banking.frame(a, A)
+	end
 	-- (toward the sidewalk: the curb return's centre)
-	if (o - A):Dot(n) < 0 then
+	if Vector3.new(o.X - A.X, 0, o.Z - A.Z):Dot(n) < 0 then
 		n = -n
 	end
-	local up, w, h = Vector3.yAxis, ramp.w, ramp.h
+	local w, h = ramp.w, ramp.h
 	local top = h + 0.01
 	-- the runs either side (-1: the one before, from line[m - 1]; 1: the one after, on to line[m + 2]) where they turn in
 	-- toward the sidewalk: the way along each away from the ramp, its plan length, the sine and cosine of the turn
@@ -437,7 +443,7 @@ function Plan2.cornerRamp(parent: any, tpl: any, line: { any }, m: number, o: an
 	for _, s in { -1, 1 } do
 		local near, far = if s < 0 then A else B, line[if s < 0 then m - 1 else m + 2]
 		if far then
-			local v = Vector3.new(far.X - near.X, 0, far.Z - near.Z)
+			local v = if leaning then far - near else Vector3.new(far.X - near.X, 0, far.Z - near.Z)
 			local len = v.Magnitude
 			if len > 0.2 then
 				local away = v / len
@@ -460,7 +466,7 @@ function Plan2.cornerRamp(parent: any, tpl: any, line: { any }, m: number, o: an
 		return nil
 	end
 	local made = 0
-	local base, xAxis = Vector3.new(A.X, (A.Y + B.Y) / 2, A.Z), up:Cross(n)
+	local base, xAxis = if leaning then A else Vector3.new(A.X, (A.Y + B.Y) / 2, A.Z), up:Cross(n)
 	-- a copy of proto spanning x0..x1 along the run (from line[m]), z0..z1 in from the curb and y0..y1 up from it
 	local function block(proto: any, name: string, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): any
 		local p = proto:Clone()
@@ -477,14 +483,14 @@ function Plan2.cornerRamp(parent: any, tpl: any, line: { any }, m: number, o: an
 	local reach = { [-1] = 0, [1] = 0 }
 	for s, f in flares do
 		local F, V = Dr * f.sin, Dr * f.cos
-		local nN = Vector3.new(-f.away.Z, 0, f.away.X)
+		local nN = if leaning then up:Cross(f.away) else Vector3.new(-f.away.Z, 0, f.away.X)
 		if nN:Dot(n) < 0 then
 			nN = -nN
 		end
 		local flare = ramp.slope:Clone()
 		-- (its bottom a hair under the ramp's, the two not in one plane where it reaches under the ramp)
 		flare.Size = Vector3.new(V, top + 0.005, F)
-		flare.CFrame = CFrame.fromMatrix(Vector3.new(f.near.X, base.Y, f.near.Z) + f.away * (F / 2) + nN * (V / 2)
+		flare.CFrame = CFrame.fromMatrix((if leaning then f.near else Vector3.new(f.near.X, base.Y, f.near.Z)) + f.away * (F / 2) + nN * (V / 2)
 			+ up * ((top - 0.005) / 2), up:Cross(f.away), up, f.away)
 		flare.Parent = parent
 		made += 1
@@ -556,17 +562,23 @@ end
 -- it. Returns the part count, or nil where there's no room.
 function Plan2.walkRamp(parent: any, tpl: any, A: any, B: any, n: any, F: number, keep: number): number?
 	local ramp = tpl.ramp
-	local a = Vector3.new(B.X - A.X, 0, B.Z - A.Z)
+	-- (where the curb climbs, or the road being built leans, all of it lies in that plane)
+	local right, upright = Banking.frame((B - A).Unit, (A + B) / 2)
+	local leaning = math.abs(B.Y - A.Y) > 0.01 or math.abs(right.Y) > 1e-3
+	local a = if leaning then B - A else Vector3.new(B.X - A.X, 0, B.Z - A.Z)
 	local L, Dr = a.Magnitude, Plan2.rampDepth(ramp, keep)
 	if L < 0.5 or Dr < 0.5 then
 		return nil
 	end
 	a /= L
 	n = Vector3.new(n.X, 0, n.Z).Unit
-	local up, h = Vector3.yAxis, ramp.h
+	if leaning then
+		n = if right:Dot(n) < 0 then -right else right
+	end
+	local up, h = if leaning then upright else Vector3.yAxis, ramp.h
 	local top = h + 0.01
 	local made = 0
-	local base, xAxis = Vector3.new(A.X, (A.Y + B.Y) / 2, A.Z), up:Cross(n)
+	local base, xAxis = if leaning then A else Vector3.new(A.X, (A.Y + B.Y) / 2, A.Z), up:Cross(n)
 	-- a copy of proto spanning x0..x1 along the curb (from A), z0..z1 in from it and y0..y1 up from it
 	local function block(proto: any, name: string, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number): any
 		local p = proto:Clone()
@@ -606,7 +618,7 @@ end
 -- Plan2.cornerBarrier). A Detailed sidewalk's ramp at its middle, unless walked (one where the minor road's crosswalk
 -- meets it past the corner instead, see Plan2.walkRamp); round a slip lane's corner, on the run where the crosswalk
 -- across the slip lane lands (slipWalk: where it's laid, see Plan2.slipWalkRun), else none. Returns the part count.
-local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?, slipWalk: boolean?, bands: { any }?): number
+local function layCorner(parent: any, src: any, ap: any, c: any, thickness: number, walked: boolean?, slipWalk: boolean?, bands: { any }?): number
 	local line = curbLine(ap, c)
 	-- (nor one left open, crossing a neighbour's: see RoadJoins' adjust)
 	if not line or (c.between and not c.between.own) or c.open then
@@ -731,6 +743,25 @@ local function emitCorner(parent: any, src: any, ap: any, c: any, thickness: num
 		made += emitBarrier(parent, tpl, line, table.create(#line, 0), false, mirror, joins, 0.01)
 	end
 	return made
+end
+
+-- (where the major road climbs past it, all of it leans as that does; and where that itself leans there, for a third road close by, as its sidewalks do)
+local function emitCorner(parent: any, src: any, ap: any, c: any, ...: any): number
+	local J, u = ap.major, flatUnit(c.dirJ)
+	if not (ap.minor.tilted or J.tilted) or J.verge or ap.minor.verge then
+		return layCorner(parent, src, ap, c, ...)
+	end
+	local x = Vector3.new(c.x.X, 0, c.x.Z)
+	local at = Vector3.new(x.X, surfaceHeight(J, x), x.Z)
+	local up = u * ((surfaceHeight(J, x + u * 2) - surfaceHeight(J, x - u * 2)) / 4)
+	local lean = Banking.bankAt(J.pd, at)
+	if lean ~= 0 then
+		up += Vector3.new(-u.Z, 0, u.X) * (lean * if u:Dot(J.pd.segs[J.hp.project(x).seg or 1].d) < 0 then -1 else 1)
+	end
+	if up.Magnitude < 1e-3 then
+		return layCorner(parent, src, ap, c, ...)
+	end
+	return Banking.across(at, up.Unit, up.Magnitude, 150, layCorner, parent, src, ap, c, ...)
 end
 
 -- The Platform under corner c of approach ap (the minor road's, pf = its makers, see prepareSources): the corner's

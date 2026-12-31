@@ -32,11 +32,20 @@ return function(T)
 		kind.bus = kind.kind == "Bus"
 		kind.share, kind.speed = percent("Share", 0, 1000), percent("SpeedPercent", 10, 300)
 		kind.style = if STYLES[style] then style else "Normal"
+		kind.calls = percent("CallShare", 0, 1000) -- (how often one of it is called somewhere, in percent of the other emergency vehicles: see Calls)
 	end
 
 	-- One of the models, picked by how common each is; nil: there's none, or none is to come.
+	-- (T.needKind: the kind that's asked for next, "Emergency" say, till one of it has come: see Calls)
 	local function pickKind()
 		local kinds, total, uneven = T.kinds, 0, false
+		if T.needKind then
+			local asked = {}
+			for _, kind in kinds do
+				table.insert(asked, if kind.kind == T.needKind and kind.share > 0 then kind else nil)
+			end
+			kinds = if asked[1] then asked else kinds
+		end
 		for _, kind in kinds do
 			total += kind.share
 			uneven = uneven or kind.share ~= kinds[1].share
@@ -69,7 +78,7 @@ return function(T)
 
 	-- Whether a model's attributes say that it's a car.
 	local function saysCar(model)
-		for _, name in { "Kind", "Share", "SpeedPercent", "Style", "Siren", "Bus" } do
+		for _, name in { "Kind", "Share", "SpeedPercent", "Style", "Siren", "Bus", "CallShare" } do
 			if model:GetAttribute(name) ~= nil then
 				return true
 			end

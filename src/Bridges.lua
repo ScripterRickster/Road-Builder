@@ -923,6 +923,7 @@ end
 -- a column under a cap as wide as the deck (Hammerhead), two square or round ones under a cap (Twin / Round Columns), or
 -- a wall; each on a footing. Moved by up to `room` (within lo..hi) off a road under it; left out if none is clear.
 local function pier(b: any, s: number, topRel: number, lo: number, hi: number, room: number)
+	Config.rest()
 	local style = S.PierStyle
 	if style == "None" then
 		return
@@ -2216,7 +2217,7 @@ local function customBridge(b: any, s0: number, s1: number, end0: boolean, end1:
 	local tpl: any = getTemplate("Bridge")
 	if not tpl then
 		error("Bridge Type is Custom, but no custom bridge is set: select a bridge template model, then press 'Use "
-			.. "Selected As Custom Bridge' (Bridges tab).", 0)
+			.. "Selected As Custom Bridge' (Bridges page).", 0)
 	end
 	-- (as its Span runs, if its pivot doesn't look that way; all of it is Span without any of the names below)
 	local others = not tpl:IsA("BasePart") and (tpl:FindFirstChild("Pier") or tpl:FindFirstChild("Tower") or tpl:FindFirstChild("Abutment"))

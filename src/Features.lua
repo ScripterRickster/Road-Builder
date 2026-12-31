@@ -1,5 +1,5 @@
 --[[
-	Features: The panel's tabs one uses, and those turned off (Advanced tab: Tabs You Use): this computer's own choice, kept in the plugin's
+	Features: The panel's tabs one uses, and those turned off (Advanced tab: What You Use, see Places.using): this computer's own choice, kept in the plugin's
 	settings like Preview Windows (no road keeps it, and Reset All Settings leaves it). A tab that's off is gone from the panel, and so are
 	the kinds of thing it adds to the Build list; and nothing of it is built by itself any more: its switches (a bike lane's, Auto Tunnels, ...)
 	are off in the panel's settings, and come back as they were with the tab. What's built already keeps its own settings.
@@ -26,7 +26,8 @@ end
 
 local Features: any = {}
 
--- Every tab that can be turned off (Build and Advanced never are), in the panel's order: name; needs, the tab it's no use without; kinds, what it
+-- Every tab that can be turned off (Build and Advanced never are), in the panel's order: name; needs, the tab it's no use without (or several: it
+-- takes one of them); kinds, what it
 -- adds to the Build list (see BuildKinds: one that's here twice needs both tabs); switches, the settings that have something of it built by
 -- itself, each off, None or Leave It by default; what, those in words (one: just one thing); and stays: every road goes by its settings all the
 -- same.
@@ -62,6 +63,8 @@ Features.LIST = {
 	{ name = "Road Signs" },
 	{ name = "AI Traffic" },
 	{ name = "AI Cars", needs = "AI Traffic" },
+	{ name = "AI Trains", needs = { "Rails", "Trams" } },
+	{ name = "Import City" },
 }
 -- (those Basics Only leaves, with Build and Advanced)
 Features.BASICS = { "Road", "Markings", "Sidewalks", "Intersections" }
@@ -140,10 +143,19 @@ do
 	end
 end
 
--- Whether a tab is on: not turned off, nor one it needs.
+-- Whether the tab that t (one of LIST) needs is on; of several, one of them.
+function Features.met(t: any): boolean
+	for _, name in if type(t.needs) == "table" then t.needs else { t.needs } do
+		if Features.on(name) then
+			return true
+		end
+	end
+	return t.needs == nil
+end
+-- Whether a tab is on: not turned off, nor what it needs.
 function Features.on(name: string): boolean
 	local t = TABS[name]
-	return t == nil or (off[name] ~= true and (t.needs == nil or Features.on(t.needs)))
+	return t == nil or (off[name] ~= true and Features.met(t))
 end
 
 -- Whether `kind` is one to pick in the Build list: every tab it comes with is on.
@@ -227,9 +239,9 @@ function Features.leftOut(list: { string }): string
 	if #list == 0 then
 		return ""
 	elseif #list == 1 then
-		return string.format(" Its %s %s left out: the %s tab is off (Advanced tab).", t.what, if t.one then "was" else "were", t.name)
+		return string.format(" Its %s %s left out: the %s page is off (More > What You Use).", t.what, if t.one then "was" else "were", t.name)
 	end
-	return string.format(" What it has of the %s and %s tabs was left out: those are off (Advanced tab).", table.concat(list, ", ", 1, #list - 1),
+	return string.format(" What it has of the %s and %s pages was left out: those are off (More > What You Use).", table.concat(list, ", ", 1, #list - 1),
 		list[#list])
 end
 

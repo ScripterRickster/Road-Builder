@@ -9,6 +9,7 @@
 local Config = require(script.Parent.Config)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Examples = require(script.Parent.Examples)
+local Furniture = require(script.Parent.Furniture)
 local OwnModels = require(script.Parent.OwnModels)
 local Rails = require(script.Parent.Rails)
 local RoadData = require(script.Parent.RoadData)
@@ -634,6 +635,21 @@ for kind, what in {
 	}
 end
 
+-- (each piece of street furniture)
+for what, info in Furniture.INFO do
+	MAKERS[info.own] = {
+		keys = { Config.STREET.KEYS[what] }, faces = "the road",
+		make = function(model: any, set: any): any
+			Furniture.build(model, what, CFrame.identity, set, { 0, 0 }, 0)
+			return CFrame.identity
+		end,
+		notes = {
+			{ "It stands with its foot at its pivot, How Far From The Curb out from the road" .. (if what == "Tree" then ", each one turned another way"
+				elseif what == "Street Lamp" then ". A light in it (SpotLight, ...) comes with it" else ""), 0, 3, 0, 3 },
+		},
+	}
+end
+
 -- The example for `kind`: a Model in no place yet, its front to -z.
 function ModelExamples.make(kind: string): any
 	local info, how = OwnModels.KINDS[kind], MAKERS[kind]
@@ -680,7 +696,7 @@ function ModelExamples.make(kind: string): any
 		PanelParts.label(guide, n[1], from, n[5] * scale + math.max(hi.Y - from.Y, 0), false, scale)
 		top = math.max(top, hi.Y + n[5] * scale + 3 * scale)
 	end
-	PanelParts.label(guide, string.format("EXAMPLE %s\nTo build with it: select it, pick %s in Piece (Your Own Models, %s tab) and press Use "
+	PanelParts.label(guide, string.format("EXAMPLE %s\nTo build with it: select it, pick %s in Piece (Your Own Models, %s) and press Use "
 		.. "Selected Model. Change anything you like in it first, or make your own to its measure. This Guide folder is left out (RoadMode = "
 		.. "Ignore).", string.upper(info.label), info.label, ModelExamples.TABS[info.tab]), Vector3.new(0, 0, 0), top + 2 * scale, true, scale)
 	for _, g in guide:GetDescendants() do
@@ -692,10 +708,11 @@ function ModelExamples.make(kind: string): any
 	return model
 end
 
--- What the tab each kind's picked on is called.
+-- Where on the panel each kind's picked: the place, and the page there.
 ModelExamples.TABS = {
-	Stops = "Stations / Stops", Rails = "Rails", Trackside = "Wires / Signals", Crossings = "Level Crossings", Trams = "Trams",
-	Lights = "Traffic Lights", Signs = "Road Signs",
+	Stops = "Rail > Stations / Stops", Rails = "Rail > Rails", Trackside = "Rail > Wires / Signals", Crossings = "Rail > Level Crossings",
+	Trams = "Rail > Trams", Lights = "Lights > Traffic Lights", Signs = "Lights > Road Signs",
+	Street = "Road > Street Features",
 }
 
 -- Puts the example for `kind` in Workspace > RoadTemplates at the camera's focus, selected, as one undo step; returns what to

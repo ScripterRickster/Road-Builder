@@ -1,6 +1,7 @@
 --[[
 	TrafficScript: The script that drives car models along the traffic nodes in a game (AI Traffic tab): SOURCE is what it says, PARTS
-	the ModuleScripts in it, each { NAME, SOURCE } (see the Driver files); find() is the one in the place, add(set) puts one in
+	the ModuleScripts in it, each { NAME, SOURCE } (see the Driver files; INSIDE: what's in that one: { NAME, SOURCE, client (a Script for
+	players' own devices, off till it's put where they get it) }); find() is the one in the place, add(set) puts one in
 	ServerScriptService with its settings as attributes, remove() takes it away. Studio asks before it lets a plugin write scripts
 	(Script Injection); without that, add says so. None of them records an undo step: whoever calls them does.
 ]]
@@ -12,20 +13,21 @@ local TrafficScript: any = {}
 TrafficScript.PARTS = {
 	require(script.Parent.DriverRoads), require(script.Parent.DriverCars), require(script.Parent.DriverVehicles), require(script.Parent.DriverRules),
 	require(script.Parent.DriverMotion), require(script.Parent.DriverSpawner), require(script.Parent.DriverSignals), require(script.Parent.DriverLamps),
-	require(script.Parent.DriverLanes), require(script.Parent.DriverSirens), require(script.Parent.DriverRoutes), require(script.Parent.DriverReactions),
+	require(script.Parent.DriverLanes), require(script.Parent.DriverSigns), require(script.Parent.DriverSirens), require(script.Parent.DriverRoutes),
+	require(script.Parent.DriverCalls), require(script.Parent.DriverReactions),
 	require(script.Parent.DriverPeople), require(script.Parent.DriverBikes), require(script.Parent.DriverOthers),
 	require(script.Parent.DriverTraffic),
 } :: { any }
 
 TrafficScript.SOURCE = [==[
 --[[
-	Drives cars along the traffic nodes on your roads. Road Builder put it here (AI Traffic tab); it starts with the game.
+	Drives cars along the traffic nodes on your roads. Road Builder put it here (Traffic > AI Traffic); it starts with the game.
 
 	THE CARS are copies of the Models in a folder in ServerStorage: put in as many different ones as you like. A car's front is the
 	front of its pivot (Model tab > Edit Pivot, or Pivot), and it stands on the lowest part of it you can see, its wheels. That's all it needs:
 	scripts and joints in it are left out, and its parts are held together here. A character in it, as a driver, stays as it is. A model
 	with the attribute Bus = true, or with "bus" in its name, may use bus lanes.
-	What a model is like is said by its attributes (AI Cars tab; they may change while the game runs, for cars that come in from then on):
+	What a model is like is said by its attributes (Traffic > AI Cars; they may change while the game runs, for cars that come in from then on):
 	Kind ("Car", "Truck", "Bus", "Taxi", "Emergency"), Share (how common it is, in percent of the others), SpeedPercent (how fast it goes,
 	in percent of the usual) and Style ("Normal", "Calm", "Aggressive"). Its lamps are its parts named LeftSignal, RightSignal, BrakeLight
 	or Taillight, and Headlight, or with the attribute CarLamp: "LeftSignal", "RightSignal", "Brake", "Head" or "Hazard".
@@ -63,15 +65,22 @@ TrafficScript.SOURCE = [==[
 		Honking          whether they honk at who's in their way (HornSound: the id of a sound), and
 		Crashes          whether they stand for a while after a crash
 		MaxPeople        how many people walk on the walking paths, PeopleSpeed how fast (studs a second), PeopleFolder their models' folder
+		Calls            when AI emergency vehicles are called somewhere, with their siren on: "Never", "When A Script Says So" (Traffic.Call),
+		                 "Now And Then" or "Often". Their lights flash by SirenLights ("Taking Turns", "Double Flash", "Slow"; their headlights
+		                 too with SirenHeadlights), and one hears a Sound named Siren in the car model, or else SirenSound ("None", "My Own Sound":
+		                 SirenSoundId, a sound's id), SirenVolume percent loud
+		Flashers         whether cars that make way for a siren turn on their flashers
+		FindSirens       whether it finds out by itself that the siren or the light bar of a player's vehicle is on. LightsOnly: what lights without a
+		                 siren mean: "Slow Down And Pass Wide", "Make Way" or "Nothing"
 
-	TRAFFIC LIGHTS that Road Builder made (Traffic Lights tab) hold cars by themselves, and so do all others once they're connected
-	(AI Cars tab, Other Traffic Lights). Where Road Builder's have bike signals, cars that turn let players go first who ride by in the bike lane
+	TRAFFIC LIGHTS that Road Builder made (Lights > Traffic Lights) hold cars by themselves, and so do all others once they're connected
+	(Lights > Other Traffic Lights). Where Road Builder's have bike signals, cars that turn let players go first who ride by in the bike lane
 	(with StopForPlayers on). To hold cars from a script of your own: the nodes at stop lines have the attribute Kind =
 	"Stop". Set an attribute named Stop on one: true holds its lane (red), false lets it go (green: nobody stops at the line first).
 	Where neither says anything, cars go by the signs there, or by what's painted: they stop at a stop line, give way at a yield line,
 	and go first where there's neither.
 
-	ROUTES, from stop to stop, are in Workspace > TrafficRoutes (AI Cars tab): the ModuleScript named Routes in here says what's in one. YOUR OWN
+	ROUTES, from stop to stop, are in Workspace > TrafficRoutes (Traffic > AI Cars): the ModuleScript named Routes in here says what's in one. YOUR OWN
 	SCRIPTS can bring in cars, send them places, stop them, close roads and be told what happens: the ModuleScript named Traffic says how.
 
 	HOW IT WORKS: the nodes are read once, as the game starts, and joined into ways: a piece of a lane, or one way through an
@@ -123,8 +132,11 @@ local set = {
 	Acceleration = 18, Braking = 30, HideNodes = true, ComeIn = "At Road Ends", NearPlayers = 500, LaneChanges = "Never", TurnOnRed = false,
 	Sirens = true, TurnSignals = false, Headlights = "Off", Honking = false, HornSound = "", Crashes = false, MaxPeople = 0, PeopleSpeed = 8,
 	PeopleFolder = "TrafficPeople",
+	Calls = "Never", SirenSound = "None", SirenSoundId = "", SirenVolume = 50, SirenLights = "Taking Turns", SirenHeadlights = false, Flashers = false,
+	FindSirens = true, LightsOnly = "Slow Down And Pass Wide",
 }
-local LEAST = { MaxCars = 0, SpeedPercent = 1, Gap = 2, Acceleration = 1, Braking = 2, NearPlayers = 50, MaxPeople = 0, PeopleSpeed = 1 }
+local LEAST = { MaxCars = 0, SpeedPercent = 1, Gap = 2, Acceleration = 1, Braking = 2, NearPlayers = 50, MaxPeople = 0, PeopleSpeed = 1,
+	SirenVolume = 0 }
 local function readSettings()
 	for name, value in set do
 		local given = script:GetAttribute(name)
@@ -139,7 +151,7 @@ local said = {}
 local function say(text) -- (each thing once)
 	if not said[text] then
 		said[text] = true
-		warn("AI Traffic: " .. text .. (if string.find(text, " tab") then "" else " (Road Builder > AI Traffic tab)"))
+		warn("AI Traffic: " .. text .. (if string.find(text, "Road Builder", 1, true) then "" else " (Road Builder: Traffic > AI Traffic)"))
 	end
 end
 
@@ -184,7 +196,7 @@ for _, name in { "Roads", "Cars", "Vehicles", "Rules", "Drive", "Spawner" } do
 		return -- (no cars can drive: it has said why)
 	end
 end
-for _, name in { "Signals", "Lamps", "Lanes", "Sirens", "Routes", "Reactions", "People", "Bikes", "Others", "Traffic" } do
+for _, name in { "Signals", "Lamps", "Lanes", "Signs", "Sirens", "Routes", "Calls", "Reactions", "People", "Bikes", "Others", "Traffic" } do
 	-- (the traffic drives without them, too)
 	local part = script:FindFirstChild(name)
 	local ok, err = pcall(function()
@@ -308,8 +320,8 @@ end)
 local ServerScriptService = game:GetService("ServerScriptService")
 
 -- (what says a Script is this one, and of which version it is: up to V 1.24, a script alone, 1; V 1.25's 2; 3 knows bike signals; 4 others' vehicles;
--- 5 greens and walks that end in flashing, and red and yellow together)
-local MARK, VERSION = "RoadBuilderTraffic", 5
+-- 5 greens and walks that end in flashing, and red and yellow together; 6 calls, and players' sirens by themselves)
+local MARK, VERSION = "RoadBuilderTraffic", 6
 
 local function all(): { any }
 	local list = {}
@@ -333,13 +345,15 @@ end
 function TrafficScript.old(since: number?, what: string?): string
 	local there = TrafficScript.find()
 	return if there and (tonumber(there:GetAttribute(MARK)) or 1) < (since or 2)
-		then string.format(" The traffic script in this place is of an older version, though, which doesn't know %s: press Update Traffic Script (AI Cars tab).",
+		then string.format(" The traffic script in this place is of an older version, though, which doesn't know %s: press Update Traffic Script "
+			.. "(Traffic > AI Cars).",
 			what or "that") else ""
 end
 
 -- Puts the script in ServerScriptService, set up as settings `set` say, in place of the one there (what was changed on that one that the
--- panel has no setting for stays as it was). Returns it; or nil and why it couldn't be put in.
-function TrafficScript.add(set: any): (any, string?)
+-- panel has no setting for stays as it was; and one of an older version keeps what was set on it by hand, as its own text says to, where
+-- `set` has just the default for that). Returns it; or nil and why it couldn't be put in; and what it kept so, in words (nil: nothing).
+function TrafficScript.add(set: any): (any, string?, string?)
 	local made: any = Instance.new("Script")
 	made.Name = if set.TrafficScriptName ~= "" then set.TrafficScriptName else "TrafficDriver"
 	local ok = pcall(function()
@@ -349,6 +363,15 @@ function TrafficScript.add(set: any): (any, string?)
 			module.Name = part.NAME
 			module.Source = part.SOURCE
 			module.Parent = made
+			for _, one in part.INSIDE or {} do
+				local inside: any = Instance.new(if one.client then "Script" else "ModuleScript")
+				inside.Name = one.NAME
+				if one.client then
+					inside.Enabled, inside.RunContext = false, Enum.RunContext.Client
+				end
+				inside.Source = one.SOURCE
+				inside.Parent = module
+			end
 		end
 	end)
 	if not ok then
@@ -357,19 +380,27 @@ function TrafficScript.add(set: any): (any, string?)
 			.. "Manage Plugins), then try again"
 	end
 	local before = TrafficScript.find()
+	local older, kept = before ~= nil and (tonumber(before:GetAttribute(MARK)) or 1) < VERSION, {}
 	made:SetAttribute(MARK, VERSION)
 	made:SetAttribute("Enabled", true)
 	for name, key in Config.TRAFFIC.DRIVER do
-		local value = set[key]
-		made:SetAttribute(name, if value == nil then Config.DEFAULTS[key] else value)
+		local default = Config.DEFAULTS[key]
+		local value = if set[key] == nil then default else set[key]
+		local own = if older and value == default then before:GetAttribute(name) else nil
+		if type(own) == type(value) and own ~= value then
+			value = own
+			table.insert(kept, name .. " " .. tostring(own))
+		end
+		made:SetAttribute(name, value)
 	end
+	table.sort(kept)
 	for name, value in { Acceleration = 18, Braking = 30, HideNodes = true } :: { [string]: any } do
 		local own = if before then before:GetAttribute(name) else nil
 		made:SetAttribute(name, if type(own) == type(value) then own else value)
 	end
 	TrafficScript.remove()
 	made.Parent = ServerScriptService
-	return made, nil
+	return made, nil, if #kept > 0 then table.concat(kept, ", ") else nil
 end
 
 -- Takes the script away; returns how many there were.

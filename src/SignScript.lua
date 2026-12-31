@@ -17,7 +17,7 @@ SignScript.SOURCE = [==[
 	that's over the limit its warning lights flash and its words show. With nobody coming it's dark.
 
 	It sees whatever moves in the box named DetectionPart, over the lanes in front of it: cars and anything else that isn't anchored,
-	Road Builder's AI cars, and characters. Of several, the nearest one counts. How long that box is, is How Far It Looks (Road Signs tab of
+	Road Builder's AI cars, and characters. Of several, the nearest one counts. How long that box is, is How Far It Looks (Lights > Road Signs of
 	Road Builder): change it there, and press Apply Sign Settings To Selected Signs.
 
 	The model this is in has three attributes. Change them in Studio, where they stay as you've set them when its road is built again, or from

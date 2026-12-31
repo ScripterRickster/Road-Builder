@@ -345,8 +345,8 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 			return chord(crPoint(k - 1, 1 - 1e-3), crPoint(k, 1e-3))
 		end
 		-- the tightest radius (in plan) of span i leaving along ta and arriving along tb, and how far it turns in all
-		-- (radians)
-		local function tightest(i: number, ta: any, tb: any): (number, number)
+		-- (radians); no further along it than where past(those so far) says so
+		local function tightest(i: number, ta: any, tb: any, past: (number, number) -> boolean): (number, number)
 			local prev: any, way: any, least, total = nil, nil, math.huge, 0
 			local at = spanOf(i, ta, tb)
 			for k = 0, 48 do
@@ -359,6 +359,9 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 						total += turn
 						if turn > 1e-6 then
 							least = math.min(least, step.Magnitude / turn)
+						end
+						if past(least, total) then
+							break
 						end
 					end
 					way = step.Unit
@@ -399,23 +402,33 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 		end
 		-- how the spans either side of waypoint k run with the curve going through it along t: as a cost, the degrees
 		-- they turn in all, more where they turn tighter than a little wider than ends.radius (up to 150), far more where
-		-- tighter than that (folding the road over on itself), the more the tighter; and whether they are round enough
+		-- tighter than that (folding the road over on itself), the more the tighter; and whether they are round enough.
+		-- most (optional): one that costs as much isn't wanted, whatever more it costs. (It only grows along the spans: no
+		-- further than where it does. Most ways round are that bad from the start, and there are many of them to try.)
 		local outer = ends.radius or 0
 		local wide = 1.25 * outer
-		local function roundness(k: number, t: any?): (number, boolean)
+		local function costOf(least: number, total: number): number
+			local short = if least >= wide then 0
+				elseif least >= outer then 150 * (wide - least) / math.max(wide - outer, 1e-6)
+				else 1000 + 100 * (outer - least)
+			return math.deg(total) + short
+		end
+		local function roundness(k: number, t: any?, most: number?): (number, boolean)
 			local kept = dirs[k]
 			dirs[k] = t
 			local least, total = math.huge, 0
 			for _, i in { k - 1, k } do
 				local ta, tb = ways(i)
-				local r, turned = tightest(i, ta, tb)
+				local r, turned = tightest(i, ta, tb, function(low: number, sum: number): boolean
+					return most ~= nil and costOf(math.min(least, low), total + sum) >= most
+				end)
 				least, total = math.min(least, r), total + turned
+				if most and costOf(least, total) >= most then
+					break
+				end
 			end
 			dirs[k] = kept
-			local short = if least >= wide then 0
-				elseif least >= outer then 150 * (wide - least) / math.max(wide - outer, 1e-6)
-				else 1000 + 100 * (outer - least)
-			return math.deg(total) + short, least >= wide
+			return costOf(least, total), least >= wide
 		end
 		-- waypoint k beside the end at waypoint e: the way along the curve, unless another costs less (by 45 degrees,
 		-- where that is round enough): one between it and the way an arc from e would take, or any way round (where the
@@ -449,9 +462,11 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 			end
 			local cost, round = roundness(k, nil)
 			local best, bestCost = nil, cost - (if round then 45 else 0)
-			for _, h in headings do
+			-- (none costs less than nothing)
+			for _, h in if bestCost > 1e-6 then headings else {} do
+				Config.rest()
 				local t = Vector3.new(math.cos(h), 0, math.sin(h))
-				local c = roundness(k, t)
+				local c = roundness(k, t, bestCost - 1e-6)
 				if c < bestCost - 1e-6 then
 					best, bestCost = t, c
 				end
@@ -480,6 +495,7 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 	-- spanStart[i] = index of span i's first sample, which lies on pts[i]
 	local out, spanStart = {}, table.create(spans)
 	for i = 1, spans do
+		Config.rest()
 		spanStart[i] = #out + 1
 		local a, b = P(i), P(i + 1)
 		local len = (b - a).Magnitude
@@ -519,6 +535,7 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 	-- inner edge runs less than FREE_EDGE of its length counts for that share of FREE_EDGE (at least MIN_SHARE): the road
 	-- climbs less round the bend and more on straighter ground either side, its inner edge never more than 1 / FREE_EDGE
 	-- as steep as the road. Waypoints keep their heights, and roads without such bends are laid just the same.
+	Config.rest()
 	local count = #out
 	local turnAt = table.create(count, 0)
 	if reach then
@@ -562,6 +579,7 @@ local function splineOf(pts: any, closed: boolean, lead: any?, reach: number?, c
 		end
 		dist[first] = 0
 	end
+	Config.rest()
 	local slope = table.create(spans, 0)
 	for i = 1, spans do
 		local h = math.max(spanLen[i], 1e-3)
@@ -654,13 +672,21 @@ end
 
 -- What's worked out once and asked for many times over while a road, those joined to it and what's along them are built, kept by all it's
 -- worked out from (nothing else counts): the last ones, as many as come to `most` points. keep(id, make): its points and what else make
--- gives. (They're shared: only ever read.)
+-- gives. (They're shared: only ever read.) forget() lets go of all of them: what a whole city leaves is of no more use.
+local forgets: { () -> () } = {}
 local function keeper(most: number): (id: string, make: () -> any) -> any
 	local kept: { [string]: any }, order: { string }, held = {}, {}, 0
+	table.insert(forgets, function()
+		kept, order, held = {}, {}, 0
+	end)
 	return function(id: string, make: () -> any): any
 		local one = kept[id]
 		if not one then
-			one = table.pack(make())
+			local made = table.pack(make())
+			one = kept[id] or made -- (made by somebody else meanwhile, where that gave a frame)
+			if one ~= made then
+				return one
+			end
 			kept[id] = one
 			table.insert(order, id)
 			held += #one[1]
@@ -676,7 +702,7 @@ end
 
 -- As splineOf, which is slow for a road whose ends run a set way: each curve kept (and what by).
 local keepCurve = keeper(200000)
-local function curveOf(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, string)
+local function curveId(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): string
 	local key: { string } = { tostring(closed), tostring(chordEnds), string.format("%.17g", reach or -1) }
 	local function put(v: any)
 		table.insert(key, if v then string.format("%.9g,%.9g,%.9g", v.X, v.Y, v.Z) else "")
@@ -691,10 +717,12 @@ local function curveOf(pts: any, closed: boolean, lead: any?, reach: number?, ch
 		end
 		table.insert(key, string.format("%.17g %s %s", lead.radius or -1, tostring(gentle.start), tostring(gentle.finish)))
 	end
-	local id = table.concat(key, ";")
-	return keepCurve(id, function(): any
+	return table.concat(key, ";")
+end
+local function curveOf(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?, id: string?): any
+	return keepCurve(id or curveId(pts, closed, lead, reach, chordEnds), function(): any
 		return splineOf(pts, closed, lead, reach, chordEnds)
-	end), id
+	end)
 end
 local function sampleSpline(pts: any, closed: boolean, lead: any?, reach: number?, chordEnds: boolean?): (any, any)
 	local curve = curveOf(pts, closed, lead, reach, chordEnds)
@@ -759,6 +787,7 @@ local function fitChords(pts, tol, fits, minSpan, stride)
 	end
 	minSpan = minSpan or 1
 	while i < n do
+		Config.rest()
 		local good, bad, step = math.min(i + minSpan, n), n + 1, 2 * minSpan
 		while good < n do
 			local j = math.min(i + step, n)
@@ -951,6 +980,7 @@ local function refineSlopes(pts, idx, closed, halfWidth, tol, fitTol): (any, any
 	end
 	local best, bestCount, before = nil, math.huge, math.huge
 	for _ = 1, 12 do
+		Config.rest()
 		idx = fitChords(pts, fitTol, fitsScaled, F, F)
 		placed = placeChords(pts, idx, closed, true, F)
 		local m, tighten = #idx, {}
@@ -1037,6 +1067,7 @@ local function fitPath(samples: any, closed: boolean, tol: number, straddle: boo
 			return (not closed and i == 1 or u:Dot(ups[i]) >= cosHalf) and (not closed and j == m or u:Dot(ups[j]) >= cosHalf)
 		end
 	end
+	Config.rest()
 	local devTol = fitTol
 	if simple then
 		-- turned[k] = how far the samples turn in plan (either way) up to sample k
@@ -1098,11 +1129,12 @@ end
 -- road that was split is laid by the whole one's, for each of its parts (see RoadSplit). A copy, the caller's own.
 local keepPath = keeper(50000)
 local function splinePath(pts: any, closed: boolean, lead: any?, reach: number?, tol: number, halfWidth: number?, slopeTol: number?, bend: number?, simple: any?): any
-	local curve, id = curveOf(pts, closed, lead, reach, true)
+	local id = curveId(pts, closed, lead, reach, true)
 	local by = string.format("%s|%.17g %.17g %.17g %.17g %.17g %.17g %.17g", id, tol, halfWidth or -1, slopeTol or -1, bend or -1,
 		if simple then simple.turn else -1, if simple then simple.cap else -1, Tuning.FLAT_GRADE)
 	return table.clone(keepPath(by, function(): any
-		return fitPath(curve[1], closed, tol, true, halfWidth, slopeTol, bend, simple)
+		-- (the curve is asked for only here: a city's curves are more than are kept, and take long)
+		return fitPath(curveOf(pts, closed, lead, reach, true, id)[1], closed, tol, true, halfWidth, slopeTol, bend, simple)
 	end)[1])
 end
 
@@ -1157,7 +1189,14 @@ local function filletSharp(path, closed, maxTurn, radius)
 	return out
 end
 
+local function forget()
+	for _, fn in forgets do
+		fn()
+	end
+end
+
 return {
+	forget = forget,
 	frameFor = frameFor,
 	levelOf = levelOf,
 	smoothSlopes = smoothSlopes,

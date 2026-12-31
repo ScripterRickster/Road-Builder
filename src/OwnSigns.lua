@@ -148,8 +148,8 @@ end
 -- (what became of the nodes there are, for the status)
 local function said(nodes: number?, why: string?): string
 	return if nodes then "" elseif why then " The traffic nodes stay as they are: " .. why
-		elseif Traffic.found() then " Press a Make Traffic Nodes button (AI Traffic tab) for cars to go by it."
-		else " Cars go by it once there are traffic nodes (AI Traffic tab)."
+		elseif Traffic.found() then " Press a Make Traffic Nodes button (Traffic > AI Traffic) for cars to go by it."
+		else " Cars go by it once there are traffic nodes (Traffic > AI Traffic)."
 end
 
 -- Makes signs of the models among `list`: of S.OwnSignKind, for S.OwnSignSpeed; the nodes there are are laid again. One undo step.
@@ -161,7 +161,7 @@ function OwnSigns.use(ui: any, list: { any })
 	for _, model in models do
 		local built = builtIn(model)
 		if built == "sign" then
-			error("That's a sign of Road Builder's own: cars go by it already (Road Signs tab).", 0)
+			error("That's a sign of Road Builder's own: cars go by it already (Lights > Road Signs).", 0)
 		elseif built then
 			error(string.format("'%s' is something Road Builder built, or a part of it, not a sign of your own.", model.Name), 0)
 		elseif not model:IsDescendantOf(workspace) then

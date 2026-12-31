@@ -8,7 +8,7 @@ return {
 -- Vehicles that drive routes, from stop to stop, and the way from anywhere to anywhere.
 -- A part of the script it's in, which starts it: T is what they all share.
 --
--- A ROUTE is a Configuration in Workspace > TrafficRoutes (Road Builder makes them: AI Cars tab), named as the route. Its attributes may change
+-- A ROUTE is a Configuration in Workspace > TrafficRoutes (Road Builder makes them: Traffic > AI Cars), named as the route. Its attributes may change
 -- while the game runs: Vehicles (how many drive it), Model (the car model's name; "": any bus), Dwell (how long they stand at each stop, in
 -- seconds), Loop (false: they don't come round again: each drives on from the last stop, and another one starts at the first) and Stops (JSON:
 -- the stops in order, each { id } of a bus or tram stop of Road Builder's, or { x, y, z, lookX, lookZ }: a place on a lane, and which way that goes).
@@ -597,7 +597,7 @@ return function(T)
 
 	-- (what's wrong with one, said once; and where it's set)
 	local function complain(text)
-		say(text .. " (Road Builder > AI Cars tab)")
+		say(text .. " (Road Builder: Traffic > AI Cars)")
 	end
 
 	-- The bus and tram stops of Road Builder's in the place, by their ids: { model, rec, at (the middle of it, along its road), moved }.

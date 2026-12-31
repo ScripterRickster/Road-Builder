@@ -18,6 +18,8 @@ local AddOns: any = {}
 
 local ATTR = "RoadBuilderAddOn"
 AddOns.ATTR = ATTR
+-- (the models of all there are, while many are put in the place: see among)
+local known: { any }? = nil
 -- what of a record is kept, besides its points and settings (stands: a tram line's poles, see Stands; held: the ids of the roads and tracks
 -- over it that its wires hang from)
 local KEPT = { "kind", "on", "whole", "level", "side", "at", "host", "name", "ends", "stands", "held" }
@@ -93,6 +95,9 @@ function AddOns.write(model: any, rec: any)
 		data[k] = rec[k]
 	end
 	model:SetAttribute(ATTR, HttpService:JSONEncode(data))
+	if known and not table.find(known, model) then
+		table.insert(known, model)
+	end
 end
 
 -- What `model`'s record says it lies on, `ids` ({ [id] = the id of what that's part of now }) for what's gone: it's on that, wherever
@@ -122,14 +127,12 @@ end
 -- for, till it's built again and keeps it).
 local copies: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
 function AddOns.stored(kind: string?): any
+	Config.rest()
 	local recs, list = {}, {}
-	local folder = workspace:FindFirstChild(ROADS_FOLDER)
-	for _, m in (if folder then folder:GetDescendants() else {}) do
-		if m:IsA("Model") and m:GetAttribute(ATTR) then
-			local rec = AddOns.read(m)
-			if rec and (kind == nil or rec.kind == kind) then
-				table.insert(list, rec)
-			end
+	for _, m in AddOns.models() do
+		local rec = AddOns.read(m)
+		if rec and (kind == nil or rec.kind == kind) then
+			table.insert(list, rec)
 		end
 	end
 	RoadData.apart(list, recs, copies, function(rec: any): boolean
@@ -142,13 +145,30 @@ end
 function AddOns.models(): { any }
 	local list = {}
 	local folder = workspace:FindFirstChild(ROADS_FOLDER)
-	for _, m in (if folder then folder:GetDescendants() else {}) do
-		if m:IsA("Model") and m:GetAttribute(ATTR) then
+	for _, m in known or (if folder then folder:GetDescendants() else {}) do
+		if m:IsA("Model") and m:GetAttribute(ATTR) and (not known or (folder and m:IsDescendantOf(folder))) then
 			table.insert(list, m)
 		end
 	end
 	return list
 end
+
+-- Runs fn, which puts many of these in the place one after another: those there are looked for once, among all that's built, not anew for each.
+function AddOns.among(fn: () -> ())
+	local before = known
+	known = AddOns.models()
+	Config.during(function()
+		known = before
+	end, fn)
+end
+-- (what else runs in a frame meanwhile looks for itself)
+table.insert(Config.aside, function(): () -> ()
+	local before = known
+	known = nil
+	return function()
+		known = before
+	end
+end)
 
 -- Those among objects (a selection: any part of each, each once), of `kind` (nil: any).
 function AddOns.selected(objects: { any }, kind: string?): { any }

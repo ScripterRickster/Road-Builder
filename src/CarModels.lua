@@ -1,9 +1,10 @@
 --[[
 	CarModels: What each car model is like (AI Cars tab), kept as attributes of the model, where the driving script reads them (see DriverVehicles):
-	Kind, Share (how common it is, in percent), SpeedPercent, Style and Siren, each only where it isn't the usual. apply gives the models selected
-	the panel's, read has the panel take one's; lamps puts turn signals, brake lights and headlights on models that have none, to be moved to
-	where they belong (without that the script puts them on for the game: see DriverLamps, which has the same rules for where they go); examples
-	puts in more example cars (see TrafficCars).
+	Kind, Share (how common it is, in percent), SpeedPercent, Style, Siren and CallShare (how often an emergency vehicle is called: see DriverCalls),
+	each only where it isn't the usual. apply gives the models selected the panel's, read has the panel take one's; lamps puts turn signals, brake
+	lights and headlights on models that have none (and a siren's lights on emergency vehicles, if Emergency Calls isn't Never), to be moved to where
+	they belong (without that the script puts them on for the game: see DriverLamps, which has the same rules for where they go); mark says of parts
+	that they're a siren's lights; examples puts in more example cars (see TrafficCars).
 ]]
 
 local Config = require(script.Parent.Config)
@@ -16,8 +17,8 @@ local DEFAULTS = Config.DEFAULTS
 local CarModels: any = {}
 
 -- The attributes, each with the setting it's given by.
-local ATTRIBUTES = { Share = "CarShare", SpeedPercent = "CarSpeed", Style = "CarStyle", Siren = "CarSiren" }
-local KEYS = { "CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren" }
+local ATTRIBUTES = { Share = "CarShare", SpeedPercent = "CarSpeed", Style = "CarStyle", Siren = "CarSiren", CallShare = "CarCalls" }
+local KEYS = { "CarKind", "CarShare", "CarSpeed", "CarStyle", "CarSiren", "CarCalls" }
 
 -- The car models among `list` (what's selected): a model selected is one, wherever it is (or, a group of cars, each of those in it); a part stands for
 -- the car it's part of; their folder, or one in it, for all in it. Nothing this plugin built is one: an error says so.
@@ -70,18 +71,20 @@ local function named(models: { any }): string
 	return if #models == 1 then models[1].Name else counted(#models, "car model")
 end
 local function described(): string
-	return string.format("%s, %g%% as common as others, %g%% of the usual speed, driving style %s%s", S.CarKind, S.CarShare, S.CarSpeed, S.CarStyle,
-		if S.CarSiren then ", siren on" else "")
+	return string.format("%s, %g%% as common as others, %g%% of the usual speed, driving style %s%s%s", S.CarKind, S.CarShare, S.CarSpeed, S.CarStyle,
+		if S.CarSiren then ", siren on" else "", if S.CarCalls ~= DEFAULTS.CarCalls then string.format(", called %g%% as often as others", S.CarCalls) else "")
 end
 -- (what's still to do for the models to drive, and to drive like that)
 local function next_(models: { any }): string
-	local folder, old = TrafficCars.folder(S), TrafficScript.old()
+	local folder = TrafficCars.folder(S)
+	local old = if S.CarCalls ~= DEFAULTS.CarCalls then TrafficScript.old(6, "how often one is called") else TrafficScript.old()
 	for _, model in models do
 		if not (folder and model:IsDescendantOf(folder)) then
-			return " Press Use Selected Models As Cars (AI Traffic tab) for them to drive." .. old
+			return " Press Use Selected Models As Cars (Traffic > AI Traffic) for them to drive." .. old
 		end
 	end
-	return if old ~= "" then old elseif TrafficScript.find() then " You'll see it the next time you press Play." else " Press Add Traffic Script (AI Traffic tab) for them to drive."
+	return if old ~= "" then old elseif TrafficScript.find() then " You'll see it the next time you press Play." else " Press Add Traffic Script "
+		.. "(Traffic > AI Traffic) for them to drive."
 end
 
 -- Gives the car models among `list` the panel's settings; one undo step.
@@ -99,7 +102,8 @@ function CarModels.apply(ui: any, list: { any })
 		end
 	end)
 	ui.setStatus(string.format("%s: %s.%s%s", named(models), described(),
-		if S.CarSiren and S.CarKind ~= "Emergency" then " (Only an Emergency one has a siren.)" else "", next_(models)))
+		if S.CarKind == "Emergency" then "" elseif S.CarSiren then " (Only an Emergency one has a siren.)"
+			elseif S.CarCalls ~= DEFAULTS.CarCalls then " (Only Emergency ones are called.)" else "", next_(models)))
 end
 
 -- Has the panel take the settings of the first car model among `list`.
@@ -112,7 +116,7 @@ function CarModels.read(ui: any, list: { any })
 		S[key] = if Config.fits(key, value) then value else DEFAULTS[key]
 	end
 	S.CarStyle = if table.find(Config.TRAFFIC.STYLES, S.CarStyle) then S.CarStyle else DEFAULTS.CarStyle
-	S.CarShare, S.CarSpeed = math.clamp(S.CarShare, 0, 1000), math.clamp(S.CarSpeed, 10, 300)
+	S.CarShare, S.CarSpeed, S.CarCalls = math.clamp(S.CarShare, 0, 1000), math.clamp(S.CarSpeed, 10, 300), math.clamp(S.CarCalls, 0, 1000)
 	Config.save()
 	for _, key in KEYS do
 		if ui.refreshField and ui.refreshField[key] then
@@ -126,7 +130,7 @@ end
 -- Lamps
 --------------------------------------------------------------------------------
 
-local LAMPS = { LeftSignal = true, RightSignal = true, Brake = true, Head = true, Hazard = true }
+local LAMPS = { LeftSignal = true, RightSignal = true, Brake = true, Head = true, Hazard = true, Siren = true }
 local NOT = { "housing", "frame", "bracket", "trim", "bezel", "holder", "mount", "glass", "cover", "plate", "interior", "reverse", "backup" }
 
 -- What lamp a part is, by the attribute CarLamp or by a name: "Signal" (either side), "Brake", "Head" ... or nil (as lampOf in DriverLamps has it).
@@ -165,14 +169,29 @@ local function lampOf(part: any, model: any): string?
 	return what
 end
 
+-- Whether a name says that it's a siren's lights, or what they're in: Siren, SirenRed, ELS, LightBar, Beacon, "Police Lights" and the like, by whole
+-- words (every car has Wheels, which isn't ELS; as lampOf and isBar in DriverLamps have it).
+local BARS = { els = true, lightbar = true, lightbars = true, beacon = true, beacons = true, strobe = true, strobes = true, siren = true, sirens = true }
+local WITH = { bar = true, bars = true, emergency = true, police = true, warning = true, visor = true, grille = true, grill = true }
+local function isBar(name: string): boolean
+	local words, bar, light = string.gsub(string.gsub(name, "(%l)(%u)", "%1 %2"), "(%u)(%u%l)", "%1 %2"), false, false
+	for word in string.gmatch(string.lower(words), "%a+") do
+		if BARS[word] then
+			return true
+		end
+		bar, light = bar or WITH[word] == true, light or word == "light" or word == "lights" or word == "lamp" or word == "lamps"
+	end
+	return bar and light
+end
+
 -- How far along the car its body begins (dir -1: seen from the front) or ends (1: from behind) x studs to its right of its middle and y over the
 -- ground; nil: there's nothing there. bodies: its parts, { frame (seen from its middle on the ground), size, wedge, round (a cylinder's directions
--- across, or a ball's) }; meshes and unions by their boxes.
-local function bodyAt(bodies: { any }, x: number, y: number, dir: number): number?
+-- across, or a ball's) }; meshes and unions by their boxes. (start, axis: along any other line)
+local function bodyAt(bodies: { any }, x: number, y: number, dir: number, start: any?, axis: any?): number?
 	local best: number? = nil
 	for _, body in bodies do
-		local from: any, along: any, size: any = body.frame:PointToObjectSpace(Vector3.new(x, y, 0)),
-			body.frame:VectorToObjectSpace(Vector3.zAxis), body.size
+		local from: any, along: any, size: any = body.frame:PointToObjectSpace(start or Vector3.new(x, y, 0)),
+			body.frame:VectorToObjectSpace(axis or Vector3.zAxis), body.size
 		local low, high = -math.huge, math.huge
 		-- (keeps what of the line has at + t * by no more than most)
 		local function clip(at: number, by: number, most: number)
@@ -218,8 +237,8 @@ local ADDED = {
 	{ "Head", "Head", "Headlight", -1, -0.66, 1, 0.9, 0.45, { 226, 222, 206 } }, { "Head", "Head", "Headlight", -1, 0.66, 1, 0.9, 0.45, { 226, 222, 206 } },
 } :: { any }
 
--- Puts the lamps on a model that it has none of; returns how many.
-local function addLamps(model: any): number
+-- Puts the lamps on a model that it has none of; returns how many, and how many of those are a siren's.
+local function addLamps(model: any): (number, number)
 	local pivot, has = model:GetPivot(), {} :: { [string]: boolean }
 	local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
 	local parts: { any }, main = {}, nil :: any
@@ -227,6 +246,11 @@ local function addLamps(model: any): number
 		if d:IsA("BasePart") then
 			local what = lampOf(d, model)
 			has[what or ""] = true
+			local at = d
+			while at and at ~= model and not has.Siren do
+				has.Siren = isBar(at.Name)
+				at = at.Parent
+			end
 			local within = d:FindFirstAncestorWhichIsA("Model")
 			if d.Transparency < 1 and not (within and within:FindFirstChildWhichIsA("Humanoid")) then
 				table.insert(parts, d)
@@ -251,6 +275,20 @@ local function addLamps(model: any): number
 		}
 	end
 	local scale, usual, count = size.X / 6.5, math.clamp(size.Y * 0.38, 1, 3.2), 0
+	local function put(name: string, says: string, big: any, at: any, color: any)
+		local lamp: any = Instance.new("Part")
+		lamp.Name, lamp.Size, lamp.CFrame = name, big, ground * at
+		lamp.Material, lamp.Color = Enum.Material.SmoothPlastic, Color3.fromRGB(color[1], color[2], color[3])
+		lamp.TopSurface, lamp.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		lamp.CanCollide, lamp.CastShadow, lamp.Anchored, lamp.Massless = false, false, main.Anchored, true
+		lamp:SetAttribute("CarLamp", says)
+		if not main.Anchored then
+			local weld: any = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1, weld.Parent = main, lamp, lamp
+		end
+		lamp.Parent = model
+		count += 1
+	end
 	for _, new in ADDED do
 		local what, says, name, dir, out, up, wide, high, color = table.unpack(new)
 		if not has[what] then
@@ -266,34 +304,39 @@ local function addLamps(model: any): number
 				end
 			end
 			at = at or Vector3.new(out * size.X / 2, usual * up, dir * size.Z / 2)
-			local lamp: any = Instance.new("Part")
-			lamp.Name, lamp.Size = name, Vector3.new(wide * scale, high * scale, 0.4)
-			lamp.CFrame = ground * CFrame.new(at.X, at.Y, at.Z + dir * (0.06 - 0.2))
-			lamp.Material, lamp.Color = Enum.Material.SmoothPlastic, Color3.fromRGB(color[1], color[2], color[3])
-			lamp.TopSurface, lamp.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
-			lamp.CanCollide, lamp.CastShadow, lamp.Anchored, lamp.Massless = false, false, main.Anchored, true
-			lamp:SetAttribute("CarLamp", says)
-			if not main.Anchored then
-				local weld: any = Instance.new("WeldConstraint")
-				weld.Part0, weld.Part1, weld.Parent = main, lamp, lamp
-			end
-			lamp.Parent = model
-			count += 1
+			put(name, says, Vector3.new(wide * scale, high * scale, 0.4), CFrame.new(at.X, at.Y, at.Z + dir * (0.06 - 0.2)), color)
 		end
 	end
-	return count
+	-- (a siren's only for those that are called, as the driving script has it)
+	if S.TrafficCalls == "Never" or model:GetAttribute("Kind") ~= "Emergency" or has.Siren then
+		return count, 0
+	end
+	-- (a siren's lights: on the roof, where that's highest, as near to its middle as can be)
+	local x, spot, top = 0.2 * size.X, 0, -math.huge
+	for _, share in { -0.05, 0, -0.1, 0.05, -0.15, 0.1, -0.2, 0.15, -0.25, 0.2, -0.3, 0.25, -0.35, 0.3 } do
+		local a = bodyAt(bodies, 0, 0, 1, Vector3.new(-x, 0, share * size.Z), Vector3.yAxis)
+		local b = bodyAt(bodies, 0, 0, 1, Vector3.new(x, 0, share * size.Z), Vector3.yAxis)
+		if a and b and math.min(a, b) > top + 0.05 then
+			spot, top = share * size.Z, math.min(a, b)
+		end
+	end
+	top = if top > 0 then top else size.Y
+	for side, color in { [-1] = { 205, 32, 36 }, [1] = { 34, 74, 214 } } do
+		put("Siren", "Siren", Vector3.new(0.24, 0.06, 0.12) * size.X, CFrame.new(side * x, top + 0.03 * size.X - 0.02, spot), color)
+	end
+	return count, 2
 end
 
 -- Puts turn signals, brake lights and headlights on the car models among `list`, each kind only where a model has none; one undo step.
 function CarModels.lamps(ui: any, list: { any })
 	local models = picked(list)
-	local done: { any }, lamps = {}, 0
+	local done: { any }, lamps, sirens = {}, 0, 0
 	ui.record("Add Lamps To Cars", function()
 		for _, model in models do
-			local count = addLamps(model)
+			local count, siren = addLamps(model)
 			if count > 0 then
 				table.insert(done, model)
-				lamps += count
+				lamps, sirens = lamps + count, sirens + siren
 			end
 		end
 		if lamps == 0 then
@@ -302,7 +345,59 @@ function CarModels.lamps(ui: any, list: { any })
 		end
 	end)
 	ui.setStatus(string.format("Put %s on %s%s. Move them to where they belong. They light up in the game with Turn Signals And Brake Lights or "
-		.. "Headlights on.%s", counted(lamps, "lamp"), named(done), if #done < #models then " (the rest have some already)" else "", TrafficScript.old()))
+		.. "Headlights on.%s%s", counted(lamps, "lamp"), named(done), if #done < #models then " (the rest have some already)" else "",
+		if sirens > 0 then " Those on the roof flash while its siren is on." else "", TrafficScript.old()))
+end
+
+-- Says of the parts among `list` (and of those in a model or folder in a car, a light bar, say) that they're a siren's lights, which flash while that's on; of
+-- the same ones once more: that they aren't. One undo step.
+function CarModels.mark(ui: any, list: { any })
+	local parts: { any }, cars: { any }, marked = {}, {}, 0
+	local function take(d: any)
+		local car = d:FindFirstAncestorWhichIsA("Model")
+		if not d:IsA("BasePart") or not car or car == workspace or table.find(parts, d) then
+			return
+		end
+		local above = car:FindFirstAncestorWhichIsA("Model")
+		while above and above ~= workspace do
+			car, above = above, above:FindFirstAncestorWhichIsA("Model")
+		end
+		for _, one in TrafficCars.carsIn(car) do
+			car = if d:IsDescendantOf(one) then one else car
+		end
+		table.insert(parts, d)
+		if not table.find(cars, car) then
+			table.insert(cars, car)
+		end
+		marked += if d:GetAttribute("CarLamp") == "Siren" then 1 else 0
+	end
+	for _, d in list do
+		TrafficCars.refuse(d)
+		local within = d:FindFirstAncestorWhichIsA("Model")
+		if d:IsA("BasePart") then
+			take(d)
+		elseif (d:IsA("Model") or d:IsA("Folder")) and within and within ~= workspace and not table.find(TrafficCars.carsIn(within), d) then
+			for _, inside in d:GetDescendants() do
+				take(inside)
+			end
+		end
+	end
+	if #parts == 0 then
+		error("Select the lights of a car's siren first: the parts themselves, or the light bar they're in (not the whole car).", 0)
+	end
+	local off = marked == #parts
+	ui.record(if off then "Not A Siren's Lights" else "Mark As Siren Lights", function()
+		for _, d in parts do
+			d:SetAttribute("CarLamp", if off then nil else "Siren")
+		end
+	end)
+	local other = nil :: any
+	for _, car in cars do
+		other = other or (if car:GetAttribute("Kind") ~= "Emergency" then car else nil)
+	end
+	local what = counted(#parts, "part") .. " of " .. named(cars)
+	ui.setStatus(if off then "Took that mark off " .. what .. "." else string.format("Marked %s as lights of its siren: they flash while that's on. Press this again to take that back.%s%s", what,
+		if other then string.format(" %s has no siren yet: give it the Kind Emergency (Apply To Selected Models).", other.Name) else "", TrafficScript.old(6, "marked lights")))
 end
 
 -- Puts the other example cars in the folder of car models; one undo step.
@@ -315,7 +410,7 @@ function CarModels.examples(ui: any)
 	ui.setStatus(string.format("Put %d more example cars in ServerStorage > %s: a van, a truck, a taxi, a police car, an ambulance and a fire "
 		.. "engine, the last three rarer than the rest.%s", count, TrafficCars.folder(S).Name, if old ~= "" then old
 		elseif TrafficScript.find() then " The traffic script drives them too from now on."
-		else " Press Add Traffic Script (AI Traffic tab) to have them drive."))
+		else " Press Add Traffic Script (Traffic > AI Traffic) to have them drive."))
 end
 
 return CarModels

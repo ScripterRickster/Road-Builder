@@ -5,6 +5,7 @@
 local Config = require(script.Parent.Config)
 local Features = require(script.Parent.Features)
 local PlacedPoints = require(script.Parent.PlacedPoints)
+local Places = require(script.Parent.Places)
 local RoadData = require(script.Parent.RoadData)
 local RoadSplit = require(script.Parent.RoadSplit)
 local SignsTab = require(script.Parent.SignsTab)
@@ -152,6 +153,81 @@ return function(T: any, ui: any): { any }
 		return false
 	end
 
+	-- (the panel's places, and what stands over its pages)
+	local function panel(...: string): any
+		local at = ui.widget
+		for _, name in { ... } do
+			at = at and at:FindFirstChild(name)
+		end
+		return at
+	end
+	local whereThings = {
+		id = "where",
+		group = "Get Started",
+		title = "Where Things Are",
+		words = "start begin new panel places pages find search menu list back help around tour way lost",
+		tabs = { "Build" },
+		learned = "You know your way about now: a place, a page, or just the search.",
+		steps = {
+			{
+				title = "A Place",
+				tab = "Build",
+				text = "Everything you can build and set is in nine places, at the left of the panel. You're in the first one, Build. Now click {Road}.",
+				start = function()
+					-- (beside its list, in a wide panel, its first page opens then: not the one the next step has one click)
+					Places.P.last.Road = nil
+				end,
+				done = function(): boolean
+					return Places.P.at == "Road"
+				end,
+			},
+			{
+				title = "A Page",
+				text = "The picture is your road from above: click a part of it to change that, or a + to add something. Each row under it opens a page, and says "
+					.. "what's set there now. Click {Markings}, for its lines and lanes.",
+				done = function(): boolean
+					return ui.tabs.current == "Markings"
+				end,
+			},
+			{
+				title = "And Back",
+				text = "The line over the page says where you are: Road, Markings. Click Road in it, and you're back at the list.",
+				-- (in a wide panel the list stays beside the page)
+				when = function(): boolean
+					return not Places.P.wide
+				end,
+				done = function(): boolean
+					return ui.tabs.current == nil
+				end,
+				targets = function(): { any }
+					return { panel("Line", "Back") }
+				end,
+			},
+			{
+				title = "Or Just Look For It",
+				text = "You know what you want, but not where it is? Type it in Find A Setting, at the top: speed limit, say. Then click one of those it "
+					.. "finds: its page opens there.",
+				done = function(): boolean
+					return Places.P.from ~= nil
+				end,
+				progress = function(): string?
+					local box = panel("Find", "Box")
+					return if box and string.find(box.Text, "%S") then "Now click one of those it finds." else nil
+				end,
+				targets = function(): { any }
+					return { panel("Find", "Box") }
+				end,
+			},
+			{
+				title = "When You're Stuck",
+				text = "The ? at the top right has all the lessons, whenever you need one. Show Me How, at the top of most pages, has those about that page. And the "
+					.. "last place, {More}, has what's about the panel itself.",
+				targets = function(): { any }
+					return { panel("Lessons") }
+				end,
+			},
+		},
+	}
 	local firstRoad = {
 		id = "first-road",
 		group = "Get Started",
@@ -186,8 +262,8 @@ return function(T: any, ui: any): { any }
 			{
 				title = "Make It Wider",
 				tab = "Road",
-				text = "Each tab has the settings for one part of a road. This one has its width: click the number beside [Width], type 40 and press "
-					.. "Enter.",
+				text = "Under Road, each page has the settings for one part of a road. This one has its width: click the number beside [Width], type "
+					.. "40 and press Enter.",
 				done = function(st: any): boolean
 					return T.changed(st, "Width")
 				end,
@@ -214,7 +290,7 @@ return function(T: any, ui: any): { any }
 			{
 				title = "See It",
 				tab = "Build",
-				text = "Press [Rebuild Last Road] again, and your road has a sidewalk. All of these tabs work like that: set what you want, then "
+				text = "Press [Rebuild Last Road] again, and your road has a sidewalk. All of these pages work like that: set what you want, then "
 					.. "rebuild.",
 				when = function(): boolean
 					return Features.on("Sidewalks")
@@ -342,8 +418,8 @@ return function(T: any, ui: any): { any }
 			{
 				title = "Give It To The Road",
 				tab = "Road",
-				text = "With the road still selected, press [Apply Road Settings To Selected Roads]. It takes what this tab says, and nothing else of it "
-					.. "changes. Most tabs have such a button at their bottom.",
+				text = "With the road still selected, press [Apply Road Settings To Selected Roads]. It takes what this page says, and nothing else of it "
+					.. "changes. Most pages have such a button at their bottom.",
 				done = function(st: any): boolean
 					local rec = follow()
 					return if rec then rec.settings.RoadMaterial == S.RoadMaterial else T.rebuilt(st)
@@ -556,7 +632,7 @@ return function(T: any, ui: any): { any }
 				title = "Use It For Your Roads",
 				tab = "Road",
 				text = "Press [Use Selected As Custom Template|Clear Custom Template]. Road Style is Model Template then: every road you build is made "
-					.. "of your model, and the tabs that such roads don't use are hidden.",
+					.. "of your model, and the pages that such roads don't use are hidden.",
 			}, takes("Model", "model", "roads", function(): boolean
 				return S.Style == "Model Template" and S.Template == "Custom"
 			end, "Set Road Style to Model Template, and Template to Custom.")),
@@ -599,8 +675,8 @@ return function(T: any, ui: any): { any }
 			{
 				title = "Does It Look Right?",
 				tab = "Build",
-				text = "Pieces lying across it? Click [Road:Custom Length Axis] (Road tab). Gaps? Make your model's long parts equally long. Beside your "
-					.. "points, too low or too high? Move its pivot (Model tab). Then press [Rebuild Last Road].",
+				text = "Pieces lying across it? Click [Road:Custom Length Axis] (Road > Model Template). Gaps? Make your model's long parts equally "
+					.. "long. Beside your points, too low or too high? Move its pivot (Model tab). Then press [Rebuild Last Road].",
 				progress = function(): string?
 					local it = used()
 					return if it then TemplateCheck.wrong(it) or "Nothing looks wrong with yours." else nil
@@ -663,7 +739,7 @@ return function(T: any, ui: any): { any }
 				title = "Does It Look Right?",
 				tab = "Build",
 				text = "Its back to the road? Turn its pivot half round (Edit Pivot or Pivot, Model tab). Stretched out of shape? Set [Barriers:Custom "
-					.. "Barrier Fit] (Barriers tab) to Tile. Too big? Scale your model. Then press [Rebuild Last Road].",
+					.. "Barrier Fit] (Road > Barriers) to Tile. Too big? Scale your model. Then press [Rebuild Last Road].",
 			},
 			{
 				title = "Roads Without It",
@@ -869,7 +945,7 @@ return function(T: any, ui: any): { any }
 		tabs = { "Road Signs", "Traffic Lights", "Stations / Stops" },
 		style = "Generated",
 		build = "Road",
-		learned = "Traffic lights, stops, masts, gates: each has Your Own Models on its tab, and works like this.",
+		learned = "Traffic lights, stops, masts, gates: each has Your Own Models on its page, and works like this.",
 		steps = {
 			{
 				title = "Pick The Piece",
@@ -1093,8 +1169,8 @@ return function(T: any, ui: any): { any }
 			{
 				title = "Does It Look Right?",
 				tab = "Build",
-				text = "Smeared? Use another [Advanced:Road Mesh Tile Length] (Advanced tab). Lying across the road? Click [Advanced:Mesh Length Axis]. "
-					.. "Squashed? Its thinnest side has to be its height. Then press [Rebuild Last Road].",
+				text = "Smeared? Use another [Advanced:Road Mesh Tile Length] (More > Part, Union Or Mesh). Lying across the road? Click "
+					.. "[Advanced:Mesh Length Axis]. Squashed? Its thinnest side has to be its height. Then press [Rebuild Last Road].",
 				progress = function(): string?
 					local it = mesh()
 					return if it == nil then nil
@@ -1128,5 +1204,5 @@ return function(T: any, ui: any): { any }
 	T.needs(ownPieces, any, NONE, { "Put It Up" })
 	T.needs(ownCars, any, NONE, { "Show Them The Way" })
 
-	return { firstRoad, changeRoads, movePoints, ownRoad, ownBarrier, ownBridge, ownPieces, ownCars, ownMesh }
+	return { whereThings, firstRoad, changeRoads, movePoints, ownRoad, ownBarrier, ownBridge, ownPieces, ownCars, ownMesh }
 end

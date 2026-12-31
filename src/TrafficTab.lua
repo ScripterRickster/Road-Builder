@@ -90,8 +90,20 @@ local function walkers(elsewhere: boolean?): string
 		table.insert(press, "Insert Example People")
 	end
 	return if S.TrafficPeople > 0 and #press > 0
-		then string.format(" For people to walk too, press %s%s.", table.concat(press, " and "), if elsewhere then "" else " (AI Cars tab)")
+		then string.format(" For people to walk too, press %s%s.", table.concat(press, " and "), if elsewhere then "" else " (Traffic > AI Cars)")
 		else ""
+end
+
+-- What emergency calls (AI Cars tab) still need, to be said; "": nothing, or there are to be none.
+local function callers(): string
+	local folder = TrafficCars.folder(S)
+	for _, d in if S.TrafficCalls ~= "Never" and folder then folder:GetDescendants() else {} do
+		if d:IsA("Model") and d:GetAttribute("Kind") == "Emergency" then
+			return ""
+		end
+	end
+	return if S.TrafficCalls == "Never" then ""
+		else " For Emergency Calls you need a police car or the like: press Insert More Example Cars (Traffic > AI Cars)."
 end
 
 -- Puts the script that drives the cars in the place, set as the panel is, in place of the one there; and example cars where there's no car
@@ -100,26 +112,27 @@ function TrafficTab.script(ui: any, elsewhere: boolean?)
 	local nodes = Traffic.found()
 	if not nodes then
 		error(string.format("Cars need traffic nodes to follow: press Make Traffic Nodes On All Roads%s first.",
-			if elsewhere then " (AI Traffic tab)" else ""), 0)
+			if elsewhere then " (Traffic > AI Traffic)" else ""), 0)
 	elseif nodes:GetAttribute("Links") == "None" then
 		error(string.format("The nodes here don't say which can come next, so cars can't follow them: set Link Nodes By%s to Object Values and make "
-			.. "them again first.", if elsewhere then " (AI Traffic tab)" else ""), 0)
+			.. "them again first.", if elsewhere then " (Traffic > AI Traffic)" else ""), 0)
 	end
-	local again, name, examples = TrafficScript.find() ~= nil, "", 0
+	local again, name, examples, stays = TrafficScript.find() ~= nil, "", 0, ""
 	ui.record(if again then "Update Traffic Script" else "Add Traffic Script", function()
-		local made, why = TrafficScript.add(S)
+		local made, why, kept = TrafficScript.add(S)
 		if not made then
 			error(why, 0)
 		end
 		name = made.Name
+		stays = if kept then string.format(" What was set on the script itself stays: %s. For the panel's settings instead, press it again.", kept) else ""
 		local folder = TrafficCars.folder(S)
 		if not (folder and folder:FindFirstChildWhichIsA("Model")) then
 			examples = TrafficCars.example(S)
 		end
 	end)
-	ui.setStatus(string.format("%s the traffic script (ServerScriptService > %s)%s. Press Play to see the cars drive.%s",
+	ui.setStatus(string.format("%s the traffic script (ServerScriptService > %s)%s. Press Play to see the cars drive.%s%s",
 		if again then "Updated" else "Added", name,
-		if examples > 0 then string.format(" and %d example car(s) (%s)", examples, garage()) else "", walkers(elsewhere)))
+		if examples > 0 then string.format(" and %d example car(s) (%s)", examples, garage()) else "", stays, callers() .. walkers(elsewhere)))
 end
 
 -- The tab open laid out with ui's field makers and actions (see DrivewayTab.section).
@@ -140,14 +153,21 @@ function TrafficTab.tab(ui: any)
 			.. "place until you press a button here.",
 		"Small markers along every lane that show cars where to drive. Nothing is added until you press a button."
 	)
+	-- (and what comes next, till there's a script that drives cars along them)
+	local function make(ids: { string }?)
+		Traffic.make(ui, ids)
+		if not TrafficScript.find() then
+			ui.setStatus(ui.status() .. " For cars to drive there, press Add Traffic Script.")
+		end
+	end
 	ui.button("Make Traffic Nodes On All Roads", function()
 		ui.run(function()
-			Traffic.make(ui)
+			make()
 		end)
 	end)
 	ui.button("Make Traffic Nodes On Selected Roads", function()
 		ui.run(function()
-			Traffic.make(ui, picked())
+			make(picked())
 		end)
 	end)
 	ui.button("Remove Traffic Nodes", function()
@@ -158,9 +178,9 @@ function TrafficTab.tab(ui: any)
 	ui.note(
 		"Make Traffic Nodes On Selected Roads puts them on just the roads you've selected (any part of each; ramps and roundabouts too), "
 			.. "and on those that have some already. They go in a folder in the Workspace, with a folder in it for each road, lane and "
-			.. "intersection. Made again, they take the place of those there: do that after changing a setting on this tab. Remove Traffic "
+			.. "intersection. Made again, they take the place of those there: do that after changing a setting on this page. Remove Traffic "
 			.. "Nodes takes them all away; your roads stay as they are.",
-		"Changed something on this tab? Press a Make button again: the new nodes take the place of the old ones."
+		"Changed something on this page? Press a Make button again: the new nodes take the place of the old ones."
 	)
 	ui.header("Where They Go")
 	ui.numberField("Node Spacing", "TrafficSpacing", 4, 500)
@@ -170,12 +190,12 @@ function TrafficTab.tab(ui: any)
 	ui.toggleField("HOV Lanes", "TrafficHOVLanes")
 	ui.toggleField("Auto Update Nodes", "TrafficFollow")
 	ui.note(
-		"Node Spacing: how far apart they are on a straight; they're closer in bends. Height Over Road: how far over the road they are. "
-			.. "Speed Limit: how fast cars may go, as a speed limit sign says it (Speed Unit and Studs Per Second For Each 1, Road Signs tab). "
-			.. "The nodes carry it in studs a second (with 2 for each 1, 25 is 50 there), lower in sharp bends: if you change a node's SpeedLimit "
-			.. "by hand, that's in studs a second too. Where a road has a speed limit sign, the cars that pass it go by that from there on. Transit Lanes and HOV Lanes: whether "
-			.. "those lanes get nodes too. Auto Update Nodes: once there are nodes, they're made again by themselves, with the settings they "
-			.. "had, whenever you build or change a road.",
+		"Node Spacing: how far apart they are on a straight; they're closer in bends. Height Over Road: how far over the road they are. Speed Limit: "
+			.. "how fast cars may go, as a speed limit sign says it (Speed Unit and Studs Per Second For Each 1, Lights > Road Signs). The nodes "
+			.. "carry it in studs a second (with 2 for each 1, 25 is 50 there), lower in sharp bends: if you change a node's SpeedLimit by hand, "
+			.. "that's in studs a second too. Where a road has a speed limit sign, the cars that pass it go by that from there on. Transit Lanes and "
+			.. "HOV Lanes: whether those lanes get nodes too. Auto Update Nodes: once there are nodes, they're made again by themselves, with the "
+			.. "settings they had, whenever you build or change a road.",
 		"How far apart they are, how fast cars may go, and which lanes have them."
 	)
 	ui.header("What They Look Like")
@@ -257,7 +277,7 @@ function TrafficTab.tab(ui: any)
 			.. "name, or a speed limit of 0, they go by Road Name and Speed Limit above, as the others do. Own Speed Limit is what a sign would "
 			.. "say, for both ways: 70 here is 70 on a speed limit sign. Keep Traffic Off Selected Roads: "
 			.. "those get no traffic nodes, so no cars go there (a closed street, say). Let Traffic Back On Selected Roads undoes that. "
-			.. "Nodes that are there already are made again each time, unless Auto Update Nodes is off. The AI Cars tab makes roads busier or "
+			.. "Nodes that are there already are made again each time, unless Auto Update Nodes is off. Traffic > AI Cars makes roads busier or "
 			.. "quieter, says who may drive there, and closes them for a while.",
 		"Give selected roads a name or a speed limit of their own (0: none), or keep traffic off them."
 	)
@@ -327,7 +347,7 @@ function TrafficTab.tab(ui: any)
 			.. "Cars Move By: Physics pulls them along, which looks smoothest; Anchored "
 			.. "puts them where they go again and again, and nothing can hold them up. After changing any of these, press Add Traffic Script "
 			.. "again: it takes the place of the one there. (They're attributes of the script too, for scripts of your own to change during "
-			.. "the game.) Remove Traffic Script takes it out, and leaves the nodes and the cars. The AI Cars tab has more of how cars drive "
+			.. "the game.) Remove Traffic Script takes it out, and leaves the nodes and the cars. Traffic > AI Cars has more of how cars drive "
 			.. "(lane changes, headlights, honking), and buses on routes, people and more.",
 		"Adds a script that drives cars along the nodes while your game is played. Press Play to see them."
 	)
@@ -339,10 +359,10 @@ function TrafficTab.tab(ui: any)
 		"Your own cars: select their models, press Use Selected Models As Cars. The example cars show which way is front."
 	)
 	ui.note(
-		"Cars stop at red at the traffic lights you've put up (Traffic Lights tab), and drive on at green. They stop at stop signs, give way at "
-			.. "yield signs and keep to speed limit signs too (Road Signs tab), but not at ones with AI Cars Go By It off. Where there are "
+		"Cars stop at red at the traffic lights you've put up (Lights > Traffic Lights), and drive on at green. They stop at stop signs, give way at "
+			.. "yield signs and keep to speed limit signs too (Lights > Road Signs), but not at ones with AI Cars Go By It off. Where there are "
 			.. "neither, they go by what's on the road: they stop at a stop line and give way at a yield line. For traffic lights and signs that "
-			.. "Road Builder didn't make, see Other Traffic Lights and Signs Of Your Own on the AI Cars tab. Or have a script of yours do it: "
+			.. "Road Builder didn't make, see Lights > Other Traffic Lights and Lights > Signs Of Your Own. Or have a script of yours do it: "
 			.. "the last node of each lane before an intersection is a stop node, a red one, its attribute Kind Stop. Set its attribute Stop "
 			.. "to true and cars wait there; set it to false and they drive on.",
 		"Cars stop at your traffic lights and go by your stop, yield and speed limit signs by themselves."

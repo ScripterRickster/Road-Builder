@@ -1,6 +1,7 @@
 --[[
 	Street: What's placed along a Generated road (Street Features tab, see StreetTab): speed bumps, crosswalks anywhere along it
-	(raised, or on the road itself), manhole covers and storm drains; and cul-de-sacs at its ends (built as roundabouts are: see CulDeSac).
+	(raised, or on the road itself), manhole covers and storm drains; street furniture beside it (lamps, trees, benches and the like: see Furniture);
+	and cul-de-sacs at its ends (built as roundabouts are: see CulDeSac).
 	A road keeps its own (rec.street, a list of { kind, a, b: where on its centerline it is (the one place twice, kept as a driveway's
 	two ends are), out: the way out to its side, x: how far out that way a manhole lies, e: which end a cul-de-sac is at ("start" or
 	"finish"), set: its own settings, Config.STREET.KEYS }), so each stays where it is however the road is built again. The covers and
@@ -13,6 +14,7 @@
 local Config = require(script.Parent.Config)
 local Banking = require(script.Parent.Banking)
 local Driveways = require(script.Parent.Driveways)
+local Furniture = require(script.Parent.Furniture)
 local Lanes = require(script.Parent.Lanes)
 local RoadData = require(script.Parent.RoadData)
 
@@ -38,12 +40,26 @@ Street.MODEL = {
 	["Cul-De-Sac"] = "CulDeSac",
 }
 Street.ATTR = "StreetIndex"
+-- (street furniture: kinds of its own, each kept as those are)
+Street.FURNITURE = STREET.FURNITURE
+for _, kind in Street.FURNITURE do
+	Street.count[kind], Street.NOUN[kind], Street.MODEL[kind] = 0, Furniture.INFO[kind].noun, Furniture.INFO[kind].model
+end
+Street.settle = Furniture.settle
+-- What several of `kind` are called.
+function Street.many(kind: string): string
+	return if Furniture.INFO[kind] then Furniture.INFO[kind].many else Street.NOUN[kind] .. "s"
+end
 
 -- how near a road's end, or another of them, one may lie (studs); how high a curb a raised crosswalk is level with where the road has
 -- none; how far short of a crosswalk or its ramp a stop line begins, and how deep a row of yield teeth is; how far a cover or a drain
 -- that comes with the road may move along it to clear what's there
 local ROOM, CURB, BEFORE, TEETH = 0.25, 0.5, 2, 2
 local SHIFTS = { 0, 4, -4, 8, -8, 12, -12, 16, -16 }
+-- (street furniture: how far along it may move to clear what's there; how far off the corner of an intersection, off a level crossing and off a driveway or a
+-- crosswalk it stands at the least; how far apart a tree and a lamp are, in rows of them, where there's room: no lamp stands in a crown; and a row's trees
+-- once one of them has moved along)
+local STEPS, CORNER, GATES, ASIDE, CROWN, GROVE = { 0, 2, -2, 4, -4, 6, -6, 8, -8, 10, -10, 12, -12 }, 12, 14, 1.2, 10, 6.5
 -- a crosswalk's top at least this far under the sidewalk's has a ramp down to it in the curb
 local STEP = 0.06
 Street.STEP = STEP
@@ -51,7 +67,7 @@ Street.STEP = STEP
 -- why one wasn't built, and the order they're told of in
 local ORDER = {
 	"junction", "crossing", "driveway", "stands", "clear", "pads", "wide", "blank", "other", "bend", "end", "carried", "loop", "short",
-	"gone", "style", "texture",
+	"stop", "stand", "hides", "tunnel", "air", "gone", "style", "texture",
 }
 local WHY = {
 	junction = "an intersection, a side road, a ramp or a cul-de-sac is there",
@@ -69,6 +85,11 @@ local WHY = {
 	carried = "the road carries on into another there",
 	loop = "the road is a loop, with no end",
 	short = "the road is too short for one that big",
+	stop = "a stop is there",
+	stand = "a traffic light, a sign or a pole stands there",
+	hides = "it would stand right before a traffic light or a sign, and hide it",
+	tunnel = "the road runs in a tunnel there",
+	air = "there's nothing beside the road for it to stand on (a sidewalk would do, or ground no more than 8 studs under it)",
 	gone = "the road doesn't run past there any more",
 	style = "only Generated roads have them",
 	texture = "a road with texture markings has none (Markings As: Parts)",
@@ -338,6 +359,8 @@ function Street.half(kind: string, set: any, road: any): number
 		return math.max(set.ManholeSize, 0.5) / 2
 	elseif kind == "Cul-De-Sac" then
 		return (Street.circle(set, tonumber(road.Width) or DEFAULTS.Width))
+	elseif Furniture.INFO[kind] then
+		return (Furniture.foot(kind, set))
 	end
 	return math.max(set.DrainLength, 0.5) / 2
 end
@@ -350,6 +373,22 @@ function Street.takes(kind: string, set: any, road: any): number
 	end
 	local stop, ramp = Street.approach(set, road)
 	return math.max(half + stop, math.max(set.MidblockWidth, 1) / 2 + (if ramp then ramp.sides else 0))
+end
+
+-- How far out from the road's edge on `side` the middle of a piece of street furniture stands (kind; set: its settings; env: see open), and whether that's on
+-- the sidewalk: as far as it's set to be; on a sidewalk clear of the curb and of a barrier along that; set to stand past that, right past it.
+function Street.outOf(kind: string, set: any, side: number, env: any): (number, boolean)
+	local _, half = Furniture.foot(kind, set)
+	local gap, bar = math.max(tonumber(set.FurnitureGap) or DEFAULTS.FurnitureGap, 0), env.barrier(side) or 0
+	if not env.sidewalk(side) then
+		return math.max(gap, bar + half + 0.4), false
+	end
+	local wide = math.max(S.SidewalkWidth, 0.5)
+	if gap > wide - 0.1 and bar == 0 then
+		return math.max(gap, wide + half + 0.4), false
+	end
+	local least, most = half + 0.45, wide - bar - half - 0.15
+	return if most < least then (wide - bar) / 2 else math.clamp(gap, least, most), true
 end
 
 -- What a storm drain with settings set has on a road with settings `road` in force (S), its edge `out` from the middle, `walks` where there's a
@@ -436,9 +475,17 @@ function Street.placed(rec: any, ctx: any): ({ any }, { any })
 		return ranges, said
 	end
 	local none = if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then "style" elseif not ctx then "texture" else nil
-	local function add(kind: string, s: number, side: number, x: number?, set: any, of: any, auto: boolean?)
+	-- (what stands beside it already of its stops, lights and signs: looked for once, for its furniture)
+	local held: any = nil
+	local function add(kind: string, s: number, side: number, x: number?, set: any, of: any, auto: boolean?, seed: any?, row: boolean?)
 		local half = Street.half(kind, set, rec.settings)
-		table.insert(ranges, { s - half, s + half, "Gap", kind = kind, side = side, x = x, set = set, of = of, auto = auto })
+		if seed then
+			held = held or Furniture.held(rec)
+		end
+		table.insert(ranges, {
+			s - half, s + half, "Gap", kind = kind, side = side, x = x, set = set, of = of, auto = auto, seed = seed, held = seed and held, heldAt = seed and s,
+			row = row,
+		})
 	end
 	for i, d in rec.street or {} do
 		if type(d) == "table" and STREET.KEYS[d.kind] then
@@ -448,7 +495,9 @@ function Street.placed(rec: any, ctx: any): ({ any }, { any })
 				local s, _, side = Driveways.at(ctx, d)
 				if s and side then
 					of.why = "junction"
-					add(d.kind, s, side, tonumber(d.x), Street.settings(d.kind, d.set), of)
+					-- (its place, for how a tree there is turned: see Furniture)
+					add(d.kind, s, side, tonumber(d.x), Street.settings(d.kind, d.set), of, nil,
+						if Furniture.INFO[d.kind] then { tonumber(d.a[1]) or 0, (tonumber(d.a[3]) or 0) + 7 * side } else nil, d.row == true)
 				end
 			end
 		end
@@ -734,8 +783,66 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 
 	-- (first come, first served: those placed on it in the order they were, then the drains and covers it has all along)
 	local order = {}
+	-- (and furniture last, clear of all of those; rows of trees after the rest of it: they make room for lamps, whichever were placed first)
 	for i, r in opts.street do
-		table.insert(order, { r = r, rank = if not r.auto then 0 elseif r.kind == "Storm Drain" then 1 else 2, i = i })
+		local rank = if r.seed then (if r.row and r.kind == "Tree" then 4 else 3) elseif not r.auto then 0 elseif r.kind == "Storm Drain" then 1 else 2
+		table.insert(order, { r = r, rank = rank, i = i })
+	end
+	-- (why a piece of furniture from lo to hi on `side` can't stand beside the road there, from a to b out from its edge; by: how far that's from where it
+	-- was looked for what stands there: see placed; clear: how far a tree is off lamps, and a lamp off trees, no nearer than its crown reaches; nil: as it
+	-- comes)
+	local function aside(r: any, lo: number, hi: number, side: number, spans: { any }, by: number, clear: number?): string?
+		local function within(most: number): (number, number)
+			-- (as near a road's end as it likes)
+			return if closed then lo - most else math.max(lo - most, ROOM), if closed then hi + most else math.min(hi + most, total - ROOM)
+		end
+		if not closed and (lo < ROOM or hi > total - ROOM) then
+			return "end"
+		end
+		local a, b = within(CORNER)
+		local why = shut(a, b, { 0, side }, function(what: string): boolean
+			return what ~= "junction"
+		end)
+		if not why then
+			a, b = within(GATES)
+			why = shut(a, b, { 0, side }, function(what: string): boolean
+				return what ~= "crossing"
+			end)
+		end
+		if not why then
+			a, b = within(ASIDE)
+			why = shut(a, b, { side }, none)
+		end
+		if why then
+			return why
+		end
+		for lap = if closed then -1 else 0, if closed then 1 else 0 do
+			local off = lap * total
+			for _, h in r.held.along do
+				if h[3] == side and h[1] + by + off < hi and h[2] + by + off > lo then
+					return h[4]
+				end
+			end
+			for _, o in built do
+				-- (a tree and a lamp: which is the tree, and how far its foot reaches along the road)
+				local tree: any, foot = nil, 0
+				if clear and o.side == side then
+					if r.kind == "Tree" and o.kind == "Street Lamp" then
+						tree, foot = r, (hi - lo) / 2
+					elseif r.kind == "Street Lamp" and o.kind == "Tree" then
+						tree, foot = o, o.half
+					end
+				end
+				local wide = if o.kind == "Crosswalk" or (o.kind == "Storm Drain" and o.side == side) then ASIDE
+					elseif tree then math.max(clear :: number, Furniture.crown(tree.set) - foot)
+					elseif clear and o.side == side and r.kind == "Tree" and o.kind == "Tree" and (o.moved or math.abs(lo - r[1]) > 0.01) then GROVE
+					else nil
+				if wide and o.from + off < hi + wide and o.to + off > lo - wide then
+					return "other"
+				end
+			end
+		end
+		return if over(lo, hi, spans) then "other" else nil
 	end
 	table.sort(order, function(a: any, b: any): boolean
 		return if a.rank ~= b.rank then a.rank < b.rank else a.i < b.i
@@ -749,10 +856,26 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 		end
 		local it: any = { kind = kind, side = side, half = half, set = set, of = of, auto = r.auto }
 		-- (how far out it reaches, all the road it needs, and why it can't be at s)
+		local clear: number? = nil
 		local function at(s: number): string?
 			local lo, hi = s - half, s + half
 			local right, left = env.reach(1, s), env.reach(-1, s)
 			it.from, it.to = lo, hi
+			if r.seed then
+				local _, deep = Furniture.foot(kind, set)
+				local edge = if side > 0 then right else left
+				it.out, it.onWalk = Street.outOf(kind, set, side, env)
+				local a, b = side * (edge + it.out - deep), side * (edge + it.out + deep)
+				it.spans = { { math.min(a, b), math.max(a, b) } }
+				local why = aside(r, lo, hi, side, it.spans, mid - r.heldAt, clear)
+				if why or #r.held.things == 0 then
+					return why
+				end
+				-- (as it would stand there, about: its height isn't known yet)
+				local q, c = U.at(s, side * (edge + it.out)), U.at(s, side * edge)
+				local foot = Vector3.new(q.X, q.Y + (if it.onWalk then S.CurbHeight else -0.5), q.Z)
+				return Furniture.hindered(kind, set, r.seed, CFrame.lookAt(foot, Vector3.new(c.X, foot.Y, c.Z)), r.held.things, r)
+			end
 			if kind == "Speed Bump" then
 				local spans, no = Street.spans(r, env, s, half)
 				if no then
@@ -806,12 +929,21 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 			end) or (if over(lo, hi, it.spans) then "other" else nil)
 		end
 		local s, why = mid, nil :: string?
-		for _, by in if r.auto then SHIFTS else { 0 } do
+		for _, by in if r.seed then STEPS elseif r.auto then SHIFTS else { 0 } do
 			s = mid + by
 			-- (a drain on one straight run of the curb)
 			if kind == "Storm Drain" then
 				s, it.on = U.run(s, side * env.reach(side, s), half)
 			end
+			clear = if r.row and (kind == "Tree" or kind == "Street Lamp") then CROWN else nil
+			why = at(s)
+			if not why then
+				break
+			end
+		end
+		-- (then as near one another as crowns let them be: no lamp in one)
+		for _, by in if why and clear then STEPS else {} do
+			clear, s = 0, mid + by
 			why = at(s)
 			if not why then
 				break
@@ -824,6 +956,11 @@ function Street.open(opts: any, closed: boolean, total: number, env: any): (any,
 		of.built, of.why = true, nil
 		it.s, it.lo, it.hi = s, s - half, s + half
 		table.insert(built, it)
+		-- (nothing of the road makes way for what stands beside it)
+		if r.seed then
+			it.seed, it.moved = r.seed, math.abs(s - mid) > 0.01
+			continue
+		end
 
 		-- What makes way for it. (Its near and far ends, each at its own slant across the road: where they lie l out to the right.)
 		local k0, k1 = U.slant(it.lo), U.slant(it.hi)
@@ -992,8 +1129,10 @@ end
 -- there. id: the road the build was for.
 function Street.explain(built: { any }, id: string): string
 	local text = ""
+	local kinds = table.clone(Street.KINDS)
+	table.move(Street.FURNITURE, 1, #Street.FURNITURE, #kinds + 1, kinds)
 	for _, own in { true, false } do
-		for _, kind in Street.KINDS do
+		for _, kind in kinds do
 			local count: { [string]: number } = {}
 			for _, b in built do
 				if (b.rec.id == id) == own then
@@ -1007,7 +1146,7 @@ function Street.explain(built: { any }, id: string): string
 			for _, why in ORDER do
 				local n = count[why]
 				if n then
-					text ..= string.format(" %d %s%s%s left out: %s.", n, Street.NOUN[kind], if n == 1 then "" else "s",
+					text ..= string.format(" %d %s%s left out: %s.", n, if n == 1 then Street.NOUN[kind] else Street.many(kind),
 						if own then "" else " on a road it meets", WHY[why])
 				end
 			end
@@ -1045,7 +1184,7 @@ function Street.both(x: any, y: any): any
 	end
 	-- (each on a side of the road of its own)
 	local function opposite(d: any, e: any): boolean
-		local own = d.kind == "Storm Drain"
+		local own = d.kind == "Storm Drain" or Furniture.INFO[d.kind] ~= nil
 			or (d.kind == "Speed Bump" and (d.set or {}).BumpAcross == "Side You Click" and (e.set or {}).BumpAcross == "Side You Click")
 		return own and d.out[1] * e.out[1] + d.out[2] * e.out[2] <= 0
 	end

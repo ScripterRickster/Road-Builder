@@ -33,6 +33,7 @@ local Switches = require(script.Parent.Switches)
 local Crossings = require(script.Parent.Crossings)
 local CulDeSac = require(script.Parent.CulDeSac)
 local Driveways = require(script.Parent.Driveways)
+local Furniture = require(script.Parent.Furniture)
 local Street = require(script.Parent.Street)
 local CrossingGear = require(script.Parent.CrossingGear)
 local Stands = require(script.Parent.Stands)
@@ -302,6 +303,8 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	end
 	local before = recs[target.id]
 	local only: { [string]: boolean }? = pass and pass.only
+	-- (a whole set of them, the target too: see buildSeveral)
+	local several: any = pass and pass.several
 	-- how each road is laid out before (see Connect.key; worked out on copies, leaving the records as they are), to tell
 	-- which change with the target: those it carries on from (their heights run on into it), those carrying on from it,
 	-- and so on
@@ -401,6 +404,25 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 	if only then
 		for id in only do
 			roads[id] = true
+		end
+		-- (and what any of a whole set meets, or carries on from: roads that were there before)
+		for id in if several then only else {} do
+			several.next()
+			for other in joinsFor(id).partners do
+				roads[other] = true
+			end
+			for _, other in recs[id].linked or {} do
+				roads[other] = if recs[other] then true else nil
+			end
+		end
+		for id in (several and several.ramps) or {} do
+			ramps[id] = true
+			for _, which in { "start", "finish" } do
+				local other = recs[id].ramp[which]
+				if other and rampCtx(other) then
+					roads[other] = true
+				end
+			end
 		end
 	elseif target.track then
 		-- the roads it crosses, now or before, and those the tracks moving with it do
@@ -1339,6 +1361,26 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		-- (what's placed along it, and the covers and drains it has all along: see Street)
 		local placed: any
 		opts.street, placed = Street.placed(rec, ctxOf(id))
+		for _, one in opts.street do
+			if one.seed and not opts.ground then
+				-- (what its furniture stands on where there's no sidewalk: a preview's own ground; under a city, that it's about to have)
+				local under = if rec.previewGround then nil else Furniture.under()
+				-- (nor any of it in its tunnels)
+				for _, r in if tunnelPlan then Tunnels.along(rec, tunnelPlan) else {} do
+					table.insert(one.held.along, { r[1] - 8, r[2] + 8, 1, "tunnel" })
+					table.insert(one.held.along, { r[1] - 8, r[2] + 8, -1, "tunnel" })
+				end
+				-- (and clear of the signs, lights and gates at its level crossings)
+				if #crossed > 0 then
+					local looks = {}
+					local gear = CrossingGear.stands(ctxOf(id), crossed, looks)
+					Furniture.mind(one.held, gear, looks)
+				end
+				opts.ground = function(q: any, y: number): number?
+					return if under then under(q, y) or rec.floor else rec.previewGround
+				end
+			end
+		end
 		local model, stats = buildRoadModel(recs[id], ctxOf(id), opts, joinsFor(id))
 		stats.driveways, stats.placed = driveways, placed
 		-- (whether any curve of it is banked, for the panel to say so where none is)
@@ -1514,6 +1556,10 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 			.. (if (stats.buffers or 0) > 0 then string.format(", %d buffer stop", stats.buffers) else "")
 		return model, stats
 	end
+	if several and several.dry then
+		-- (whether they can be laid out was all that's asked)
+		return {}, 0
+	end
 	if target.track then
 		if not pass or pass.own then
 			local model, stats = emitTrack(target.id)
@@ -1528,18 +1574,51 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		local model, stats = emitRampWithLeg(target.id)
 		table.insert(all, { rec = target, model = model, stats = stats })
 	end
-	for id in roads do
-		if id ~= target.id and not legIds[id] then
+	-- (one of a whole set that can't be built is left out, and why; whether to go on is asked before each, in their order)
+	local function inTurn(ids: any): { string }
+		local list = {}
+		for id in ids do
+			table.insert(list, id)
+		end
+		if several then
+			local place = several.place
+			table.sort(list, function(a: string, b: string): boolean
+				local i, k = place[a] or 0, place[b] or 0
+				return if i ~= k then i < k else a < b
+			end)
+		end
+		return list
+	end
+	local function emitted(emit: any, id: string): (any, any)
+		if not several then
+			return emit(id)
+		end
+		several.next(recs[id])
+		local ok, model, stats = pcall(emit, id)
+		if not ok then
+			several.failed[id] = tostring(model)
+			return nil, nil
+		end
+		return model, stats
+	end
+	for _, id in inTurn(roads) do
+		if (id ~= target.id or several) and not legIds[id] then
 			breathe()
-			local model, stats = emitWhole(id)
-			table.insert(all, { rec = recs[id], model = model, stats = stats, madeWay = madeWay[id] or (only and only[id]) })
+			local model, stats = emitted(emitWhole, id)
+			if model then
+				table.insert(all, { rec = recs[id], model = model, stats = stats, madeWay = madeWay[id] or (only and only[id]) })
+			end
 		end
 	end
-	for id in ramps do
+	for _, id in inTurn(ramps) do
 		if id ~= target.id and plans[id] then
 			breathe()
-			local model, stats = emitRampWithLeg(id)
-			table.insert(all, { rec = recs[id], model = model, stats = stats })
+			local model, stats = emitted(emitRampWithLeg, id)
+			if model then
+				table.insert(all, { rec = recs[id], model = model, stats = stats })
+			end
+		elseif several and not plans[id] then
+			several.failed[id] = "it doesn't run along the edge of a road at either end"
 		end
 	end
 	-- (and what stands right where a tower, or an abutment, of those just built has come to stand makes way for that)
@@ -1591,6 +1670,7 @@ local function buildCore(target: any, recs: any, tracks: any, pass: any?): (any,
 		recs[legId] = nil
 	end
 	for _, b in all do
+		breathe()
 		-- (the tracks a road crosses, and the roads a track does, so either one built again or moved builds the others too)
 		local own = b.rec
 		local list: { any } = if own.track then crossings.forTrack(own.id) elseif own.ramp then {} else crossings.forRoad(own.id)
@@ -1979,8 +2059,174 @@ local function buildNetwork(target: any, recs: any, tracks: any?): (any, number,
 	return all, 0, 0
 end
 
+-- Builds many roads, roundabouts and ramps at once (a city, see CityBuild) among the stored ones recs and the railway tracks (optional: those in the
+-- place): each once, with the others all there, where buildNetwork builds a road and again all it meets. list: their records, each with an id of its
+-- own, the most important first (they're put in recs); all for the side of the first. Next(rec) (optional) is called before each is built, and before that
+-- next(nil, i) for the i-th of list as it's laid out and next() as it's worked out what each meets: an error it throws ends it all, nothing being in
+-- the place yet. Returns { { rec, model, stats } } as buildNetwork does (roads that were there and meet any of them
+-- too: rec.model is the one it takes the place of), and what couldn't be built: { [id] = why }; those that would have met one of these are built without it,
+-- wherever it was that it failed: on its own, where it meets another, or (found by halves then) as all of them are laid out.
+local function buildSeveral(list: { any }, recs: any, tracks: any?, next_: any?): (any, { [string]: string })
+	local railways: any = tracks or storedTracks()
+	local failed: { [string]: string } = {}
+	local place: { [string]: number } = {}
+	local only, ramps = {}, {}
+	local stopped: any = nil
+	local function step(rec: any, i: number?)
+		local ok, why = pcall(next_ or function() end, rec, i)
+		if not ok then
+			stopped = why
+			error(why, 0)
+		end
+	end
+	-- (a pass over roads `some` and ramps `more` of all those in recs, `all`; dry: laying them out only)
+	local function pass(all: any, some: any, more: any, failing: any, dry: boolean?): (boolean, any)
+		local first: any = nil
+		for id in some do
+			first = if first == nil or (place[id] or 0) < (place[first] or 0) then id else first
+		end
+		return pcall(buildFacing, if Mirror.left(all[first].settings) then "Left" else "Right", all[first], all, railways, {
+			own = true, done = {}, others = {}, only = some, several = { ramps = more, place = place, failed = failing, next = step, dry = dry },
+		})
+	end
+	-- (which one it is that stops roads `some` and ramps `more` from being laid out, whatever's the matter with it: the last of the fewest that can't be,
+	-- counted from the most important on, so of two that can't be where they meet the lesser; nil: all of them can. fine: how many are known to be)
+	local fine = 0
+	local function culprit(some: any, more: any): (string?, any)
+		local ids: { string } = {}
+		for _, set in { some, more } do
+			for id in set do
+				table.insert(ids, id)
+			end
+		end
+		table.sort(ids, function(a: string, b: string): boolean
+			return (place[a] or 0) < (place[b] or 0)
+		end)
+		local why: any = nil
+		local function can(n: number): boolean
+			local all, roads, along = table.clone(recs), {}, {}
+			for i, id in ids do
+				all[id] = if i > n then nil else all[id]
+				roads[id] = if i <= n and some[id] then true else nil
+				along[id] = if i <= n and more[id] then true else nil
+			end
+			if not next(roads) then
+				return true
+			end
+			local ok, no = pass(all, roads, along, {}, true)
+			if stopped ~= nil then
+				error(stopped, 0)
+			end
+			why = if ok then why else no
+			return ok
+		end
+		if can(#ids) then
+			return nil, nil
+		end
+		local good, bad = math.min(fine, #ids - 1), #ids
+		while bad - good > 1 do
+			local mid = (good + bad) // 2
+			if can(mid) then
+				good = mid
+			else
+				bad = mid
+			end
+		end
+		fine = good
+		return ids[bad], why
+	end
+	for i, rec in list do
+		place[rec.id] = i
+		step(nil, i)
+		-- (one with no way through its points fails here, not in the middle of all the others)
+		local ok, why = true, nil :: any
+		if not rec.ramp then
+			ok, why = pcall(roadContext, rec)
+		end
+		if ok then
+			recs[rec.id] = rec
+			if rec.ramp then
+				ramps[rec.id] = true
+			else
+				only[rec.id] = true
+			end
+		else
+			failed[rec.id] = tostring(why)
+		end
+	end
+	local built: { [string]: any } = {}
+	local broke = 0
+	while true do
+		if not next(only) then
+			break
+		end
+		local lost: { [string]: string }, before = {}, table.clone(recs)
+		local ok, all = pass(recs, only, ramps, lost)
+		if stopped ~= nil then
+			error(stopped, 0)
+		elseif not ok then
+			-- (nothing of this pass is there: the same once more, without the one that broke it off. So many of them: it's none of theirs, but something
+			-- that was there)
+			table.clear(recs)
+			for id, rec in before do
+				recs[id] = rec
+			end
+			broke += 1
+			local id, why = nil :: string?, nil :: any
+			if broke <= 8 then
+				id, why = culprit(only, ramps)
+			end
+			if not id then
+				error(all, 0)
+			end
+			failed[id] = tostring(why)
+			built[id], recs[id], only[id], ramps[id] = nil, nil, nil, nil
+			continue
+		end
+		for _, b in all do
+			built[b.rec.id] = b
+		end
+		if next(lost) == nil then
+			break
+		end
+		-- (those that met one that can't be built: again, without it)
+		only, ramps, fine = {}, {}, 0
+		for id, why in lost do
+			failed[id] = why
+			built[id], recs[id] = nil, nil
+		end
+		for id, b in built do
+			local rec = b.rec
+			local met = rec.ramp ~= nil and (lost[rec.ramp.start or ""] or lost[rec.ramp.finish or ""]) ~= nil
+			for _, other in rec.joins or {} do
+				met = met or lost[other] ~= nil
+			end
+			for _, link in rec.links or {} do
+				met = met or (type(link) == "table" and lost[link.id or ""] ~= nil)
+			end
+			if met then
+				if rec.ramp then
+					ramps[id] = true
+				else
+					only[id] = true
+				end
+			end
+		end
+	end
+	local out = {}
+	for _, b in built do
+		table.insert(out, b)
+	end
+	table.sort(out, function(a: any, b: any): boolean
+		local i, k = place[a.rec.id] or 0, place[b.rec.id] or 0
+		return if i ~= k then i < k else a.rec.id < b.rec.id
+	end)
+	return out, failed
+end
+
 return {
 	breathe = breathe,
 	buildNetwork = buildNetwork,
+	buildSeveral = buildSeveral,
 	faced = faced,
 }

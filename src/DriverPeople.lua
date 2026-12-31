@@ -5,10 +5,11 @@
 return {
 	NAME = "People",
 	SOURCE = [==[
--- People who walk along the walking paths (Workspace > WalkingPaths, see Road Builder's AI Cars tab): MaxPeople of them, copies of the Models in the
+-- People who walk along the walking paths (Workspace > WalkingPaths, made by Road Builder: Traffic > AI Cars): MaxPeople of them, copies of the Models in the
 -- folder PeopleFolder in ServerStorage. Each keeps to its right, walks round the others, and waits at a crosswalk: for the walk signal where there is
 -- one, or for the cars there to have a red light, or else until no car would have to brake hard; then cars let it cross. Players may not let anybody
--- cross: nobody sets out before a vehicle of theirs that would get there meanwhile, and round one that stands on a crosswalk they walk.
+-- cross: nobody sets out before a vehicle of theirs that would get there meanwhile, and round one that stands on a crosswalk they walk. Nor does anybody step
+-- onto the rails at a level crossing while that's closed (its attribute Active); who's on them then walks off.
 -- A part of the script it's in, which starts it: T is what they all share.
 return function(T)
 	local Players, ServerStorage, CollectionService = game:GetService("Players"), game:GetService("ServerStorage"), game:GetService("CollectionService")
@@ -318,7 +319,7 @@ return function(T)
 		end
 		if #kinds == 0 then
 			say("nobody walks, as there are no models of people in the folder " .. set.PeopleFolder .. " in ServerStorage. Put your own there, or the "
-				.. "example people (AI Cars tab)")
+				.. "example people (Road Builder: Traffic > AI Cars)")
 		end
 		return #kinds > 0
 	end
@@ -878,6 +879,92 @@ return function(T)
 		return not carComes(C, p.to.t, if p.to == C.a then 1 else -1, math.huge)
 	end
 
+	-------------------- Level crossings --------------------
+
+	-- Those there are: { models (the road's and the tracks': they're one), x, y, z, lx, lz (where, and the way its tracks go), deep (how far beside their middle one mustn't
+	-- be), half (how far along them the road reaches, sidewalks and all), closed }. They're found by themselves, not by the paths: it needs none made anew.
+	local rails, CLEARLY = {}, 2.2 -- (CLEARLY: how far off the paving there one keeps: a train is wider than its rails; studs)
+	local function findRails()
+		table.clear(rails)
+		for _, model in T.crossings do
+			local at, look = model:GetPivot().Position, flat(model:GetPivot().LookVector)
+			local r = nil
+			for _, one in rails do
+				r = if (Vector3.new(one.x, one.y, one.z) - at).Magnitude < 3 then one else r
+			end
+			if not r then
+				look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+				r = { models = {}, x = at.X, y = at.Y, z = at.Z, lx = look.X, lz = look.Z, deep = 5.5, half = 14, closed = false }
+				table.insert(rails, r)
+			end
+			table.insert(r.models, model)
+			for _, d in model:GetDescendants() do
+				if d:IsA("BasePart") and d.Name == "CrossingPanel" then
+					local v, s, frame = d.Position - at, d.Size / 2, d.CFrame
+					local function reach(x, z)
+						local way = Vector3.new(x, 0, z)
+						return math.abs(v:Dot(way)) + math.abs(frame.XVector:Dot(way)) * s.X + math.abs(frame.YVector:Dot(way)) * s.Y + math.abs(frame.ZVector:Dot(way)) * s.Z
+					end
+					r.deep, r.half = math.max(r.deep, reach(-r.lz, r.lx)), math.max(r.half, reach(r.lx, r.lz))
+				end
+			end
+		end
+		for _, r in rails do
+			r.deep += CLEARLY
+		end
+	end
+	local there = {}
+	-- Whether there's no room behind the rails at r for p, who goes over them the way `toward` says: somebody who goes the same way stands on them, or right after them.
+	local function isFull(p, r, toward)
+		for _, q in nearby(p, p.px, p.py, p.pz, 2 * r.deep + 6, there) do
+			local dx, dz = q.px - r.x, q.pz - r.z
+			local on = (dz * r.lx - dx * r.lz) * math.sign(toward)
+			if on > -r.deep and on < r.deep + 3 and q.speed < 2 and (q.look.Z * r.lx - q.look.X * r.lz) * toward > 0
+				and math.abs((q.px - p.px) * r.lx + (q.pz - p.pz) * r.lz) < 6 then
+				return true
+			end
+		end
+		return false
+	end
+	-- What p, who's to be at x, z just now and goes on the way wx, wz, is to do about the rails: "Wait": it'd step onto them where it's closed, or where there's no room
+	-- behind them; "Leave": it's on them, and off them it goes; "Back": it has only just set foot there; nil: nothing.
+	local function atRails(p, x, z, wx, wz)
+		for _, r in rails do
+			local dx, dz = x - r.x, z - r.z
+			if r.shut and math.abs(dx * r.lx + dz * r.lz) < r.half + 6 and math.abs(p.py - r.y) < 6 then
+				local off, toward = dz * r.lx - dx * r.lz, wz * r.lx - wx * r.lz
+				local far, into = math.abs(off) - r.deep, off * toward < 0
+				if far <= 0 then
+					return if not r.closed then nil elseif into and far > -CLEARLY then "Back" else "Leave"
+				elseif into and far < 0.5 + p.speed * STEP * 2 + p.speed ^ 2 / 60 and (r.closed or isFull(p, r, toward)) then
+					return "Wait"
+				end
+			end
+		end
+		return nil
+	end
+	-- Whether a place is on the rails at one that's closed, or right beside them: nobody comes in there.
+	local function onRails(at)
+		for _, r in rails do
+			local dx, dz = at.X - r.x, at.Z - r.z
+			if r.closed and math.abs(dz * r.lx - dx * r.lz) < r.deep + 3 and math.abs(dx * r.lx + dz * r.lz) < r.half + 6 then
+				return true
+			end
+		end
+		return false
+	end
+	-- Whether p is near one that's closed, or was not long ago: those who have waited there on either side set off all at once then, and pass one another only if each side
+	-- keeps to its right, one behind another.
+	local function inCrowd(p)
+		for _, r in rails do
+			if T.now - (r.shut or -100) < 30 and math.abs((p.pz - r.z) * r.lx - (p.px - r.x) * r.lz) < r.deep + 16
+				and math.abs((p.px - r.x) * r.lx + (p.pz - r.z) * r.lz) < r.half + 6 then
+				return true
+			end
+		end
+		return false
+	end
+
 	-------------------- Walking --------------------
 
 	local function turnBack(p)
@@ -949,7 +1036,15 @@ return function(T)
 			want *= 1.15
 		end
 
-		local _, way, right = spot(p, p.s, p.x)
+		local to, way, right = spot(p, p.s, p.x)
+		local crowd = rails[1] ~= nil and inCrowd(p)
+		local todo = if rails[1] and want > 0 then atRails(p, to.X, to.Z, way.X, way.Z) else nil
+		if todo == "Back" then
+			turnBack(p)
+			return false
+		elseif todo then
+			want, p.rails = if todo == "Wait" then 0 else 1.3 * want, if todo == "Wait" then T.now else p.rails
+		end
 		-- whoever is ahead: round them, or behind them
 		local ahead, near, off = nil, LOOK, 0
 		local wx, wz = way.X, way.Z
@@ -960,7 +1055,21 @@ return function(T)
 				ahead, near, off = q, along, side
 			end
 		end
+		if ahead and p.rails and T.now - p.rails < 0.5 and near < 2.8 and ahead.look:Dot(way) < -0.5 and 2 * math.max(p.edge.half - p.r, 0) < p.r + ahead.r then
+			-- (it waits where there's no room for two, and somebody comes off the rails: it goes back)
+			p.rails = nil
+			turnBack(p)
+			return false
+		elseif ahead and crowd and ahead.look:Dot(way) > 0.5 then
+			-- (nobody goes round another there: whoever comes the other way needs the room)
+			local waits = ahead.rails and T.now - ahead.rails < 0.5
+			if near < p.r + ahead.r + 1 then
+				want, p.rails = if waits then 0 else math.min(want, ahead.speed), if waits then T.now else p.rails
+			end
+			ahead = nil
+		end
 		local side, close, behind = p.side, if p.tight and T.now < p.tight then SQUEEZE else 1, false
+		side = if crowd then math.min(p.r + 0.5, math.max(p.edge.half - p.r, 0)) else side
 		if ahead and (ahead.look:Dot(way) < 0.5 or ahead.speed < math.min(want, p.pace) - 0.2 or near < p.r + ahead.r + 0.6) then
 			local lim, room = math.max(p.edge.half - p.r, 0), (p.r + ahead.r) * close + 0.05
 			local meets = ahead.look:Dot(way) < 0
@@ -1138,7 +1247,7 @@ return function(T)
 		p.s, p.x = best.s, p.side
 		local at, way = spot(p, p.s, p.x)
 		p.look, p.away = way, nearestPlayer(at)
-		if #nearby(p, at.X, at.Y, at.Z, 2 * BODY + 1, round) > 0 then
+		if #nearby(p, at.X, at.Y, at.Z, 2 * BODY + 1, round) > 0 or (rails[1] and onRails(at)) then
 			return false
 		end
 		put(p, at)
@@ -1162,6 +1271,13 @@ return function(T)
 	local function tick()
 		if T.now >= nextLook then
 			nextLook = T.now + 0.25
+			for _, r in rails do
+				r.closed = false
+				for _, model in r.models do
+					r.closed = r.closed or model:GetAttribute("Active") == true
+				end
+				r.shut = if r.closed then T.now else r.shut
+			end
 			table.clear(players)
 			for _, player in Players:GetPlayers() do
 				local body = player.Character and player.Character.PrimaryPart
@@ -1262,7 +1378,7 @@ return function(T)
 	-- Starts them. That can take some frames (rest): whenever it has waited it asks over() whether that has been overtaken by another change, and gives up then.
 	local function start(over)
 		if not readPaths(over) then
-			return if over() then nil else say("nobody walks, as there are no walking paths in the Workspace. Make them first (AI Cars tab)")
+			return if over() then nil else say("nobody walks, as there are no walking paths in the Workspace. Make them first (Road Builder: Traffic > AI Cars)")
 		elseif not loadModels() then
 			return
 		end
@@ -1275,6 +1391,7 @@ return function(T)
 		holder:SetAttribute(MARK, true)
 		holder.Name, holder.Parent = "People", workspace
 		sizes()
+		findRails()
 		running, nextLook, nextOne = true, 0, 0
 		for name, fn in hooks do
 			table.insert(on[name], fn)

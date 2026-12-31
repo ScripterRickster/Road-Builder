@@ -86,7 +86,7 @@ local function viewOf(recs: any, tracks: any): any
 		return StopSites.level(stations, T, { T.rec.model })
 	end, switches)
 	switches.trackOf = crossings.trackOf
-	local heights = JoinHeights.new(recs, crossings)
+	local heights = JoinHeights.new(recs, crossings, true)
 	local N: any = { recs = recs, owner = owner, crossings = crossings, legs = {} }
 	local built, shown, joins, cache = {}, {}, {}, {}
 	local function builtCtx(id: string): any
@@ -334,7 +334,7 @@ local function alongBy(ctx: any, ap: any, q: any): number
 end
 
 -- Where roads meet along road id (ctx), the ones there stopping at it: { lo, hi (from where to where along it), aps (their ways in: see
--- Approaches), legs }, those reaching into each other as one, in order along it.
+-- Approaches), legs }, those reaching into each other as one, or as close as makes them one intersection (see roadJoins' hubs), in order along it.
 local function placesOn(N: any, id: string, ctx: any): { any }
 	local list: { any } = {}
 	local total, closed = ctx.hp.total, ctx.hp.closed
@@ -383,7 +383,7 @@ local function placesOn(N: any, id: string, ctx: any): { any }
 	end
 	for _, h in list do
 		local last = out[#out]
-		if last and h.lo <= last.hi + 1 then
+		if last and (h.lo <= last.hi + 1 or (h.aps[1].j.hubAps ~= nil and h.aps[1].j.hubAps == last.aps[#last.aps].j.hubAps)) then
 			take(last, h, 0)
 		else
 			table.insert(out, h)
@@ -520,7 +520,7 @@ local function waitsAt(m: any, x: number): (number, number)
 end
 
 -- Where what's marked across the road running through (ctx) starts at the end of place H that its traffic going the way dir comes to: how far
--- along it on its centerline, and how much further along per stud out to its right (see BuildJoined's legEnd).
+-- along it on its centerline, and how much further along per stud out to its right (see JunctionLegs' legEnd).
 local function legMarks(ctx: any, H: any, dir: number): (number, number)
 	local edge = if dir > 0 then H.lo else H.hi
 	if ctx.roundabout then
@@ -601,7 +601,7 @@ local function legMarks(ctx: any, H: any, dir: number): (number, number)
 end
 
 -- Where marks across road ctx, laid through s on its centerline straight across it as it runs at `ref`, reach x out to its right, as a
--- distance along it: round a bend, further on or back than s (as BuildJoined's laidAt has it).
+-- distance along it: round a bend, further on or back than s (as JunctionLegs' laidAt has it).
 local function laidAt(ctx: any, s: number, x: number, ref: number): number
 	if math.abs(x) < 1e-6 or math.abs(s - ref) < 1e-6 then
 		return s
@@ -690,7 +690,7 @@ local function stretchesOf(N: any, id: string, ctx: any): { any }
 							return surfaceHeight(ap.major, q)
 						end
 						pd.ends[e[2]] = { along = ap.along, follow = onMajor }
-						if e[3] > 1 and e[3] < n then
+						if e[3] > 1 and e[3] < n and not Stretches.leavesPlane(pd, e[3], e[2], ap.major, ctx.W) then
 							follow[e[3]] = onMajor
 						end
 					end
@@ -857,6 +857,46 @@ local function moveOver(H: any, a: any, b: any): boolean
 	return true
 end
 
+-- From one road that stops at place H to another that does a little further along the same one (see roadJoins' hubs), by leg: out into its lanes, along it, and
+-- off again, not over what lies between them: a point halfway in the lane that takes, and its heading. nil: it isn't so (there's nothing between them, or
+-- they're nearly across from one another); false: that road's traffic doesn't go that way.
+local function between(H: any, from: any, to: any): any
+	local a, b = from.ap, to.ap
+	if H.ring or not (a and b) or a.j == b.j or a.major ~= b.major then
+		return nil
+	end
+	local dir = if b.sJ > a.sJ then 1 else -1
+	-- (the corner of ap toward the other one, and how far along that road it lets go of its edge)
+	local function edge(ap: any, sgn: number): (any, number?)
+		for _, c in ap.corners do
+			if c.sgn == sgn then
+				return c, alongBy(ap.major, ap, if c.slip and c.markJ then c.markJ else c.tJ)
+			end
+		end
+		return nil, nil
+	end
+	local c1, a1 = edge(a, dir)
+	local c2, b1 = edge(b, -dir)
+	if not (a1 and b1) or c1.between or c2.between or (b1 - a1) * dir < (if a.side == b.side then -0.5 else 1) then
+		return nil
+	end
+	local q = a.major.hp.point((a1 + b1) / 2)
+	for _, leg in H.legs do
+		if not leg.ap and leg.dirIn == dir and #leg.arr > 0 then
+			-- (the lane on the side it turns off to, of its own ones)
+			local own: any = nil
+			for _, lane in leg.arr do
+				own = if lane.role == nil and (own == nil or b.side == dir) then lane else own
+			end
+			own = own or leg.arr[1]
+			local L = own.st.run.line
+			local p, d = TrafficLines.at(L, (TrafficLines.near(L, q, own.st.u, L.total)))
+			return { p = p, d = unit(d) }
+		end
+	end
+	return false
+end
+
 -- Ties the lanes coming in to place H to those going out (H.legs: { road, ctx, dirIn (the way its traffic coming in goes along it), side
 -- ("lo", "hi": the road running through, before it and after; "ap": one stopping there), ap, arr, dep (its lanes coming in and going out,
 -- from the left as they're driven: { lane, st (the station at this end), role ("left", "right": one added for turning), clear (how much of
@@ -881,7 +921,15 @@ local function joinPlace(H: any)
 				b.st = st
 			end
 		end
-		local line, radius = wayThrough(from, a, to, b, way)
+		local line, radius = nil, nil
+		local mid = between(H, from, to)
+		if mid then
+			local first, r1 = TrafficLines.bend(p0, d0, mid.p, mid.d)
+			local after, r2 = TrafficLines.bend(mid.p, mid.d, placeOf(b.st))
+			line, radius = TrafficLines.joined(first, after), math.min(r1 or math.huge, r2 or math.huge)
+		else
+			line, radius = wayThrough(from, a, to, b, way)
+		end
 		local turn = way
 		if round then
 			turn = if from.ap and to.ap then way elseif from.ap then "Enter" elseif to.ap then "Exit" else "Straight"
@@ -890,7 +938,7 @@ local function joinPlace(H: any)
 			line = line, place = H, turn = turn, height = H.height,
 			speed = curveSpeed(radius, math.min(limitAt(a.lane, alongOf(a.st)), limitAt(b.lane, alongOf(b.st)))),
 		})
-		table.insert(fed, { from = from, a = a, to = to, b = b, way = way, at = at })
+		table.insert(fed, { from = from, a = a, to = to, b = b, way = way, at = at, beside = if mid and to.ap.side == from.ap.side then true else nil })
 	end
 	-- (out of lanes `list`, those cars use, or, bus: a bus lane if there is one)
 	local function usable(list: { any }, bus: boolean): { any }
@@ -912,7 +960,12 @@ local function joinPlace(H: any)
 		for _, to in H.legs do
 			if to ~= from and #to.dep > 0 then
 				local _, away = placeOf(to.dep[1].st)
-				local by = math.deg(turning(heading, away))
+				local mid = between(H, from, to)
+				if mid == false then
+					continue
+				end
+				-- (back beside where it came from: by the way it goes along the other road)
+				local by = math.deg(turning(heading, if mid and to.ap.side == from.ap.side then mid.d else away))
 				local on = (from.side ~= "ap" and to.side ~= "ap") or (from.ap and to.ap and from.ap.j == to.ap.j and not round)
 				local e = { leg = to, by = by, way = if on then "Straight" elseif by > 0 or round then "Right" else "Left" }
 				straight = if on then e else straight
@@ -2098,7 +2151,8 @@ local function siteOf(H: any, left: boolean): any
 		end
 	end
 	for _, f in H.fed or {} do
-		local from, to = of[f.from], of[f.to]
+		-- (not the way back into the road beside it: that turns out into the other road as those do who go on along it)
+		local from, to = of[f.from], if f.beside then nil else of[f.to]
 		for _, l in if from and to then from.lanes else {} do
 			if l.st == f.a.st then
 				l.goes[named(f.way)] = table.find(site.ways, to)
@@ -2322,6 +2376,7 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 	end
 	table.sort(all)
 	for _, id in all do
+		breathe()
 		local ctx, first = N.ctx(id), #met + 1
 		for _, H in if ctx then placesOn(N, id, ctx) else {} do
 			local others, any = {}, P.roads[id] ~= nil
@@ -2423,6 +2478,7 @@ local function oneSide(G: any, recs: any, tracks: any, left: boolean, opts: any)
 		end
 	end
 	for _, H in met do
+		breathe()
 		settlePlace(P, H)
 		slipWays(P, H)
 		joinPlace(H)

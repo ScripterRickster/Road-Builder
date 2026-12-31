@@ -1,9 +1,10 @@
 --[[
 	Sections: The panel's sections, each under a heading that folds it away or opens it again at a click, and the smaller groups in
-	one likewise; over a tab with several, Collapse All (Expand All with none open). All are open to start with; which are folded is
+	one likewise; over a tab with several, Collapse All (Expand All with none open). All are open to start with, but those of what's
+	rarely set, which come folded; which the user folded, or opened of those, is
 	kept on this computer (like Preview Windows: no road keeps it), by their tab and title. The tutorial opens those holding what a
-	step is about (reveal), which changes nothing kept; and in the same row as Collapse All, on each tab it has a lesson for, is its Show Me
-	How (how).
+	step is about (reveal), which changes nothing kept; and says what Show Me How does on each tab it has a lesson for (how: the line over a page
+	has it, see Places).
 ]]
 
 local PluginRef = require(script.Parent.PluginRef)
@@ -13,6 +14,8 @@ local Sections: any = {}
 
 local KEY = "RoadBuilder_Folded"
 local OPEN, FOLDED = "\u{25B2}", "\u{25BC}"
+-- Sections that come folded too: what folders, scripts and parts are called.
+local COMES: { [string]: boolean } = { ["AI Traffic/Names"] = true, ["Tunnels/Tunnel Part Names"] = true }
 -- the fewest sections on a tab worth a Collapse All; how high a heading is, and a group's
 local SEVERAL, HIGH, LOW = 3, 26, 22
 
@@ -21,9 +24,9 @@ function Sections.new(ui: any): any
 	local tabs, theme, newLabel, C = ui.tabs, ui.theme, ui.newLabel, ui.C
 	local saved = plugin:GetSetting(KEY)
 	local folded: { [string]: boolean } = if type(saved) == "table" then saved else {}
-	-- (every section and group: { key, tab, group, frame, body, arrow, open }; the row over each tab, by its name: { frame, all (Collapse All),
-	-- how (Show Me How, if it has that) })
-	local M: any = { list = {} }
+	-- (every section and group: { key, tab, title, group, frame, body, arrow, open }; the row over each tab, by its name: { frame, all (Collapse
+	-- All) }; helps: what Show Me How does, by its tab)
+	local M: any = { list = {}, helps = {} }
 	local tops: { [string]: any } = {}
 	local last: any = nil
 
@@ -41,11 +44,18 @@ function Sections.new(ui: any): any
 
 	-- (again whenever which are shown, or open, may have changed)
 	function M.paint()
+		-- (as `on` has it, for every tab at once)
+		local shown: { [string]: number }, open: { [string]: boolean } = {}, {}
+		for _, s in M.list do
+			if not s.group and s.frame.Visible then
+				shown[s.tab], open[s.tab] = (shown[s.tab] or 0) + 1, open[s.tab] or s.open
+			end
+		end
 		for tab, top in tops do
-			local list, open = on(tab)
-			top.all.Visible = #list >= SEVERAL
-			top.all.Text = if open then "Collapse All " .. OPEN else "Expand All " .. FOLDED
-			top.frame.Visible = top.all.Visible or top.how ~= nil
+			local several = (shown[tab] or 0) >= SEVERAL
+			top.all.Visible = several
+			top.all.Text = if open[tab] then "Collapse All " .. OPEN else "Expand All " .. FOLDED
+			top.frame.Visible = several
 		end
 	end
 
@@ -62,7 +72,8 @@ function Sections.new(ui: any): any
 		end
 		for _, s in list do
 			set(s, open)
-			folded[s.key] = if open then nil else true
+			-- (nothing's kept of one that is as it came)
+			folded[s.key] = if open ~= s.shut then nil else not open
 		end
 		plugin:SetSetting(KEY, folded)
 		M.paint()
@@ -81,20 +92,6 @@ function Sections.new(ui: any): any
 		return f
 	end
 
-	-- (a link in the row over a tab, at its left or right)
-	local function link(parent: any, name: string, right: boolean): any
-		local b = Instance.new("TextButton")
-		b.Name = name
-		b.BackgroundTransparency = 1
-		b.Position = UDim2.fromScale(if right then 0.4 else 0, 0)
-		b.Size = UDim2.new(if right then 0.6 else 0.4, 0, 1, 0)
-		b.Font = Enum.Font.SourceSansSemibold
-		b.TextSize = 13
-		b.TextXAlignment = if right then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
-		theme(b, "TextColor3", C.LinkText)
-		b.Parent = parent
-		return b
-	end
 	local function topOf(tab: string): any
 		if tops[tab] then
 			return tops[tab]
@@ -105,7 +102,14 @@ function Sections.new(ui: any): any
 		f.BackgroundTransparency = 1
 		f.Size = UDim2.new(1, 0, 0, 16)
 		f.Parent = tabs.pages[tab]
-		local b = link(f, "CollapseAll", true)
+		local b = Instance.new("TextButton")
+		b.Name = "CollapseAll"
+		b.BackgroundTransparency = 1
+		b.Position, b.Size = UDim2.fromScale(0.4, 0), UDim2.fromScale(0.6, 1)
+		b.Font, b.TextSize = Enum.Font.SourceSansSemibold, 13
+		b.TextXAlignment = Enum.TextXAlignment.Right
+		theme(b, "TextColor3", C.LinkText)
+		b.Parent = f
 		b.MouseButton1Click:Connect(function()
 			local list, open = on(tab)
 			if not open then
@@ -118,23 +122,18 @@ function Sections.new(ui: any): any
 			end
 			choose(list, not open)
 		end)
-		tops[tab] = { frame = f, all = b, how = nil }
+		tops[tab] = { frame = f, all = b }
 		return tops[tab]
 	end
 
-	-- Puts Show Me How over a tab: press: what a click does.
+	-- Has Show Me How on a tab: press: what a click does.
 	function M.how(tab: string, press: () -> ())
-		local top = topOf(tab)
-		if not top.how then
-			top.how = link(top.frame, "ShowMeHow", false)
-			top.how.Text = "Show Me How"
-			top.how.MouseButton1Click:Connect(press)
-		end
+		M.helps[tab] = M.helps[tab] or press
 	end
 
 	-- A section of the tab being laid out, headed `title`, or a group of the section laid out last: its frame, to put on the tab or in that
-	-- section, and what its rows go in.
-	function M.add(title: string, group: boolean?): (any, any)
+	-- section, and what its rows go in. shut: it comes folded. (A group may lie on the page itself: tabs.rows is what it's put in.)
+	function M.add(title: string, group: boolean?, shut: boolean?): (any, any)
 		local tab = tabs.at.Name
 		topOf(tab)
 		local f = rows(nil)
@@ -156,7 +155,7 @@ function Sections.new(ui: any): any
 		name.Size = UDim2.new(1, -30, 0, high)
 		name.AutomaticSize = Enum.AutomaticSize.Y
 		name.Parent = bar
-		local arrow = newLabel("", false, C.DimmedText)
+		local arrow = newLabel("", false, C.SubText)
 		arrow.Name = "Arrow"
 		arrow.AnchorPoint = Vector2.new(1, 0)
 		arrow.Position = UDim2.new(1, -6, 0, 0)
@@ -169,13 +168,15 @@ function Sections.new(ui: any): any
 		body.Name = "Rows"
 		body.LayoutOrder = 2
 		local s = {
-			key = (if group and last then last.key else tab) .. "/" .. title, tab = tab, group = group == true, frame = f, body = body,
-			arrow = arrow,
+			key = (if group and last and last.body == tabs.rows then last.key else tab) .. "/" .. title, tab = tab, title = title, group = group == true, frame = f,
+			body = body, arrow = arrow, shut = shut == true,
 		}
+		s.shut = s.shut or COMES[s.key] == true
 		if not group then
 			last = s
 		end
-		set(s, folded[s.key] ~= true)
+		local kept: any = folded[s.key]
+		set(s, if type(kept) == "boolean" then not kept else not s.shut)
 		table.insert(M.list, s)
 		bar.MouseButton1Click:Connect(function()
 			choose({ s }, not s.open)
@@ -183,8 +184,18 @@ function Sections.new(ui: any): any
 		return f, body
 	end
 
-	-- Opens what inst (a row, or a part of one) lies in, for now.
+	-- Opens a section for now.
+	function M.unfold(s: any)
+		if not s.open then
+			set(s, true)
+			M.paint()
+		end
+	end
+	-- Opens what inst (a row, or a part of one) lies in, for now; all of its page, if just another part of that is there.
 	function M.reveal(inst: any)
+		if tabs.whole then
+			tabs.whole(inst)
+		end
 		for _, s in M.list do
 			if not s.open and inst:IsDescendantOf(s.body) then
 				set(s, true)

@@ -1,7 +1,7 @@
 --[[
-	JoinHeights: Where a road stops at another at an intersection that lies higher or lower than it does there: how it comes to that one's height and back to
-	its own, as humps of it (see Banking.bankPath). It's worked out for a road as a whole before anything is laid on it, so that whatever else meets it close
-	by, another intersection or a ramp, finds it as high as it's built.
+	JoinHeights: Where a road stops at another at an intersection that lies higher or lower than it does there, or that climbs across it: how it comes to that
+	one's height and to lean as that one climbs, and back to its own, as humps of it (see Banking.bankPath). It's worked out for a road as a whole before
+	anything is laid on it, so that whatever else meets it close by, another intersection or a ramp, finds it as it's built.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -9,13 +9,14 @@ local Banking = require(script.Parent.Banking)
 local RoadContext = require(script.Parent.RoadContext)
 local TemplateRoads = require(script.Parent.TemplateRoads)
 local Junctions = require(script.Parent.Junctions)
+local Street = require(script.Parent.Street)
 
 local DEFAULTS = Config.DEFAULTS
 local TemplateRoad = TemplateRoads.TemplateRoad
 local roadContext, roadPoint, surfaceHeight, flatUnit = RoadContext.roadContext, RoadContext.roadPoint, RoadContext.surfaceHeight, RoadContext.flatUnit
 
--- (a difference in height this small is none)
-local NONE = 0.02
+-- (a difference in height this small is none; and a road running through where others stop at it may be this far off climbing evenly there)
+local NONE, UNEVEN = 0.02, 0.2
 -- How far along a road takes to come up or down by a stud: gently; or, to be back at its own height by the next of its own points, this much at the least.
 -- And the least it takes in all.
 local GENTLE, BRISK, LEAST = 26, 12, 12
@@ -28,8 +29,8 @@ local JoinHeights: any = {}
 
 -- What's kept with a road of its lifts (as JoinHeights.new's `lifts` gives them), and lifts made of that again: where it meets the other road; from where to where
 -- it lies in that one's plane, or level on from there; how far either side of where they meet it's that plane; how long it takes to ease into it and out; and
--- the plane: its height there, and how it climbs a stud along this road, before and after.
-local FIELDS = { "at", "from", "to", "half", "before", "after", "y", "down", "up" }
+-- the plane: its height there, how it climbs a stud along this road, before and after, and across it to its right (nothing in what V1.27 kept).
+local FIELDS = { "at", "from", "to", "half", "before", "after", "y", "down", "up", "lean" }
 local function kept(lifts: { any }?): { any }?
 	if not lifts then
 		return nil
@@ -38,7 +39,8 @@ local function kept(lifts: { any }?): { any }?
 	for i, h in lifts :: { any } do
 		local one = {}
 		for k, name in FIELDS do
-			one[k] = math.round(h.own[name] * 1000) / 1000
+			local parts = if name == "lean" then 1e5 else 1000
+			one[k] = math.round(h.own[name] * parts) / parts
 		end
 		out[i] = one
 	end
@@ -46,7 +48,7 @@ local function kept(lifts: { any }?): { any }?
 end
 local function lift(v: any): any
 	local at, half = v.at, v.half
-	local h = { s = (v.from + v.to) / 2, half = math.max((v.to - v.from) / 2, 0.5), before = v.before, after = v.after, k = 0, grade = 0, bend = BEND, own = v }
+	local h = { s = (v.from + v.to) / 2, half = math.max((v.to - v.from) / 2, 0.5), before = v.before, after = v.after, k = v.lean, grade = 0, bend = BEND, own = v }
 	local on = h.s - at
 	function h.at(d: number): number
 		local x = math.clamp(on + d, -half, half)
@@ -69,7 +71,7 @@ local function lifted(list: any): { any }?
 	for _, one in if type(list) == "table" then list else {} do
 		local v, whole = {}, type(one) == "table"
 		for k, name in FIELDS do
-			v[name] = if whole then tonumber(one[k]) else nil
+			v[name] = if whole then tonumber(one[k]) or (if name == "lean" then 0 else nil) else nil
 			whole = whole and v[name] ~= nil
 		end
 		if whole then
@@ -83,8 +85,8 @@ end
 -- comes to others' heights, nil where it has none), rise(id, s) (how much higher it lies for them than its own points have it, s studs along it), kept(id) (its
 -- lifts, to keep with it), changed(id, was) (nil where they're as `was`, what was kept with it, had them; else a function telling how much the
 -- road's height has changed s studs along it) }.
--- crossings: the level crossings on them (see Crossings.new).
-function JoinHeights.new(recs: any, crossings: any): any
+-- crossings: the level crossings on them (see Crossings.new). asBuilt: for roads as they stand (see TrafficGraph): one built before roads leaned here doesn't.
+function JoinHeights.new(recs: any, crossings: any, asBuilt: boolean?): any
 	local X: any = {}
 	local contexts: { [string]: any }, plans: { [string]: any } = {}, {}
 	-- (why a road can't be laid out, its barriers' model gone, say: that's for the build to say if it's one of those it builds)
@@ -150,7 +152,7 @@ function JoinHeights.new(recs: any, crossings: any): any
 
 	-- Where road id stops at others: { to (the other's id), J (its context), at (how far along this one), s (the same in plan), half (how much of
 	-- this one lies in its plane, either side), least (that, where there's no room for so much), way (1: this one's finish meets it, -1: its start;
-	-- nil: it crosses it) }. And where others stop at it: { s, half (how far either side of that their corners reach) }.
+	-- nil: it crosses it), run (least, before a railway track) }. And where others stop at it: { s, half (how far either side of that their corners reach) }.
 	local stops: { [string]: { any } }, mouths: { [string]: { any } } = {}, {}
 	local function stopsOf(id: string): ({ any }, { any })
 		if stops[id] then
@@ -174,7 +176,7 @@ function JoinHeights.new(recs: any, crossings: any): any
 				if j.minor == c then
 					table.insert(list, {
 						to = other, J = o, at = j.s, s = planOf(id)(j.s), half = (o.W / 2 + c.W / 2 * cos) / sin + corner + MARKS,
-						least = (o.W / 2 + c.W / 2 * cos) / sin + corner / 2 + 1,
+						least = (o.W / 2 + c.W / 2 * cos) / sin + corner / 2 + 1, run = (o.W / 2 + c.W / 2 * cos) / sin + corner + 2,
 						way = if j.kind == "T" then j.dirIn else nil,
 					})
 				else
@@ -242,22 +244,25 @@ function JoinHeights.new(recs: any, crossings: any): any
 	-- On its way out from there, w: how far it stays as high as it's there, and how long it then takes back to its own height. That's by the next of its own
 	-- points, if that isn't too steep; by an end that carries on into another road, where that doesn't go on as this one lies (see allOf); and before it comes
 	-- to where others stop at it, or, with no room for that, once it's past them: they'd have to follow it as it climbs.
-	local function easing(id: string, s0: number, half: number, rise: number, high: number, w: number): (number, number)
+	-- (lean: how much higher or lower its edges lie there for how it leans, which goes with the rest. A road that leans stands level where others stop at it
+	-- if it can, its crosswalk and stop line lying on what leans less and less for that, no further in than `spare`.)
+	local function easing(id: string, s0: number, half: number, rise: number, high: number, w: number, lean: number, spare: number): (number, number)
 		local c, _, open = plain(id), stopsOf(id)
 		local from = s0 + w * half
 		local long = 0
-		for _ = 1, 8 do
-			long = math.clamp(GENTLE * math.abs(rise), LEAST, math.max(30, 4 * c.W, LEAST))
+		for turn = 1, 8 do
+			local by = math.abs(rise) + lean
+			long = math.clamp(GENTLE * by, LEAST, math.max(30, 4 * c.W, LEAST))
 			local nearest = math.huge
 			for _, s in pointsOf(id) do
 				local on = (s - from) * w
 				nearest = if on > 1 then math.min(nearest, on) else nearest
 			end
-			if nearest < long and nearest >= BRISK * math.abs(rise) then
+			if nearest < long and nearest >= BRISK * by then
 				long = nearest
 			end
 			local past, room = nil :: any, long
-			for _, m in if math.abs(rise) > NONE then open else {} do
+			for _, m in if by > NONE then open else {} do
 				local starts, ends = (m.s - from) * w - m.half, (m.s - from) * w + m.half
 				if ends > 0.5 and starts < room and (m.s - s0) * w > 0 then
 					past, room = m, starts
@@ -265,8 +270,12 @@ function JoinHeights.new(recs: any, crossings: any): any
 			end
 			if not past then
 				break
-			elseif room >= BRISK * math.abs(rise) then
+			elseif room >= BRISK * by then
 				long = room
+				break
+			elseif turn == 1 and lean > NONE and room + spare >= BRISK * by then
+				local give = math.clamp(GENTLE * by - room, 0, spare)
+				from, long = from - w * give, room + give
 				break
 			end
 			from = past.s + w * past.half
@@ -285,16 +294,28 @@ function JoinHeights.new(recs: any, crossings: any): any
 	local known: { { [string]: any } }, alls: { { [string]: any } }, profiles: { [any]: any } = {}, {}, {}
 	local liftsOf: (string, number) -> { any }?
 	local allOf: (string, number) -> { any }?
-	local function riseBy(id: string, s: number, list: { any }?): number
+	-- (and how it leans there for them)
+	local function riseBy(id: string, s: number, list: { any }?): (number, number)
 		if not list then
-			return 0
+			return 0, 0
 		end
 		profiles[list] = profiles[list] or Banking.humpProfile(plain(id).pd, list)
-		local _, up = profiles[list](s)
-		return up
+		local k, up = profiles[list](s)
+		return up, k
 	end
-	local function riseAt(id: string, s: number, n: number): number
+	local function riseAt(id: string, s: number, n: number): (number, number)
 		return riseBy(id, s, allOf(id, n))
+	end
+	local function current(id: string): boolean
+		local list = recs[id].lifts
+		local one = if type(list) == "table" then list[1] else nil
+		return not asBuilt or (type(one) == "table" and one[#FIELDS] ~= nil)
+	end
+	-- (whether a road can lean at all: see Banking.on; nor does one in a tunnel all along)
+	local function leans(id: string): boolean
+		local set = recs[id].settings
+		return (set.Style or DEFAULTS.Style) == "Generated" and (set.MarkingStyle or DEFAULTS.MarkingStyle) ~= "Texture" and not set.RoadMesh
+			and set.TunnelWhole ~= true and current(id)
 	end
 	function liftsOf(id: string, n: number): { any }?
 		if even or n <= 0 then
@@ -307,16 +328,33 @@ function JoinHeights.new(recs: any, crossings: any): any
 		known[n][id] = false
 		local list, any: { any }, boolean = {}, false
 		local c = plain(id)
+		if not c then
+			return nil
+		end
 		local mine, open = stopsOf(id)
 		for _, st in mine do
 			-- (how high the other road lies, or its edge beside it, d studs on along this one; and how much higher than this one's own points have it)
-			local function there(d: number): (number, number)
-				local q = roadPoint(c, st.at + d)
+			-- (across: that many studs to its right)
+			local function there(d: number, across: number?): (number, number)
+				local p, sg = roadPoint(c, st.at + d)
+				local q = if across then p + sg.r * across else p
 				local pr = st.J.hp.project(q)
-				local y = surfaceHeight(st.J, q) + riseAt(st.to, planOf(st.to)(pr.s), n - 1)
+				local up, k = riseAt(st.to, planOf(st.to)(pr.s), n - 1)
+				local y = surfaceHeight(st.J, q) + up + k * math.clamp(pr.lateral, -st.J.W / 2, st.J.W / 2)
 				return y, y - q.Y
 			end
-			local half = st.half
+			local half, lean = st.half, 0
+			if leans(id) then
+				lean = (there(0, c.W / 2) - there(0, -c.W / 2)) / c.W
+				lean = if math.abs(lean) * c.W / 2 > NONE then lean else 0
+			end
+			local edge = math.abs(lean) * c.W / 2
+			if lean ~= 0 then
+				-- (its crosswalk and stop line in that plane, whatever they are)
+				local set = recs[id].settings
+				half = math.max(half, st.run + Street.walkDepth(set) + (tonumber(set.StopLineGap) or DEFAULTS.StopLineGap)
+					+ (tonumber(set.StopLineWidth) or DEFAULTS.StopLineWidth))
+			end
 			local y, off = there(0)
 			local y0, off0 = y, 0
 			local y1, off1 = y, 0
@@ -326,14 +364,55 @@ function JoinHeights.new(recs: any, crossings: any): any
 			if st.way ~= 1 then
 				y1, off1 = there(half)
 			end
-			any = any or math.max(math.abs(off), math.abs(off0), math.abs(off1)) > NONE
+			any = any or math.max(math.abs(off), math.abs(off0), math.abs(off1), edge) > NONE
 			local down, up = (y - y0) / half, (y1 - y) / half
-			local from, before = easing(id, st.s, half, off0, y0, -1)
-			local to, after = easing(id, st.s, half, off1, y1, 1)
+			local from, before = easing(id, st.s, half, off0, y0, -1, edge, half - st.run)
+			local to, after = easing(id, st.s, half, off1, y1, 1, edge, half - st.run)
 			table.insert(list, {
 				at = st.s, from = from, to = to, half = half, before = before, after = after, y = y, down = if st.way == -1 then up else down,
-				up = if st.way == 1 then down else up, spare = half - math.min(st.least, half),
+				up = if st.way == 1 then down else up, lean = lean, spare = half - math.min(st.least, half), clear = half - math.min(st.run, half),
 			})
+		end
+		-- (where others stop at it, whose ends run straight across: it climbs evenly from one side of that to the other, if it starts to climb, or stops, in there)
+		local _, total = Banking.heightsAlong(c.pd)
+		local through: { { number } } = {}
+		for _, m in if current(id) then open else {} do
+			local a, b = m.s - m.half, m.s + m.half
+			if not c.hp.closed then
+				a, b = math.max(a, 0), math.min(b, total)
+			end
+			local clear = a >= 0 and b <= total and b - a > 4
+			local y0, y1, off = if clear then heightOf(id, a) else 0, if clear then heightOf(id, b) else 0, 0
+			for k = 1, if clear then 15 else 0 do
+				off = math.max(off, math.abs(heightOf(id, a + (b - a) * k / 16) - y0 - (y1 - y0) * k / 16))
+			end
+			if off > UNEVEN then
+				table.insert(through, { a, b })
+			end
+		end
+		table.sort(through, function(p: any, q: any): boolean
+			return p[1] < q[1]
+		end)
+		for i, r in through do
+			-- (two of them side by side as one)
+			local nxt = through[i + 1]
+			if nxt and nxt[1] < r[2] + 4 then
+				nxt[1], nxt[2] = r[1], math.max(r[2], nxt[2])
+				continue
+			end
+			local a, b, clear = r[1], r[2], true
+			for _, v in list do
+				clear = clear and (v.through or v.to < a or v.from > b)
+			end
+			if clear then
+				any = true
+				local y0, y1 = heightOf(id, a), heightOf(id, b)
+				local climb = (y1 - y0) / (b - a)
+				table.insert(list, {
+					at = (a + b) / 2, from = a, to = b, half = (b - a) / 2, before = 1, after = 1, y = (y0 + y1) / 2, down = climb, up = climb, lean = 0, spare = 0,
+					clear = 0, through = true,
+				})
+			end
 		end
 		-- (two close to each other, one higher than the other: each stays level less far out, so there's room to climb between them)
 		table.sort(list, function(a: any, b: any): boolean
@@ -348,12 +427,14 @@ function JoinHeights.new(recs: any, crossings: any): any
 			if a then
 				local ya = a.y + math.clamp(a.to - a.at, -a.half, a.half) * a.up
 				local yb = b.y + math.clamp(b.from - b.at, -b.half, b.half) * b.down
-				local ga = if a.to > a.at + a.half + 0.01 then 0 else a.spare
-				local gb = if b.from < b.at - b.half - 0.01 then 0 else b.spare
+				-- (one that leans keeps its lean as far as its corners go: they lie in the other road's plane)
+				local ga = if a.to > a.at + a.half + 0.01 then 0 elseif a.lean ~= 0 then a.clear else a.spare
+				local gb = if b.from < b.at - b.half - 0.01 then 0 elseif b.lean ~= 0 then b.clear else b.spare
 				local between = b.from + lap - a.to
-				local need = math.max(GENTLE * math.abs(yb - ya), LEAST) - between
+				local far = math.abs(yb - ya) + math.abs(b.lean - a.lean) * c.W / 2
+				local need = math.max(GENTLE * far, LEAST) - between
 				-- (further apart, each is back at the road's own height before the other)
-				if between < a.after + b.before and math.abs(yb - ya) > NONE and need > 0 and ga + gb > 0 then
+				if between < a.after + b.before and far > NONE and need > 0 and ga + gb > 0 then
 					local share = math.min(need / (ga + gb), 1)
 					a.to -= ga * share
 					b.from += gb * share
@@ -371,7 +452,7 @@ function JoinHeights.new(recs: any, crossings: any): any
 				if gap < (if w > 0 then v.after else v.before) then
 					local x = math.clamp(edge - v.at, -v.half, v.half)
 					local rise = math.abs(h.y - w * h.half * h.grade - v.y - x * (if x < 0 then v.down else v.up))
-					local spare = if (edge - v.at) * w > v.half + 0.01 then 0 else v.spare
+					local spare = if (edge - v.at) * w > v.half + 0.01 then 0 else v.clear
 					local give = math.clamp(math.max(GENTLE * rise, LEAST) - gap, 0, spare)
 					if w > 0 then
 						v.to, v.after = v.to - give, math.max(gap + give, 1)
@@ -406,8 +487,13 @@ function JoinHeights.new(recs: any, crossings: any): any
 			if other and theirs then
 				local c, o = plain(id), plain(other)
 				local last, so = planOf(id)(if e == "start" then 0 else c.hp.total), planOf(other)(if oe == "start" then 0 else o.hp.total)
-				local up = riseBy(other, so, theirs)
-				if math.abs(up) > NONE and math.abs(up) > math.abs(riseBy(id, last, mine)) + NONE then
+				local up, k = riseBy(other, so, theirs)
+				local mineUp, mineK = riseBy(id, last, mine)
+				-- (laid the other way round, its right is this one's left)
+				local lean = if not leans(id) then 0 elseif e == oe then -k else k
+				local edge = math.abs(lean) * c.W / 2
+				local high0 = math.abs(up) + edge
+				if high0 > NONE and high0 > math.abs(mineUp) + math.abs(mineK) * c.W / 2 + NONE then
 					-- (w: the way into this road; v: the way back into the other. on: how far on from there it'd still lie in the plane it's in; and
 					-- how it climbs there)
 					local w, v = if e == "start" then 1 else -1, if oe == "start" then 1 else -1
@@ -420,10 +506,10 @@ function JoinHeights.new(recs: any, crossings: any): any
 					local y = heightOf(other, so) + up
 					local climb = (y - heightOf(other, so + 2 * v) - riseBy(other, so + 2 * v, theirs)) / 2
 					local high = y + climb * on
-					local to, long = easing(id, last, on, high - heightOf(id, last + w * on), high, w)
+					local to, long = easing(id, last, on, high - heightOf(id, last + w * on), high, w, edge, 0)
 					table.insert(list, lift({
 						at = last, from = if w > 0 then last - 1 else to, to = if w > 0 then to else last + 1, half = on, before = if w > 0 then 1 else long,
-						after = if w > 0 then long else 1, y = y, down = w * climb, up = w * climb,
+						after = if w > 0 then long else 1, y = y, down = w * climb, up = w * climb, lean = lean,
 					}))
 				end
 			end
@@ -444,8 +530,37 @@ function JoinHeights.new(recs: any, crossings: any): any
 			end
 			return ctx
 		end
+		-- (to rails right behind where it leaves another road's plane it comes up, or down, over all the way there is: out of the one plane and into the other)
+		local rails: { any }? = nil
+		if lifts and humps then
+			rails, lifts = humps, table.clone(lifts)
+			for _, h in humps do
+				for i, l in lifts :: { any } do
+					local v, way, back = l.own, "before", "after"
+					local gap = h.s - v.to - h.half
+					if h.s < v.at then
+						way, back, gap = back, way, v.from - h.s - h.half
+					end
+					if gap > 0 and gap < v[back] + 0.1 then
+						local own = table.clone(l)
+						own[back], own.firm = gap, table.clone(l.firm or {})
+						h[way], h.firm = gap, h.firm or {}
+						own.firm[back], h.firm[way] = true, true;
+						(lifts :: { any })[i] = own
+					end
+				end
+			end
+			humps = table.clone(humps)
+		end
 		humps = if lifts then table.move(lifts, 1, #lifts, #(humps or {}) + 1, humps or {}) else humps
 		local ctx = roadContext(recs[id], level, humps)
+		if ctx and rails then
+			ctx.meets = { lifts = lifts, rails = rails } -- (how it lies between its intersections and the tracks crossing it: see stretchPath)
+		end
+		for _, l in if ctx then lifts or {} else {} do
+			ctx.tilted = ctx.tilted or l.own.lean ~= 0
+			ctx.uneven = ctx.uneven or ctx.tilted or l.own.through -- (its stripes may lie where it bends for that: see buildJoined)
+		end
 		if ctx and lifts and not level and #humps == #lifts then
 			ctx.pd.unfilled = true -- (no wall under where it lies higher than its own points: see buildGenerated's emitFill)
 		end
@@ -466,7 +581,7 @@ function JoinHeights.new(recs: any, crossings: any): any
 		local same = now ~= nil and old ~= nil and #(now :: any) == #(old :: any)
 		for i, one in if same then now :: any else {} do
 			for k, name in FIELDS do
-				same = same and math.abs(one[k] - (old :: any)[i].own[name]) < 0.004
+				same = same and math.abs(one[k] - (old :: any)[i].own[name]) < (if name == "lean" then 0.008 / c.W else 0.004)
 			end
 		end
 		if same then
@@ -475,11 +590,12 @@ function JoinHeights.new(recs: any, crossings: any): any
 		local before = if old then Banking.humpProfile(c.pd, old) else nil
 		return function(s: number): number
 			local at = planOf(id)(s)
-			local _, up = 0, 0
+			local k, up = 0, 0
 			if before then
-				_, up = before(at)
+				k, up = before(at)
 			end
-			return riseAt(id, at, ROUNDS) - up
+			local upNow, kNow = riseAt(id, at, ROUNDS)
+			return math.abs(upNow - up) + math.abs(kNow - k) * c.W / 2
 		end
 	end
 	return X

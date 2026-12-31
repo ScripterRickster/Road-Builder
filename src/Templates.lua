@@ -377,7 +377,7 @@ local function currentTemplate(): (any, any)
 		local t: any = getTemplate("Model")
 		if not t and (S[OWN_KEYS.Model] or "") ~= "" then
 			error("A road here was built from a template model of yours that isn't in the place any more, and none is in use: put it back "
-				.. "(Undo), or pick one (Use Selected As Custom Template, Road tab), and try again.", 0)
+				.. "(Undo), or pick one (Use Selected As Custom Template, Road > Size And Surface), and try again.", 0)
 		elseif not t then
 			error("Template is set to Custom, but no custom template model has been chosen.", 0)
 		end

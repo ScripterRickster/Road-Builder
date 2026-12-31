@@ -8,6 +8,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Furniture = require(script.Parent.Furniture)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
 local JunctionSites = require(script.Parent.JunctionSites)
 local LightScript = require(script.Parent.LightScript)
@@ -37,7 +38,14 @@ end
 -- What's there to lay them on (see StopSites.world), and its intersections (see JunctionSites): sites(ids) those the roads ids ({ [id] =
 -- true }) meet at, looked for once for all asked for till then, and site(rec) the one traffic lights or a sign is at: rec.site, if that's been settled
 -- (see share), where it stands, or else one that two of the roads it was on meet at; nil: none any more.
+-- (found once for all that's built within AddOnBuild.among)
+local shared: any = nil
 local function worldNow(): any
+	if shared then
+		-- (what's been built since counts all the same: see Signs.beside, LightWarnings.plan)
+		shared.laid, shared.warned = nil, nil
+		return shared
+	end
 	local W = StopSites.world()
 	local known: any, asked: any = nil, {}
 	function W.sites(ids: any): { any }
@@ -169,6 +177,9 @@ local function carry(model: any, old: any, rec: any, stats: any, own: boolean): 
 	return stats.refused .. "."
 end
 
+-- (how much street furniture made way for what was put in the place since this was last emptied, by what it's built as: see Furniture.makeWay)
+local went: { [string]: number } = {}
+
 -- Puts `model` in the place, in the one it takes the place of (old). done: it's built of what it's to be built of already.
 local function put(model: any, old: any, rec: any, done: boolean?)
 	if not done then
@@ -190,6 +201,15 @@ local function put(model: any, old: any, rec: any, done: boolean?)
 	RoadData.mine(model, true)
 	AddOns.write(model, rec)
 	rec.model = model
+	-- (a street lamp or a tree in its way goes; one that was in the way of the one before, and isn't in this one's, is back)
+	local on: any = { [rec.host or ""] = true }
+	for _, id in if type(rec.on) == "table" then rec.on else {} do
+		on[id] = true
+	end
+	if old then
+		Furniture.back({ [rec.id or ""] = true, [old:GetAttribute(RoadData.ID_ATTR) or ""] = true })
+	end
+	Furniture.makeWay(model, on, rec, went)
 	local keep = if done then nil else Materials.unionFilter(rec.settings, model, wholeOf(rec))
 	if keep then
 		Materials.unionModel(model, nil, keep)
@@ -275,10 +295,48 @@ function AddOnBuild.several(ui: any, name: string, fn: () -> ()): string
 			Walks.together(function()
 				fn()
 				Walks.changed() -- (walking paths go round what stands on a sidewalk now)
+				require(script.Parent.TrainPaths).follow() -- (trains' paths have the stations and tram lines there are now)
 			end)
 		end)
 	end)
 	return meshes(ui, mine)
+end
+
+-- Runs fn, which builds several of these one after another (light, sign, stop), where no road, track or tram line changes meanwhile: what's there, and the
+-- intersections, are found once for all of them, not for each anew. They come out the same. list: them all: { { what (its kind, "Traffic Lights" too),
+-- at (its point) } }.
+function AddOnBuild.among(list: { any }, fn: () -> ())
+	-- (where that fails, one of the roads there being broken, each finds what's by it for itself)
+	local ok, W = pcall(function(): any
+		local world, ids = worldNow(), {}
+		for _, one in list do
+			Config.rest()
+			local on: { string } = {}
+			if one.what == "Traffic Lights" then
+				for _, f in world.R.locate(one.at) do
+					table.insert(on, if f.level then nil else f.id)
+				end
+			elseif not Stops.KINDS[one.what] then
+				table.insert(on, (StopSites.host(world, one.what, one.at)))
+			end
+			for _, id in on do
+				ids[id] = true
+				for _, m in world.R.meets(id) do
+					ids[m.other] = true
+				end
+			end
+		end
+		if next(ids) then
+			world.sites(ids)
+		end
+		return world
+	end)
+	Config.during(function()
+		shared = nil
+	end, function()
+		shared = if ok then W else nil
+		AddOns.among(fn)
+	end)
 end
 
 -- Lays rec (see AddOns) on what's there now: its model (unparented), part counts and way; nil and why not. world: what it's
@@ -703,7 +761,7 @@ function AddOnBuild.tram(ui: any, points: { any }, whole: string?, rebuild: any,
 	end
 	if W.notes.tight < 20 then
 		said ..= string.format(" Its tightest turn is %d studs round, all the pavement there leaves room for (a wider Corner Radius, "
-			.. "Intersections tab, gives it more).", math.round(W.notes.tight))
+			.. "Junctions > Intersections, gives it more).", math.round(W.notes.tight))
 	end
 	if W.notes.stands then
 		said ..= string.format(" In a turn, %s stands in its trams' way.", W.notes.stands)
@@ -736,9 +794,11 @@ end
 -- Builds a stop (what: Station, Tram Stop, Bus Stop) where the viewport was clicked, at `point`, with the panel's settings (in
 -- place of one of its kind standing there), or one again (rebuild: { id, model, settings, host, at, moved }), as an undo step;
 -- ui: as for tram, and track(rec) (builds that railway track again as it is). own (optional): settings for a new one, not the
--- panel's. Returns its record; an error where it can't stand there.
-function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: any?): any
-	local world = StopSites.world()
+-- panel's. keep (optional): one standing there stays, and that's an error too. Returns its record; an error where it can't stand there.
+function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: any?, keep: boolean?): any
+	-- (a station's track may be laid again for it)
+	shared = if what == "Station" then nil else shared
+	local world = worldNow()
 	-- (one moved onto another track, line or road since: by that)
 	local host: any = rebuild and rebuild.host
 	if not host or rebuild.moved then
@@ -750,7 +810,11 @@ function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: a
 	end
 	local replaced, others = nil, {}
 	if not rebuild then
-		replaced, others = instead(StopSites.there(world, what, host, point, own or Config.S))
+		local there = StopSites.there(world, what, host, point, own or Config.S)
+		if keep and #there > 0 then
+			error(string.format("There's a %s there already.", string.lower(what)), 0)
+		end
+		replaced, others = instead(there)
 		rebuild = replaced
 	end
 	local rec: any = {
@@ -762,6 +826,7 @@ function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: a
 	if not model then
 		error(string.format("The %s can't go there: %s.", string.lower(what), tostring(stats)), 0)
 	end
+	table.clear(went)
 	local made = AddOnBuild.several(ui, "Build " .. what, function()
 		clear(others)
 		put(model, rec.model, rec)
@@ -780,15 +845,16 @@ function AddOnBuild.stop(ui: any, what: string, point: any, rebuild: any, own: a
 	end
 	Config.Selection:Set({ rec.model })
 	ui.setStatus(string.format("Built %s, %d parts: %s.%s%s", string.lower(what), stats.total, stats.said,
-		if replaced then " It took the place of the one standing there." else "", made))
+		if replaced then " It took the place of the one standing there." else "", Furniture.said(went) .. made))
 	return rec
 end
 
 -- Puts those of `list` in the place, as one undo step: { rec (traffic lights, a sign), model (just made for it), stats, others (those there that go),
--- own (its own settings again) }; and has the traffic nodes there go by them (ui.nodes, optional: see Traffic.follow). Returns what to say of their
--- meshes.
+-- own (its own settings again) }; and has the traffic nodes there go by them (ui.nodes, optional: see Traffic.follow). Returns what to say of the street
+-- furniture that made way, and of their meshes.
 local function stand(ui: any, name: string, list: { any }): string
-	return AddOnBuild.several(ui, name, function()
+	table.clear(went)
+	local made = AddOnBuild.several(ui, name, function()
 		local signs = false
 		for _, one in list do
 			clear(one.others)
@@ -802,6 +868,7 @@ local function stand(ui: any, name: string, list: { any }): string
 			ui.nodes()
 		end
 	end)
+	return Furniture.said(went) .. made
 end
 
 -- The traffic lights (or, kind "sign", the signs) standing at intersection `site`.
@@ -818,11 +885,15 @@ local function standingAt(site: any, kind: string): { any }
 end
 
 -- Lights for intersection `site` with settings `set` (those there with their own settings, again: rebuild), not in the place yet:
--- { rec, model, stats, others, replaced }; nil and why not.
-local function lightsFor(world: any, site: any, set: any, rebuild: any): (any, string?)
+-- { rec, model, stats, others, replaced }; nil and why not. keep: those there stay, and that's why not.
+local function lightsFor(world: any, site: any, set: any, rebuild: any, keep: boolean?): (any, string?)
 	local replaced, others = nil, {}
 	if not rebuild then
-		replaced, others = instead(standingAt(site, "light"))
+		local there = standingAt(site, "light")
+		if keep and #there > 0 then
+			return nil, "there are traffic lights there already"
+		end
+		replaced, others = instead(there)
 	end
 	local was = rebuild or replaced
 	local rec: any = {
@@ -879,15 +950,15 @@ local function unknown(list: { any }): string
 end
 
 -- Builds traffic lights at the intersection clicked, at `point`, with the panel's settings (or `own`), in place of those there; or a set again
--- (rebuild: { id, model, settings, on, moved, own (they're its own) }), as an undo step; ui: as for tram. Returns its record; an error where there
--- can't be any.
-function AddOnBuild.light(ui: any, point: any, rebuild: any?, own: any?): any
+-- (rebuild: { id, model, settings, on, moved, own (they're its own) }), as an undo step; ui: as for tram; keep: as for stop. Returns its record; an error
+-- where there can't be any.
+function AddOnBuild.light(ui: any, point: any, rebuild: any?, own: any?, keep: boolean?): any
 	local world = worldNow()
 	local site = world.site({ points = { point }, on = rebuild and rebuild.on, moved = rebuild == nil or rebuild.moved })
 	if not site then
 		error("That isn't an intersection: click where two of your roads meet.", 0)
 	end
-	local one, why = lightsFor(world, site, (rebuild and rebuild.settings) or own or Config.S, rebuild)
+	local one, why = lightsFor(world, site, (rebuild and rebuild.settings) or own or Config.S, rebuild, keep)
 	if not one then
 		error("No traffic lights can go there: " .. tostring(why) .. ".", 0)
 	end
@@ -947,7 +1018,7 @@ end
 
 -- Sign `what` (see Signs.KINDS) by road `host`, with settings `set`, at `point` or (to: the ids of the roads it meets there, dir: the way
 -- its traffic goes along it) by its stop line at an intersection; or one again: as for lightsFor.
-local function signFor(world: any, what: string, host: string, point: any, set: any, rebuild: any, at: any?): (any, string?)
+local function signFor(world: any, what: string, host: string, point: any, set: any, rebuild: any, at: any?, keep: boolean?): (any, string?)
 	local rec: any = {
 		id = if rebuild then rebuild.id else HttpService:GenerateGUID(false), kind = "sign", name = what, host = host, points = { point },
 		on = rebuild and rebuild.on, settings = Signs.settings(what, set), model = rebuild and rebuild.model,
@@ -966,6 +1037,9 @@ local function signFor(world: any, what: string, host: string, point: any, set: 
 				table.insert(there, o)
 			end
 		end
+		if keep and #there > 0 then
+			return nil, "there's one there already"
+		end
 		replaced, others = instead(there)
 		if replaced then
 			rec.id, rec.model = replaced.id, replaced.model
@@ -975,8 +1049,8 @@ local function signFor(world: any, what: string, host: string, point: any, set: 
 end
 
 -- Builds sign `what` beside the road clicked, at `point`, with the panel's settings (or `own`), or one again (rebuild: { id, model, settings,
--- host, on, at, moved, turned, own (they're its own) }), as an undo step. Returns its record; an error where it can't stand there.
-function AddOnBuild.sign(ui: any, what: string, point: any, rebuild: any?, own: any?): any
+-- host, on, at, moved, turned, own (they're its own) }), as an undo step; keep: as for stop. Returns its record; an error where it can't stand there.
+function AddOnBuild.sign(ui: any, what: string, point: any, rebuild: any?, own: any?, keep: boolean?): any
 	local world = worldNow()
 	local host: any = rebuild and rebuild.host
 	if not host or (rebuild and rebuild.moved) then
@@ -988,7 +1062,7 @@ function AddOnBuild.sign(ui: any, what: string, point: any, rebuild: any?, own: 
 		end
 		host = found or host
 	end
-	local one, why = signFor(world, what, host, point, (rebuild and rebuild.settings) or own or Config.S, rebuild)
+	local one, why = signFor(world, what, host, point, (rebuild and rebuild.settings) or own or Config.S, rebuild, nil, keep)
 	if not one then
 		error(string.format("The %s can't go there: %s.", string.lower(what), tostring(why)), 0)
 	end

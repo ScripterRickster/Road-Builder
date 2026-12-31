@@ -1,9 +1,9 @@
 --[[
 	StreetTab: The Street Features tab (StreetTab.tab), built apart from buildPanel (at the type checker's budget): speed bumps, crosswalks
-	anywhere along a road, manhole covers and storm drains, and cul-de-sacs at a road's ends (see Street, CulDeSac). For each kind, what
-	one is like and the button placing them by a click on a road; bumps also all along the selected roads, covers and drains along every
-	road built with them turned on; their templates (see SettingTemplates); and picking a placed one, its settings put on the panel,
-	giving those selected the panel's, and taking them out.
+	anywhere along a road, manhole covers and storm drains, street furniture (lamps, trees, benches: see Furniture), and cul-de-sacs at a road's
+	ends (see Street, CulDeSac). For each kind, what one is like and the button placing them by a click on a road; bumps and furniture also all
+	along the selected roads, covers and drains along every road built with them turned on; their templates (see SettingTemplates); and picking a
+	placed one, its settings put on the panel, giving those selected the panel's, and taking them out.
 ]]
 
 local Config = require(script.Parent.Config)
@@ -11,6 +11,7 @@ local Connections = require(script.Parent.Connections)
 local CulDeSac = require(script.Parent.CulDeSac)
 local Driveways = require(script.Parent.Driveways)
 local DrivewayTab = require(script.Parent.DrivewayTab)
+local ModelFields = require(script.Parent.ModelFields)
 local Rails = require(script.Parent.Rails)
 local RoadData = require(script.Parent.RoadData)
 local SettingTemplates = require(script.Parent.SettingTemplates)
@@ -39,6 +40,9 @@ local PLACING = {
 	},
 	["Cul-De-Sac"] = {
 		place = "Place Cul-De-Sacs (click a road's end)", stop = "Stop Placing Cul-De-Sacs", on = "a road near the end each cul-de-sac goes on",
+	},
+	["Street Furniture"] = {
+		place = "Place Furniture (click a road's side)", stop = "Stop Placing Furniture", on = "a road, on the side and at the spot where each one goes",
 	},
 }
 
@@ -106,12 +110,15 @@ function StreetTab.tab(ui: any)
 		end
 	end
 
-	-- Placing one of `kind` with a click.
-	local function mode(kind: string)
-		local noun, text = Street.NOUN[kind], PLACING[kind]
-		ui.modes[kind] = {
+	-- Placing one of `kind` with a click; picked (optional): which one it is by now, where `kind` stands for several.
+	local function mode(kind: string, picked: (() -> string)?)
+		local name, text = kind, PLACING[kind]
+		local several = if picked then "street furniture" else Street.NOUN[kind] .. "s"
+		ui.modes[name] = {
 			click = function(hit: any)
 				local recs, ctxOf = roads()
+				local kind = if picked then picked() else name
+				local noun = Street.NOUN[kind]
 				local id = Street.clicked(recs, ctxOf, hit.Instance, hit.Position, string.format("a %s goes on a road", noun))
 				if not id and kind == CulDeSac.KIND then
 					-- (just past a road's end)
@@ -190,19 +197,110 @@ function StreetTab.tab(ui: any)
 					.. "the settings here and press %s.", noun, text.stop, APPLY))
 			end,
 			ended = function()
-				buttons[kind].Text = text.place
+				buttons[name].Text = text.place
 			end,
 		}
-		buttons[kind] = ui.button(text.place, function()
-			if ui.placing() == kind then
+		buttons[name] = ui.button(text.place, function()
+			if ui.placing() == name then
 				ui.setPlacing(nil)
-				ui.setStatus("Stopped placing " .. noun .. "s.")
+				ui.setStatus("Stopped placing " .. several .. ".")
 				return
 			end
-			ui.setPlacing(kind)
-			buttons[kind].Text = text.stop
+			ui.setPlacing(name)
+			buttons[name].Text = text.stop
 			ui.setStatus("Click " .. text.on .. ".")
 		end)
+	end
+	-- The roads selected; an error where there's none, or one that can't have any.
+	local function chosen(): { any }
+		local list = {}
+		for _, rec in RoadData.selectedRoads(Selection:Get()) do
+			if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
+				error(string.format("'%s' is a Model Template road: %s.", rec.model.Name, Street.WHY.style), 0)
+			end
+			table.insert(list, rec)
+		end
+		if #list == 0 then
+			error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
+		end
+		return list
+	end
+	-- A road of those (was) as it is by now, and its context.
+	local function now(was: any): (any, any)
+		local rec = RoadData.again(was)
+		if not rec then
+			error(string.format("'%s' was deleted while this was running, so nothing was changed.", was.model.Name), 0)
+		end
+		local _, ctxOf = roads()
+		local ctx = ctxOf(rec.id)
+		if not ctx then
+			error("That road can't have one: " .. Street.WHY.texture .. ".", 0)
+		end
+		return rec, ctx
+	end
+	-- Places some of `kind`, their settings `set`, all along roads `list`, in one undo step called `name`: at the places at(its context) gives ({ { how far
+	-- along it, which side } }), with what stays(rec, ctx) says of its own is to stay; row: they're a row, which the next one takes the place of. Those
+	-- with no room are left out; an error (none) where all are. Returns how many there are, how many were left out, and those placed (see show).
+	local function along(list: { any }, kind: string, name: string, set: any, at: (any) -> { any }, stays: (any, any) -> { any }, row: boolean?,
+		none: string): (number, number, { any })
+		local placed, left, after = 0, 0, {}
+		ui.record(name, function()
+			for _, was in list do
+				local rec, ctx = now(was)
+				local have, places = stays(rec, ctx), at(ctx)
+				-- (built with all of them, then again without those that have no room there)
+				for try = 1, 2 do
+					local all, bad = table.clone(have), {}
+					for _, p in places do
+						local one = Street.new(ctx, kind, p[1], p[2], set)
+						one.row = row
+						table.insert(all, one)
+					end
+					local ok, why = pcall(ui.build, rec.points, {
+						id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, street = all, check = function(built: any)
+							for k = #places, 1, -1 do
+								if Street.outcome(built, #have + k) then
+									table.insert(bad, k)
+								end
+							end
+							if #bad > 0 and try == 1 then
+								error(AGAIN, 0)
+							end
+						end,
+					})
+					if ok then
+						break
+					elseif why ~= AGAIN then
+						error(why, 0)
+					end
+					left += #bad
+					for _, k in bad do
+						table.remove(places, k)
+					end
+					if #places == 0 then
+						break
+					end
+				end
+				placed += #places
+				for k = 1, #places do
+					table.insert(after, { id = rec.id, index = #have + k })
+				end
+			end
+			if placed == 0 then
+				error(none, 0)
+			end
+		end)
+		Street.count[kind] += placed
+		return placed, left, after
+	end
+	-- (the middles of as many equal lengths of it as make each nearest to `every` studs)
+	local function evenly(total: number, every: number): { number }
+		local out = {}
+		local n = math.max(1, math.floor(total / every + 0.5))
+		for k = 1, n do
+			out[k] = (k - 0.5) * total / n
+		end
+		return out
 	end
 
 	--------------------------------------------------------------------------------
@@ -241,77 +339,17 @@ function StreetTab.tab(ui: any)
 	ui.numberField("Spacing Along A Road", "BumpSpacing", 10, 5000)
 	ui.button("Place Speed Bumps Along Selected Roads", function()
 		ui.run(function()
-			local list = {}
-			for _, rec in RoadData.selectedRoads(Selection:Get()) do
-				if (rec.settings.Style or DEFAULTS.Style) ~= "Generated" then
-					error(string.format("'%s' is a Model Template road: %s.", rec.model.Name, Street.WHY.style), 0)
-				end
-				table.insert(list, rec)
-			end
-			if #list == 0 then
-				error("Select a built road (any part of one; not a ramp or roundabout) first.", 0)
-			end
 			-- (as they are now: they can be changed in the frames a build gives Studio)
-			local set, every = Street.settings("Speed Bump", S), math.max(S.BumpSpacing, 10)
-			local placed, left, after = 0, 0, {}
-			ui.record("Place Speed Bumps", function()
-				for _, was in list do
-					local rec = RoadData.again(was)
-					if not rec then
-						error(string.format("'%s' was deleted while this was running, so nothing was changed.", was.model.Name), 0)
-					end
-					local _, ctxOf = roads()
-					local ctx = ctxOf(rec.id)
-					if not ctx then
-						error("That road can't have one: " .. Street.WHY.texture .. ".", 0)
-					end
-					local have, total = rec.street or {}, ctx.hp.total
-					local n = math.max(1, math.floor(total / every + 0.5))
-					local places = {}
-					for k = 1, n do
-						places[k] = (k - 0.5) * total / n
-					end
-					-- (built with all of them, then again without those that have no room there)
-					for try = 1, 2 do
-						local all, bad = table.clone(have), {}
-						for _, s in places do
-							table.insert(all, Street.new(ctx, "Speed Bump", s, 1, set))
-						end
-						local ok, why = pcall(ui.build, rec.points, {
-							id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, street = all, check = function(built: any)
-								for k = #places, 1, -1 do
-									if Street.outcome(built, #have + k) then
-										table.insert(bad, k)
-									end
-								end
-								if #bad > 0 and try == 1 then
-									error(AGAIN, 0)
-								end
-							end,
-						})
-						if ok then
-							break
-						elseif why ~= AGAIN then
-							error(why, 0)
-						end
-						left += #bad
-						for _, k in bad do
-							table.remove(places, k)
-						end
-						if #places == 0 then
-							break
-						end
-					end
-					placed += #places
-					for k = 1, #places do
-						table.insert(after, { id = rec.id, index = #have + k })
-					end
+			local list, set, every = chosen(), Street.settings("Speed Bump", S), math.max(S.BumpSpacing, 10)
+			local placed, left, after = along(list, "Speed Bump", "Place Speed Bumps", set, function(ctx: any): { any }
+				local out = {}
+				for i, s in evenly(ctx.hp.total, every) do
+					out[i] = { s, 1 }
 				end
-				if placed == 0 then
-					error("There's no room for one along there (each needs a stretch clear of intersections, level crossings and other street features).", 0)
-				end
-			end)
-			Street.count["Speed Bump"] += placed
+				return out
+			end, function(rec: any): { any }
+				return rec.street or {}
+			end, nil, "There's no room for one along there (each needs a stretch clear of intersections, level crossings and other street features).")
 			show(after)
 			ui.setStatus(string.format("Placed %d speed bump(s) along %d road(s)%s. They're selected: %s changes them all.", placed, #list,
 				if left > 0 then string.format(" (%d left out: something's in the way there)", left) else "", APPLY))
@@ -349,12 +387,12 @@ function StreetTab.tab(ui: any)
 	ui.colorField("Raised Color", "MidblockColor")
 	ui.previewButton("Crosswalk Preview", StreetPreview.Crosswalk)
 	ui.note(
-		"A crosswalk anywhere along a road, from curb to curb, away from intersections (those have their own: Intersections tab, where "
-			.. "Raised Crosswalks raises them too). Raised (on by default): flat on top, level with the sidewalk (Raised Height 0: on the road "
-			.. "itself where that's flush with it) or that far over the road, traffic going over it by a ramp each side, Ramp Length long. Off: painted on the road itself, with a ramp down "
-			.. "to it in each curb. Lines Before It: Stop Lines, or Yield Lines (a row of teeth), 2 studs before it for the traffic coming up "
-			.. "to it; None by default. Raised Surface: the road's own, or a material and color of its own. Tactile Paving: a pad at either "
-			.. "end, in the Tactile Color (Sidewalks tab). A median opens for it, and so do parking stalls, posts and curbs.",
+		"A crosswalk anywhere along a road, from curb to curb, away from intersections (those have their own: Junctions > Intersections, where Raised "
+			.. "Crosswalks raises them too). Raised (on by default): flat on top, level with the sidewalk (Raised Height 0: on the road itself where "
+			.. "that's flush with it) or that far over the road, traffic going over it by a ramp each side, Ramp Length long. Off: painted on the "
+			.. "road itself, with a ramp down to it in each curb. Lines Before It: Stop Lines, or Yield Lines (a row of teeth), 2 studs before it for "
+			.. "the traffic coming up to it; None by default. Raised Surface: the road's own, or a material and color of its own. Tactile Paving: a "
+			.. "pad at either end, in the Tactile Color (Road > Sidewalks). A median opens for it, and so do parking stalls, posts and curbs.",
 		"Click a road to put a crosswalk there: raised to the sidewalk's height, or painted on the road."
 	)
 
@@ -398,6 +436,130 @@ function StreetTab.tab(ui: any)
 	ui.applyTab("Manhole And Drain", "manhole and storm drain", STREET.ROAD_KEYS, true)
 
 	--------------------------------------------------------------------------------
+	ui.section("Street Furniture")
+	local function piece(): string
+		return if table.find(STREET.FURNITURE, S.FurniturePiece) then S.FurniturePiece else DEFAULTS.FurniturePiece
+	end
+	-- (a piece's name, for an undo step: "Street Lamps")
+	local function title(kind: string): string
+		return (string.gsub(string.gsub(Street.many(kind), "^%l", string.upper), " %l", string.upper))
+	end
+	-- (how many trees stand along roads `list`, as they are by now)
+	local function trees(list: { any }): number
+		local n = 0
+		for _, was in list do
+			local rec = RoadData.again(was)
+			for _, m in if rec then Street.live(rec.model) else {} do
+				n += if m.Name == Street.MODEL.Tree then 1 else 0
+			end
+		end
+		return n
+	end
+	ui.choiceField("Furniture", "FurniturePiece", STREET.FURNITURE)
+	ui.numberField("How Far From The Curb", "FurnitureGap", 0, 100)
+	mode("Street Furniture", piece)
+	ui.numberField("One Every (studs)", "FurnitureSpacing", 5, 5000)
+	ui.choiceField("Furniture On", "FurnitureSides", STREET.FURNITURE_SIDES)
+	ui.button("Place Furniture Along Selected Roads", function()
+		ui.run(function()
+			local kind = piece()
+			local list, set, every, on = chosen(), Street.settings(kind, S), math.max(S.FurnitureSpacing, 5), S.FurnitureSides
+			local grown = if kind == "Street Lamp" then trees(list) else 0
+			local function has(side: number): boolean
+				return on ~= (if side > 0 then "Left Side" else "Right Side")
+			end
+			local placed, left, after = along(list, kind, "Place " .. title(kind), set, function(ctx: any): { any }
+				local out = {}
+				for i, s in evenly(ctx.hp.total, every) do
+					for _, side in { 1, -1 } do
+						if has(side) and (on ~= "Alternate Sides" or (i % 2 == 1) == (side > 0)) then
+							table.insert(out, { s, side })
+						end
+					end
+				end
+				return out
+			end, function(rec: any, ctx: any): { any }
+				-- (a row of the same there already goes)
+				local out = {}
+				for _, d in rec.street or {} do
+					local side = if type(d) == "table" and d.kind == kind and d.row == true then (select(3, Driveways.at(ctx, d))) else nil
+					if not side or not has(side) then
+						table.insert(out, d)
+					end
+				end
+				return out
+			end, true, string.format("There's no room for a %s along there: each needs a sidewalk or ground beside the road, clear of intersections, driveways, "
+				.. "crosswalks and stops.", Street.NOUN[kind]))
+			show(after)
+			-- (a tree that would have one in its crown)
+			local fewer = if kind == "Street Lamp" then grown - trees(list) else 0
+			ui.setStatus(string.format("Placed %d %s along %d road%s%s.%s They're selected: %s changes them all. Placed again with another spacing, they take the "
+				.. "place of these.", placed, if placed == 1 then Street.NOUN[kind] else Street.many(kind), #list, if #list == 1 then "" else "s",
+				if left > 0 then string.format(" (%d left out: something's in the way there, or there's nothing to stand on)", left) else "",
+				if fewer > 0 then string.format(" %d tree%s made room for them, and %s back once they're gone.", fewer, if fewer == 1 then "" else "s",
+					if fewer == 1 then "is" else "are") else "", APPLY))
+		end)
+	end)
+	ui.button("Remove Furniture From Selected Roads", function()
+		ui.run(function()
+			local kind = piece()
+			local list, others, count, on = chosen(), {} :: { [string]: number }, 0, 0
+			for _, rec in list do
+				for _, d in rec.street or {} do
+					if type(d) == "table" and d.kind == kind then
+						count += 1
+					elseif type(d) == "table" and table.find(STREET.FURNITURE, d.kind) then
+						others[d.kind] = (others[d.kind] or 0) + 1
+					end
+				end
+			end
+			if count == 0 then
+				local more = {}
+				for _, k in STREET.FURNITURE do
+					table.insert(more, if others[k] then string.format("%d %s", others[k], if others[k] == 1 then Street.NOUN[k] else Street.many(k)) else nil)
+				end
+				error(string.format("There are no %s along what you've selected%s.", Street.many(kind), if #more > 0
+					then string.format(", but %s: pick those in Furniture above to take them out", table.concat(more, ", ")) else ""), 0)
+			end
+			ui.record("Remove " .. title(kind), function()
+				for _, was in list do
+					local rec, kept = (now(was)), {}
+					for _, d in rec.street or {} do
+						if not (type(d) == "table" and d.kind == kind) then
+							table.insert(kept, d)
+						end
+					end
+					if #kept < #(rec.street or {}) then
+						ui.build(rec.points, { id = rec.id, model = rec.model, pivot = rec.pivot, settings = rec.settings, street = kept })
+						on += 1
+					end
+				end
+			end)
+			ui.setStatus(string.format("Took out %d %s along %d road%s.", count, if count == 1 then Street.NOUN[kind] else Street.many(kind), on,
+				if on == 1 then "" else "s"))
+		end)
+	end)
+	ui.choiceField("Lamp Style", "LampStyle", STREET.LAMP_STYLES)
+	ui.numberField("Lamp Height", "LampHeight", 6, 150)
+	ui.toggleField("Lamps Give Light", "LampLight")
+	ui.choiceField("Tree Shape", "TreeShape", STREET.TREE_SHAPES)
+	ui.numberField("Tree Height", "TreeHeight", 4, 200)
+	ui.colorField("Metal Color", "FurnitureColor")
+	ui.previewButton("Street Furniture Preview", StreetPreview["Street Furniture"])
+	ui.note(
+		"Street lamps, trees, benches, trash cans, fire hydrants and bollards beside a road: none is there unless you place it. Pick one in Furniture, then "
+			.. "press Place Furniture and click a road where it goes, on the side it goes on; or select roads and press Place Furniture Along Selected "
+			.. "Roads for a row of them, One Every so many studs, on the sides Furniture On says (Alternate Sides: right and left in turn). Pressed again "
+			.. "it takes the place of the last row of the same. How Far From The Curb: from the road's edge to the middle of it. It stands on the sidewalk, "
+			.. "or right past that if it's further than the sidewalk is wide; with no sidewalk, on the ground beside the road. Each belongs to its road: it "
+			.. "moves with it, stays at the curb when the road gets wider, and keeps clear of driveways, crosswalks, stops, traffic lights, signs and "
+			.. "corners, a few studs along if need be; rows of trees make room for lamps. Lamps Give Light (off by default): a real light in each, which "
+			.. "costs slow computers a lot. No two trees are quite the same. A model of your own instead: Your Own Models, below.",
+		"Pick what you want, then click a road's side, or select roads and place a whole row."
+	)
+	ModelFields.section(ui, "Street")
+
+	--------------------------------------------------------------------------------
 	ui.section("Cul-De-Sacs")
 	mode("Cul-De-Sac")
 	ui.numberField("Circle Radius (0 = automatic)", "CulDeSacRadius", 0, 1000)
@@ -415,7 +577,7 @@ function StreetTab.tab(ui: any)
 			.. "it goes where the road goes and is built again with it. Circle Radius: how far out from the road's end its edge lies; 0, half "
 			.. "the road's width and 20 studs more (and it's always 6 studs wider than the road, or more). Entrance Curve Radius: how round "
 			.. "the curb turns in to it. Island In The Middle (off by default): a raised one with a curb round it, 8 studs to drive in left "
-			.. "round it at the least. Driveways go on the sidewalk round it as they do along the road (Sidewalks tab). Carry the road on "
+			.. "round it at the least. Driveways go on the sidewalk round it as they do along the road (Road > Sidewalks). Carry the road on "
 			.. "from that end, and the cul-de-sac goes.",
 		"Click a road near one of its ends to finish it in a circle to turn round in."
 	)
@@ -514,7 +676,7 @@ function StreetTab.tab(ui: any)
 				error(if with
 					then "That one comes with its road (Along Roads is on for it): to change those, select the road and press Apply Manhole And "
 						.. "Drain Settings To Selected Roads."
-					else "That isn't a street feature: click a speed bump, crosswalk, manhole, drain or cul-de-sac you've placed.", 0)
+					else "That isn't a street feature: click a speed bump, crosswalk, manhole, drain, cul-de-sac or piece of furniture you've placed.", 0)
 			end
 			ui.setPlacing(nil)
 			local set = Street.settings(d.kind, d.set)
@@ -522,6 +684,11 @@ function StreetTab.tab(ui: any)
 				S[k] = v
 			end
 			Config.save()
+			if table.find(STREET.FURNITURE, d.kind) then
+				S.FurniturePiece = d.kind
+				Config.save()
+				refresh({ "FurniturePiece" })
+			end
 			refresh(STREET.KEYS[d.kind])
 			show({ { id = id, index = index } })
 			ui.setStatus(string.format("Picked that %s: the settings here are its own now. Change them and press %s, or press Remove Selected "
@@ -539,13 +706,15 @@ function StreetTab.tab(ui: any)
 		end
 		ui.setPlacing("pickStreet")
 		pick.Text = "Stop Picking"
-		ui.setStatus("Click a speed bump, crosswalk, manhole, drain or cul-de-sac you've placed.")
+		ui.setStatus("Click a speed bump, crosswalk, manhole, drain, cul-de-sac or piece of furniture you've placed.")
 	end)
 	ui.button(APPLY, function()
 		-- (as they are now: they can be changed in the frames a build gives Studio)
 		local sets = {}
-		for _, kind in Street.KINDS do
-			sets[kind] = Street.settings(kind, S)
+		for _, kinds in { Street.KINDS, Street.FURNITURE } do
+			for _, kind in kinds do
+				sets[kind] = Street.settings(kind, S)
+			end
 		end
 		each("Apply Street Feature Settings", function(d: any): any
 			d = table.clone(d)

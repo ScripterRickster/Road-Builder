@@ -46,7 +46,7 @@ end
 
 -- Whether a model's attributes say that it's a car.
 local function saysCar(model: any): boolean
-	for _, name in { "Kind", "Share", "SpeedPercent", "Style", "Siren", "Bus" } do
+	for _, name in { "Kind", "Share", "SpeedPercent", "Style", "Siren", "CallShare", "Bus" } do
 		if model:GetAttribute(name) ~= nil then
 			return true
 		end
@@ -243,10 +243,10 @@ local function signals(add: any, across: number, front: any, back: any, wide: nu
 		end
 	end
 end
--- A siren's lights, one on either side of the middle: red on the left, blue on the right.
-local function siren(add: any, across: number, y: number, z: number, size: any)
-	add("Siren", size, Vector3.new(-across / 2, y, z), { 205, 32, 36 })
-	add("Siren", size, Vector3.new(across / 2, y, z), { 34, 74, 214 })
+-- A siren's lights, one on either side of the middle: red on the left, blue on the right. more: the others of its light bar, and those elsewhere on it.
+local function siren(add: any, across: number, y: number, z: number, size: any, more: boolean?)
+	add(if more then "SirenRed" else "Siren", size, Vector3.new(-across / 2, y, z), { 205, 32, 36 })
+	add(if more then "SirenBlue" else "Siren", size, Vector3.new(across / 2, y, z), { 34, 74, 214 })
 end
 
 local SHAPES: { [string]: (string, { number }) -> any } = {}
@@ -326,8 +326,12 @@ SHAPES = {
 		local model = SHAPES.Sedan(name, paint)
 		local _, add = newCar(name, paint, model)
 		add("Doors", Vector3.new(6.46, 1.9, 5.4), Vector3.new(0, 1.92, 1.3), WHITE)
-		add("SirenBase", Vector3.new(4.2, 0.16, 0.9), Vector3.new(0, 4.79, 1.4), DARK)
-		siren(add, 2.1, 5.05, 1.4, Vector3.new(1.9, 0.36, 0.8))
+		add("SirenBase", Vector3.new(4.8, 0.16, 1), Vector3.new(0, 4.79, 1.4), DARK)
+		add("SirenMiddle", Vector3.new(0.7, 0.3, 0.8), Vector3.new(0, 5.02, 1.4), GREY)
+		siren(add, 3.5, 5.05, 1.4, Vector3.new(1.2, 0.36, 0.9))
+		siren(add, 1.5, 5.05, 1.4, Vector3.new(0.7, 0.36, 0.9), true)
+		siren(add, 1.5, 2.3, -7.3, Vector3.new(0.7, 0.24, 0.2), true)
+		siren(add, 2.4, 3.13, 6.9, Vector3.new(0.9, 0.26, 0.5), true)
 		return model
 	end,
 	Van = function(name: string, paint: { number }): any
@@ -382,7 +386,12 @@ SHAPES = {
 		add("Sign", Vector3.new(7.48, 2, 0.6), Vector3.new(0, 6.9, 4.05), BLUE)
 		add("Sign", Vector3.new(7.48, 0.6, 2), Vector3.new(0, 6.9, 4.05), BLUE)
 		add("DoorGap", Vector3.new(0.14, 5, 0.1), Vector3.new(0, 5.9, 10.09), GREY)
-		siren(add, 4.6, 8.9, -1.3, Vector3.new(2, 0.44, 0.9))
+		add("SirenBase", Vector3.new(6.8, 0.14, 1), Vector3.new(0, 8.75, -1.3), DARK)
+		add("SirenMiddle", Vector3.new(1.3, 0.26, 0.8), Vector3.new(0, 8.93, -1.3), GREY)
+		siren(add, 5, 8.95, -1.3, Vector3.new(1.6, 0.34, 0.9))
+		siren(add, 2.3, 8.95, -1.3, Vector3.new(0.9, 0.34, 0.9), true)
+		siren(add, 6, 8.2, 10.08, Vector3.new(0.9, 0.5, 0.2), true)
+		siren(add, 4.4, 2.6, -10.03, Vector3.new(0.7, 0.28, 0.2), true)
 		add("Bumper", Vector3.new(7.1, 0.7, 0.5), Vector3.new(0, 1.4, -10), DARK)
 		add("Bumper", Vector3.new(7.1, 0.7, 0.5), Vector3.new(0, 1.4, 10.1), DARK)
 		add("Grille", Vector3.new(3.2, 0.9, 0.2), Vector3.new(0, 3.35, -9.98), BLACK)
@@ -413,7 +422,12 @@ SHAPES = {
 		for _, z in { -1, 5.6, 12.2 } do
 			add("Rung", Vector3.new(2.4, 0.2, 0.3), Vector3.new(0, 8.3, z), SILVER)
 		end
-		siren(add, 3.9, 8.32, -14.4, Vector3.new(3, 0.56, 1))
+		add("SirenBase", Vector3.new(7.2, 0.14, 1.2), Vector3.new(0, 8.11, -14.4), DARK)
+		add("SirenMiddle", Vector3.new(1.4, 0.32, 0.9), Vector3.new(0, 8.34, -14.4), GREY)
+		siren(add, 5.3, 8.39, -14.4, Vector3.new(1.7, 0.42, 1.1))
+		siren(add, 2.4, 8.39, -14.4, Vector3.new(1, 0.42, 1.1), true)
+		siren(add, 6.4, 7.4, 16.34, Vector3.new(1, 0.6, 0.2), true)
+		siren(add, 2.8, 2.8, -16.42, Vector3.new(0.9, 0.34, 0.2), true)
 		add("Bumper", Vector3.new(8.1, 1.1, 0.9), Vector3.new(0, 1.9, -16.5), SILVER)
 		add("Bumper", Vector3.new(8, 0.8, 0.5), Vector3.new(0, 1.7, 16.4), SILVER)
 		add("Grille", Vector3.new(3.8, 1.2, 0.2), Vector3.new(0, 3.9, -16.32), BLACK)

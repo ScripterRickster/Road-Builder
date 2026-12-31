@@ -463,7 +463,7 @@ return function(T: any, ui: any): { any }
 					title = "Roads Without A Bike Lane",
 					tab = "Bike Lanes",
 					text = "All roads you build from now on get a bike lane, too. If you don't want that, turn [Right Bike Lane] off again. Sidewalks are the "
-						.. "same, on the {Sidewalks} tab.",
+						.. "same, under Road > {Sidewalks}.",
 					when = function(): boolean
 						return gaveBikes and S.RightBikeLane
 					end,
@@ -543,7 +543,7 @@ return function(T: any, ui: any): { any }
 				{
 					title = "Change Or Delete Them",
 					tab = "Road Signs",
-					text = "Another number on a sign? Change [Speed On The Sign] (or whatever else is set on this tab), select the sign and press [Apply Sign "
+					text = "Another number on a sign? Change [Speed On The Sign] (or whatever else is set on this page), select the sign and press [Apply Sign "
 						.. "Settings To Selected Signs]. To delete a sign, select it and press the Delete key.",
 				},
 			},
@@ -563,7 +563,7 @@ return function(T: any, ui: any): { any }
 			title = "Cars That Drive By Themselves",
 			words = "ai npc vehicle automatic nodes waypoints path script driving",
 			tabs = { "AI Traffic" },
-			learned = "Cars drive on all your roads now. How they do it is set on the AI Cars tab.",
+			learned = "Cars drive on all your roads now. How they do it is set under Traffic > AI Cars.",
 			steps = {
 				kind, road,
 				nodes("You'll have cars that drive by themselves."),
@@ -611,8 +611,8 @@ return function(T: any, ui: any): { any }
 				{
 					title = "Update The Script",
 					tab = TAB,
-					text = "Press [Update Traffic Script]: only then do the cars in your game drive that way. Press it again whenever you've changed something on "
-						.. "this tab.",
+					text = "Press [Update Traffic Script]: only then do the cars in your game drive that way. Press it again whenever you've changed "
+						.. "something on this page.",
 					done = updated,
 				},
 				{
@@ -649,6 +649,74 @@ return function(T: any, ui: any): { any }
 					tab = TAB,
 					text = PLAY .. ", and watch them drive. For a road no car should come into, select it and press [Close Selected Roads]. [Open Selected Roads] "
 						.. "lets them in again.",
+				},
+			},
+		}
+	end
+
+	--------------------------------------------------------------------------------
+	-- Emergency vehicles on a call
+	--------------------------------------------------------------------------------
+
+	local sirens
+	do
+		local TAB = "AI Cars"
+		local kind, road = aRoad("A Road To Drive On", "You'll have a police car, an ambulance or a fire engine hurry to an emergency.", false, anyRoad)
+		sirens = {
+			id = "sirens",
+			group = "Traffic",
+			title = "Emergency Vehicles On A Call",
+			words = "police ambulance fire truck engine siren els lights flash emergency 911 cop make way pull over",
+			tabs = { TAB },
+			learned = "Emergency vehicles drive to calls in your game now, and the other cars let them by. Players' ones too.",
+			steps = {
+				kind, road, nodes(),
+				{
+					title = "Get Some Police Cars",
+					tab = TAB,
+					text = "You'll have a police car, an ambulance or a fire engine hurry to an emergency. Press [Insert More Example Cars]: all three are among those.",
+					done = function(): boolean
+						for _, m in modelsIn(S.TrafficCarsFolder) do
+							if m:GetAttribute("Kind") == "Emergency" then
+								return true
+							end
+						end
+						return false
+					end,
+				},
+				{
+					title = "Send Them Off",
+					tab = TAB,
+					text = "Set [Emergency Calls] to Always: then one of them is always on its way somewhere. (Often or Now And Then may suit your game better, later.)",
+					done = function(): boolean
+						return S.TrafficCalls == "Always" or S.TrafficCalls == "Often"
+					end,
+				},
+				{
+					title = "Let Them By",
+					tab = TAB,
+					text = "Set [What Others Do] to Move Over And Flash. The other cars go to the side then, and turn on their flashers while they wait.",
+					done = function(): boolean
+						return S.TrafficSirens and S.TrafficFlashers
+					end,
+				},
+				{
+					title = "Update The Script",
+					tab = TAB,
+					text = "Press [Update Traffic Script (sirens too)]: only then does it count in your game. Does Studio ask whether Road Builder may write scripts? "
+						.. "Allow it, then press the button once more.",
+					done = updated,
+				},
+				{
+					title = "Press Play",
+					tab = TAB,
+					text = PLAY .. ". Soon one of them turns its lights on, and the others move over. To hear it, set [Siren Sound] to My Own Sound and paste a sound's ID.",
+				},
+				{
+					title = "Players' Police Cars",
+					tab = TAB,
+					text = "Cars move over for a player's siren too. For one they don't notice, put this in the script that turns it on: "
+						.. "car:SetAttribute(\"Siren\", true). The note under these fields says more.",
 				},
 			},
 		}
@@ -878,8 +946,8 @@ return function(T: any, ui: any): { any }
 				{
 					title = "Update The Script",
 					tab = TAB,
-					text = "Press [Update Traffic Script (people too)]: only then do people walk in your game. Do so after each change on this tab. Does Studio "
-						.. "ask whether Road Builder may write scripts? Allow it, then press the button once more.",
+					text = "Press [Update Traffic Script (people too)]: only then do people walk in your game. Do so after each change on this page. "
+						.. "Does Studio ask whether Road Builder may write scripts? Allow it, then press the button once more.",
 					done = updated,
 				},
 				{
@@ -919,15 +987,15 @@ return function(T: any, ui: any): { any }
 			words = "preset keep reuse style copy again another place",
 			tabs = {
 				"Build", "Sidewalks", "Street Features", "Bridges", "Tunnels", "Rails", "Level Crossings", "Trams", "Stations / Stops", "Traffic Lights", TAB,
-				"AI Cars",
+				"AI Cars", "Templates",
 			},
 			learned = "You can keep the settings you like under a name, and have them back in any place.",
 			steps = {
 				{
 					title = "Change Something",
 					tab = TAB,
-					text = "You'll save your settings under a name, to use them again later. Many tabs can do that. To have something to save on this one, type 6 in "
-						.. "[Sign Size].",
+					text = "You'll save your settings under a name, to use them again later. Many pages can do that. To have something to save on "
+						.. "this one, type 6 in [Sign Size].",
 					start = function()
 						size = S.SignSize
 					end,
@@ -951,7 +1019,7 @@ return function(T: any, ui: any): { any }
 				{
 					title = "Save It",
 					tab = TAB,
-					text = "Press [Save As Template]. All that's set on this tab is kept with the plugin now, so you have it in every place you open.",
+					text = "Press [Save As Template]. All that's set on this page is kept with the plugin now, so you have it in every place you open.",
 					done = function(): boolean
 						local t = mine()
 						return t ~= nil and t.values.SignSize == S.SignSize
@@ -1058,8 +1126,8 @@ return function(T: any, ui: any): { any }
 						local rec = model and RoadData.readRoad(model)
 						return if not rec then why
 							elseif rec.ramp or rec.roundabout then "That's a ramp or a roundabout. Click a road."
-							elseif generated(rec) then "That road isn't built from a model: set Road Style (Road tab) to Generated for it."
-							else "That road is built from a model: set Road Style (Road tab) to Model Template for it."
+							elseif generated(rec) then "That road isn't built from a model: set Road Style (Road > Size And Surface) to Generated for it."
+							else "That road is built from a model: set Road Style (Road > Size And Surface) to Model Template for it."
 					end,
 				},
 				{
@@ -1132,21 +1200,21 @@ return function(T: any, ui: any): { any }
 
 	local less
 	do
-		local TAB = "Advanced"
-		-- (the tab that was turned off: as Features has it)
+		local TAB, PART = "Advanced", "What You Use"
+		-- (the page that was turned off: as Features has it)
 		local gone: any = nil
 		less = {
 			id = "turn-off-tabs",
 			group = "Everything Else",
 			title = "Turn Off What You Don't Use",
-			words = "hide remove fewer less simple tidy clean basics tabs panel menu sections features",
+			words = "hide remove fewer less simple tidy clean basics pages tabs places panel menu sections features",
 			tabs = { TAB },
 			learned = "Your panel can be as short as you like, and nothing is lost.",
 			steps = {
 				{
 					title = "Turn One Off",
-					tab = TAB,
-					text = "You'll have fewer tabs to look through. Under Tabs You Use, click one that you don't need. You never build tunnels? Then click "
+					tab = TAB, part = PART,
+					text = "You'll have fewer pages to look through. Here they all are: click one that you don't need. You never build tunnels? Then click "
 						.. "[Tunnels]. What you've built stays as it is.",
 					start = function(st: any)
 						gone, st.on = nil, {}
@@ -1164,7 +1232,7 @@ return function(T: any, ui: any): { any }
 				{
 					title = "Gone From The List, Too",
 					tab = "Build",
-					text = "The tab is gone from the top of the panel, and what it's for is gone from the Build list. Have a look: click the button beside "
+					text = "The page is gone from its place's list, and what it's for is gone from the Build list. Have a look: click the button beside "
 						.. "[Build].",
 					when = function(): boolean
 						return gone ~= nil and gone.kinds ~= nil and not Features.on(gone.name)
@@ -1184,7 +1252,7 @@ return function(T: any, ui: any): { any }
 				{
 					title = "The Way Back",
 					tab = "Build",
-					text = "While any tab is off, there's one more at the end of them: {More}, with how many are off. Click it, and you're back at Tabs You Use.",
+					text = "{More}, at the end of the places, says how many pages are off. Click it, then What You Use: you're back where you turn them on.",
 					when = function(): boolean
 						return Features.count() > 0
 					end,
@@ -1194,8 +1262,8 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "On Again, Or Not",
-					tab = TAB,
-					text = "Click the tab you turned off once more: it's on again, and all on it is as you left it. If you'd rather leave it off, press Skip "
+					tab = TAB, part = PART,
+					text = "Click the page you turned off once more: it's on again, and all on it is as you left it. If you'd rather leave it off, press Skip "
 						.. "Step.",
 					done = function(): boolean
 						return gone ~= nil and Features.on(gone.name)
@@ -1209,9 +1277,9 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "Only The Basics",
-					tab = TAB,
-					text = "For what a simple road needs and no more, press [Basics Only]: Build, Road, Markings, Sidewalks, Intersections and Advanced stay. [Turn "
-						.. "All Tabs On] brings the others back. (Lessons about tabs that are off aren't listed.)",
+					tab = TAB, part = PART,
+					text = "The button beside a place's name turns off all of it. [Basics Only] leaves just what a simple road needs, and [Turn All Pages On] brings "
+						.. "everything back. (Lessons about pages that are off aren't listed.)",
 				},
 			},
 		}
@@ -1236,17 +1304,17 @@ return function(T: any, ui: any): { any }
 		tuning = {
 			id = "fine-tuning",
 			group = "Everything Else",
-			title = "Advanced Settings",
-			words = "detail quality low poly smooth curve simplify reset default notes description preset tuning closed loop circuit "
+			title = "What's Under More",
+			words = "advanced settings detail quality low poly smooth curve simplify reset default notes description preset tuning closed loop circuit "
 				.. "preview windows",
 			tabs = { TAB },
-			learned = "You know what the Advanced tab is for. Most roads never need it.",
+			learned = "You know what's under More. Most roads never need it.",
 			steps = {
 				toRoad(bent),
 				{
 					title = "A Road With A Bend",
 					tab = "Build",
-					text = "You'll see what the Advanced tab does to a road. Press [Place Road Points|Stop Placing Points], click 3 places that aren't in one "
+					text = "You'll see what the settings under More do to a road. Press [Place Road Points|Stop Placing Points], click 3 places that aren't in one "
 						.. "line, then press [Build Road From Placed Points].",
 					when = function(): boolean
 						return not bent()
@@ -1258,8 +1326,8 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "Straight From Point To Point",
-					tab = TAB,
-					text = "You'll see what the Advanced tab does: how your points become a road, and how fine it's built. Turn off [Smooth Curves].",
+					tab = TAB, part = "Advanced Settings",
+					text = "More > Path And Fine Tuning has how your points become a road, and how fine it's built. Turn off [Smooth Curves].",
 					done = function(): boolean
 						return not S.Smooth
 					end,
@@ -1276,7 +1344,7 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "Smooth Again",
-					tab = TAB,
+					tab = TAB, part = "Advanced Settings",
 					text = "Turn [Smooth Curves] on again: that's better for nearly every road.",
 					done = function(): boolean
 						return S.Smooth
@@ -1284,7 +1352,7 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "More Detail",
-					tab = TAB,
+					tab = TAB, part = "Presets",
 					text = "Press [Detail Preset: Detailed]: bends, corners and curbs get rounder, from more parts. (Simple is the other way: as few parts as can "
 						.. "be.)",
 					done = function(): boolean
@@ -1301,7 +1369,7 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "Standard Again",
-					tab = TAB,
+					tab = TAB, part = "Presets",
 					text = "Press [Detail Preset: Standard], so that your next roads have as much detail as before. (To keep it as it is, press Skip Step.)",
 					done = function(): boolean
 						return detail("Standard")
@@ -1309,17 +1377,18 @@ return function(T: any, ui: any): { any }
 				},
 				{
 					title = "Read Whole Notes",
-					tab = TAB,
-					text = "Set [Descriptions] to Full: the grey notes under the settings say everything then, on every tab. One more click makes them short again.",
+					tab = TAB, part = "Descriptions",
+					text = "Set [Descriptions] to Full: the grey notes under the settings say everything then, on every page. One more click makes "
+						.. "them short again.",
 					done = function(): boolean
 						return ui.tabs.notes.full
 					end,
 				},
 				{
 					title = "Lost In Your Settings?",
-					tab = TAB,
-					text = "Have you changed too much? Press [Reset All Settings|Click Again To Reset Every Setting] twice, and every setting on every tab is back "
-						.. "to how it came. Roads you've built stay as they are. You don't have to do it now.",
+					tab = TAB, part = "Advanced Settings",
+					text = "Have you changed too much? Press [Reset All Settings|Click Again To Reset Every Setting] twice, and every setting on "
+						.. "every page is back to how it came. Roads you've built stay as they are. You don't have to do it now.",
 				},
 			},
 		}
@@ -1339,9 +1408,10 @@ return function(T: any, ui: any): { any }
 	T.needs(signs, two, APART, { "Put Up All Of Them" })
 	T.needs(traffic, any, NONE, { "Show Cars The Way" })
 	T.needs(cars, any, NONE, { "Pick A Road", "Make It Busy" })
+	T.needs(sirens, any, NONE, { "Show Cars The Way" })
 	T.needs(others, any, NONE, { "Show Cars The Way" })
 	T.needs(people, any, NONE, { "Show Cars The Way", "Click Where It Stops", "Paths For People" })
 	T.needs(fewer, any, NONE, { "Pick A Road", "Build Your Road Again" })
 
-	return { lights, country, signs, traffic, cars, others, people, templates, fewer, less, tuning }
+	return { lights, country, signs, traffic, cars, sirens, others, people, templates, fewer, less, tuning }
 end

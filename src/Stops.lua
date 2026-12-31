@@ -10,6 +10,7 @@
 
 local Config = require(script.Parent.Config)
 local CrossingGear = require(script.Parent.CrossingGear)
+local Furniture = require(script.Parent.Furniture)
 local Lanes = require(script.Parent.Lanes)
 local OwnModels = require(script.Parent.OwnModels)
 local OwnStops = require(script.Parent.OwnStops)
@@ -275,7 +276,7 @@ local function crowded(cf: any, size: any, ours: { any }?): boolean
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ours
 	for _, p in workspace:GetPartBoundsInBox(cf, size, params) do
-		if not p:IsA("Terrain") and p.Transparency < 1 then
+		if not p:IsA("Terrain") and p.Transparency < 1 and not Furniture.is(p) then
 			return true
 		end
 	end

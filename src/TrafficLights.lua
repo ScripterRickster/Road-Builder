@@ -18,6 +18,7 @@
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CustomMaterials = require(script.Parent.CustomMaterials)
+local Furniture = require(script.Parent.Furniture)
 local JunctionSites = require(script.Parent.JunctionSites)
 local LightModels = require(script.Parent.LightModels)
 local LightParts = require(script.Parent.LightParts)
@@ -113,7 +114,8 @@ local function spots(a0: number, a1: number, b0: number, b1: number, step: numbe
 	end)
 	return list
 end
-local NEAR, FAR = spots(-3, 18, -14, 34, 1), spots(-6, 90, -60, 120, 3)
+-- (over three thousand of them: put in order the first time any are tried, not as Studio starts)
+local NEAR: { any }?, FAR: { any }?
 local RING = {}
 for i = 0, 7 do
 	RING[i + 1] = Vector3.new(math.cos(i * math.pi / 4), 0, math.sin(i * math.pi / 4))
@@ -208,7 +210,9 @@ local function groundOf(site: any, Y: any, ours: { any }?, stripes: { any }): an
 	if ours then
 		local params: any = OverlapParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		local list = table.clone(ours)
+		-- (and street furniture, which makes way for them)
+		local list = Furniture.folders()
+		table.move(ours, 1, #ours, #list + 1, list)
 		for _, name in { Config.POINTS_FOLDER, Config.TEMPLATES_FOLDER } do
 			local folder = workspace:FindFirstChild(name)
 			if folder then
@@ -284,7 +288,9 @@ local function groundOf(site: any, Y: any, ours: { any }?, stripes: { any }): an
 	-- the road is by p; ok(q): whether it may be there at all; also(spot): nor anything else against it; far: looking further and further off.
 	-- nil: there's none.
 	function G.find(p: any, u: any, v: any, o: any): any
-		for _, list in { NEAR, if o.far then FAR else nil } do
+		NEAR = NEAR or spots(-3, 18, -14, 34, 1)
+		FAR = FAR or (if o.far then spots(-6, 90, -60, 120, 3) else nil)
+		for _, list in { NEAR :: { any }, if o.far then FAR else nil } do
 			for _, s in list do
 				local q = p + u * s[1] + v * s[2]
 				if not o.ok or o.ok(q) then
@@ -1885,7 +1891,7 @@ local function namesOf(P: any, names: any)
 		any = any or done
 	end
 	if not any then
-		table.insert(P.notes, "None of its roads has a name for a sign (AI Traffic tab: Name), so it has none.")
+		table.insert(P.notes, "None of its roads has a name for a sign (Traffic > AI Traffic: Name), so it has none.")
 	end
 end
 
@@ -2335,7 +2341,7 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 		signalsOf(P)
 		if #P.walks == 0 then
 			table.insert(P.notes, "None of its roads has a crosswalk, so it has no pedestrian signals: select them, set Crosswalks to Always "
-				.. "(Intersections tab) and press Apply Intersection Settings To Selected Roads.")
+				.. "(Junctions > Intersections) and press Apply Intersection Settings To Selected Roads.")
 		end
 	end
 	if get(set, "LightsBox") == true then

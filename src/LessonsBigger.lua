@@ -341,8 +341,7 @@ return function(T: any, ui: any): { any }
 					.. "in a curve, to where the ramp should end.", ramp, rampMade),
 			makeStep("Ramp", "Build The Ramp",
 				"Press " .. make("Ramp") .. ". The highway gets a lane for the exit, and the ramp looks as the highway does.", rampMade),
-			back(". An entrance works the same way, with the highway's edge as your last click instead of the first. Two lanes, or longer ones: see "
-				.. "the {Ramps} tab."),
+			back(". An entrance works the same way, with the highway's edge as your last click instead of the first. Two lanes, or longer ones: see Junctions > {Ramps}."),
 		},
 	}
 
@@ -412,7 +411,7 @@ return function(T: any, ui: any): { any }
 			makeStep("Roundabout", "Click Where They Cross",
 				"Press " .. place("Roundabouts") .. ". Then click in the middle of where your roads cross. The roundabout is built there, and the "
 					.. "roads run into it.", ringMade, "That one isn't where two roads cross. Press Ctrl+Z, and click in the middle of the crossing."),
-			back(", or each click builds one more. For another size, more lanes or a flat island, change the {Roundabouts} tab, then press [Rebuild "
+			back(", or each click builds one more. For another size, more lanes or a flat island, change what's set under Junctions > {Roundabouts}, then press [Rebuild "
 				.. "Last Road]."),
 		},
 	}
@@ -478,7 +477,7 @@ return function(T: any, ui: any): { any }
 			},
 			makeStep("Bridge", "Build It",
 				"Press " .. make("Bridge") .. ". The road goes up and over, and what carries it stands on the ground below.", bridgeMade),
-			back(". To change this bridge, change the {Bridges} tab and press [Rebuild Last Road]. With Auto Bridges on there, every road gets a "
+			back(". To change this bridge, change what's set on the {Bridges} page and press [Rebuild Last Road]. With Auto Bridges on there, every road gets a "
 				.. "bridge where it runs high over the ground."),
 		},
 	}
@@ -545,7 +544,7 @@ return function(T: any, ui: any): { any }
 			makeStep("Tunnel", "Build It",
 				"Press " .. make("Tunnel") .. ". The tunnel is cut out of the hill, with your road in it. (Ctrl+Z puts the hill back as it was.)",
 				tunnelMade),
-			back(". To change this tunnel, change the {Tunnels} tab and press [Rebuild Last Road]. With Auto Tunnels on there, every road gets a "
+			back(". To change this tunnel, change what's set under Bridges > {Tunnels} and press [Rebuild Last Road]. With Auto Tunnels on there, every road gets a "
 				.. "tunnel where a hill lies over it."),
 		},
 	}
@@ -667,7 +666,7 @@ return function(T: any, ui: any): { any }
 		tabs = { "Terrain" },
 		style = "Generated",
 		build = "Road",
-		learned = "No more grass on your roads: Ground Under Roads (Terrain tab) keeps it off every road you build.",
+		learned = "No more grass on your roads: Ground Under Roads (Land > Terrain) keeps it off every road you build.",
 		steps = {
 			clear(),
 			{
@@ -866,7 +865,7 @@ return function(T: any, ui: any): { any }
 				"Press " .. make("Railway") .. ". The road rises to the rails and is paved across them: that's a level crossing, with all you turned "
 					.. "on beside it.", crossingMade, "It has no level crossing: the message under this says why. Press Ctrl+Z, then Clear "
 				.. "Placed Points, go back a step, and cross the road nearer its middle."),
-			back(". Signs, lights and gates stay on for your next tracks: turn them off on the {Level Crossings} tab if you like. Working Lights And "
+			back(". Signs, lights and gates stay on for your next tracks: turn them off under Rail > {Level Crossings} if you like. Working Lights And "
 				.. "Gates, there too, closes the gates for trains of yours (with the tag Train)."),
 		},
 	}
@@ -962,7 +961,7 @@ return function(T: any, ui: any): { any }
 					.. "along, a little to one side of your track, then further away from it.", branch, branchMade),
 			makeStep("Railway", "Build The Second Track",
 				"Press " .. make("Railway") .. ". It leaves your track by a switch: trains can go on straight there, or along the second one.",
-				branchMade, "It isn't joined to your track. It has to start on it, and Track Switches (Rails tab) has to be on."),
+				branchMade, "It isn't joined to your track. It has to start on it, and Track Switches (Rail > Rails) has to be on."),
 			back(". Should your next tracks have no wires or signals? Then turn off [Wires / Signals:Overhead Wires] and [Wires / Signals:Rail "
 				.. "Signals]."),
 		},
@@ -1015,7 +1014,7 @@ return function(T: any, ui: any): { any }
 			makeStep("Tram Line", "Build It",
 				"Press " .. make("Tram Line") .. ". Its rails lie in the street, level with it, so cars drive over them. Its poles stand beside it.",
 				lineMade),
-			back(". Your next tram lines have wires too, till you set Tram Wires to None. That, paving and more is on the {Trams} tab, and [Trams:Apply "
+			back(". Your next tram lines have wires too, till you set Tram Wires to None. That, paving and more is under Rail > {Trams}, and [Trams:Apply "
 				.. "Tram Settings To Selected Tram Lines] gives it to a line that's there."),
 		},
 	}
@@ -1059,8 +1058,7 @@ return function(T: any, ui: any): { any }
 			kindStep("Bus Stop", "Set Build To Bus Stop", "Set [Build] to Bus Stop."),
 			makeStep("Bus Stop", "Click The Side Of The Road",
 				"Press " .. place("Bus Stops") .. ". Then click on one side of your road: the stop is built beside it there.", stands("Bus Stop")),
-			back(", or each click builds one more. Build has Tram Stop too, for streets with a tram line. Names, sizes and shelters are on the "
-				.. "{Stations / Stops} tab."),
+			back(", or each click builds one more. Build has Tram Stop too, for streets with a tram line. Names, sizes and shelters are under Rail > {Stations / Stops}."),
 		},
 	}
 
