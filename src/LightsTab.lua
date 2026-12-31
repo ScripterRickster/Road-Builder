@@ -9,6 +9,7 @@
 local Config = require(script.Parent.Config)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOns = require(script.Parent.AddOns)
+local LightModels = require(script.Parent.LightModels)
 local LightPreview = require(script.Parent.LightPreview)
 local ModelFields = require(script.Parent.ModelFields)
 local RoadData = require(script.Parent.RoadData)
@@ -25,6 +26,13 @@ local LightsTab: any = { count = 0 }
 local PLACE, STOP = "Place Traffic Lights (click an intersection)", "Stop Placing Traffic Lights"
 local APPLY = "Apply Traffic Light Settings To Selected Lights"
 local MODE = "lights"
+
+-- The tab has come into sight: SR Studios' models are fetched then, so that they're there when lights are built.
+function LightsTab.shown()
+	if S.LightsModels == "SR Studios" then
+		task.spawn(LightModels.ready)
+	end
+end
 
 -- Where a click on an intersection counts: on traffic lights or a sign that stand there already (their tops are high over it), where those do.
 function LightsTab.at(hit: any): any
@@ -120,6 +128,7 @@ function LightsTab.tab(ui: any)
 		"Press Place Traffic Lights and click an intersection. They fit its lanes and work by themselves in your game."
 	)
 	ui.header("What They Look Like")
+	ui.choiceField("Light Models", "LightsModels", LIGHTS.MODELS)
 	ui.choiceField("Lights On", "LightsOn", LIGHTS.HOLDERS)
 	ui.choiceField("Light Heads", "LightsHeads", LIGHTS.HEADS)
 	ui.choiceField("How Many", "LightsEach", LIGHTS.EACH)
@@ -134,15 +143,19 @@ function LightsTab.tab(ui: any)
 	ui.toggleField("Street Name Signs", "LightsNames")
 	ui.toggleField("Control Box", "LightsBox")
 	ui.note(
-		"Lights On: Mast Arms (a pole at the corner with an arm out over the road), Posts (poles beside the road, but an arm over three lanes or "
+		"Light Models: SR Studios has the lights, arrows, bike signals, pedestrian signals, warning signs and control box of SR Studios' own "
+			.. "traffic light system, with round lenses and curved visors. Simple Parts has plain ones without meshes. A model of your own "
+			.. "(Your Own Models, below) comes before either. Lights built before version 1.26.1 stay as they are: select them and press "
+			.. APPLY .. " for the new look. Lights On: Mast Arms (a pole at the corner with an arm out over the road), Posts (poles beside the road, but an arm over three lanes or "
 			.. "more, unless How Many is Every Way In) or Span Wires (cables across it). Light Heads: the lamps one over the other, or side by "
 			.. "side. How Many: Every Lane gives each lane a light of its own, Every Way In gives each road coming in two (one, where it has a "
 			.. "single lane). Height Over Road: how far over the road the lowest light "
 			.. "hangs, in studs. Backplates: a dark board behind each light. Visors: a hood over each lamp. Extra Light On The Pole: one more, "
 			.. "lower down; a pole with no room for it has none, and the status says so. Lights On The Near Side Too: more of them right where "
 			.. "cars stop. Street Name Signs: the name of the road that crosses, for roads you've given one (Own Name, AI Traffic tab). Control "
-			.. "Box: the metal box beside the road that works real ones. The fewer of these are on, the fewer parts there are.",
-		"What the lights hang from, how many there are and what's on them. Show Traffic Light Preview shows it."
+			.. "Box: the metal box beside the road that works real ones (SR Studios' has some 200 small parts). The fewer of these are on, the fewer "
+			.. "parts there are.",
+		"What the lights look like, what they hang from and how many there are. Show Traffic Light Preview shows it."
 	)
 
 	--------------------------------------------------------------------------------
@@ -206,7 +219,8 @@ function LightsTab.tab(ui: any)
 	ui.note(
 		"Signs on the way to the lights, off until you turn on Warning Signs Ahead. Each shows a traffic light and says PREPARE TO STOP WHEN "
 			.. "FLASHING: the yellow lamp on it flashes while the lights ahead are red (Working Lights, below, does that). Good for fast roads, and "
-			.. "where a bend or a hill hides the lights. Warning Sign Style: the country whose signs they look like. How Far Ahead: how far before "
+			.. "where a bend or a hill hides the lights. Warning Sign Style: the country whose signs they look like (SR Studios' own sign is the "
+			.. "United States' one). How Far Ahead: how far before "
 			.. "the line where cars stop they stand. On a short road they stand nearer, or there are none, and the status says so. Flash Before "
 			.. "Red: how long before red the lamp starts to flash, so nobody has to brake hard. With When Someone Waits, the light stays green for "
 			.. "that long, too, before it changes. On Both Sides Of The Road: a second one across from it, on one-way roads and on roads with a "

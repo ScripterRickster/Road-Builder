@@ -45,7 +45,7 @@ local CHOICES = {
 	BumpStyle = STREET.BUMP_STYLES, BumpAcross = STREET.BUMP_ACROSS, BumpMarks = STREET.BUMP_MARKS, BumpLook = STREET.LOOKS,
 	MidblockStyle = STREET.WALK_STYLES, MidblockLines = STREET.WALK_LINES, MidblockLook = STREET.LOOKS, ManholeShape = STREET.MANHOLE_SHAPES,
 	DrainStyle = STREET.DRAIN_STYLES,
-	LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
+	LightsModels = LIGHTS.MODELS, LightsOn = LIGHTS.HOLDERS, LightsHeads = LIGHTS.HEADS, LightsEach = LIGHTS.EACH, LightsWalkStyle = LIGHTS.WALKS, LightsCycle = LIGHTS.CYCLES,
 	LightsTurns = LIGHTS.TURNS, LightsOrder = LIGHTS.ORDERS, LightsBikeAt = LIGHTS.BIKES_AT, LightsBikeGo = LIGHTS.BIKES_GO,
 	LightsWarnStyle = SIGNS.STYLES, SignStyle = SIGNS.STYLES, SignPost = SIGNS.POSTS, SignUnit = SIGNS.UNITS,
 	TrafficComeIn = TRAFFIC.COME_IN, TrafficLaneChanges = TRAFFIC.LANE_CHANGES, TrafficHeadlights = TRAFFIC.HEADLIGHTS,
@@ -339,10 +339,10 @@ local MODELS = " Models of your own in use are remembered by name: a place witho
 KINDS["Traffic Lights"] = {
 	noun = "traffic light", key = "RoadBuilder_TrafficLightTemplates_v1", preview = LightPreview, keys = keysOf({ LIGHTS.KEYS }, { "LightsAs" }),
 	keep = {
-		LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsYellow = true, LightsAllRed = true, LightsWalkTime = true,
+		LightsModels = true, LightsWorking = true, LightsGreen = true, LightsArrow = true, LightsYellow = true, LightsAllRed = true, LightsWalkTime = true,
 		LightsBikeLead = true, LightsBikeGreen = true, LightsWarnEarly = true,
 	},
-	say = " Working Lights and the times stay as they are with a built-in one." .. MODELS,
+	say = " Light Models, Working Lights and the times stay as they are with a built-in one." .. MODELS,
 	presets = {
 		{ name = "United States", values = {} },
 		{
@@ -481,7 +481,8 @@ local function settingsOf(how: any, t: any): { [string]: any }
 	for _, k in how.keys do
 		local v = t.values[k]
 		if v == nil or type(v) ~= type(DEFAULTS[k]) or (CHOICES[k] and not table.find(CHOICES[k], v)) then
-			v = if how.keep[k] and not t.own then S[k] else DEFAULTS[k]
+			-- (one of yours from before there was a choice of Light Models leaves that as it is)
+			v = if how.keep[k] and (not t.own or k == "LightsModels") then S[k] else DEFAULTS[k]
 		end
 		out[k] = if type(v) == "table" then table.clone(v) else v
 	end

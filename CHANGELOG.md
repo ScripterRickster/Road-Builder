@@ -6,6 +6,13 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 1.26.1
+
+- Traffic lights are SR Studios' own models now: real lenses and curved visors. Arrows, bike signals, pedestrian signals, warning signs and the control box too.
+- New: Light Models (Traffic Lights tab). Simple Parts brings back the plain ones.
+- Your own models still work, and come first.
+- Lights you've built stay as they are. For the new look, select them and press Apply Traffic Light Settings To Selected Lights.
+
 ## V 1.26
 
 - Fixed: roads from your own model had stiff pieces and gaps on bends. They follow every bend now, however the model is made. Barriers, bridges, tunnels, tracks and platforms too.

@@ -2,6 +2,10 @@
 	LightScript: The script that works an intersection's traffic lights in a game (Working Lights, see TrafficLights): SOURCE is what it says,
 	install(model, set) puts one in their Model, with its settings on that as attributes. Studio asks before it lets a plugin write scripts
 	(Script Injection); without that, they stand as they were built, and install says so.
+
+	SR Studios' own models (see LightModels) light up as in that traffic light system: in the colors they have, the SpotLights in them always off.
+	The script knows them by the attribute Look = "SR Studios" on the Model of each: Light (cars', arrows, bikes'), PSignal, WLight. Lights of plain
+	parts and models of a user's own have none: their lamps get the script's colors, and lights in them go on and off with them.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -54,6 +58,9 @@ LightScript.SOURCE = [==[
 	WARNING SIGNS on the way here (WLight) flash while the light they're for isn't green, and for WarnTime before its green is over: When Someone Waits,
 	it stays green for that long once its turn is over. Only a Hold (a siren) doesn't wait for them.
 
+	COLORS: lamps get those of COLORS below, but not in SR Studios' own models (their attribute Look says so): those keep the colors their parts
+	have. Their lamps turn Neon, and pedestrian signals and warning lights show the pictures in them (Signal); the SpotLights in them stay off.
+
 	AI CARS of Road Builder stop at them: where a lane ends, the traffic node has the attribute Stop: true unless its light is green. And
 	BikesGo: true while bikes have a green that the lane hasn't (a head start, or a phase of their own), when nobody turns at a red light.
 ]]
@@ -88,18 +95,23 @@ end
 
 -------------------- What there is --------------------
 
--- What's on and off with something: the lights and guis in it.
-local function glowIn(inst)
+-- What's on and off with something: the lights and guis in it; not the SpotLights of SR Studios' own (theirs: see isTheirs).
+local function glowIn(inst, theirs)
 	local list = {}
 	for _, d in inst:GetDescendants() do
-		if d:IsA("Light") or d:IsA("LayerCollector") then
+		if (d:IsA("Light") and not (theirs and d:IsA("SpotLight"))) or d:IsA("LayerCollector") then
 			table.insert(list, d)
 		end
 	end
 	return list
 end
 
--- The groups: lights that show the same, by the attribute Group on them and on the lanes they're for: { lamps = { { part, color, on, glow } },
+-- Whether a model is one of SR Studios' own.
+local function isTheirs(model)
+	return model:GetAttribute("Look") == "SR Studios"
+end
+
+-- The groups: lights that show the same, by the attribute Group on them and on the lanes they're for: { lamps = { { color, ... } } (see switch),
 -- shows (which color is lit), since (when that began), stop (what the traffic nodes of its lanes are told), lanes (how many it has), alone (true
 -- while bikes have a green that it hasn't: see tellBikes), places (where its bikes stop, if it's one for bikes: the Attachments, told when they may go) }.
 local groups = {}
@@ -110,13 +122,13 @@ local function groupOf(name)
 end
 
 local function findLamps(light)
-	local group, marked = groupOf(light:GetAttribute("Group")), {}
+	local group, marked, theirs = groupOf(light:GetAttribute("Group")), {}, isTheirs(light)
 	for _, byName in { false, true } do
 		for _, d in if #marked > 0 then {} else light:GetDescendants() do
 			local color = if byName then NAMES[string.lower(d.Name)] else d:GetAttribute("Lamp")
 			if d:IsA("BasePart") and COLORS[color or ""] then
 				table.insert(marked, d)
-				table.insert(group.lamps, { part = d, color = color, on = nil, glow = glowIn(d) })
+				table.insert(group.lamps, { part = d, color = color, colors = if theirs then nil else COLORS[color], on = nil, glow = glowIn(d, theirs) })
 			end
 		end
 	end
@@ -134,7 +146,7 @@ local function findSignal(model, way)
 		if d.Name == "Walk" or d.Name == "DWalk" then
 			local list = if d.Name == "Walk" then crossing.walk else crossing.dont
 			local before = #list
-			for _, glow in glowIn(d) do
+			for _, glow in glowIn(d, isTheirs(model)) do
 				if glow.Name ~= "PTimer" then
 					table.insert(list, glow)
 				end
@@ -157,14 +169,14 @@ local function findSignal(model, way)
 	end
 end
 
--- The warning signs on the way here: { name, group (whose light they warn of), lamps = { { part, on, glow } }, from (since when they flash) }.
+-- The warning signs on the way here: { name, group (whose light they warn of), lamps (see switch), from (since when they flash) }.
 local signs = {}
 local function findSign(model)
 	local name = tostring(model:GetAttribute("Warns"))
-	local sign = { name = name, group = groupOf(name), lamps = {}, from = nil }
+	local sign, theirs = { name = name, group = groupOf(name), lamps = {}, from = nil }, isTheirs(model)
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d:GetAttribute("Lamp") == "Amber" then
-			table.insert(sign.lamps, { part = d, on = nil, glow = glowIn(d) })
+			table.insert(sign.lamps, { part = if theirs then nil else d, colors = AMBER, on = nil, glow = glowIn(d, theirs) })
 		end
 	end
 	table.insert(signs, sign)
@@ -343,12 +355,17 @@ end
 
 -------------------- What they show --------------------
 
--- Turns a lamp on or off, if it isn't so already; colors: what it looks like then.
-local function switch(lamp, colors, on)
+-- Turns a lamp on or off, if it isn't so already: { part (nil: only what's in it lights up), colors (its color while it's on, and off; nil: it keeps
+-- its own), on, glow (what's on with it: the lights and guis in it) }.
+local function switch(lamp, on)
 	if lamp.on ~= on then
 		lamp.on = on
-		lamp.part.Color = if on then colors.on else colors.off
-		lamp.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		if lamp.part and lamp.colors then
+			lamp.part.Color = if on then lamp.colors.on else lamp.colors.off
+		end
+		if lamp.part then
+			lamp.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		end
 		for _, glow in lamp.glow do
 			glow.Enabled = on
 		end
@@ -357,7 +374,7 @@ end
 -- Lights the lamps of one color in a group ("None": none of them).
 local function paint(group, color)
 	for _, lamp in group.lamps do
-		switch(lamp, COLORS[lamp.color], lamp.color == color)
+		switch(lamp, lamp.color == color)
 	end
 end
 -- What a group shows from now on (see paint); stop: what the traffic nodes there are told (nil: nothing).
@@ -906,7 +923,7 @@ local function warnAhead(now, hold)
 			sign.from = nil
 		end
 		for _, lamp in sign.lamps do
-			switch(lamp, AMBER, half % 2 == 0)
+			switch(lamp, half % 2 == 0)
 		end
 	end
 	return again

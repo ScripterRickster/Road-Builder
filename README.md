@@ -213,8 +213,10 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `StopSamples` | A stop or a tram line on a sample street or track alone, for the previews and the example models. |
 | `JunctionSites` | The intersections there are, as what stands at them needs to know them: every way in, where its lanes stop and which way each goes, its bike lanes, and where the edges of the pavement lie (`all`, `at`). |
 | `TrafficLights` | The traffic lights of an intersection as built (`build`): what they hang from, a light for each lane or way in, pedestrian signals, bike signals, and the plan they change by. |
-| `LightParts` | What traffic lights are made of: poles, arms and cables, the lights and arrow lights, pedestrian signals and their push buttons, bike signals, signs with the roads' names and the control box; your own models in place of them. |
+| `LightParts` | What traffic lights are made of: SR Studios' own models (see `LightModels`) or plain parts: poles, arms and cables, the lights and arrow lights, pedestrian signals and their push buttons, bike signals, signs with the roads' names and the control box; your own models in place of them. |
 | `LightWarnings` | The warning signs on the way to traffic lights: where they stand, how far ahead of the stop lines (`plan`), and each one in four countries' styles, with a light that flashes while those are red (`build`). |
+| `LightModels` | The pieces of SR Studios' own traffic light system (lights, arrows, bike and pedestrian signals, warning sign, control box, street name sign, the pole's parts): Studio makes them of a model file kept as text, once a session (`ready`), each laid out as a model of your own is (`get`), and why there are none where that can't be (`why`). |
+| `LightModelData` | That model file as text; written by a tool, never by hand. |
 | `LightScript` | The script that works an intersection's traffic lights in a game, as text, and putting it in (`install`). |
 | `Signs` | Road signs as built (`build`), beside a road or by a stop line: stop, yield, speed limit, speed reminder, do not enter and one way signs, in four countries' styles. |
 | `SignParts` | What a road sign is made of: its post and each kind's plate, lettering, display, warning lights and solar panel, in each country's style. |

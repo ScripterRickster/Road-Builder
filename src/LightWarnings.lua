@@ -147,8 +147,9 @@ function LightWarnings.plan(P: any, rec: any, W: any): { any }
 		return list
 	end
 	local set = P.set
-	local own = OwnModels.of("LightWarning", set)
 	local style = get(set, "LightsWarnStyle")
+	-- (SR Studios' is the United States')
+	local own = OwnModels.of("LightWarning", set) or (if style == "United States" then LightParts.their("Warning", set) else nil)
 	local half = (if style == "United Kingdom" or style == "Europe" then TRIANGLE else DIAMOND) / 2
 	local shape = if own then { lo = own.lo, hi = own.hi, low = 0.4, post = 0.3 } else {
 		lo = Vector3.new(-half, 0, -HOOD - 0.65), hi = Vector3.new(half, LAMP_AT + 0.75, POST / 2), low = PLATE_AT - HIGH / 2, post = BASE,
@@ -294,10 +295,12 @@ local STYLES: { [string]: any } = {
 	end },
 }
 
--- (lamp p of one, standing dark, with whatever in it gives off light)
-local function dark(p: any)
+-- (lamp p of one, standing dark, with whatever in it gives off light; keep: in the color it has)
+local function dark(p: any, keep: boolean?)
 	p:SetAttribute("Lamp", "Amber")
-	p.Color, p.Material = toColor(LightWarnings.DARK), PLASTIC
+	if not keep then
+		p.Color, p.Material = toColor(LightWarnings.DARK), PLASTIC
+	end
 	for _, d in p:GetDescendants() do
 		if d:IsA("Light") or d:IsA("SurfaceGui") then
 			d.Enabled = false
@@ -350,19 +353,24 @@ local function lamp(model: any, f: any, at: number, look: any)
 end
 
 -- The model of your own `one` is, into parent: its lamps found, standing dark.
-local function ownSign(parent: any, one: any): any
+local function ownSign(parent: any, one: any, look: any): any
 	local own = one.own
-	local model = OwnModels.stand(parent, own, one.spot.frame, { ground = one.spot.feet })
+	-- (SR Studios' as high over the road as the built-in one is)
+	local his = LightParts.isTheirs(own)
+	local model = LightParts.stand(parent, own, one.spot.frame + Vector3.new(0, if his then one.spot.up else 0, 0), { ground = one.spot.feet })
 	for _, words in { { "flasher" }, { "yellow", "amber" } } do
 		local found = false
 		for _, p in model:GetDescendants() do
 			local key = string.lower(p.Name)
 			if p:IsA("BasePart") and (string.find(key, words[1], 1, true) or (words[2] and string.find(key, words[2], 1, true))) then
-				dark(p)
+				dark(p, LightParts.looksTheirs(model))
 				found = true
 			end
 		end
 		if found then
+			if his then
+				LightParts.dress(model, look)
+			end
 			return model
 		end
 	end
@@ -379,7 +387,7 @@ function LightWarnings.build(parent: any, one: any, P: any, look: any)
 	end
 	local model: any
 	if one.own then
-		model = ownSign(parent, one)
+		model = ownSign(parent, one, look)
 	else
 		model = Instance.new("Model")
 		LightParts.tube(model, "LightPole", at(-0.2), at(LAMP_AT + up + 0.3), POST, look.pole, true)

@@ -441,6 +441,9 @@ local function buildPanel()
 			if name == "Tunnels" and tabs.tunnels then
 				tabs.tunnels.show()
 			end
+			if name == "Traffic Lights" then
+				LightsTab.shown()
+			end
 		end
 		-- what's laid out next goes on this tab's page
 		function tabs.open(name)

@@ -19,6 +19,7 @@ local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local JunctionSites = require(script.Parent.JunctionSites)
+local LightModels = require(script.Parent.LightModels)
 local LightParts = require(script.Parent.LightParts)
 local LightScript = require(script.Parent.LightScript)
 local LightWarnings = require(script.Parent.LightWarnings)
@@ -46,9 +47,12 @@ local ZONE, TALL = 45, 8
 -- near to where it belongs a pole has to be for it to go on that, there and by the stop line; how high a rider's eyes are
 local BIKE, SEEN, BY, BESIDE, RIDER = 9, 130, 10, 6, 4.8
 
--- Settings `set` as a set of lights keeps them: a copy with those of LIGHTS.KEYS.
+-- Settings `set` as a set of lights keeps them: a copy with those of LIGHTS.KEYS. (One from before there was a choice of models is built of plain parts, and
+-- stays so until it's told otherwise.)
 function TrafficLights.settings(set: any): any
-	return RAIL.keep(set, LIGHTS.KEYS)
+	local own = RAIL.keep(set, LIGHTS.KEYS)
+	own.LightsModels = if set.LightsModels == nil then "Simple Parts" else own.LightsModels
+	return own
 end
 
 local function get(set: any, key: string): any
@@ -864,6 +868,7 @@ end
 
 -- A pole of ours at spot: { n (whose), at, low, deck, u, d (across), r (its base), top, kind }.
 local function pole(P: any, w: any, spot: any, d: number, r: number, kind: string): any
+	d = if P.theirs and (kind == "arm" or kind == "wire") then math.max(d, LightParts.MAST) else d
 	local one = { n = w.n, at = spot.at, low = spot.low, deck = spot.deck, u = spot.u, d = d, r = r, top = spot.at.Y, kind = kind, faces = {} }
 	table.insert(P.poles, one)
 	table.insert(P.G.taken, one)
@@ -1135,7 +1140,7 @@ local function arm(P: any, w: any, one: any, list: { any })
 	for _, l in list do
 		far = math.max(far, math.abs(l.x - out(w, one.at)))
 	end
-	local d0 = math.clamp(0.5 + far * 0.0095, 0.55, 1.3)
+	local d0 = math.clamp(0.5 + far * 0.0095, if P.theirs then LightParts.BOOM else 0.55, 1.3)
 	local back = LightParts.BACK + 0.2 + d0 / 2
 	local e = w.o * (if list[1].x < out(w, one.at) then -1 else 1)
 	local a = flat(one.at)
@@ -1153,7 +1158,8 @@ local function arm(P: any, w: any, one: any, list: { any })
 	one.d = math.max(one.d, d0 + 0.35)
 	one.top = math.max(one.top, y + 0.9)
 	table.insert(P.arms, {
-		n = w.n, a = at(a, y), b = at(b, y), y = y, d0 = d0, d1 = math.max(d0 * 0.62, 0.42), long = far, first = list[1].u, pole = one,
+		n = w.n, a = at(a, y), b = at(b, y), y = y, d0 = d0, d1 = math.max(d0 * 0.62, if P.theirs then LightParts.BOOM else 0.42), long = far,
+		first = list[1].u, pole = one,
 	})
 	for _, l in list do
 		hang(P, w, l, l.q, y, l.look, { back = back, on = "arm" })
@@ -1695,7 +1701,7 @@ local function signalsOf(P: any)
 			local toward = -o
 			-- (whether one would hang out over the road on a pole r thick at p: its hoods' front, side to side)
 			local function out(p: any, r: number, y: number): boolean
-				local q = flat(p) + toward * (r + 1.3)
+				local q = flat(p) + toward * (r + P.walk.front)
 				return P.G.overRoad({ q, q + c.across * 0.7, q - c.across * 0.7 }, y)
 			end
 			local best: any, least = nil, 6
@@ -1730,9 +1736,9 @@ local function signalsOf(P: any)
 				best = pole(P, w, best, 0.45, 0.6, "walk")
 			end
 			table.insert(best.faces, toward)
-			local back = best.d / 2 + 0.15 + LightParts.WALK.Z / 2
-			local y = best.at.Y + SIGNAL + LightParts.WALK.Y / 2
-			best.top = math.max(best.top, y + LightParts.WALK.Y / 2 - 0.3)
+			local back = best.d / 2 + 0.15 + P.walk.deep
+			local y = best.at.Y + SIGNAL + P.walk.high / 2
+			best.top = math.max(best.top, y + P.walk.high / 2 - 0.3)
 			local q = flat(best.at) + toward * back
 			-- (its button to where they wait)
 			local to = unit(flat(E) + o * 2 - flat(best.at))
@@ -1747,14 +1753,14 @@ end
 
 -- Where the control box stands: behind one of the poles, facing the road.
 local function boxOf(P: any)
-	local r = LightParts.BOX.X / 2 + 0.1
+	local r = P.boxSize.X / 2 + 0.1
 	for _, one in P.poles do
 		if one.u and not one.deck and one.kind ~= "walk" then
 			local v = rightOf(one.u)
 			local best: any = nil
 			for _, s in { v, -v } do
 				local spot = P.G.find(one.at + one.u * 1.2 + s * (r + 2.6), one.u, s, {
-					r = r, d = LightParts.BOX.X, high = LightParts.BOX.Y, ground = true,
+					r = r, d = P.boxSize.X, high = P.boxSize.Y, ground = true,
 				})
 				if spot and (not best or spot.cost < best.cost) then
 					best = spot
@@ -1785,8 +1791,7 @@ local function namesOf(P: any, names: any)
 		if not text or #w.lanes == 0 then
 			continue
 		end
-		local high = 1.5
-		local wide = LightParts.wide(text, high)
+		local wide, high = LightParts.streetSize(text, P.street)
 		local done = false
 		local function put(q: any, y: number, k: number)
 			table.insert(P.names, {
@@ -1809,7 +1814,8 @@ local function namesOf(P: any, names: any)
 			if not done and a.n == w.n then
 				-- (as big as fits between the pole, or a light on it, and the first light over the road)
 				local e = unit(a.b - a.a)
-				local from = a.pole.d / 2 + 0.3
+				-- (SR Studios' sign has its last word right at its end: further from what holds the arm)
+				local from = a.pole.d / 2 + (if P.street then 0.6 else 0.3)
 				for _, l in before(a.pole, a.y) do
 					local wide1 = math.abs(l.cf.XVector:Dot(e)) * l.side + math.abs(l.cf.ZVector:Dot(e)) * LightParts.VISOR
 					from = math.max(from, flat(l.cf.Position - a.a):Dot(e) + wide1 + 0.15)
@@ -1878,7 +1884,7 @@ local function thingsOf(P: any): { any }
 			table.insert(list, round(l.cf * V(0, 0, LightParts.BACK), l.cf * V(l.aside or 0, 0, l.back), 0.45))
 		end
 	end
-	local own, h = OwnModels.of("WalkSignal", P.set), LightParts.WALK / 2
+	local own, h = LightParts.model("WalkSignal", P.set), LightParts.WALK / 2
 	for _, s in P.signals do
 		local lo, hi = V(-h.X, -h.Y, -h.Z - 0.55), V(h.X, h.Y, s.back)
 		if own then
@@ -1906,7 +1912,7 @@ local function thingsOf(P: any): { any }
 		end
 	end
 	if P.box then
-		local b = LightParts.BOX
+		local b = P.boxSize
 		table.insert(list, solid(P.box.cf, V(-b.X / 2, 0, -b.Z / 2), V(b.X / 2, b.Y, b.Z / 2)))
 	end
 	for _, one in P.poles do
@@ -2206,7 +2212,7 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 	if coming < 2 then
 		return nil, "traffic only comes in on one side there"
 	end
-	local own, ownArrow = OwnModels.of("TrafficLight", set), OwnModels.of("ArrowLight", set)
+	local own, ownArrow = LightParts.model("TrafficLight", set), LightParts.model("ArrowLight", set)
 	local lying, plates = get(set, "LightsHeads") == "Horizontal", get(set, "LightsBackplates") == true
 	local light = LightParts.reach(lying, plates, own)
 	local biking = get(set, "LightsBike") == true
@@ -2217,8 +2223,12 @@ function TrafficLights.plan(site: any, set: any, more: any?): (any, string?)
 		height = math.max(number(set, "LightsHeight", 8, 60), o.over or 0), back = LightParts.BACK + 0.9,
 		reach = {
 			light = light, arrow = if ownArrow then LightParts.reach(lying, plates, ownArrow) else light,
-			bike = LightParts.bikeReach(plates, get(set, "LightsVisors") == true, if biking then OwnModels.of("BikeSignal", set) else nil),
+			bike = LightParts.bikeReach(plates, get(set, "LightsVisors") == true, if biking then LightParts.model("BikeSignal", set) else nil),
 		},
+		-- (with SR Studios' models: poles and arms as thick as theirs; how big the other pieces are)
+		theirs = LightParts.their("Light", set) ~= nil, street = LightParts.their("Street", set),
+		walk = LightParts.walkSize(LightParts.model("WalkSignal", set)),
+		boxSize = LightParts.boxSize(LightParts.model("LightBox", set)),
 	}
 	P.G = groundOf(site, o.Y or StopSites.rays({}), o.ours, o.stripes or {})
 	P.walks = crosswalksOf(site, P.G)
@@ -2348,13 +2358,42 @@ end
 -- Pole `one` into parent: on its base, or on a bracket off the deck.
 local function standPole(parent: any, one: any, look: any)
 	local foot = one.at.Y
+	-- (one as thick as SR Studios' own has what goes with that; square to the road)
+	local mast = (one.kind == "arm" or one.kind == "wire") and math.abs(one.d - LightParts.MAST) < 0.02
+	local square = CFrame.lookAt(Vector3.zero, if one.u then unit(one.u) else Vector3.zAxis)
 	if one.deck then
 		local a, b = at(one.deck, foot - 0.45), at(one.at, foot - 0.45)
 		LightParts.bar(parent, "LightBase", a, b + unit(b - a) * one.r, 2 * one.r, 0.7, look.foot, true)
+	elseif mast and look.own.base then
+		-- (its plate with the bolts in it, on its concrete; that down to the lowest ground under it)
+		local own = look.own.base
+		LightParts.fitting(parent, "LightBase", own, square + one.at, look)
+		if foot - one.low > 0.03 then
+			local deep = foot - one.low + 0.2
+			LightParts.piece(parent, "LightBase", Vector3.new(own.hi.X - own.lo.X, deep, own.hi.Z - own.lo.Z), square + at(one.at, foot + 0.02 - deep / 2), look.foot, true)
+		end
 	else
 		LightParts.tube(parent, "LightBase", at(one.at, one.low - 0.3), at(one.at, foot + 0.3), 2 * one.r, look.foot, true)
 	end
 	LightParts.tube(parent, "LightPole", at(one.at, foot - 0.2), at(one.at, one.top), one.d, look.pole, true)
+	if mast and look.own.cap then
+		LightParts.fitting(parent, "LightCap", look.own.cap, square + at(one.at, one.top), look)
+	end
+end
+
+-- What of theirs is on arm a: a ring round it where each light hangs, and its end.
+local function armFittings(P: any, parent: any, a: any, look: any)
+	local e = (a.b - a.a).Unit
+	for _, l in if look.own.ring then P.lights else {} do
+		local v = l.cf * Vector3.new(0, 0, l.back or 0) - a.a
+		local u = v:Dot(e)
+		if l.on == "arm" and l.n == a.n and u > 0 and (v - e * u).Magnitude < 0.3 and (a.a + e * u - a.b).Magnitude < a.long + 1 then
+			LightParts.fitting(parent, "LightRing", look.own.ring, CFrame.lookAt(a.a + e * u, a.b + e), look)
+		end
+	end
+	if look.own.tip then
+		LightParts.fitting(parent, "LightCap", look.own.tip, CFrame.lookAt(a.b, a.b + e), look)
+	end
 end
 
 -- Builds the lights of rec (see AddOns; its settings) at the intersection it's at (W.site), on what's there (W: see StopSites.world; W.rays: a
@@ -2366,6 +2405,8 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 		return nil, "there's no intersection there any more"
 	end
 	local set = rec.settings
+	-- (SR Studios' models, read the first time any are wanted)
+	local lacking = set.LightsModels == "SR Studios" and not Config.outside(LightModels.ready)
 	-- (trams' wires over its roads: the lights hang over those)
 	local over, names, stripes = 0, {}, {}
 	for _, line in W.lines or {} do
@@ -2392,6 +2433,9 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 	})
 	if not P then
 		return nil, why
+	end
+	if lacking then
+		table.insert(P.notes, LightModels.why())
 	end
 	rec.points, rec.on = { site.middle }, table.clone(site.roads)
 	P.warnings = if get(set, "LightsWarn") == true then LightWarnings.plan(P, rec, W) else {}
@@ -2428,6 +2472,9 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 			for _, l in armLines(a) do
 				LightParts.tube(holder[a.n], l[1], l[2], l[3], l[4], look.pole)
 			end
+			if not a.beam and math.abs(a.d0 - LightParts.BOOM) < 0.02 then
+				armFittings(P, holder[a.n], a, look)
+			end
 		end
 		for _, c in P.cables do
 			for k = 2, #c.points do
@@ -2435,7 +2482,7 @@ function TrafficLights.build(rec: any, W: any): (any, any)
 			end
 		end
 		for _, s in P.names do
-			LightParts.street(holder[s.n], s.cf, s.wide, s.high, s.text)
+			LightParts.street(holder[s.n], s.cf, s.wide, s.high, s.text, look.own.street)
 		end
 		for _, s in P.signals do
 			local folder: any = holder[s.n]:FindFirstChild("PSignals")

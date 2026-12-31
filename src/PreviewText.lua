@@ -1,7 +1,7 @@
 --[[
 	PreviewText: What SurfaceGuis say and show, made of thin blocks instead (PreviewText.draw), for the preview windows: a ViewportFrame draws none of
-	them, so signs would be blank there. A letter is a few strokes; a plain Frame (part of the person on a pedestrian signal, say) one block. What a gui
-	that isn't on has stays dark.
+	them, so signs would be blank there. A letter is a few strokes; a plain Frame (part of the person on a pedestrian signal, say) one block; an image a
+	clear sheet with that on it as a Decal, which one does draw. What a gui that isn't on has stays dark.
 ]]
 
 local PreviewText: any = {}
@@ -63,14 +63,15 @@ local WIDE = {
 local THICK, HIGH, SMALL, OVER = 0.11, 0.415, 0.72, 0.004
 
 -- A face of part p (a SurfaceGui's): its middle, x to the right and y up as whoever looks at it sees it, z toward them; and how wide and high it is.
--- nil: none of its sides.
 local function faceOf(p: any, face: any): (any, number, number)
 	local size = p.Size
-	local turn = if face == Enum.NormalId.Front then math.pi elseif face == Enum.NormalId.Back then 0
-		elseif face == Enum.NormalId.Right then math.pi / 2 elseif face == Enum.NormalId.Left then -math.pi / 2 else nil
-	if not turn then
-		return nil, 0, 0
+	-- (on top or underneath, as on a part that lies on its back: a gui's right is -z there)
+	if face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then
+		local side = if face == Enum.NormalId.Top then 1 else -1
+		return p.CFrame * CFrame.fromMatrix(Vector3.new(0, side * size.Y / 2, 0), Vector3.new(0, 0, -1), Vector3.new(-side, 0, 0)), size.Z, size.X
 	end
+	local turn = if face == Enum.NormalId.Front then math.pi elseif face == Enum.NormalId.Back then 0
+		elseif face == Enum.NormalId.Right then math.pi / 2 else -math.pi / 2
 	local along = face == Enum.NormalId.Front or face == Enum.NormalId.Back
 	return p.CFrame * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, (if along then size.Z else size.X) / 2), if along then size.X else size.Z, size.Y
 end
@@ -78,13 +79,10 @@ end
 -- Draws what gui (a SurfaceGui, on) has, on its part, into parent.
 local function drawGui(gui: any, parent: any)
 	local at, W, H = faceOf(gui.Parent, gui.Face)
-	if not at then
-		return
-	end
 	local pps = if gui.SizingMode == Enum.SurfaceGuiSizingMode.PixelsPerStud then gui.PixelsPerStud else gui.CanvasSize.X / math.max(W, 0.01)
 	local bright = gui.LightInfluence == 0
 	local level = 0
-	local function block(frame: any, x: number, y: number, w: number, h: number, turn: number, color: any)
+	local function block(frame: any, x: number, y: number, w: number, h: number, turn: number, color: any): any
 		level += 1
 		local p: any = Instance.new("Part")
 		p.Name = "PreviewText"
@@ -95,6 +93,7 @@ local function drawGui(gui: any, parent: any)
 		p.Size = Vector3.new(math.max(w, 0.05), math.max(h, 0.05), 0.05)
 		p.CFrame = frame * CFrame.new(x, y, -0.01 + OVER * level) * CFrame.Angles(0, 0, turn)
 		p.Parent = parent
+		return p
 	end
 	local function text(label: any, frame: any, w: number, h: number)
 		local lines = string.split(label.Text, "\n")
@@ -133,10 +132,17 @@ local function drawGui(gui: any, parent: any)
 	end
 	-- (frame: the middle of what `inst` is in, that being w by h studs)
 	local function walk(inst: any, frame: any, w: number, h: number)
-		for _, c in inst:GetChildren() do
-			if not c:IsA("GuiObject") or not c.Visible then
-				continue
+		local list, place = {}, {}
+		for i, c in inst:GetChildren() do
+			if c:IsA("GuiObject") and c.Visible then
+				table.insert(list, c)
+				place[c] = i
 			end
+		end
+		table.sort(list, function(a, b)
+			return if a.ZIndex ~= b.ZIndex then a.ZIndex < b.ZIndex else place[a] < place[b]
+		end)
+		for _, c in list do
 			local cw, ch = w * c.Size.X.Scale + c.Size.X.Offset / pps, h * c.Size.Y.Scale + c.Size.Y.Offset / pps
 			local x = w * c.Position.X.Scale + c.Position.X.Offset / pps - c.AnchorPoint.X * cw + cw / 2 - w / 2
 			local y = h / 2 - (h * c.Position.Y.Scale + c.Position.Y.Offset / pps - c.AnchorPoint.Y * ch + ch / 2)
@@ -146,6 +152,13 @@ local function drawGui(gui: any, parent: any)
 			end
 			if c:IsA("TextLabel") and c.Text ~= "" and c.TextTransparency < 0.95 then
 				text(c, own, cw, ch)
+			elseif c:IsA("ImageLabel") and c.Image ~= "" and c.ImageTransparency < 0.95 then
+				local sheet = block(own, 0, 0, cw, ch, 0, c.ImageColor3)
+				local d = Instance.new("Decal")
+				d.Face = Enum.NormalId.Back
+				d.Texture, d.Color3, d.Transparency = c.Image, c.ImageColor3, c.ImageTransparency
+				sheet.Transparency = 1
+				d.Parent = sheet
 			end
 			walk(c, own, cw, ch)
 		end

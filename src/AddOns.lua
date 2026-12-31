@@ -56,6 +56,10 @@ function AddOns.read(model: any): any
 		end
 	end
 	local rec: any = { id = id, model = model, points = points, settings = if type(data.settings) == "table" then data.settings else {} }
+	-- (lights from before there were SR Studios' models are of plain parts, and stay so)
+	if data.kind == "light" and rec.settings.LightsModels == nil then
+		rec.settings.LightsModels = "Simple Parts"
+	end
 	-- (moved since it was built)
 	local off = moved.Position
 	rec.moved = off.Magnitude > 0.05 or moved.XVector:Dot(Vector3.xAxis) < 0.9999
