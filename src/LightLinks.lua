@@ -249,14 +249,14 @@ local function bikeLamp(part: any): boolean
 	return part:GetAttribute(BIKE) == true or (bikesIn(part.Name)) or inBikes(part) or (model ~= nil and model ~= workspace and (bikesIn(model.Name)))
 end
 
--- The color of a lamp by its own; nil: gray, or no lamp's.
+-- The color of a lamp by its own; nil: gray, or no lamp's. (Many a green one is rather blue: Europe's, and most of all Japan's.)
 local function hueOf(c: any): string?
 	local h, s, v = c:ToHSV()
 	h *= 360
 	if s < 0.25 or v < 0.15 then
 		return nil
 	end
-	return if h < 18 or h > 340 then "Red" elseif h > 28 and h < 70 then "Yellow" elseif h > 80 and h < 175 then "Green" else nil
+	return if h < 18 or h > 340 then "Red" elseif h > 28 and h < 70 then "Yellow" elseif h > 80 and h < 200 then "Green" else nil
 end
 
 -- The lamps among the parts right in `inst`, where no name says which they are: two or three alike in a row, by their own colors; or three over one another

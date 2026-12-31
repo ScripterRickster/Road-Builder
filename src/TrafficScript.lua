@@ -307,8 +307,9 @@ end)
 
 local ServerScriptService = game:GetService("ServerScriptService")
 
--- (what says a Script is this one, and of which version it is: up to V 1.24, a script alone, 1; V 1.25's 2; 3 knows bike signals; 4 others' vehicles)
-local MARK, VERSION = "RoadBuilderTraffic", 4
+-- (what says a Script is this one, and of which version it is: up to V 1.24, a script alone, 1; V 1.25's 2; 3 knows bike signals; 4 others' vehicles;
+-- 5 greens and walks that end in flashing, and red and yellow together)
+local MARK, VERSION = "RoadBuilderTraffic", 5
 
 local function all(): { any }
 	local list = {}

@@ -18,6 +18,8 @@ return function(T)
 	local LOOK, SEARCH = 0.2, 5
 	-- How long a lamp may be dark in between (seconds) and still be on; how often it has to come on again like that to be flashing
 	local DARK, FLASHES = 1.6, 2
+	-- A green that flashes once it has been steady for so long is about to end; one that goes on like that for longer just flashes (seconds)
+	local STEADY, ENDING = 3, 12
 	-- How far from where a lane ended when a light was tied to it its end may be now; how far ahead of there a light may be, how far off straight
 	-- ahead, and how far turned away (studs, degrees)
 	local NEAR, REACH, ASIDE, TURNED = 12, 250, math.cos(math.rad(35)), math.cos(math.rad(60))
@@ -136,7 +138,7 @@ return function(T)
 		if not seen or s < 0.25 or v < 0.2 or not d:IsDescendantOf(workspace) then
 			return nil
 		end
-		return if h < 22.5 or h >= 340 then "Red" elseif h < 72.5 then "Yellow" elseif h >= 80 and h < 172 then "Green" else nil
+		return if h < 22.5 or h >= 340 then "Red" elseif h < 72.5 then "Yellow" elseif h >= 80 and h < 200 then "Green" else nil -- (many a green one is rather blue)
 	end
 	local function colorNow(lamp)
 		local best, most = nil, -1
@@ -239,24 +241,28 @@ return function(T)
 
 	-- What one of a light's signals shows as time goes by (track: { raw (which lamp is lit now), lit (which was the last), since, dark (since when: that,
 	-- and none), times (how often it has come on again), shows }): one that's dark for a moment is still on; one that flashes red or yellow says nothing,
-	-- as a dark one; one that flashes green is green.
+	-- as a dark one; one that flashes green is green. (steady: it was on without a break before; ends: since when it flashes, if so; over: it's a green that's
+	-- about to end)
 	local function follow(track, raw, sure)
 		local now = T.now
 		if raw ~= track.raw then
 			if raw == "None" then
 				track.dark = now
 			elseif raw ~= track.lit then
-				track.times = 0
+				track.times, track.steady, track.ends = 0, false, nil
 			elseif track.raw == "None" then
 				track.times = if now - track.dark < DARK then track.times + 1 else 0
+				track.ends = if track.times > 0 and track.steady then track.ends or track.dark else nil
 			end
 			track.raw, track.since = raw, now
 			track.lit = if raw ~= "None" then raw else track.lit
 		elseif raw ~= "None" and now - track.since > DARK then
-			track.times = 0
+			track.times, track.ends = 0, nil
+			track.steady = track.steady or now - track.since > STEADY
 		end
 		local dark = raw == "None" and (sure or track.lit == nil or now - track.dark > DARK)
 		track.shows = if dark or (track.times >= FLASHES and track.lit ~= "Green") then nil else track.lit
+		track.over = track.shows == "Green" and track.times >= FLASHES and track.ends ~= nil and now - track.ends < ENDING
 	end
 
 	-------------------- The lights --------------------
@@ -516,18 +522,19 @@ return function(T)
 		end
 	end
 
-	-- What a light shows at a stop line, of those it holds: "Red", "Yellow", "Green" or nil.
+	-- What a light shows at a stop line, of those it holds: "Red", "Yellow", "Green" or nil; and whether that's a green about to end (see follow).
 	local function showsAt(light, stop)
 		local side = if stop.only then light.tracks[stop.only] else nil
 		local main = light.tracks.Main
 		-- (an arrow lit beside a red light: those may go)
 		if side and (side.shows == "Green" or side.red or not main) then
-			return side.shows
+			return side.shows, side.over
 		end
-		return if main then main.shows else nil
+		return if main then main.shows else nil, main ~= nil and main.over
 	end
 
-	-- One look at them all: what each shows, and with that what each lane's end does (the strictest, where several lights hold it).
+	-- One look at them all: what each shows, and with that what each lane's end does (the strictest, where several lights hold it). A green that's about to end
+	-- counts as yellow does: who can still stop does.
 	local function look()
 		local shows = {}
 		for _, light in lights do
@@ -584,9 +591,9 @@ return function(T)
 				light.link:SetAttribute("Shows", text)
 			end
 			for _, stop in if light.broken then {} else light.stops do
-				local s = showsAt(light, stop)
+				local s, over = showsAt(light, stop)
 				if s then
-					shows[stop.node] = shows[stop.node] or s ~= "Green"
+					shows[stop.node] = shows[stop.node] or s ~= "Green" or over == true
 				end
 			end
 		end

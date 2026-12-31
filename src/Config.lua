@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "1.27.0"
+local VERSION = "1.28.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -253,8 +253,11 @@ local TRAFFIC = {
 -- in has, how traffic turning across the other way goes, which ways go together, what has them change; the pedestrian signals' look; where bike
 -- signals stand, and when bikes go; the names of their parts (see Materials.KINDS; what lights up has the attribute Lamp besides); and the settings each set keeps of its own (KEYS)
 local LIGHTS = {
-	-- (whose models their pieces are: SR Studios' own, or built of plain parts)
-	MODELS = { "SR Studios", "Simple Parts" },
+	-- (whose models their pieces are: SR Studios' own, those of a country or a part of the world, see SignalStyles, or built of plain parts)
+	MODELS = {
+		"SR Studios", "United Kingdom", "Europe", "Germany", "France", "Netherlands", "Nordic", "Australia", "Japan", "South Korea", "China", "Canada", "Quebec",
+		"Simple Parts",
+	},
 	HOLDERS = { "Mast Arms", "Posts", "Span Wires" },
 	HEADS = { "Vertical", "Horizontal" },
 	EACH = { "Every Lane", "Every Way In" },
@@ -262,6 +265,8 @@ local LIGHTS = {
 	ORDERS = { "Opposite Ways Together", "One Way At A Time" },
 	CYCLES = { "On A Timer", "When Someone Waits" },
 	WALKS = { "Hand And Person", "Red And Green Person" },
+	-- (what people see when they may no longer set out, till those on the road are across)
+	WALK_ENDS = { "Flashing Hand", "Flashing Green", "Flashing Red", "Yellow Person", "Nothing" },
 	BIKES_AT = { "Across The Intersection", "By The Stop Line", "Both" },
 	BIKES_GO = { "With The Cars", "Before The Cars", "On Their Own" },
 	POLE_MATERIALS = { "Metal", "DiamondPlate", "CorrodedMetal", "Concrete", "Wood", "SmoothPlastic", "Plastic" },
@@ -271,6 +276,7 @@ local LIGHTS = {
 	},
 	KEYS = {
 		"LightsModels", "LightsOn", "LightsHeads", "LightsEach", "LightsHeight", "LightsBackplates", "LightsVisors", "LightsPoleLight", "LightsNearSide",
+		"LightsFar", "LightsRedYellow", "LightsGreenFlash", "LightsWalkEnd",
 		"LightsPoleMaterial", "LightsPoleColor", "LightsHeadColor", "LightsNames", "LightsBox", "LightsWalk", "LightsWalkStyle",
 		"LightsWalkTimer", "LightsWalkButtons", "LightsWorking", "LightsCycle", "LightsTurns", "LightsOrder", "LightsGreen", "LightsArrow",
 		"LightsYellow", "LightsAllRed", "LightsWalkTime", "LightsMainRoad", "LightsBike", "LightsBikeAt", "LightsBikeGo", "LightsBikeLead",
@@ -1447,6 +1453,8 @@ local DEFAULTS = {
 	LightsVisors = true,
 	LightsPoleLight = false,
 	LightsNearSide = false,
+	-- (those on the far side of the intersection; without them there are only those where cars stop)
+	LightsFar = true,
 	LightsPoleMaterial = "Metal",
 	LightsPoleColor = { 128, 131, 134 },
 	LightsHeadColor = { 71, 71, 71 },
@@ -1481,6 +1489,10 @@ local DEFAULTS = {
 	LightsArrow = 6,
 	LightsYellow = 3,
 	LightsAllRed = 1.5,
+	-- (seconds of red and yellow together before green, and of green flashing before yellow; and how a walk ends)
+	LightsRedYellow = 0,
+	LightsGreenFlash = 0,
+	LightsWalkEnd = "Flashing Hand",
 	LightsWalkTime = 8,
 	LightsMainRoad = true,
 	LightHeadModel = "",

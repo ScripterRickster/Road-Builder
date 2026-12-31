@@ -744,7 +744,8 @@ local function buildPanel()
 	-- growing round it, so the rows below move down), the value (how.get()) highlighted and in sight; clicked again,
 	-- another list opened (pickers.close), one picked or another tab shown, it closes. Clicking one picks it:
 	-- how.set(name) (not for the value itself: how.again(), if given). Each entry is named its name; optional: how.entry(name),
-	-- the entry's text (else the name); how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list;
+	-- the entry's text (else the name); how.heading(name), what stands over it where a group of them begins (such a list is long: more of it
+	-- shows at once); how.hover(name), told as the mouse passes over one; how.leave(), as it leaves the list;
 	-- how.opened(), once it's open; how.closed(), once it's closed again.
 	function pickers.list(b: any, how: any)
 		local f = b.Parent
@@ -795,6 +796,18 @@ local function buildPanel()
 			local th = settings().Studio.Theme
 			local list = how.names()
 			local at = table.find(list, how.get())
+			-- (which line each is on, from 0, and the headings between them)
+			local lines, heads, count = {}, {}, 0
+			for i, name in list do
+				local text = if how.heading then how.heading(name) else nil
+				if text then
+					heads[count] = text
+					count += 1
+				end
+				lines[i] = count
+				count += 1
+			end
+			local most = if next(heads) then 12 else MOST
 			drop = Instance.new("ScrollingFrame")
 			drop.Name = "List"
 			-- (under its label, however many lines that takes)
@@ -803,18 +816,32 @@ local function buildPanel()
 				under = if c:IsA("TextLabel") then math.max(under, math.ceil(c.AbsoluteSize.Y) + 2) else under
 			end
 			drop.Position = UDim2.fromOffset(0, under)
-			drop.Size = UDim2.new(1, 0, 0, math.min(#list, MOST) * LINE)
-			drop.CanvasSize = UDim2.fromOffset(0, #list * LINE)
+			drop.Size = UDim2.new(1, 0, 0, math.min(count, most) * LINE)
+			drop.CanvasSize = UDim2.fromOffset(0, count * LINE)
 			drop.ScrollBarThickness = 6
 			drop.ScrollingDirection = Enum.ScrollingDirection.Y
 			drop.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
 			drop.BorderSizePixel = 1
 			drop.BackgroundColor3 = th:GetColor(C.InputFieldBackground)
 			drop.BorderColor3 = th:GetColor(C.Border)
+			for line, text in heads do
+				local h = Instance.new("TextLabel")
+				h.Name = "Heading"
+				h.Position = UDim2.fromOffset(0, line * LINE)
+				h.Size = UDim2.new(1, 0, 0, LINE)
+				h.BorderSizePixel = 0
+				h.Font = Enum.Font.SourceSansBold
+				h.TextSize = 14
+				h.TextXAlignment = Enum.TextXAlignment.Left
+				h.Text = " " .. text
+				h.BackgroundColor3 = th:GetColor(C.CategoryItem)
+				h.TextColor3 = th:GetColor(C.MainText)
+				h.Parent = drop
+			end
 			for i, name in list do
 				local e = Instance.new("TextButton")
 				e.Name = name
-				e.Position = UDim2.fromOffset(0, (i - 1) * LINE)
+				e.Position = UDim2.fromOffset(0, lines[i] * LINE)
 				e.Size = UDim2.new(1, 0, 0, LINE)
 				e.BorderSizePixel = 0
 				e.Font = Enum.Font.SourceSans
@@ -850,7 +877,7 @@ local function buildPanel()
 			end
 			drop.Parent = f
 			-- (the value in sight, toward the middle where it can be)
-			drop.CanvasPosition = Vector2.new(0, math.clamp(((at or 1) - MOST / 2) * LINE, 0, math.max(#list - MOST, 0) * LINE))
+			drop.CanvasPosition = Vector2.new(0, math.clamp(((lines[at or 1] or 0) + 1 - most / 2) * LINE, 0, math.max(count - most, 0) * LINE))
 			arrow.Text = "\u{25B2}"
 			f.Size = UDim2.new(1, 0, 0, under + drop.Size.Y.Offset)
 			pickers.close = close

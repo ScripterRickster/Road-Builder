@@ -235,6 +235,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `LightParts` | What traffic lights are made of: SR Studios' own models (see `LightModels`) or plain parts: poles, arms and cables, the lights and arrow lights, pedestrian signals and their push buttons, bike signals, signs with the roads' names and the control box; your own models in place of them. |
 | `LightWarnings` | The warning signs on the way to traffic lights: where they stand, how far ahead of the stop lines (`plan`), and each one in four countries' styles, with a light that flashes while those are red (`build`). |
 | `LightModels` | The pieces of SR Studios' own traffic light system (lights, arrows, bike and pedestrian signals, warning sign, control box, street name sign, the pole's parts): Studio makes them of a model file kept as text, once a session (`ready`), each laid out as a model of your own is (`get`), and why there are none where that can't be (`why`). |
+| `SignalStyles` | The looks traffic lights have around the world (`NAMES`, in the menu's order; `of`): each one's lamps and their colors, board, visors, poles, and signals for people and bikes, which `LightParts` builds. |
 | `LightModelData` | That model file as text; written by a tool, never by hand. |
 | `LightScript` | The script that works an intersection's traffic lights in a game, as text, and putting it in (`install`). |
 | `Signs` | Road signs as built (`build`), beside a road or by a stop line: stop, yield, speed limit, speed reminder, do not enter and one way signs, in four countries' styles. |
@@ -272,7 +273,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `DrivewayPreview` | The Driveway Preview window (a `SamplePreview`): a sample road 110 studs long with a driveway through its right sidewalk. |
 | `GroundPreview` | The Terrain Preview window (a `SamplePreview`): a short road across a hillside, its ground made of blocks as the settings shape it. |
 | `StreetPreview` | The Speed Bump, Crosswalk, Manhole, Storm Drain and Cul-De-Sac Preview windows (each a `SamplePreview`). |
-| `LightPreview` | The Traffic Light Preview window (a `SamplePreview`): a crossroads, two lanes each way and a turn lane on one road, a lane each way on the other, with traffic lights as set, and the signals and warning signs that are on; seen from where those, or the choice pointed at, show best. |
+| `LightPreview` | The Traffic Light Preview window (a `SamplePreview`): a crossroads, two lanes each way and a turn lane on one road, a lane each way on the other, with traffic lights as set, and the signals and warning signs that are on (the first road has green, the other red, in the colors of the country they're of); seen from where those, or the choice pointed at, show best. |
 | `SignPreview` | The Road Sign Preview window (a `SamplePreview`): the kind of sign picked, close up beside a short piece of road. |
 | `BridgePreview` | The Bridge Preview window (a `SamplePreview`): a sample bridge, 400 studs long and 40 over the ground. |
 | `TunnelPreview` | The Tunnel Preview window (a `SamplePreview`): a sample tunnel, a straight road 120 studs long that's a tunnel all along. |
@@ -286,7 +287,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `TunnelTab` | The panel's Tunnels tab: tunnel type, Auto Tunnels and what's cleared, the Tunnel Preview, tunnel templates (built-in, your own, custom models), the buttons for built roads, the tunnel's settings and its part names. |
 | `Sections` | The panel's sections and the groups in them, folding away under their headings (`add`), Collapse All, what's folded kept, and opening what the tutorial points at (`reveal`). |
 | `ModelFields` | The Your Own Models section of the rail tabs, the Traffic Lights tab and the Road Signs tab. |
-| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and those of the Terrain, Street Features, Traffic Lights, Road Signs and AI Cars tabs: the built-in ones, and yours saved with the plugin. |
+| `SettingTemplates` | The templates of settings on the rail tabs, driveways' on the Sidewalks tab, and those of the Terrain, Street Features, Traffic Lights, Road Signs and AI Cars tabs: the built-in ones, and yours saved with the plugin. Traffic lights have one for each of 33 countries. |
 | `PieceFields` | Part, Union Or Mesh on the Advanced tab: a row for every kind of piece saying what it's made of (`KINDS`), Set All To, Apply Piece Settings for roads, tracks and what's laid along them, the window with the Generated Meshes warning, and a mesh of your own for the road. |
 | `RailTab` | The panel's Rails, Level Crossings and Wires / Signals tabs: the track's settings, the crossings' and what stands beside it, their previews, and the buttons for built tracks, or one crossing alone. |
 | `AddOnTab` | The panel's Trams and Stations / Stops tabs: their settings and previews, and the buttons laying tracks along whole roads and giving built lines and stops the panel's settings. |
