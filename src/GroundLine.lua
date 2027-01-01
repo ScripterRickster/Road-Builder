@@ -107,15 +107,15 @@ local function groundFrom(top: number, but: { any }): (number, number) -> number
 	end
 	-- (how high water stood over the ground between those heights, before there was a bank in it)
 	local function water(x: number, z: number, low: number, high: number): number?
-		local ix, iz, over = math.floor(x / 4), math.floor(z / 4), 0
+		local ix, iz = math.floor(x / 4), math.floor(z / 4)
 		for iy = math.floor(high / 4) + 1, max(math.floor(low / 4), math.floor(high / 4) - 100), -1 do
 			local of, full = GroundBook.cellWithout(nil, ix, iy, iz)
 			if of ~= Enum.Material.Water and full > 0 then
 				return nil
-			elseif full >= 0.5 then
-				return iy * 4 + 2 + 4 * (full - 0.5) / (full - over)
+			elseif full > 0 then
+				-- (water fills a cell from its foot up)
+				return iy * 4 + 4 * full
 			end
-			over = full
 		end
 		return nil
 	end

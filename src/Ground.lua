@@ -101,14 +101,9 @@ local function lookOf(set: any, materials: any): any
 	}
 end
 
--- Whether column ix, iz is open at height y in the ground as it was before any road (its cell there less than half full), with other ground over that:
--- height: how high the ground is. (Where its surface is in that very cell, it's just the top of the hill.)
+-- Whether column ix, iz is open at height y in the ground as it was before any road, with other ground over that: height: how high the ground is.
 local function roofed(ix: number, iz: number, y: number, height: (number, number) -> number?): boolean
-	if (height(ix * 4 + 2, iz * 4 + 2) or -huge) <= 4 * floor(y / 4) + 4 then
-		return false
-	end
-	local material, full = GroundBook.cellWithout(nil, ix, floor(y / 4), iz)
-	return full < 0.5 or material == Enum.Material.Water or material == Enum.Material.Air
+	return (height(ix * 4 + 2, iz * 4 + 2) or -huge) > y and not GroundBook.within(nil, ix, iz, y)
 end
 
 -- How much plate t covers in plan.
@@ -486,14 +481,14 @@ function Ground.spare(name: string, wants: any, going: { [any]: any }, all: any)
 		if not cut then
 			return true
 		end
-		local from, stays = floor((y + THIN) / 4), false
-		local layers = floor(cut / 4) - from + 1
+		local from, stays = floor((y + THIN - 2) / 4), false
+		local layers = floor((cut - 2) / 4) - from + 1
 		if layers < 1 then
 			return false
 		end
 		GroundCells.each(floor(x / 4), from, floor(z / 4), 1, layers, 1, function(_, b: number, _, _, solid: number)
 			local middle = (from + b) * 4 + 2
-			stays = stays or (solid >= 128 and middle > y + THIN and middle < cut)
+			stays = stays or (solid > 0 and middle < cut and min(middle + GroundCells.surface(solid / 256), cut) > y + THIN)
 		end)
 		return stays
 	end

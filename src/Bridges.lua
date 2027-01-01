@@ -85,19 +85,16 @@ end
 -- (nil then too: from in there a ray finds nothing either).
 function Bridges.soil(id: string, q: any): (number?, boolean)
 	local p = if Mirror.active then Mirror.point(q) else q
-	-- (how full it is there, from the middles of the eight cells round it: its surface is where that passes a half)
-	local u, v, w = (p.X - 2) / 4, (p.Y - 2) / 4, (p.Z - 2) / 4
-	local i, j, k = math.floor(u), math.floor(v), math.floor(w)
-	local full = 0
-	for n = 0, 7 do
-		local a, b, c = n % 2, n // 2 % 2, n // 4
-		local share = math.abs(1 - a - u + i) * math.abs(1 - b - v + j) * math.abs(1 - c - w + k)
-		if share > 0 then
-			local material, occ = GroundBook.cellWithout(id, i + a, j + b, k + c)
-			full += if material == Enum.Material.Water or material == Enum.Material.Air then 0 else share * (occ or 0)
-		end
+	-- (by the four columns round it, as near as each is)
+	local u, w = (p.X - 2) / 4, (p.Z - 2) / 4
+	local i, k = math.floor(u), math.floor(w)
+	local part = 0
+	for n = 0, 3 do
+		local a, c = n % 2, n // 2
+		local share = math.abs(1 - a - u + i) * math.abs(1 - c - w + k)
+		part += if share > 0 and GroundBook.within(id, i + a, k + c, p.Y) then share else 0
 	end
-	if full > 0.5 then
+	if part > 0.5 then
 		return nil, true
 	end
 	return GroundBook.heightWithout(id, p.X, p.Z, p.Y), false

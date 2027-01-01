@@ -6,6 +6,13 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 2.0.1
+
+- Fixed: with Ground Under Roads on, the ground still came up to 2 studs over roads and tracks. Now it stays under them.
+- Roads you already have: select them and press Rebuild Selected Roads (their own settings), under Build.
+- Fixed: a hill came through a tunnel's front wall, and ground over the road's edges inside.
+- Rock tunnels are a little wider, so their rough walls stay off the road.
+
 ## V 2
 
 - A new panel: nine places at the left. Your road is drawn there: click a part to change it.
