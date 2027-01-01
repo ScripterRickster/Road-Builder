@@ -352,7 +352,7 @@ function PanelParts.exampleTunnel(): any
 	road.Material, road.Color, road.Transparency = Enum.Material.SmoothPlastic, toColor(ASPHALT), 0.5
 	PanelParts.guidePart(guide, "Pivot", Vector3.one * 1.2, CFrame.new(), "Part").Shape = Enum.PartType.Ball
 	PanelParts.arrow(guide, Vector3.new(-5, 0.3, 7), Vector3.new(-5, 0.3, -14))
-	label(guide, "EXAMPLE TUNNEL TEMPLATE\nTo build with it: select it, press Use Selected As Custom Tunnel (Bridges > Tunnels), "
+	label(guide, "EXAMPLE TUNNEL TEMPLATE\nTo build with it: select it, press Use Selected As Custom Tunnel (Tunnels page), "
 		.. "then build a tunnel (Build: Tunnel). Made for a 24-stud road: to make your own, edit a copy. This Guide folder "
 		.. "has RoadMode = Ignore: tunnels leave it out.", Vector3.new(0, 20, 0), 12, true)
 	label(guide, "PIVOT: on the road's surface at its middle; the road runs along the arrow (the pivot's front, -Z)",
@@ -386,6 +386,7 @@ function PanelParts.insert(kind: string, which: string?): string
 		end
 		model:PivotTo(CFrame.new(at))
 		model.Parent = folder
+		require(script.Parent.Marks).hider(false)
 	end)
 	Selection:Set({ model })
 	return string.format("Inserted '%s' in Workspace > %s (selected): its labels say what each part does. ", model.Name,

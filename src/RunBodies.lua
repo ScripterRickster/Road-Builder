@@ -38,6 +38,25 @@ return function(T)
 	local function plain(name)
 		return (string.gsub(string.lower(name), "%A", ""))
 	end
+	-- What of a front a part is, by its name or that of what it's in: "head" (a headlight), "cab" (a windshield, the driver's seat ...); nil: nothing. (TrainModels goes by the same names.)
+	local function ofFront(part, car)
+		local d = part
+		while d and d ~= car do
+			local name = plain(d.Name)
+			local lamp = string.find(name, "light") or string.find(name, "lamp")
+			if lamp and (string.find(name, "head") or string.find(name, "front")) then
+				return "head"
+			end
+			for _, word in if lamp or string.find(name, "wheel") then {} else { "windshield", "windscreen", "driver", "^nose", "^cab", "cab$" } do
+				-- (a cabin is where anybody sits)
+				if string.find(name, word) and not (name == "cabin" or string.find(name, "^cabin[^t]") or string.find(name, "^cable")) then
+					return "cab"
+				end
+			end
+			d = d.Parent
+		end
+		return if part:IsA("VehicleSeat") then "cab" else nil
+	end
 	-- What a part is by its name, or that of a Model in the car it's in: "bogie", "doorleft" ...; and which that is, the outermost.
 	local function called(part, car, names)
 		local what, whole, d = nil, nil, part
@@ -137,6 +156,7 @@ return function(T)
 		box.Transparency, box.CastShadow, box.CanCollide, box.CanTouch, box.CanQuery, box.RootPriority = 1, false, false, false, false, 127
 
 		local bogies, seen, doors, floor, seats = {}, {}, { doorleft = {}, doorright = {} }, nil, 0
+		local ends = { {}, {} } -- (what of a front there is at its front end, and at its rear: { head, cab })
 		for _, part in parts do
 			local at, turned = on:PointToObjectSpace(part.Position), on:VectorToObjectSpace(part.CFrame.XVector)
 			local up, back = on:VectorToObjectSpace(part.CFrame.YVector), on:VectorToObjectSpace(part.CFrame.ZVector)
@@ -157,6 +177,10 @@ return function(T)
 				floor = math.max(floor or 0, at.Y + high)
 			end
 			seats += if part:IsA("Seat") then 1 else 0
+			local front = if math.abs(at.Z) > 0.15 * size.Z then ofFront(part, copy) else nil
+			if front then
+				ends[if at.Z < 0 then 1 else 2][front] = true
+			end
 			part:SetAttribute("CarTop", at.Y + high)
 		end
 		for _, list in doors do
@@ -206,7 +230,8 @@ return function(T)
 						-- (a door hangs on a joint that can be moved: it says where it's shut and where open, for whoever moves it: see Look)
 						local weld = Instance.new("Weld")
 						weld.Name, weld.Part0, weld.Part1, weld.C0, side = "DoorJoint", box, part, door.shut, name
-						weld:SetAttribute("Side", if name == "doorleft" then "Left" else "Right")
+						-- (whatever it's called: a train that has been turned round has its DoorLeft on the right)
+						weld:SetAttribute("Side", if door.x < -0.5 or (door.x <= 0.5 and name == "doorleft") then "Left" else "Right")
 						weld:SetAttribute("Shut", door.shut)
 						weld:SetAttribute("Open", door.open)
 						weld:SetAttribute("Along", (door.low + door.high + size.Z) / 2) -- (how far behind the car's front end)
@@ -228,7 +253,7 @@ return function(T)
 		end
 		return {
 			name = model.Name, model = copy, length = size.Z, width = size.X, high = size.Y, front = size.Z / 2 + front, rear = size.Z / 2 + rear, floor = floor,
-			doors = #doors.doorleft + #doors.doorright, seats = seats,
+			doors = #doors.doorleft + #doors.doorright, seats = seats, ends = ends,
 			-- (from the middle between its bogies, on the rails, to its box: up, and forward)
 			lift = size.Y / 2, shift = (front + rear) / 2,
 		}
@@ -263,7 +288,8 @@ return function(T)
 					front = train -- (one car, put there by hand)
 				end
 				kind.front = ready(front)
-				kind.oneWay = train:GetAttribute("OneWay") == true or front:GetAttribute("OneWay") == true
+				local one, other = train:GetAttribute("OneWay"), front:GetAttribute("OneWay")
+				kind.oneWay = if one == true or other == true then true elseif one == false or other == false then false else nil
 				for _, d in if front ~= train then train:GetChildren() else {} do
 					local what = if d:IsA("Model") then plain(d.Name) else ""
 					if what == "middle" then
@@ -322,6 +348,12 @@ return function(T)
 			end
 		end
 		return cars, length
+	end
+	-- Whether a train has its front at one end only: as its attribute OneWay says; without that, if there are headlights or a cab at one of its ends and none at the other.
+	function T.oneEnded(train)
+		local first, last, says = train.cars[1], train.cars[#train.cars], train.kind.oneWay
+		local a, b = first.kind.ends[if first.turned then 2 else 1], last.kind.ends[if last.turned then 1 else 2]
+		return if says ~= nil then says else a.head ~= b.head or a.cab ~= b.cab
 	end
 
 	-------------------- Where they are --------------------
@@ -614,8 +646,8 @@ return function(T)
 		end
 	end
 
-	-- The players who ride in it: whoever sits in it, or is within one of its cars.
-	function T.riders(train)
+	-- The players who ride in it: whoever sits in it, or is within one of its cars (all: or on its roof, or between two of them).
+	function T.riders(train, all)
 		local list = {}
 		for _, player in if train.model then Players:GetPlayers() else {} do
 			local body = player.Character
@@ -624,7 +656,8 @@ return function(T)
 			local near = root and not inside and (root.Position - train.cars[1].box.Position).Magnitude < 1.2 * train.length + 40
 			for _, car in if near then train.cars else {} do
 				local at, half = car.box.CFrame:PointToObjectSpace(root.Position), car.box.Size / 2
-				if math.abs(at.X) < half.X and math.abs(at.Z) < half.Z + train.kind.gap / 2 and at.Y > car.kind.floor - half.Y and at.Y < half.Y then
+				if math.abs(at.X) < half.X and math.abs(at.Z) < half.Z + train.kind.gap / 2 and at.Y > (if all then 0 else car.kind.floor) - half.Y
+					and at.Y < half.Y + (if all then 5 else 0) then
 					inside = true
 					break
 				end
@@ -644,7 +677,7 @@ return function(T)
 			end
 		end
 	end)
-	-- (a tram that goes over to its line's other track: the players' part fades it out, and in again where it comes back)
+	-- (a tram that goes over to its line's other track, or a train that's turned round: the players' part fades it out, and in again where it comes back)
 	table.insert(T.on.fade, function(train, gone)
 		if gone then
 			fading[train] = true

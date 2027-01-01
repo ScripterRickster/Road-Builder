@@ -8,6 +8,7 @@
 local Config = require(script.Parent.Config)
 local AddOnBuild = require(script.Parent.AddOnBuild)
 local AddOns = require(script.Parent.AddOns)
+local CameraParts = require(script.Parent.CameraParts)
 local JunctionSites = require(script.Parent.JunctionSites)
 local LightsTab = require(script.Parent.LightsTab)
 local ModelFields = require(script.Parent.ModelFields)
@@ -41,6 +42,13 @@ local PUTS = {
 -- Which sign Signs For An Intersection puts there, and whether on every road.
 local function puts(): (string, boolean)
 	return if string.find(S.SignAt, "^Yield") then "Yield Sign" else "Stop Sign", string.find(S.SignAt, "Every Road$") ~= nil
+end
+
+-- The tab has come into sight: SR Studios' speed camera is fetched then, where that's picked, so that it's there when one is put up.
+function SignsTab.shown()
+	if S.SignKind == "Speed Camera" and S.CameraModels ~= "Simple Parts" then
+		task.spawn(CameraParts.ready)
+	end
 end
 
 -- The tab open laid out with ui's field makers and actions (see StreetTab.tab).
@@ -106,6 +114,8 @@ function SignsTab.tab(ui: any)
 			.. "the same number in Own Speed Limit (Traffic > AI Traffic).",
 		"With 2 Studs Per Second For Each 1, a sign that says 30 means 60 studs a second."
 	)
+	-- (a camera has no number on it: what its speeds are in is all it needs of these)
+	local shown = own.speed:FindFirstChild("Rows"):GetChildren()
 	own.reminder = ui.section("Speed Reminder")
 	ui.textField("Too Fast Text", "ReminderText", DEFAULTS.ReminderText, function(text: string): string
 		return if text == "" then DEFAULTS.ReminderText else text
@@ -120,6 +130,33 @@ function SignsTab.tab(ui: any)
 			.. "studs. Working Sign: a script in the sign does all this while your game is played. Studio asks once whether Road Builder may "
 			.. "write scripts: allow it. Off, the sign stays dark.",
 		"Shows drivers how fast they're going, and warns them when that's too fast, while your game is played."
+	)
+	own.camera = ui.section("Speed Camera")
+	ui.choiceField("Camera Look", "CameraModels", SIGNS.CAMERAS)
+	ui.numberField("Speed Limit (0 = the road's)", "CameraLimit", 0, 500)
+	ui.numberField("Over The Limit By", "CameraGrace", 0, 500)
+	ui.choiceField("Watches", "CameraWays", SIGNS.WATCHES)
+	LightsTab.wider(own.camera, 24)
+	ui.toggleField("Flash", "CameraFlash")
+	ui.toggleField("Sign On Its Pole", "CameraSign")
+	ui.numberField("Warning Sign Ahead (studs, 0 = none)", "CameraAhead", 0, 2000)
+	ui.toggleField("AI Cars Too", "CameraAI")
+	ui.numberField("Fine (0 = none)", "CameraFine", 0, 1e9)
+	ui.textField("Fine Is Taken From", "CameraFineFrom", DEFAULTS.CameraFineFrom, function(text: string): string
+		return if text == "" then DEFAULTS.CameraFineFrom else text
+	end)
+	ui.toggleField("Working Sign", "ReminderWorking")
+	ui.note(
+		"A speed camera catches drivers who go too fast, while your game is played: it flashes, and takes a fine if you set one. Speed Limit: 0 is "
+			.. "what the last speed limit sign before the camera says, or else the road's Own Speed Limit (Traffic > AI Traffic), or else Speed Limit on "
+			.. "that page: what AI cars go by. Over The Limit By: how much faster than that nobody is caught for. Watches: the cars that come toward it, or those going "
+			.. "either way. Flash: the strobe beside it, which lights up the road only at night. Sign On Its Pole: it says there's a camera. Warning Sign Ahead: the same sign, that far "
+			.. "before it. AI Cars Too: it flashes at AI cars as well; they pay nothing. Fine Is Taken From: the name of a value in the player's leaderstats, "
+			.. "or in another folder of theirs. Nobody is left with less than 0. People on foot, passengers and cars with a siren on aren't caught (a sound or a "
+			.. "BoolValue named Siren in the car says so, or the attribute Siren of its Model; AI Traffic's script notices more). Working Sign: the "
+			.. "script in the camera that does all this. Studio asks once whether Road Builder may write scripts: allow it. For more, as a message, have a "
+			.. "script of yours listen to the event Caught in the camera.",
+		"Catches drivers who go too fast while you play: it flashes, and takes a fine if you set one."
 	)
 
 	--------------------------------------------------------------------------------
@@ -170,20 +207,32 @@ function SignsTab.tab(ui: any)
 	ui.note("Yield Sign Text: what a yield sign says. Leave it empty for what signs of its Sign Style say (some say nothing).")
 
 	--------------------------------------------------------------------------------
-	ui.section("Every Sign")
+	local every = ui.section("Every Sign")
+	-- (what a speed camera has nothing of)
+	local function signsOnly()
+		LightsTab.only(ui, every, { "SignKind" }, function(): boolean
+			return S.SignKind ~= "Speed Camera"
+		end)
+	end
 	ui.choiceField("Sign Style", "SignStyle", SIGNS.STYLES)
+	signsOnly()
 	ui.numberField("Sign Size", "SignSize", 1, 20)
+	signsOnly()
 	ui.numberField("Sign Height", "SignHeight", 1, 40)
+	signsOnly()
 	ui.numberField("Distance From Road", "SignGap", 0.5, 40)
 	ui.toggleField("On Both Sides Of The Road", "SignBothSides")
 	ui.choiceField("Sign Post", "SignPost", SIGNS.POSTS)
+	signsOnly()
 	ui.colorField("Post Color", "SignPostColor")
 	ui.toggleField("AI Cars Go By It", "SignTraffic")
+	signsOnly()
 	ui.note(
 		"These are for every kind of sign. Sign Style: the country whose signs they look like. Sign Size: how wide a sign is, in studs. Sign "
 			.. "Height: how high its lower edge is over the ground. Distance From Road: how far it is from the edge of the road. On Both Sides Of "
 			.. "The Road: a second one across from it, for the same traffic. Sign Post and Post Color: what it stands on (Wood is brown until you "
-			.. "pick another color). AI Cars Go By It: AI cars stop at stop signs, give way at yield signs and keep to speed limit signs.",
+			.. "pick another color). AI Cars Go By It: AI cars stop at stop signs, give way at yield signs and keep to speed limit signs. A speed camera "
+			.. "has a size of its own.",
 		"The look, size and place of every kind of sign. Show Road Sign Preview shows it."
 	)
 
@@ -213,8 +262,15 @@ function SignsTab.tab(ui: any)
 		local kind, at = S.SignKind, puts()
 		own.stop.Visible = kind == "Stop Sign" or at == "Stop Sign"
 		own.yield.Visible = kind == "Yield Sign" or at == "Yield Sign"
-		own.speed.Visible = kind == "Speed Limit Sign" or kind == "Speed Reminder Sign"
+		own.speed.Visible = kind == "Speed Limit Sign" or kind == "Speed Reminder Sign" or kind == "Speed Camera"
+		for _, row in shown do
+			local label = row:FindFirstChildOfClass("TextLabel")
+			if label and label.Text == "Speed On The Sign" then
+				row.Visible = kind ~= "Speed Camera"
+			end
+		end
 		own.reminder.Visible = kind == "Speed Reminder Sign"
+		own.camera.Visible = kind == "Speed Camera"
 		said.Text = PUTS[S.SignAt] or ""
 	end
 	for _, k in { "SignKind", "SignAt" } do

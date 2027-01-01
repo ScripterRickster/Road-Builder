@@ -551,7 +551,7 @@ function Plan2.slipIsland(parent: any, src: any, ap: any, c: any, walk: boolean?
 				-- reaching their sides, so a square corner's end and side faces don't lie together)
 				local level = if k == #outline then 2 else k % 2
 				local ext = d.Unit * (wide / 2 + 0.01)
-				made += emitStrip(parent, paint, a - ext, b + ext, wide, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 * level, "Line")
+				made += emitStrip(parent, paint, a - ext, b + ext, wide, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 * level * Tuning.MARK_FINE, "Line")
 			end
 		end
 	else

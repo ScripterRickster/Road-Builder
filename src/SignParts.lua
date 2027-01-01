@@ -1,7 +1,8 @@
 --[[
 	SignParts: What a road sign is made of (see Signs): its post, and on it the sign itself in the look its Sign Style has: a stop sign's
 	octagon, a yield sign's triangle, a speed limit's plate or red ring, a speed reminder (that, and under it a display of how fast one is
-	going, its words, warning lights and a solar panel), a do not enter and a one way sign. All of it plain parts and lettering, no images.
+	going, its words, warning lights and a solar panel), a do not enter and a one way sign. All of it plain parts and lettering, no images. And a
+	speed camera, which is made elsewhere (see CameraParts) and only set up here.
 
 	Each is built in a frame of its own: the middle of its post at what it stands on, y up, whoever reads it on the -z side looking along z
 	(so x is to their left, and what's written lies on the parts' fronts). Its layers lie one in front of the other, each a hair further out:
@@ -9,6 +10,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local CameraParts = require(script.Parent.CameraParts)
 local CrossingGear = require(script.Parent.CrossingGear)
 
 local DEFAULTS = Config.DEFAULTS
@@ -471,11 +473,90 @@ KINDS["One Way Sign"] = {
 }
 
 --------------------------------------------------------------------------------
+-- Speed cameras
+--------------------------------------------------------------------------------
+
+local CAMERA = "Speed Camera"
+
+-- What CameraParts is asked for with settings `set`; side: which way along x the road is; foot: how far what it stands on goes on down. (Its pole has its
+-- own color, unless it was given another than the signs' posts'.)
+function SignParts.camera(set: any, side: number?, foot: number?): any
+	local color = get(set, "SignPostColor")
+	return {
+		models = get(set, "CameraModels"), sign = get(set, "CameraSign") == true, flash = get(set, "CameraFlash") == true, side = side, foot = foot,
+		pole = if table.concat(color, ",") == table.concat(DEFAULTS.SignPostColor, ",") then nil else color,
+	}
+end
+
+-- How big a Model of CameraParts is: { lo, hi (the box round it, over its foot), low (how high what its pole carries begins), post (how wide it is at its
+-- foot), pole (how thick that is) }.
+function SignParts.measure(model: any): any
+	local lo, hi, low, post, thick = Vector3.zero, Vector3.zero, math.huge, 0.3, 0.3
+	for _, p in model:GetDescendants() do
+		if not p:IsA("BasePart") then
+			continue
+		end
+		local h, x, y, z = p.Size / 2, p.CFrame.XVector, p.CFrame.YVector, p.CFrame.ZVector
+		local e = Vector3.new(
+			math.abs(x.X) * h.X + math.abs(y.X) * h.Y + math.abs(z.X) * h.Z,
+			math.abs(x.Y) * h.X + math.abs(y.Y) * h.Y + math.abs(z.Y) * h.Z,
+			math.abs(x.Z) * h.X + math.abs(y.Z) * h.Y + math.abs(z.Z) * h.Z
+		)
+		local a, b = p.Position - e, p.Position + e
+		lo, hi = lo:Min(a), hi:Max(b)
+		if p.Name == "Pole" then
+			thick = math.max(thick, 2 * math.min(e.X, e.Z))
+		elseif a.Y > 2 then
+			low = math.min(low, a.Y)
+		end
+		if a.Y < 0.5 then
+			post = math.max(post, 2 * math.max(e.X, e.Z))
+		end
+	end
+	return { lo = lo, hi = hi, low = math.min(low, hi.Y), post = post, pole = thick }
+end
+-- (a camera's with settings `set`, each look's once: of simple parts, which have SR Studios' measures and are there from the start)
+local measured: { [string]: any } = {}
+local function cameraSize(set: any): any
+	local look = SignParts.camera(set)
+	local key = string.format("%s %s", tostring(look.sign), tostring(look.flash))
+	if not measured[key] then
+		look.models = "Simple Parts"
+		local model = CameraParts.build(look)
+		measured[key] = SignParts.measure(model)
+		model:Destroy()
+	end
+	return measured[key]
+end
+
+-- Puts what a Model of CameraParts holds into parent, `up` studs over `frame`. Returns how many parts.
+function SignParts.setUp(parent: any, frame: any, model: any, up: number): number
+	local made = 0
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CFrame = frame * CFrame.new(0, up, 0) * p.CFrame
+			made += 1
+		end
+	end
+	local main = model:FindFirstChild("Main")
+	for _, from in if main then { main, model } else { model } do
+		for _, c in from:GetChildren() do
+			c.Parent = if c == main then nil else parent
+		end
+	end
+	model:Destroy()
+	return made
+end
+
+--------------------------------------------------------------------------------
 -- All of one
 --------------------------------------------------------------------------------
 
 -- How thick the post of a sign of kind `what` with settings `set` is (a speed reminder's carries more).
 local function postOf(what: string, set: any): number
+	if what == CAMERA then
+		return cameraSize(set).pole
+	end
 	local size, high = number(set, "SignSize", 1, 20), number(set, "SignHeight", 1, 40)
 	return math.clamp(math.max(0.085 * size, 0.022 * high), 0.18, 1.4) * (if get(set, "SignPost") == "Wood" then 1.35 else 1)
 		* (if what == "Speed Reminder Sign" then 1.3 else 1)
@@ -484,6 +565,10 @@ end
 -- How big a sign of kind `what` with settings `set` is: { half (from the middle of its post out to either side), front, back (how far it
 -- reaches from there toward whoever reads it, and away), low (how high its lowest edge is over what it stands on), top, post }.
 function SignParts.size(what: string, set: any): any
+	if what == CAMERA then
+		local z = cameraSize(set)
+		return { half = math.max(z.hi.X, -z.lo.X), front = -z.lo.Z, back = z.hi.Z, low = z.low, top = z.hi.Y, post = z.post }
+	end
 	local kind = KINDS[what]
 	local w, low, post = number(set, "SignSize", 1, 20), number(set, "SignHeight", 1, 40), postOf(what, set)
 	local L = sheet(nil, CFrame.identity, w, post)
@@ -500,9 +585,14 @@ function SignParts.size(what: string, set: any): any
 end
 
 -- A sign of kind `what` with settings `set` into parent, in `frame` (see above); o: { up (how much higher than Sign Height has it, over the
--- frame), foot (how far its post goes on down), base (true: a collar where that goes in), arrow (a one way sign's: which way along x) }. Where
--- main is given, all but the post goes in there. Returns how many parts.
+-- frame), foot (how far its post goes on down), base (true: a collar where that goes in), arrow (a one way sign's: which way along x), side (a speed
+-- camera's: which way along x the road is) }. Where main is given, all but the post goes in there. Returns how many parts.
 function SignParts.build(parent: any, frame: any, what: string, set: any, o: any, main: any?): number
+	if what == CAMERA then
+		-- (where the ground lies far under the road, what it stands on is as much higher)
+		local up = o.up or 0
+		return SignParts.setUp(main or parent, frame, CameraParts.build(SignParts.camera(set, o.side, up + (o.foot or 0.5))), up)
+	end
 	local kind = KINDS[what]
 	local w, post = number(set, "SignSize", 1, 20), postOf(what, set)
 	local low = number(set, "SignHeight", 1, 40) + (o.up or 0)

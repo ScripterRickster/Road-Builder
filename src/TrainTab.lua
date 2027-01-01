@@ -251,12 +251,38 @@ function TrainTab.tab(ui: any)
 
 	--------------------------------------------------------------------------------
 	local which = ui.section("Which Trains")
+	-- (turns the train that's picked round, or the tram: in ServerStorage, so a game has it that way the next time)
+	local function turn(key: string)
+		local folder = TrainModels.folder(S)
+		local model = if folder then folder:FindFirstChild(S[key]) else nil
+		if not (model and model:IsA("Model")) then
+			error(string.format("'%s' isn't in ServerStorage yet: press %s first.", S[key], RUN), 0)
+		end
+		local said = ""
+		ui.record("Turn It Round", function()
+			said = TrainModels.turn(model)
+		end)
+		ui.setStatus(said .. " You'll see it the next time you press Play.")
+	end
 	ui.choiceField("Train", "TrainModel", choices(false))
+	button("Turn It Round", function()
+		turn("TrainModel")
+	end)
+	ui.note("Does it drive backwards? Press Turn It Round.")
 	ui.choiceField("Tram", "TramModel", choices(true))
 	-- (just the one that comes with the plugin: nothing to pick)
-	local showTrams = only(which, { "TramModel" }, function(): boolean
+	local function pickTrams(): boolean
 		return #choices(true)() > 1 or S.TramModel ~= DEFAULTS.TramModel
+	end
+	local showTram = only(which, { "TramModel" }, pickTrams)
+	button("Turn The Tram Round", function()
+		turn("TramModel")
 	end)
+	local showTurn = only(which, { "TramModel" }, pickTrams)
+	local function showTrams()
+		showTram()
+		showTurn()
+	end
 	number("Trains At Once (0 = one a line)", "TrainCount", true)
 	number("Cars Per Train (0 = as fit)", "TrainCars", true)
 	button("Use Selected Models As A Train", function(list: { any })
@@ -299,8 +325,9 @@ function TrainTab.tab(ui: any)
 			.. "Trains At Once: how many there are; with 0, one for each line. There are never more than fit on your tracks without getting stuck: Run Trains says how many. "
 			.. "Passing loops and second tracks make room for more. Cars Per Train: with 0, as many as fit your shortest platform. For a train "
 			.. "of your own, make each of its cars a Model (the front of its pivot is its front), select them all, or one Model with all of them in it, "
-			.. "and press Use Selected Models As A Train. Doors slide if their parts are called DoorLeft and DoorRight, and lamps light up if they're "
-			.. "called Headlight and TailLight. Insert Example Trains puts all five in ServerStorage, to look at or to change.",
+			.. "and press Use Selected Models As A Train. If its headlights or its cab are at the other end, that's its front. Is its front still where its "
+			.. "back should be? Pick it in Train and press Turn It Round. Doors slide if their parts are called DoorLeft and DoorRight, and lamps light up if "
+			.. "they're called Headlight and TailLight. Insert Example Trains puts all five in ServerStorage, to look at or to change.",
 		"Pick a train, or use your own: select its cars and press Use Selected Models As A Train."
 	)
 
@@ -316,6 +343,7 @@ function TrainTab.tab(ui: any)
 	only(driving, { "TrainStops" }, stopping)
 	ui.toggleField("Open Doors", "TrainDoors")
 	only(driving, { "TrainStops" }, stopping)
+	ui.choiceField("At The End Of The Line", "TrainEnd", TRAINS.ENDS)
 	ui.toggleField("Players Can Ride", "TrainRide")
 	ui.toggleField("Brake For Things On The Track", "TrainStopFor")
 	ui.choiceField("Players It Hits", "TrainHits", TRAINS.HITS)
@@ -341,7 +369,9 @@ function TrainTab.tab(ui: any)
 	ui.note(
 		"How the trains drive. Whatever you change here or in Which Trains, press Update Trains Script after it: the trains in your game take it on then. Train "
 			.. "Speed and Tram Speed: how fast they go at the most. They slow down for bends and stations by themselves. Stop At Stations: for how "
-			.. "long, and whether their doors open. Players Can Ride: they can walk in, stand and sit. Brake For Things On The Track: they brake for "
+			.. "long, and whether their doors open. At The End Of The Line: a train with its engine at one end, as Steam Train, is turned round there (Turn "
+			.. "Round: it fades out and in again), so that it always drives engine first; with Drive Back it goes back tail first. If somebody stays in it, it "
+			.. "does that once. Trains with a cab at both ends just go back. Players Can Ride: they can walk in, stand and sit. Brake For Things On The Track: they brake for "
 			.. "players and vehicles in their way, but a train takes long to stop. Players It Hits: Pushed Aside, or Die. Lights: At Night goes by the "
 			.. "time of day in Lighting. Horn: before level crossings, or at stations too. It needs a sound: put its ID in Horn Sound ID. Running Sound ID "
 			.. "plays while a train drives, Door Sound ID when its doors move. With no ID they're silent. Trains Move By: Physics looks smoothest and lets "

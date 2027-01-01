@@ -31,9 +31,9 @@ local lineOf, along, nearestOn = TramRoutes.lineOf, TramRoutes.along, TramRoutes
 
 local Trams: any = {}
 
--- how high over the surface rails, their grooves and a track's own paving lie (road markings about 0.1); how wide a groove is;
--- how far past its rails a track's paving reaches; how far apart the surface is looked for along a rail
-local RAIL, GROOVE, PAVED, WIDE, BESIDE, STEP = 0.12, 0.108, 0.05, 0.16, 1.1, 4
+-- how high over the surface rails and a track's own paving lie, on roads with the stock markings (see Trams.build); how far under its rail's top a
+-- groove's lies; how wide a groove is; how far past its rails a track's paving reaches; how far apart the surface is looked for along a rail
+local RAIL, PAVED, GROOVE, WIDE, BESIDE, STEP = 0.12, 0.05, 0.012, 0.16, 1.1, 4
 local TRAM = TramRoutes.TRAM
 -- what stands along a bridge's deck: no pole goes up among it
 local BESIDE_DECK = { BridgeTruss = true, BridgeTower = true, BridgeArch = true, BridgeBracing = true }
@@ -264,8 +264,8 @@ local function beside(pts: { any }, x: number): { any }
 end
 
 -- Points pts (in plan, at about the height of what they lie on) laid on what's there, `over` studs up from it: as few as
--- follow it. Where nothing's found, they keep the height they have.
-local function onto(G: any, pts: { any }, over: number): { any }
+-- follow it (within `up` studs of its height, 0.012 without). Where nothing's found, they keep the height they have.
+local function onto(G: any, pts: { any }, over: number, up: number?): { any }
 	local L = lineOf(pts)
 	-- (a ray down the seam between two pieces may find nothing, or what's under them: beside it, then)
 	local function high(p: any, near: number): number
@@ -336,7 +336,7 @@ local function onto(G: any, pts: { any }, over: number): { any }
 		end
 		list[i] = Vector3.new(p.X, y + over, p.Z)
 	end
-	return if #list >= 3 then fewest(list, 0.035, 0.012) else list
+	return if #list >= 3 then fewest(list, 0.035, up or 0.012) else list
 end
 
 -- A strip of a line (see Rails.strip) that nothing bumps into, nor a click finds.
@@ -920,6 +920,15 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 		end
 	end
 	rec.on, W.length = under, length
+	-- (its rails over the lines of the roads it's on, its own paving under their lanes' surfaces, however high those are: see Config.layers)
+	local rail, paved = RAIL, PAVED
+	for _, id in under do
+		local c = R.ctx(id)
+		if c and c.rec and c.rec.settings then
+			local L = Config.layers(c.rec.settings)
+			rail, paved = math.max(rail, L.MARK_TOP + 0.04), math.min(paved, L.SHOULDER_TOP * 5 / 6)
+		end
+	end
 	rec.level, rec.stands, rec.held = Trams.level(rec, lines), nil, nil
 	local model = Instance.new("Model")
 	model.Name = "TramLine"
@@ -928,26 +937,27 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 		local gauge, rw = math.max(S.TramGauge, 1), math.clamp(S.TramRailWidth, 0.05, 2)
 		-- (a hair higher than the lines it shares a street with: where they lie on one another nothing flickers)
 		local over = 0.003 * (tonumber(rec.level) or 0)
-		-- (as closely as the points it's given, which keep to the road: see onto)
-		local function lay(line: { any }, strips: { any }): number
-			return Rails.sweep(model, line, false, strips, nil, { tol = 0.004 })
+		-- (as closely as the points it's given, which keep to the road: see onto; `fine`: how much its pieces take of the little steps between them)
+		local function lay(line: { any }, strips: { any }, fine: number?): number
+			return Rails.sweep(model, line, false, strips, nil, { tol = 0.004, levelStep = 0.005 * (fine or 1) })
 		end
 		local ends = {}
 		for i, t in W.tracks do
 			t.line = lineOf(onto(G, t.pts, 0))
 			for _, e in { -1, 1 } do
 				local line = onto(G, beside(t.pts, e * (gauge + rw) / 2), over)
-				stats.rail += lay(line, { strip("TramRail", "TramRail", -rw / 2, rw / 2, RAIL, -0.1) })
+				stats.rail += lay(line, { strip("TramRail", "TramRail", -rw / 2, rw / 2, rail, -0.1) })
 				local a, b = -e * rw / 2, -e * (rw / 2 + WIDE)
-				stats.groove += lay(line, { strip("TramGroove", "TramGroove", math.min(a, b), math.max(a, b), GROOVE, -0.1) })
+				stats.groove += lay(line, { strip("TramGroove", "TramGroove", math.min(a, b), math.max(a, b), rail - GROOVE, -0.1) })
 			end
 			ends[i] = { t.pts[1], t.pts[#t.pts] }
 		end
 		if S.TramPaving ~= "None" then
 			local reach = gauge / 2 + rw + BESIDE
+			local fine = math.min(paved / PAVED, 1)
 			local function pave(pts: { any }, x: number)
 				-- (level across: none where the road's banked)
-				local line = onto(G, pts, over)
+				local line = onto(G, pts, over * fine, math.min(0.012, paved / 2))
 				local first = 1
 				for k = 1, #line - 1 do
 					local mid = (line[k] + line[k + 1]) / 2
@@ -955,13 +965,13 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 					local a, b = G.at(mid - r * (x * 0.8), mid.Y), G.at(mid + r * (x * 0.8), mid.Y)
 					if a and b and math.abs(a - b) > 0.12 then
 						if k > first then
-							stats.paving += lay(table.move(line, first, k, 1, {}), { strip("TramPaving", "TramPaving", -x, x, PAVED, -0.1) })
+							stats.paving += lay(table.move(line, first, k, 1, {}), { strip("TramPaving", "TramPaving", -x, x, paved, -0.1) }, fine)
 						end
 						first = k + 1
 					end
 				end
 				if first < #line then
-					stats.paving += lay(table.move(line, first, #line, 1, {}), { strip("TramPaving", "TramPaving", -x, x, PAVED, -0.1) })
+					stats.paving += lay(table.move(line, first, #line, 1, {}), { strip("TramPaving", "TramPaving", -x, x, paved, -0.1) }, fine)
 				end
 			end
 			for _, t in W.tracks do
@@ -1028,7 +1038,7 @@ function Trams.build(rec: any, R: any, lines: any, on: any?): (any, any, any)
 		end
 		d = d.Unit
 		local half = if #at == 2 then flat(at[2] - at[1]).Magnitude / 2 else 0
-		rec.ends[e] = { p = { sum.X, sum.Y + RAIL, sum.Z }, d = { d.X, d.Y, d.Z }, half = half }
+		rec.ends[e] = { p = { sum.X, sum.Y + rail, sum.Z }, d = { d.X, d.Y, d.Z }, half = half }
 	end
 	return model, stats, W
 end

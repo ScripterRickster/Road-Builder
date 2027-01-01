@@ -485,10 +485,10 @@ KINDS["Road Signs"] = {
 	noun = "road sign", key = "RoadBuilder_RoadSignTemplates_v1", preview = SignPreview,
 	keys = keysOf({
 		SIGNS.KEYS, SIGNS.OWN["Stop Sign"], SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"],
-		SIGNS.OWN["Do Not Enter Sign"], SIGNS.OWN["One Way Sign"],
+		SIGNS.OWN["Speed Camera"], SIGNS.OWN["Do Not Enter Sign"], SIGNS.OWN["One Way Sign"],
 	}, { "SignsAs" }),
-	keep = { SignTraffic = true, ReminderWorking = true },
-	say = " One template is for every kind of sign. AI Cars Go By It and Working Sign stay as they are with a built-in one." .. MODELS,
+	keep = { SignTraffic = true, ReminderWorking = true, CameraAI = true, CameraFine = true, CameraFineFrom = true },
+	say = " One template is for every kind of sign. AI Cars Go By It, Working Sign and a speed camera's fine stay as they are with a built-in one." .. MODELS,
 	presets = {
 		{ name = "United States", values = {} },
 		{ name = "United Kingdom", values = { SignStyle = "United Kingdom", SignPostColor = { 122, 126, 130 } } },

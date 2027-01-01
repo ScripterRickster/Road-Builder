@@ -23,13 +23,18 @@ local Plan2 = PlanGeometry.Plan2
 
 -- how far off the road's own line its run straight into a junction may lie, at the most, as a share of the road's width
 local STRAY = 0.4
+-- where two roads' middle lines meet at Min Intersection Angle or more, a bend may still make a side of it flatter: it's laid out all the same,
+-- swung in (see junctionApproaches' swing) to SWUNG at least, where there's room, and never flatter than FLAT_SIDE (their sines); how far off the
+-- road's own line that may take it, as STRAY
+local FLAT_SIDE, SWUNG = math.sin(math.rad(12)), math.sin(math.rad(18))
+local SWUNG_STRAY = 0.7
 
 -- The ways junction j's minor road comes in: an X has two (going forward along the minor, dirIn = 1, and back), a T
 -- one. Each { j, minor, major, dirIn, side (of the major it comes in on), cut (distance along the minor where its
 -- centerline meets that edge), e (where it ends, at the major's surface), along (the plan direction its end lies
 -- along), dIn (the minor's plan direction going in), sinA, sJ (distance along the major), corners (see corners below),
--- mouth (plan triangles filling from its end to the major's edge) }; shallow ones left out, and those a bend right by the junction leaves no
--- room for (see strays).
+-- mouth (plan triangles filling from its end to the major's edge) }; shallow ones left out (see FLAT_SIDE), and those a bend right by the
+-- junction leaves no room for (see strays).
 -- Where the major road curves, its edge isn't straight across the mouth: the minor's end lies along the chord between
 -- where its edges meet the major's, moved out until it clears that edge, and `mouth` fills the rest up to the edge; the
 -- curb returns meet the edge where it actually runs, and each corner's pavement follows it out to there.
@@ -40,6 +45,20 @@ local function junctionApproaches(j: any): { any }
 	local shaped, joiner = TemplateRoad.shaper(m, J).corner, TemplateRoad.shaper(m, J, true)
 	local joinSin, curbCap = joiner.joinSin, joiner.corner.cap
 	local ahead = J.W / 2 / joinSin + J.reach + 2
+	-- (where their middle lines meet, and what at, its sine: see FLAT_SIDE)
+	local p0 = roadPoint(m, j.s)
+	local pr0 = J.hp.project(p0)
+	local function wayAt(ctx: any, s: number): any
+		-- (at one of its points: between the pieces either side)
+		local way = Vector3.zero
+		for _, d in { -0.5, 0.5 } do
+			local _, sg = roadPoint(ctx, if ctx.hp.closed then (s + d) % ctx.hp.total else s + d)
+			way += flatUnit(sg.d)
+		end
+		return flatUnit(way)
+	end
+	j.at, j.sinA, j.leastSin = p0, math.abs(wayAt(m, j.s):Cross(wayAt(J, pr0.s)).Y), joinSin
+	local steep = j.sinA >= joinSin - 1e-9 and not J.roundabout
 	-- Whether road ctx bends by more than `limit` (radians) at one of its points between s0 and s1 (either way round, and
 	-- on round a loop); or, with `out`, too sharply there for what widens out to that far from its centerline (turn lanes
 	-- added, see majorBays) to go on round it: the bend's mitre across it reaching further along than 0.45 of the piece
@@ -615,7 +634,7 @@ local function junctionApproaches(j: any): { any }
 			if L > 1e-3 then
 				local d = out / L
 				local r = Vector3.new(-d.Z, 0, d.X)
-				local need = mm.W / 2 * math.abs(a.along:Dot(d)) / math.max(math.abs(a.along:Dot(r)), joinSin) + 1
+				local need = mm.W / 2 * math.abs(a.along:Dot(d)) / math.max(math.abs(a.along:Dot(r)), a.leastSin) + 1
 				for _, c in a.corners do
 					local back = if c.between then nil else Plan2.walkBack(a, c)
 					if back then
@@ -1096,9 +1115,36 @@ local function junctionApproaches(j: any): { any }
 	-- The approaches, with the major's bays jBays (see majorBays) each side of the junction, if any.
 	local function lay(jBays: any?): { any }
 		local out: { any } = {}
+		-- (each way in, and how flat it may lie: a flatter one only where it isn't laid out at Min Intersection Angle)
+		local ways: { any } = {}
 		for _, dirIn in (if j.kind == "X" then { 1, -1 } else { j.dirIn }) do
+			table.insert(ways, { dirIn = dirIn, least = joinSin })
+			if steep then
+				table.insert(ways, { dirIn = dirIn, least = math.min(joinSin, FLAT_SIDE), swung = true })
+			end
+		end
+		local done = {}
+		for _, way in ways do
+			local dirIn, least, swung = way.dirIn, way.least, way.swung
+			if done[dirIn] then
+				continue
+			end
 			local back = j.s - dirIn * ahead
+			-- (the side it comes in on, right by the crossing)
+			local beside = if j.kind == "X" and lateral(j.s - dirIn) < 0 then -1 else 1
+			if swung and math.abs(lateral(j.s)) <= J.W / 2 then
+				-- (back to where its middle first gets out past the major's edge, whatever it does further on)
+				local d = 0
+				repeat
+					d += 2
+					back = j.s - dirIn * d
+				until d > J.W / least or math.abs(lateral(back)) > J.W / 2
+			end
 			local side = if lateral(back) >= 0 then 1 else -1
+			-- (crossing it again that close by: as it comes in from there, see swung)
+			if steep and j.kind == "X" and side ~= beside then
+				continue
+			end
 			local function past(s: number): number
 				return side * lateral(s) - J.W / 2
 			end
@@ -1121,14 +1167,14 @@ local function junctionApproaches(j: any): { any }
 				local sinA = math.abs(dIn:Cross(along).Y)
 				-- (room for it on the major: running on past the minor's mouth both sides, or as far as the minor is wide;
 				-- its curb returns made to fit, see fitCorners)
-				local mouthHalf = m.W / 2 / math.max(sinA, joinSin)
+				local mouthHalf = m.W / 2 / math.max(sinA, least)
 				local function clear(d: number): boolean
 					return d > math.min(m.W, mouthHalf + 0.5)
 				end
 				local roomy = J.hp.closed or (clear(pr.s) and clear(J.hp.total - pr.s))
-				if sinA >= joinSin and roomy then
+				if (swung or sinA >= least) and roomy then
 					local ap: any = {
-						j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut,
+						j = j, minor = m, major = J, dirIn = dirIn, side = side, cut = cut, leastSin = least, swung = swung,
 						e = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along = along, dIn = dIn, sinA = sinA, sJ = pr.s,
 					}
 					-- (the major's bays on this side: before the junction, toward its corner nearer its start, and after it)
@@ -1219,6 +1265,62 @@ local function junctionApproaches(j: any): { any }
 						ap.e = Vector3.new(e2.X, surfaceHeight(J, e2), e2.Z)
 						ap.along, ap.sinA = u, math.abs(ap.dIn:Cross(u).Y)
 					end
+					-- Swung in: its run, `long` studs at least, from the road's own line straight on toward where their middle lines meet, or
+					-- where that's flatter than SWUNG, to the major's edge nearer by. ap.room = how far back along the road that starts, base =
+					-- where it meets that edge. Returns whether there's such a run: the road clear of the major there, its sidewalks too (or the
+					-- whole of it, straight to its own free end, where that comes first: a stub, see stretchPath).
+					local function swing(long: number): boolean
+						local to = flat(p0)
+						local clear = m.W / 2 + (if m.sidewalk[1] or m.sidewalk[-1] then TemplateRoad.walkWidth(m, 1) else 0)
+							+ (if J.sidewalk[side] then TemplateRoad.walkWidth(J, side) else 0) + 1
+						local joined = if m.hp.closed then {} else m.pd.joined or {}
+						local own = if m.hp.closed then math.huge elseif dirIn > 0 then cut else m.hp.total - cut
+						local free = not (m.hp.closed or (if dirIn > 0 then joined.start else joined.finish))
+						local most = math.min(4 * m.W + 60, own)
+						local d = math.min(4, most)
+						while true do
+							local at, sg = roadPoint(m, cut - dirIn * d)
+							local q = flat(at)
+							local foot = J.hp.project(q)
+							local stub = free and d >= own - 1e-6
+							if side * foot.lateral - J.W / 2 >= (if stub then 1 else clear) then
+								-- (where along the major it meets that edge: on the line to where they meet, or nearer by)
+								local near, far = pr0.s, foot.s
+								if J.hp.closed then
+									far = near + ((far - near + J.hp.total / 2) % J.hp.total - J.hp.total / 2)
+								end
+								local way, beside = flatUnit(to - q), flat(foot.foot) - q
+								local function onEdge(s: number): (any, number)
+									local o, sgJ = roadPoint(J, s)
+									local e = flat(o) + flatUnit(sgJ.r) * (side * J.W / 2)
+									return e, math.abs(flatUnit(e - q):Cross(flatUnit(sgJ.d)).Y)
+								end
+								for _ = 1, 24 do
+									local mid = (near + far) / 2
+									local e, sin = onEdge(mid)
+									if sin < SWUNG or cross2(way, e - q) * cross2(way, beside) < 0 then
+										near = mid
+									else
+										far = mid
+									end
+								end
+								local e = onEdge(far)
+								local run = e - q
+								-- (and past the bend where it leaves the road's own line, where that's sharp: see layOut)
+								local turn = math.acos(math.clamp(flatUnit(run):Dot(flatUnit(sg.d) * dirIn), -1, 1))
+								if stub or run.Magnitude >= long + (if turn > math.rad(20) then m.W / 2 * math.tan(turn / 2) else 0) then
+									ap.room, base = if stub then math.max(long, d) else d, e
+									ap.sJ = if J.hp.closed then far % J.hp.total else far
+									return true
+								end
+							end
+							if d >= most then
+								return false
+							end
+							d = math.min(d + 2, most)
+						end
+						return false
+					end
 					-- The points the minor road is laid on through from the junction out past its run straight in, `from` back
 					-- along it (see stretchPath): the junction's end, the run's end, then the road's own points past it (none
 					-- within `clear` of the run's end; skipping, with turn lanes going on round its bends: none so near that what
@@ -1288,13 +1390,31 @@ local function junctionApproaches(j: any): { any }
 						end
 						return pts
 					end
+					-- (where its run starts, no further than the road's own end: a stub to it is laid straight to it, see stretchPath)
+					local function runStart(): any
+						local sRun = cut - dirIn * ap.room
+						if not m.hp.closed then
+							sRun = math.clamp(sRun, 0, m.hp.total)
+						end
+						return flat((roadPoint(m, sRun)))
+					end
 					-- (laid out again without the bays where they don't fit: afresh, its corners' curb returns as they'd be with
 					-- none tried, see fitCorners)
 					local function layOut()
 						ap.e, ap.along, ap.dIn, ap.sinA = Vector3.new(p.X, surfaceHeight(J, p), p.Z), along, dIn, sinA
 						ap.radius, ap.noSlip, ap.slipBase = nil, nil, nil
 						widest = m.W / 2 + (if ap.bay then math.max(ap.bay[1], ap.bay[-1]) else 0)
-						ap.edge = edgeNear(side, pr.s, widest / joinSin + curbCap * shaped.radius * 2 + 12)
+						if swung then
+							if not swing(0) then
+								ap.sinA = 0
+								return
+							end
+							local _, sgJ = roadPoint(J, ap.sJ)
+							ap.e, ap.along = Vector3.new(base.X, surfaceHeight(J, base), base.Z), flatUnit(sgJ.d)
+							ap.dIn = flatUnit(base - runStart())
+							ap.sinA = math.abs(ap.dIn:Cross(ap.along).Y)
+						end
+						ap.edge = edgeNear(side, ap.sJ, widest / least + curbCap * shaped.radius * 2 + 12)
 						settle()
 						ap.corners = approachCorners(ap)
 						fitCorners(ap)
@@ -1434,12 +1554,14 @@ local function junctionApproaches(j: any): { any }
 									ap.room = math.max(ap.room, widest * cot + em.reach + 2)
 								end
 							end
-							-- (no further than the road's own end: a stub to it is laid straight to it, see stretchPath)
-							local sRun = cut - dirIn * ap.room
-							if not m.hp.closed then
-								sRun = math.clamp(sRun, 0, m.hp.total)
+							if swung then
+								if not swing(ap.room) then
+									ap.sinA = 0
+									return
+								end
+								ap.edge = edgeNear(side, ap.sJ, widest / least + curbCap * shaped.radius * 2 + 12)
 							end
-							local chord = flatUnit(p - (roadPoint(m, sRun)))
+							local chord = flatUnit(base - runStart())
 							if chord.Magnitude < 0.5 or chord:Dot(ap.dIn) > 1 - 1e-7 then
 								break
 							end
@@ -1459,7 +1581,7 @@ local function junctionApproaches(j: any): { any }
 						local across = Vector3.new(-way.Z, 0, way.X)
 						local n = math.clamp(math.ceil(room / 4), 4, 60)
 						for k = 1, n - 1 do
-							if math.abs((flat((roadPoint(m, cut - dirIn * room * k / n))) - far):Dot(across)) > STRAY * m.W then
+							if math.abs((flat((roadPoint(m, cut - dirIn * room * k / n))) - far):Dot(across)) > (if swung then SWUNG_STRAY else STRAY) * m.W then
 								return true
 							end
 						end
@@ -1569,6 +1691,10 @@ local function junctionApproaches(j: any): { any }
 						return true
 					end
 					layOut()
+					if not ap.corners then
+						-- (nowhere for it to run in from: see swing)
+						continue
+					end
 					-- Shorter, to fit (after bayFits, the bays laid out as they are): see below. Returns whether they're kept.
 					local function fit(): boolean
 						local most = math.max(ap.bay[1], ap.bay[-1])
@@ -1678,8 +1804,9 @@ local function junctionApproaches(j: any): { any }
 						end
 					end
 					ap.mouth = mouthOf(ap)
-					if ap.sinA >= joinSin and not strays() then
+					if ap.sinA >= least and not strays() then
 						table.insert(out, ap)
+						done[dirIn] = true
 					end
 				end
 			end

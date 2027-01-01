@@ -496,7 +496,7 @@ return function(T: any, ui: any): { any }
 			id = "signs",
 			group = "Traffic",
 			title = "Road Signs",
-			words = "stop yield give way speed limit reminder radar one way do not enter",
+			words = "stop yield give way speed limit reminder one way do not enter",
 			tabs = { "Road Signs" },
 			learned = "You can put up signs by any road. AI cars go by them.",
 			steps = {
@@ -545,6 +545,61 @@ return function(T: any, ui: any): { any }
 					tab = "Road Signs",
 					text = "Another number on a sign? Change [Speed On The Sign] (or whatever else is set on this page), select the sign and press [Apply Sign "
 						.. "Settings To Selected Signs]. To delete a sign, select it and press the Delete key.",
+				},
+			},
+		}
+	end
+
+	local cameras
+	do
+		local LIMIT = 40
+		local kind, road = aRoad("A Road To Watch", "You'll put up a camera that catches whoever drives too fast.", false, anyRoad)
+		cameras = {
+			id = "cameras",
+			group = "Traffic",
+			title = "Catch Speeders",
+			words = "speed camera radar trap flash fine money police photo",
+			tabs = { "Road Signs" },
+			learned = "You can put up speed cameras by any road. They flash at whoever drives too fast.",
+			steps = {
+				kind, road,
+				{
+					title = "Pick The Camera",
+					tab = "Road Signs",
+					text = "You'll put up a camera that catches whoever drives too fast. Set [Sign] to Speed Camera.",
+					done = function(): boolean
+						return S.SignKind == "Speed Camera"
+					end,
+				},
+				{
+					title = "How Fast Is Too Fast?",
+					tab = "Road Signs",
+					text = "Set [Speed Limit (0 = the road's)] to " .. LIMIT .. ". It catches whoever goes faster than that by more than [Over The Limit By] says.",
+					done = function(): boolean
+						return S.CameraLimit == LIMIT
+					end,
+				},
+				{
+					title = "Put The Camera Up",
+					tab = "Road Signs",
+					text = "Press [Place Signs|Stop Placing Signs], then click the side of a road: it watches the cars that come along that side. Does Studio ask "
+						.. "whether Road Builder may write scripts? Allow it, then click there once more.",
+					start = function(st: any)
+						st.n = SignsTab.count
+					end,
+					done = function(st: any): boolean
+						return SignsTab.count > st.n
+					end,
+					progress = function(): string?
+						return if T.button("Road Signs", "^Stop Placing Signs") then "Now click the side of a road." else nil
+					end,
+				},
+				putAway("Road Signs", "Stop Placing Signs", "Place Signs", "a camera"),
+				{
+					title = "Make Them Pay",
+					tab = "Road Signs",
+					text = "Want a fine? Set [Fine (0 = none)], and [Fine Is Taken From] to your money's name in leaderstats. Select the camera, press [Apply Sign "
+						.. "Settings To Selected Signs], then press Play and drive past it faster than " .. (LIMIT + 10) * 2 .. " studs a second.",
 				},
 			},
 		}
@@ -1406,6 +1461,7 @@ return function(T: any, ui: any): { any }
 	T.needs(country, two, APART, { "Put Them Up" })
 	T.needs(signs, any, NONE, { "Put It Up" })
 	T.needs(signs, two, APART, { "Put Up All Of Them" })
+	T.needs(cameras, any, NONE, { "Put The Camera Up" })
 	T.needs(traffic, any, NONE, { "Show Cars The Way" })
 	T.needs(cars, any, NONE, { "Pick A Road", "Make It Busy" })
 	T.needs(sirens, any, NONE, { "Show Cars The Way" })
@@ -1413,5 +1469,5 @@ return function(T: any, ui: any): { any }
 	T.needs(people, any, NONE, { "Show Cars The Way", "Click Where It Stops", "Paths For People" })
 	T.needs(fewer, any, NONE, { "Pick A Road", "Build Your Road Again" })
 
-	return { lights, country, signs, traffic, cars, sirens, others, people, templates, fewer, less, tuning }
+	return { lights, country, signs, cameras, traffic, cars, sirens, others, people, templates, fewer, less, tuning }
 end

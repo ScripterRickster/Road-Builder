@@ -403,15 +403,20 @@ function Rails.sweep(parent: any, line: { any }, closed: boolean, strips: { any 
 	return emitBarrier(parent, bt, line, table.create(#line, 0), closed, false)
 end
 
--- One rail's strips, its middle on the line: a head, a web and a foot, or one block (always, flush in paving).
+-- How wide the foot of a rail of track layout L is, its settings in force: as its head, where it's one block (always, flush in paving).
+function Rails.footOf(L: any): number
+	return if L.flush or L.own or S.TrackRailShape ~= "I-Shaped" or L.top - L.base < 0.3 then L.rw else math.max(L.rw * 2.1, L.rw + 0.2)
+end
+
+-- One rail's strips, its middle on the line: a head, a web and a foot, or one block.
 function Rails.railStrips(L: any): { any }
-	local rw, h = L.rw, L.top - L.base
-	if L.flush or L.own or S.TrackRailShape ~= "I-Shaped" or h < 0.3 then
+	local rw, h, foot = L.rw, L.top - L.base, Rails.footOf(L)
+	if foot <= rw then
 		local one = Rails.strip("Rail", "TrackRail", -rw / 2, rw / 2, L.top, L.base)
 		OwnTrack.paint(L, one.base)
 		return { one }
 	end
-	local foot, web = math.max(rw * 2.1, rw + 0.2), math.max(rw * 0.35, 0.05)
+	local web = math.max(rw * 0.35, 0.05)
 	local head, sole = L.top - h * 0.28, L.base + h * 0.14
 	return {
 		Rails.strip("Rail", "TrackRail", -rw / 2, rw / 2, L.top, head),

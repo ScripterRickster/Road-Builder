@@ -171,7 +171,7 @@ function Trackside.site(id: string, T: any, info: any): any
 			table.insert(beams, { a = a, b = b, long = long, thick = (size.X + size.Y + size.Z - long) / 4 })
 		end
 	end
-	local site: any = { beside = math.max(L.flat, L.clear) + 0.45, beams = #beams > 0, held = {} }
+	local site: any = { beside = Wires.beside(L), beams = #beams > 0, held = {} }
 	-- Whether any of those comes in among what would stand at q, by s along it: boxes { from, to (out across the track from q), low, high (over
 	-- the path), back, front (behind and before it, for trains going `dir` along the path) }.
 	function site.framed(q: any, s: number, boxes: { { number } }, dir: number): boolean
@@ -594,28 +594,24 @@ function Trackside.hand(set: any): number
 	return if where == "Right" then 1 elseif where == "Left" then -1 else (STYLES[get(set, "SignalStyle")] or STYLES["United States"]).hand
 end
 
--- The signals along track T, into parent; masts: where its wires' masts stand along it. Returns the part count, and why
--- they can't work, if they were to and can't. What stands there is added to `stands` (see Stands).
-local function signals(parent: any, T: any, site: any, masts: { number }, stands: { any }): (number, string?)
-	local set, L, hp = T.rec.settings, T.L, T.hp
-	local kind = get(set, "SignalStyle")
-	local hand = Trackside.hand(set) * (if Mirror.active then -1 else 1)
-	local ways, showing = get(set, "SignalWays"), get(set, "SignalAspect")
-	local spacing = math.clamp(tonumber(get(set, "SignalSpacing")) or 400, 40, 5000)
+-- What a signal takes up, with settings `set`: as its look's STYLES say it, or the model of your own's (and that).
+function Trackside.styleOf(set: any): (any, any)
+	local mine = OwnModels.of("Signal", set)
 	local height = math.clamp(tonumber(get(set, "SignalHeight")) or 13, 7, 40)
-	local count = #L.centers
-	local model = Instance.new("Model")
-	model.Name = "RailSignals"
-	local made, index = 0, 0
-	-- (every one placed: { s, x })
-	local placed: { any } = {}
-	local n = math.max(math.round(hp.total / spacing), 1)
+	return if mine then OwnGear.signalStyle(mine, Trackside.hand(set), height) else STYLES[get(set, "SignalStyle")] or STYLES["United States"], mine
+end
+
+-- Where signals stand across a track laid out as L (see Rails.layout), with settings `set`, each taking up as much as `style` says, on the side `hand`
+-- of its track (1: right, as its driver sees it). Returns at(j, dir): nil where track j has none for trains going `dir` along it (1: on, -1: back);
+-- else { right (which side of its track it's on: 1 or -1), x (how far out to the right), inside (between two tracks: with how much room to spare,
+-- spare), by (else: how far out the first one beside them all stands), behind (and how many of those stand before this one), nearer (how much nearer the
+-- trains it could be) }.
+function Trackside.standing(L: any, set: any, style: any, hand: number): (number, number) -> any
+	local ways, count = get(set, "SignalWays"), #L.centers
 	-- (one track alone has them both ways; side by side, each its own way, trains keeping to `hand`)
 	local function own(j: number, right: number): boolean
 		return count == 1 or (L.centers[j] ~= nil and (if right > 0 then j > count / 2 else j <= count / 2))
 	end
-	local mine = OwnModels.of("Signal", set)
-	local style = if mine then OwnGear.signalStyle(mine, Trackside.hand(set), height) else STYLES[kind] or STYLES["United States"]
 	-- (how far out from a track's middle its trains reach; beside its own track: between it and the next, where there's room for
 	-- a train either side; nil where there's none)
 	local reach = 1.05 * L.gauge
@@ -624,6 +620,47 @@ local function signals(parent: any, T: any, site: any, masts: { number }, stands
 		local spare = if other then math.abs(other - c) - 2 * reach - style.near - style.far else -1
 		return if spare >= 0.2 then c + right * (reach + style.near + spare / 2) else nil, spare
 	end
+	return function(j: number, dir: number): any
+		local right = hand * dir
+		if not own(j, right) or (ways == "Forward Only" and dir < 0) or (ways == "Backward Only" and dir > 0) then
+			return nil
+		end
+		local x, spare = between(j, right)
+		if x then
+			return { right = right, x = x, inside = true, spare = spare, by = 0, behind = 0, nearer = 0 }
+		end
+		-- (or else beside them all, next to those of the tracks further in that stand there too: in the order of their tracks)
+		-- (on a bridge as near the trains as can be: there's little room beside them, and none past the deck)
+		local least = math.abs(L.centers[count]) + reach + style.near
+		local by, behind = math.max(L.flat + 0.45, least + 0.3), 0
+		local k = j - right
+		while count > 1 and own(k, right) and not between(k, right) do
+			behind, k = behind + 1, k - right
+		end
+		return {
+			right = right, x = right * (by + behind * (style.near + style.far + 0.5)), inside = false, spare = spare, by = by, behind = behind,
+			nearer = math.clamp(by - least - 0.05, 0, 0.25),
+		}
+	end
+end
+
+-- The signals along track T, into parent; masts: where its wires' masts stand along it. Returns the part count, and why
+-- they can't work, if they were to and can't. What stands there is added to `stands` (see Stands).
+local function signals(parent: any, T: any, site: any, masts: { number }, stands: { any }): (number, string?)
+	local set, L, hp = T.rec.settings, T.L, T.hp
+	local kind = get(set, "SignalStyle")
+	local hand = Trackside.hand(set) * (if Mirror.active then -1 else 1)
+	local showing = get(set, "SignalAspect")
+	local spacing = math.clamp(tonumber(get(set, "SignalSpacing")) or 400, 40, 5000)
+	local height = math.clamp(tonumber(get(set, "SignalHeight")) or 13, 7, 40)
+	local model = Instance.new("Model")
+	model.Name = "RailSignals"
+	local made, index = 0, 0
+	-- (every one placed: { s, x })
+	local placed: { any } = {}
+	local n = math.max(math.round(hp.total / spacing), 1)
+	local style, mine = Trackside.styleOf(set)
+	local stand = Trackside.standing(L, set, style, hand)
 	-- (how far a train leans out over the track at s, as high as a signal stands, where that's banked: out to its right)
 	local high = math.min(height + style.tall, 15)
 	local function leans(s: number): number
@@ -633,26 +670,12 @@ local function signals(parent: any, T: any, site: any, masts: { number }, stands
 	end
 	for j, c in L.centers do
 		for _, dir in { 1, -1 } do
-			local right = hand * dir
-			if not own(j, right) or (ways == "Forward Only" and dir < 0) or (ways == "Backward Only" and dir > 0) then
+			local where = stand(j, dir)
+			if not where then
 				continue
 			end
-			-- (or else beside them all, next to those of the tracks further in that stand there too: in the order of their tracks)
-			local x, spare = between(j, right)
-			local inside = x ~= nil
-			local by, behind = 0, 0
-			-- (on a bridge as near the trains as can be: there's little room beside them, and none past the deck)
-			local nearer = 0
-			if not x then
-				local least = math.abs(L.centers[count]) + reach + style.near
-				by = math.max(L.flat + 0.45, least + 0.3)
-				nearer = math.clamp(by - least - 0.05, 0, 0.25)
-				local k = j - right
-				while count > 1 and own(k, right) and not between(k, right) do
-					behind, k = behind + 1, k - right
-				end
-				x = right * (by + behind * (style.near + style.far + 0.5))
-			end
+			local right, x, inside, spare = where.right, where.x, where.inside, where.spare
+			local by, behind, nearer = where.by, where.behind, where.nearer
 			-- (the middle of what it takes up there, and how wide that is; and what of it's where: its post and ladder, its plate, its head)
 			local more, wide = right * (style.far - style.near) / 2, style.near + style.far
 			local plate, head = math.min(5.6, height - 6) + 0.3, L.top + height

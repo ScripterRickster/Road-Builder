@@ -2706,6 +2706,9 @@ function Bridges.depth(set: any, out: number?, lo: number?, hi: number?): number
 	return depth
 end
 
+-- (for the picture of one: see BridgeStrip)
+Bridges.section, Bridges.pylonOf, Bridges.trussMembers = section, pylonOf, trussMembers
+
 -- How much further down than its deck the caps of such a bridge's piers come (see pier).
 function Bridges.cap(set: any): number
 	local style = set.PierStyle or DEFAULTS.PierStyle

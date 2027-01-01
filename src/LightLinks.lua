@@ -18,6 +18,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Marks = require(script.Parent.Marks)
 local PluginRef = require(script.Parent.PluginRef)
 local RoadData = require(script.Parent.RoadData)
 local Traffic = require(script.Parent.Traffic)
@@ -1478,7 +1479,7 @@ end
 -- Showing them
 --------------------------------------------------------------------------------
 
--- (while they're shown: the folder they're in, in CoreGui, so in no undo step nor file, seen through everything; and what was there when they were drawn)
+-- (while they're shown: the folder they're in, see Marks; and what was there when they were drawn)
 local lines: any, drawnFor = nil, ""
 local LINES = { Color3.fromRGB(0, 230, 255), Color3.fromRGB(255, 90, 220), Color3.fromRGB(255, 200, 40), Color3.fromRGB(120, 255, 90) }
 
@@ -1499,8 +1500,7 @@ local function draw()
 		lines:Destroy()
 		lines = nil
 	end
-	local folder: any = Instance.new("Folder")
-	folder.Name, folder.Archivable = "RoadBuilderLightLines", false
+	local folder = Marks.folder("Lights")
 	local function shape(class: string, cf: any, color: any): any
 		local s: any = Instance.new(class)
 		s.Adornee, s.AlwaysOnTop, s.ZIndex = workspace.Terrain, true, 1
@@ -1525,7 +1525,7 @@ local function draw()
 			table.insert(ended, stop.inst)
 		end
 	end
-	folder.Parent = game:GetService("CoreGui")
+	Marks.show(folder, true)
 	lines = folder
 end
 function redraw()

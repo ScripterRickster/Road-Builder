@@ -8,6 +8,7 @@
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local Marks = require(script.Parent.Marks)
 local PluginRef = require(script.Parent.PluginRef)
 local RoadData = require(script.Parent.RoadData)
 local Traffic = require(script.Parent.Traffic)
@@ -387,7 +388,7 @@ local STROKES: { [string]: any } = {
 	t = { 0, -2, true }, c = { 0, 0, true }, b = { 0, 2, true }, l = { -1, -1 }, m = { -1, 1 }, r = { 1, -1 }, n = { 1, 1 },
 }
 
--- The marks there now. They're in CoreGui: in no place's files or undo steps, and seen through everything.
+-- The marks there now (see Marks).
 local marks: any = nil
 local function unmark()
 	if marks then
@@ -398,7 +399,7 @@ end
 -- Hides them, whatever they are, or shows them again: the panel has been closed, or opened.
 function Routes.hide(hidden: boolean)
 	if marks then
-		marks.Parent = if hidden then nil else game:GetService("CoreGui")
+		Marks.show(marks, not hidden)
 	end
 end
 
@@ -406,8 +407,7 @@ end
 -- the first stop, in another color) as lines.
 local function mark(spots: { any }, ways: { [number]: any })
 	unmark()
-	local folder = Instance.new("Folder")
-	folder.Name = "RoadBuilderRouteMarks"
+	local folder = Marks.folder("Routes")
 	local function show(class: string, color: any, cf: any, over: number): any
 		local shape: any = Instance.new(class)
 		shape.Adornee = workspace.Terrain
@@ -445,7 +445,7 @@ local function mark(spots: { any }, ways: { [number]: any })
 			end
 		end
 	end
-	folder.Parent = game:GetService("CoreGui")
+	Marks.show(folder, true)
 	marks = folder
 end
 if PluginRef.plugin then

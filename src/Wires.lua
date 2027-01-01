@@ -389,6 +389,28 @@ local function supportAt(J: any, s: number): any
 	return over(left, right)
 end
 
+-- How far out from the middle of a track laid out as L (see Rails.layout) its wires' masts stand at the least.
+function Wires.beside(L: any): number
+	return math.max(L.flat, L.clear) + 0.45
+end
+
+-- What holds the wires up over straight, level track laid out as L, with settings `set`, where nothing's in its way: as supportAt says it.
+function Wires.across(L: any, set: any): any
+	local seg = { r = Vector3.new(1, 0, 0), d = Vector3.new(0, 0, -1), len = 1 }
+	return supportAt({
+		centers = L.centers, gauge = L.gauge, top = L.top, beside = Wires.beside(L), set = set,
+		hp = { total = 100, closed = false, point = function(s: number): (any, any, number, number)
+			return Vector3.new(0, 0, -s), seg, 1, 0
+		end },
+		free = function(): boolean
+			return true
+		end,
+		foot = function(): (number, boolean)
+			return 0, true
+		end,
+	}, 50)
+end
+
 -- (Wires.build's, J.set in force)
 local function hangAll(parent: any, J: any): (number, { number }, { any })
 	local set = J.set

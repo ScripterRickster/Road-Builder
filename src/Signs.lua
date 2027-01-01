@@ -8,12 +8,17 @@
 	by that line wherever it comes to lie. Where one stands is looked for on what's built, with rays (see StopSites.rays): the pavement's real
 	edge, what's there to stand on, and whether anything is in its way; then a little along the road from there, up to ROOM studs.
 
+	A speed camera is one of them (see CameraParts, CameraScript): it looks at a stretch of the lanes right before it, goes by its road's speed limit
+	unless it has one of its own (Signs.limits keeps it so), and may have a sign on the way to it that warns of it.
+
 	A model of your own stands as it is, on its lowest point, its pivot's front to who reads it. One for a one way sign has its arrow pointing to
 	its reader's left: it's built as its mirror image where the road runs the other way.
 ]]
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local CameraParts = require(script.Parent.CameraParts)
+local CameraScript = require(script.Parent.CameraScript)
 local Driveways = require(script.Parent.Driveways)
 local Furniture = require(script.Parent.Furniture)
 local Lanes = require(script.Parent.Lanes)
@@ -33,10 +38,11 @@ local get, number = SignParts.get, SignParts.number
 local Signs: any = {}
 
 local STOP, YIELD, NO_ENTRY, ONE_WAY, REMINDER = "Stop Sign", "Yield Sign", "Do Not Enter Sign", "One Way Sign", "Speed Reminder Sign"
+local CAMERA = "Speed Camera"
 -- the model of your own each kind may be (see OwnModels), and those that belong to an intersection's stop line
 local OWN = {
 	[STOP] = "RoadStopSign", [YIELD] = "RoadYieldSign", ["Speed Limit Sign"] = "RoadSpeedSign", [REMINDER] = "RoadReminderSign",
-	[NO_ENTRY] = "RoadNoEntrySign", [ONE_WAY] = "RoadOneWaySign",
+	[NO_ENTRY] = "RoadNoEntrySign", [ONE_WAY] = "RoadOneWaySign", [CAMERA] = "RoadSpeedCamera",
 }
 local AT_LINE = { [STOP] = true, [YIELD] = true, [NO_ENTRY] = true }
 -- how far along the road from where it's put it may be moved to find room; how far before a stop line one put there belongs to it
@@ -49,6 +55,9 @@ local LINE, BACK, SEEN, EYES = 6, 60, 60, 5
 local CORNER, APART = 40, 1.5
 -- how far along the road it may be moved for nothing to hide it, and it to hide no other sign
 local CLEAR = 20
+-- how far before a speed camera what it looks at begins, and how long that is; the least its warning sign is before it where its road is too short, and
+-- how far along the road that may be moved to find room
+local POINTS, LONG, NEAREST, SHIFT = 15, 25, 30, 24
 -- how far under the road the ground may lie: for its post to stand on it, and before the sign goes up with the road; how far over it
 local DEEP, UNDER, RISES = 6, 2, 4
 -- how far out from the road's own edge there may be more pavement (lanes added there), and how far past a slip lane it's looked for; how far one on
@@ -926,11 +935,13 @@ end
 --------------------------------------------------------------------------------
 
 -- Where a speed reminder at `spot` looks for traffic: a box over the lanes that come to it, as far back along the road as Reminder Range has it,
--- or as the road stays about straight. Returns its frame (-z away from the sign) and size.
+-- or as the road stays about straight; a speed camera: over LONG studs of those lanes (or of all, where it watches both ways), POINTS before it.
+-- Returns its frame (-z away from the sign) and size.
 local function zoneOf(c: any, W: any, rec: any, spot: any): (any, any)
 	local hp, layout = c.hp, c.layout
 	local x0, x1 = -c.W / 2, c.W / 2
-	if c.twoWay ~= false then
+	local camera = rec.name == CAMERA
+	if c.twoWay ~= false and not (camera and get(rec.settings, "CameraWays") == "Both Ways") then
 		local on = spot.dir * Mirror.hand(c.rec.settings)
 		local a = if c.template then 0 else layout.center + on * layout.median
 		local b = if c.template then on * c.W / 2 else on * Lanes.edgeLineAt(layout, on)
@@ -940,9 +951,27 @@ local function zoneOf(c: any, W: any, rec: any, spot: any): (any, any)
 	end
 	local function lane(u: number, x: number): any
 		local s = spot.s - spot.dir * u
-		local p, sg = hp.point(if hp.closed then s % hp.total else math.clamp(s, 0, hp.total))
+		local on = if hp.closed then s % hp.total else math.clamp(s, 0, hp.total)
+		local p, sg = hp.point(on)
 		local q = p + flat(sg.r).Unit * x
+		if camera and not hp.closed then
+			-- (before its road begins: straight on from there, where the one it goes on from is)
+			q += flat(sg.d).Unit * (s - on)
+		end
 		return Vector3.new(q.X, (W.R.height and W.R.height(rec.host, q, c.W / 2)) or q.Y, q.Z)
+	end
+	if camera then
+		local a, b = lane(POINTS, (x0 + x1) / 2), lane(POINTS + LONG, (x0 + x1) / 2)
+		local frame = CFrame.lookAt(a, b)
+		local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+		for i = 0, 5 do
+			for _, x in { x0, x1 } do
+				local q = frame:PointToObjectSpace(lane(POINTS + LONG * i / 5, x))
+				lo, hi = lo:Min(q), hi:Max(q)
+			end
+		end
+		local size = Vector3.new(hi.X - lo.X, hi.Y - lo.Y + 14, hi.Z - lo.Z)
+		return frame * CFrame.new((lo.X + hi.X) / 2, lo.Y + 0.2 + size.Y / 2, (lo.Z + hi.Z) / 2), size
 	end
 	local range = number(rec.settings, "ReminderRange", 10, 1000)
 	if not hp.closed then
@@ -967,12 +996,13 @@ local function zoneOf(c: any, W: any, rec: any, spot: any): (any, any)
 	end
 end
 
--- The sign at `spot` into parent.
-local function put(parent: any, rec: any, W: any, c: any, spot: any, zoned: boolean)
+-- The sign at `spot` into parent. Returns which way along the road the box it looks in lies from it, if that's built here (on a bend not quite the way it stands).
+local function put(parent: any, rec: any, W: any, c: any, spot: any, zoned: boolean): any
 	local set, what = rec.settings, rec.name
+	local sees: any = nil
 	local own = OwnModels.of(OWN[what], set)
 	local main: any = nil
-	if what == REMINDER then
+	if what == REMINDER or what == CAMERA then
 		main = Instance.new("Model")
 		main.Name = "Main"
 		main.Parent = parent
@@ -981,7 +1011,7 @@ local function put(parent: any, rec: any, W: any, c: any, spot: any, zoned: bool
 		-- (its feet down to what's under them)
 		Mirror.building(what == ONE_WAY and spot.arrow < 0, OwnModels.stand, parent, own, spot.frame, { ground = feet(finder(rec, W), spot) })
 	else
-		SignParts.build(parent, spot.frame, what, set, { up = spot.up, foot = spot.foot, base = spot.base, arrow = spot.arrow }, main)
+		SignParts.build(parent, spot.frame, what, set, { up = spot.up, foot = spot.foot, base = spot.base, arrow = spot.arrow, side = spot.toward[1] }, main)
 	end
 	if spot.reach then
 		-- (to the post, or right under the feet of one of your own)
@@ -998,10 +1028,85 @@ local function put(parent: any, rec: any, W: any, c: any, spot: any, zoned: bool
 		box.TopSurface, box.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		box.Size, box.CFrame = size, cf
 		box.Parent = main
+		sees = cf.LookVector
 	end
 	if main and #main:GetChildren() == 0 then
 		main:Destroy()
 	end
+	return sees
+end
+
+-- How fast one may go where speed camera rec is (at: see rec.at), in what the signs are in: what it's set to, or what its road has (see Traffic.limitAt).
+-- limits: see there.
+local function limitOf(rec: any, at: any, limits: any): number
+	local set = rec.settings
+	local own = number(set, "CameraLimit", 0, 9999)
+	if own > 0 then
+		return own
+	end
+	local studs = require(script.Parent.Traffic).limitAt(limits, at.id, at.s, at.dir)
+	return tonumber(string.format("%.4g", studs / math.max(number(set, "SignStuds", 0, 1000), 0.001))) or 0
+end
+
+-- Has the speed cameras that go by their roads' limits go by what those are now (after one was changed, or a speed limit sign put up), inside a recording.
+-- One that was given another by hand keeps that.
+function Signs.limits()
+	local limits: any = nil
+	for _, model in AddOns.models() do
+		if model:GetAttribute("RoadBuilderSign") ~= CAMERA then
+			continue
+		end
+		local rec = AddOns.read(model)
+		local at = if rec and not rec.moved and type(rec.at) == "table" then rec.at[1] else nil
+		if type(at) == "table" and type(at.s) == "number" and number(rec.settings, "CameraLimit", 0, 9999) == 0 then
+			limits = limits or require(script.Parent.Traffic).limits()
+			local now = limitOf(rec, at, limits)
+			if now ~= at.limit and model:GetAttribute("SpeedLimit") == at.limit then
+				at.limit = now
+				model:SetAttribute("SpeedLimit", now)
+				AddOns.write(model, rec)
+			end
+		end
+	end
+end
+
+-- The sign that warns of speed camera rec at `spot`, put into its model, as far before it as it's set or as its road goes. Returns what there is to say.
+local function warn(model: any, rec: any, W: any, c: any, spot: any): string?
+	local set, hp = rec.settings, c.hp
+	local want = number(set, "CameraAhead", 0, 2000)
+	if want <= 0 then
+		return nil
+	end
+	local most = if hp.closed then hp.total - NEAREST elseif spot.dir > 0 then spot.s - 3 else hp.total - spot.s - 3
+	local from = math.min(want, most)
+	local at: any, why: any = nil, "its road is too short before it"
+	if from >= math.min(want, NEAREST) then
+		-- (one of simple parts has the same measures)
+		local sign = CameraParts.ahead("Simple Parts")
+		local shape = SignParts.measure(sign)
+		sign:Destroy()
+		local list = {}
+		for k = 0, SHIFT do
+			for _, back in if k == 0 then { from } else { from - k, from + k } do
+				table.insert(list, if back >= math.min(want, NEAREST) and back <= most then spot.s - spot.dir * back else nil)
+			end
+		end
+		local found, _, no = Signs.beside(W, {
+			host = rec.host, shape = shape, gap = number(set, "SignGap", 0.5, 40), list = list, side = spot.side, dir = spot.dir, model = rec.model,
+		})
+		at, why = found, no
+	end
+	if not at then
+		return string.format("There's no warning sign ahead of it: %s.", tostring(why))
+	end
+	local ahead = Instance.new("Model")
+	ahead.Name = "SignAhead"
+	SignParts.setUp(ahead, at.frame, CameraParts.ahead(SignParts.camera(set, nil, at.up + at.foot)), at.up)
+	if at.reach then
+		SignParts.arm(ahead, at.frame, "Speed Limit Sign", set, at.reach, 0.5, at.toward)
+	end
+	ahead.Parent = model
+	return if from < want - 1 then string.format("Its warning sign is %d studs before it: its road begins there.", math.round(from)) else nil
 end
 
 -- Builds sign rec (see AddOns: name, host, points, on, at, settings) in world W (see AddOnBuild; of it, only R has to be there): a Model
@@ -1017,11 +1122,14 @@ function Signs.build(rec: any, W: any): (any, any)
 	elseif not OWN[rec.name] then
 		return nil, "there's no such sign"
 	end
+	local set, what = rec.settings, rec.name
+	-- (SR Studios' camera and the sign that warns of it, read the first time any are wanted)
+	local lacking = what == CAMERA and get(set, "CameraModels") ~= "Simple Parts"
+		and (not OwnModels.of(OWN[what], set) or number(set, "CameraAhead", 0, 2000) > 0) and not Config.outside(CameraParts.ready)
 	local spot, other, note = plan(rec, W, c)
 	if not spot then
 		return nil, other
 	end
-	local set, what = rec.settings, rec.name
 	local refused: string? = nil
 	rec.moved = nil
 	rec.points = { spot.frame.Position }
@@ -1035,7 +1143,7 @@ function Signs.build(rec: any, W: any): (any, any)
 	local model = Instance.new("Model")
 	model.Name = "RoadSign"
 	model:SetAttribute("RoadBuilderSign", what)
-	put(model, rec, W, c, spot, true)
+	local sees = put(model, rec, W, c, spot, true)
 	if other then
 		local second = Instance.new("Model")
 		second.Name = "OtherSide"
@@ -1055,6 +1163,21 @@ function Signs.build(rec: any, W: any): (any, any)
 		model:SetAttribute("IsSLRS", true) -- (what SR Studios' own system goes by, where that works it: see SignScript)
 		-- (a preview's needs none)
 		refused = if get(set, "ReminderWorking") == true and not W.sample then SignScript.install(model, set) else nil
+	elseif what == CAMERA then
+		if not W.limits then
+			W.limits = require(script.Parent.Traffic).limits(W.recs, W.sample)
+		end
+		local at = rec.at[1]
+		at.limit = limitOf(rec, at, W.limits)
+		-- (what SR Studios' own system goes by, where that works it: see CameraScript; and which way it looks)
+		for name, value in { IsSPC = true, IsBroken = false, SpeedLimit = at.limit, Faces = sees or -look } :: { [string]: any } do
+			model:SetAttribute(name, value)
+		end
+		OwnModels.fill(model, { speed = string.format("%.4g", at.limit), unit = tostring(get(set, "SignUnit")) })
+		refused = if get(set, "ReminderWorking") == true and not W.sample then CameraScript.install(model, set) else nil
+		for _, more in { warn(model, rec, W, c, spot) or "", if lacking then CameraParts.why() or "" else "" } do
+			note = if more == "" then note elseif note then note .. " " .. more else more
+		end
 	end
 	local total = 0
 	for _, d in model:GetDescendants() do
@@ -1065,6 +1188,7 @@ function Signs.build(rec: any, W: any): (any, any)
 		elseif spot.control == "Yield" then "by the yield line there"
 		elseif spot.control then "where its road comes to the intersection"
 		elseif what == NO_ENTRY and c.twoWay == false then "facing whoever would drive in the wrong way"
+		elseif what == CAMERA then string.format("facing the traffic on that side, where %.4g %s is allowed", rec.at[1].limit, tostring(get(set, "SignUnit")))
 		else "facing the traffic on that side"
 	if what == ONE_WAY and c.twoWay ~= false and not note then
 		note = "That road has traffic both ways: the arrow points the way it goes on this side."

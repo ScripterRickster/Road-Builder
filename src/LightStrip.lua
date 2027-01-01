@@ -13,7 +13,7 @@ local S, DEFAULTS = Config.S, Config.DEFAULTS
 local LightStrip: any = {}
 
 -- how high the picture is, the room under it, and the line of words
-local HIGH, GAP, LINE = 60, 2, 16
+local HIGH, GAP, LINE = 60, 3, 18
 -- SR Studios' own, and plain ones (which SignalStyles has no record of)
 local PLAIN = {
 	lamps = { Red = { { 58, 22, 24 }, { 255, 44, 38 } }, Yellow = { { 64, 48, 22 }, { 255, 190, 36 } }, Green = { { 18, 50, 30 }, { 40, 255, 130 } } },
@@ -133,15 +133,24 @@ function LightStrip.lay(ui: any, parent: any, open: (page: string) -> ()): any
 				local off = (i - (#row + 1) / 2) * head.apart * px
 				local size = head.lamp * px
 				local shape = shapes[i]
-				box(x + (if lying then off else 0), y + (if lying then 0 else off), if shape == "Diamond" then size * 0.75 else size,
-					if shape == "Diamond" then size * 0.75 else size, rgb(if not colors then { 30, 32, 32 } elseif on then colors[2] else colors[1]),
-					if shape == "Square" or shape == "Diamond" then 0 else size / 2, if shape == "Diamond" then 45 else nil, 5)
+				local color = rgb(if not colors then { 30, 32, 32 } elseif on then colors[2] else colors[1])
+				local function disc(more: number, of: any, layer: number)
+					local s = (if shape == "Diamond" then size * 0.75 else size) + more
+					box(x + (if lying then off else 0), y + (if lying then 0 else off), s, s, of, if shape == "Square" or shape == "Diamond" then 0 else s / 2,
+						if shape == "Diamond" then 45 else nil, layer)
+				end
+				if on and math.abs(color.R - housing.R) + math.abs(color.G - housing.G) + math.abs(color.B - housing.B) < 0.5 then
+					-- (a yellow lamp in a yellow housing: with a dark rim, or nobody sees it lit)
+					disc(4, rgb({ 30, 30, 30 }), 5)
+				end
+				disc(0, color, 6)
 			end
 		end
 		for k = used + 1, #kept do
 			kept[k].Visible = false
 		end
-		says.Text = S.LightsModels .. ": " .. said
+		-- (a long name and all four don't fit side by side; what it's called is on the row under it too)
+		says.Text = if #list > 3 and #S.LightsModels > 12 then string.upper(string.sub(said, 1, 1)) .. string.sub(said, 2) else S.LightsModels .. ": " .. said
 	end
 	-- (again after each change, once all that belongs to it is set; while nobody sees it, not before it's in sight again: see show)
 	local waiting = false

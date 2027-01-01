@@ -614,12 +614,13 @@ end, { { "It stands on the ground beside the road, at a corner of the intersecti
 -- (each kind of road sign's, all of it: the built-in one as the panel has it)
 for kind, what in {
 	RoadStopSign = "Stop Sign", RoadYieldSign = "Yield Sign", RoadSpeedSign = "Speed Limit Sign", RoadReminderSign = "Speed Reminder Sign",
-	RoadNoEntrySign = "Do Not Enter Sign", RoadOneWaySign = "One Way Sign",
+	RoadSpeedCamera = "Speed Camera", RoadNoEntrySign = "Do Not Enter Sign", RoadOneWaySign = "One Way Sign",
 } do
+	local camera = what == "Speed Camera"
 	MAKERS[kind] = {
-		keys = { SIGNS.keysOf(what) }, faces = "the cars that are to read it",
+		keys = { SIGNS.keysOf(what) }, faces = if camera then "the cars it watches" else "the cars that are to read it",
 		tune = function(set: any)
-			set.SignBothSides, set.ReminderWorking = false, false
+			set.SignBothSides, set.ReminderWorking, set.CameraAhead = false, false, 0
 		end,
 		make = function(model: any, set: any): any
 			local road = { id = "RoadBuilderExample", points = table.clone(StopSamples.POINTS), settings = RAIL.forRoad(set) }
@@ -630,7 +631,9 @@ for kind, what in {
 		end,
 		notes = {
 			{ "All of it is built at once beside a road, standing on its lowest point", 0, 0, 0, 3 },
-			{ "How far it is from the road is Distance From Road. Sign Size and Sign Height don't change a model of your own", 0, 20, 0, 3 },
+			if camera
+				then { "What flashes is the part named SCStrobe: the SurfaceGui and the light in it go on for a moment", 0, 20, 0, 3 }
+				else { "How far it is from the road is Distance From Road. Sign Size and Sign Height don't change a model of your own", 0, 20, 0, 3 },
 		},
 	}
 end
@@ -730,6 +733,7 @@ function ModelExamples.insert(kind: string): string
 		end
 		model:PivotTo(CFrame.new(at))
 		model.Parent = folder
+		require(script.Parent.Marks).hider(false)
 	end)
 	Config.Selection:Set({ model })
 	return string.format("Inserted '%s' in Workspace > %s (selected): the built-in one as the panel has it, labelled. Change what you like in it, "

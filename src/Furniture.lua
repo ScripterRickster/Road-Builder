@@ -480,11 +480,11 @@ local function thingsOf(one: any, model: any): { any }
 		local at = if type(one.at) == "table" and type(one.at[1]) == "table" then one.at[1].look else nil
 		local v = if type(at) == "table" then Vector3.new(tonumber(at[1]) or 0, 0, tonumber(at[2]) or 0) else Vector3.zero
 		v = if one.turned then one.turned:VectorToWorldSpace(v) else v
-		local other = model:FindFirstChild("OtherSide")
-		for _, half in if v.Magnitude > 0.5 and one.name ~= "One Way Sign" then { false, true } else {} do
+		local apart: { any } = { model:FindFirstChild("OtherSide") or false, model:FindFirstChild("SignAhead") or false }
+		for half = 0, if v.Magnitude > 0.5 and one.name ~= "One Way Sign" then 2 else -1 do
 			local lo: any, hi: any = nil, nil
-			for _, p in model:GetDescendants() do
-				local its = other ~= nil and p:IsDescendantOf(other)
+			for _, p in if half > 0 and not apart[half] then {} else model:GetDescendants() do
+				local its = if apart[1] and p:IsDescendantOf(apart[1]) then 1 elseif apart[2] and p:IsDescendantOf(apart[2]) then 2 else 0
 				if p:IsA("BasePart") and p.Transparency < 1 and its == half and p.Position.Y > one.points[1].Y + 4.5 and p.Size.Magnitude > 0.8 then
 					lo = if lo then lo:Min(p.Position) else p.Position
 					hi = if hi then hi:Max(p.Position) else p.Position

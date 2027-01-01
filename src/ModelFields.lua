@@ -126,6 +126,10 @@ local PIECES: { [string]: any } = {
 	RoadYieldSign = { preview = SignPreview, as = { SignKind = "Yield Sign" }, say = SIGN },
 	RoadSpeedSign = { preview = SignPreview, as = { SignKind = "Speed Limit Sign" }, say = SIGN },
 	RoadReminderSign = { preview = SignPreview, as = { SignKind = "Speed Reminder Sign" }, say = SIGN },
+	RoadSpeedCamera = {
+		preview = SignPreview, as = { SignKind = "Speed Camera" },
+		say = "All of a camera with its pole, its front to the cars that come. Its part named SCStrobe flashes.",
+	},
 	RoadNoEntrySign = { preview = SignPreview, as = { SignKind = "Do Not Enter Sign" }, say = SIGN },
 	RoadOneWaySign = { preview = SignPreview, as = { SignKind = "One Way Sign" }, say = SIGN },
 }

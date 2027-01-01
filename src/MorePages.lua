@@ -290,10 +290,11 @@ function MorePages.lay(ui: any)
 	numberField("Emergency Lane Surface Lift", "ShoulderLift", 0.005, 1)
 	numberField("Line Fold Gap", "FoldGap", 0.005, 1)
 	note(
-		"An emergency lane's own surface sits its lift above the road. Line Fold Gap: a line crossing the fold "
+		"Emergency Lane Surface Lift: how far over the road an emergency lane's own surface sits, and a bike lane's, a bus or HOV lane's and parking's; at "
+			.. "most three quarters as high as the lines (Marking Height Above Road), which always lie over them. Line Fold Gap: a line crossing the fold "
 			.. "of a piece laid as triangles, or a dash across a crest or dip, bends with the road where it would "
-			.. "sit further off than this. (How thick markings are: Road > Markings.)",
-		"How far above the road an emergency lane's surface sits, and how closely lines follow bends in its height."
+			.. "sit further off than this. (How high and thick markings are: Road > Markings.)",
+		"How high lane surfaces (bike, bus, parking) sit, and how closely lines follow a road's ups and downs."
 	)
 	numberField("Barrier Joint Hole", "JointHole", 0, 0.2)
 	numberField("Barrier Line Straightening", "Straighten", 0, 1)

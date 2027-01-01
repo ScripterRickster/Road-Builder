@@ -12,8 +12,8 @@ return {
 -- A part of the script it's in, which starts it: T is what they all share.
 --
 -- A LINE is one round, as a list of legs ({ piece, way, from, begin, to }: which piece, which way along it; how far round it begins and ends; from: where
--- the piece itself would begin, where a leg is only some of it). Where it can't go on, or has been far enough, it turns: the train goes back tail first,
--- its front where its rear was (turns: how far round the end of the track is that it turns before; turning: for each { at (that), last (where a front may
+-- the piece itself would begin, where a leg is only some of it). Where it can't go on, or has been far enough, it turns: the train goes back,
+-- its front where its rear was, its last car first or turned round (see Stations) (turns: how far round the end of the track is that it turns before; turning: for each { at (that), last (where a front may
 -- be at the most), clear (from where on it's in nobody's way), stop (it turns at its stop there), open (the track goes on there) }). A tram line's two tracks with nothing joining them are
 -- one round, too: at the end of one a tram is gone, and stands at the beginning of the other (jumps). free: { from, to } round it, where trains can wait.
 -- halts: where it stops ({ leg, s (along its piece), stop, platform (whether there's one) }).
@@ -124,6 +124,9 @@ return function(T)
 			state = "Waiting", since = T.now, looks = 0, extra = how.extra, percent = 100, far = 0, fore = 1,
 		}
 		T.put(train, place)
+		if T.turnsRound(train) then
+			T.turn(train, true) -- (it stands there as if it had come before, and has been turned round already: the way it'll go)
+		end
 		table.insert(trains, train)
 		table.insert(line.running, train)
 		T.tell("made", train)

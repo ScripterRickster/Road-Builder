@@ -21,8 +21,9 @@
 	  arrived(train, stop), left(train, stop)
 	  doors(train, side, open) side: "Left", "Right", "Both", for who looks the way it goes
 	  horn(train, why)         it's to sound its horn: "Crossing" (a level crossing comes), "Script", or what whoever tells it says
-	  turned(train)            it goes back the way it came: its cars are in the other order now, each the other way round (front, rear, turned)
-	  fade(train, gone)        a tram goes over to its line's other track: it's to fade out (half a second); then, there, to be seen again
+	  turned(train)            it goes back the way it came: its cars are in the other order now, each the other way round (front, rear, turned); or it has been
+	                           turned round itself, its first car still the first: it's put in the place anew then
+	  fade(train, gone)        a tram goes over to its line's other track, or a train is turned round: it's to fade out (half a second); then, there, to be seen again
 	  hit(train, what)         it has hit a player, or a vehicle or whatever else lay on its track (its Model, or the part)
 	  changed(name)            a setting has changed
 
@@ -58,19 +59,22 @@
 	T.block(piece, from, to, who)    [Rules] for a second that's taken by who (Street says so of trains that aren't ours, and of what's left on the track)
 
 	T.placesOn, T.markOf, T.isFree, T.put, T.turn, T.jump, T.group    [Rules] for Lines and Stations alone: where trains can wait on a line; where one stands at
-	                 a stop; whether one could come in at a place; putting one there, turning it round, having it go over to the other track; which lines share track
+	                 a stop; whether one could come in at a place; putting one there, turning it back (about: the train itself turned round), having it go over to the
+	                 other track; which lines share track
 
 	T.drive(train, dt)       [Motion] drives it on. -> why it's to be taken away; nil: it isn't
 	T.legAt(train, odo)      [Motion] -> the leg that's at that odo, and how far along its piece
 	T.due(train, piece, s)   [Motion] -> in how many seconds its front is there as it goes now, stops on the way with it; 0: it's on it; nil: it doesn't come
 	T.toStop(train)          [Stations] -> how many studs on it has to stand (its next station, the end of the line); nil: nowhere
 
-	T.kinds          [Bodies] the trains' models by name: { name, tram, width, high, oneWay, stops (false: it stops nowhere), front, middle, rear: each {
-	                 name, model, length, front, rear, doors, seats, floor } }
+	T.kinds          [Bodies] the trains' models by name: { name, tram, width, high, oneWay (as its attribute says; nil: it has none), stops (false: it stops
+	                 nowhere), front, middle, rear: each { name, model, length, front, rear, doors, seats, floor, ends (what of a front is at each of its ends) } }
 	T.makeUp(kind, count)    [Bodies] -> its cars, and how long they are
-	T.show(train, yes)       [Bodies] puts its cars in the place, or takes them out
+	T.oneEnded(train)        [Bodies] -> whether it has its front at one end only; T.turnsRound(train) [Stations]: and is to be turned round where it stands now, at the
+	                 end of the track (Lines has one that's brought in there turned round already)
+	T.show(train, yes, again)    [Bodies] puts its cars in the place, or takes them out (again: they were there just now)
 	T.place(train)           [Bodies] puts them where they are now
-	T.riders(train)          [Bodies] -> { Player }
+	T.riders(train, all)     [Bodies] -> { Player } (all: those on its roof and between its cars, too)
 	What's in the place then: a Folder (set.TrainsFolder) with the attribute RoadBuilderTrainCars; in that a Model for each train, attributes Line, Speed,
 	State, Next, Doors; in that a Model for each car, its PrimaryPart a Part CarBox as big as the car, with two Attachments, Front and Rear, where
 	its bogies stand: in the middle between the rails, at the rails' tops. The tests watch the trains by those alone (tests\lib\TrainSim.luau).
@@ -107,6 +111,9 @@ TrainScript.SOURCE = [==[
 		Cars             how many cars each has; 0: as many as fit the shortest platform on its line
 		Speed, TramSpeed how fast they go at the most
 		StopAtStations   whether they stop at stations, Dwell: for how many seconds, Doors: whether their doors open there
+		EndOfLine        what a train does at the end of its line whose front is at one end only (a steam train, say): "Turn Round": it fades out and in again the
+		                 other way round, so that it never drives backwards (somebody stays in it: then it does, till the next end); "Drive Back": it goes back
+		                 tail first. Trains with a cab at both ends just go back. A train's own attribute OneWay (true, false) says which it is
 		Ride             whether players can ride along
 		StopForThings    whether they brake for players and vehicles on the track (they still can't stop at once)
 		Hits             what happens to a player one hits: "Pushed Aside" or "Die"
@@ -148,7 +155,8 @@ local T = {
 
 local set = {
 	Enabled = true, Run = "Whole Network", Model = "Commuter Train", TramModel = "Tram", Trains = 0, Cars = 0, Speed = 70, TramSpeed = 40,
-	StopAtStations = true, Dwell = 12, Doors = true, Ride = true, StopForThings = true, Hits = "Pushed Aside", Lights = "Always", Horn = "At Crossings",
+	StopAtStations = true, Dwell = 12, Doors = true, EndOfLine = "Turn Round", Ride = true, StopForThings = true, Hits = "Pushed Aside", Lights = "Always",
+	Horn = "At Crossings",
 	HornSound = "", RunningSound = "", DoorSound = "", MoveBy = "Physics", ShowWithin = 1200, TrainsFolder = "AITrains", ModelsFolder = "TrainModels",
 }
 local LEAST = { Trains = 0, Cars = 0, Speed = 1, TramSpeed = 1, Dwell = 0, ShowWithin = 0 }
@@ -273,7 +281,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 -- What says a Script is this one, and of which version it is: one more whenever what it does, or what it reads in a place, changes after a release (the
 -- tab says so of an older one).
 local MARK = TRAINS.MARKS.SCRIPT
-TrainScript.VERSION = 1
+TrainScript.VERSION = 2
 
 local function all(): { any }
 	local list = {}

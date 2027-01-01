@@ -47,24 +47,24 @@ local may: { [string]: boolean } = {}
 local asking: { [string]: any } = {}
 local asked, busy = false, false
 
--- The bytes that `text` stands for: each five characters are four of them (see tools\light_models.luau).
-local function decode(text: string): buffer
-	local digits = LightModelData.DIGITS
+-- The bytes that the text of `data` (LightModelData, CameraModelData) stands for: each five characters are four of them (see tools\light_models.luau).
+function LightModels.decode(data: any): buffer
+	local digits = data.DIGITS
 	local value = table.create(256, 0)
 	for i = 1, #digits do
 		value[string.byte(digits, i) + 1] = i - 1
 	end
-	local out = buffer.create(LightModelData.SIZE + 4)
+	local out = buffer.create(data.SIZE + 4)
 	local at = 0
-	for line in string.gmatch(text, "%S+") do
+	for line in string.gmatch(data.TEXT, "%S+") do
 		for i = 1, #line, 5 do
 			local a, b, c, d, e = string.byte(line, i, i + 4)
 			buffer.writeu32(out, at, (((value[a + 1] * 85 + value[b + 1]) * 85 + value[c + 1]) * 85 + value[d + 1]) * 85 + value[e + 1])
 			at += 4
 		end
 	end
-	local exact = buffer.create(LightModelData.SIZE)
-	buffer.copy(exact, 0, out, 0, LightModelData.SIZE)
+	local exact = buffer.create(data.SIZE)
+	buffer.copy(exact, 0, out, 0, data.SIZE)
 	return exact
 end
 
@@ -75,7 +75,7 @@ local function load()
 	if not (found and service) then
 		error("this version of Studio can't read model files", 0)
 	end
-	for _, model in service:DeserializeInstancesAsync(decode(LightModelData.TEXT)) do
+	for _, model in service:DeserializeInstancesAsync(LightModels.decode(LightModelData)) do
 		pieces[model.Name] = OwnModels.layout(model)
 	end
 end

@@ -14,7 +14,8 @@ return {
 	(from a Script that isn't in an Actor). You can require it before the trains have started: the functions wait for them then (up to 10 seconds, after which
 	they say so). `train` is always a train's number or its Model, as All, Spawn and the events give it: its Model while it's to be seen, else its number (a
 	train that no player is near has no Model). Functions for one train return true, or false if it's gone by now. With a wrong argument they stop your
-	script with an error that says what's expected.
+	script with an error that says what's expected. (A train may get another Model: as a player comes near again, or as it's turned round at the end of its line.
+	The one you were given still says which train you mean.)
 
 	TRAINS
 		Trains.All() -> { train }                    every train there is
@@ -67,7 +68,11 @@ local function started(name)
 		task.wait()
 	end
 end
+local known = setmetatable({}, { __mode = "k" }) -- (by each Model a script was given: its train)
 local function shown(train)
+	if train.model then
+		known[train.model] = train
+	end
 	return train.model or train.number
 end
 -- The train that's meant; nil: it's gone.
@@ -76,7 +81,7 @@ local function trainOf(name, given)
 		"the first thing it's given should be a train (from Trains.All, Trains.Spawn or an event)", given)
 	started(name)
 	for _, train in T.trains do
-		if train.number == given or (train.model ~= nil and train.model == given) then
+		if train.number == given or (train.model ~= nil and train.model == given) or known[given] == train then
 			return train
 		end
 	end

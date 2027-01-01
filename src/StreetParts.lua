@@ -243,8 +243,9 @@ local function topOf(M: any, profile: { any }): any
 end
 
 -- Paint on what lies as M does (see lie), with that profile (nil: the road itself): convex polygon poly (a list of { t, l }), its top `lift`
--- over what it's on, `deep` deep (more where that's twisted), in parts from `part`; bent where that folds. Returns the part count.
-local function paint(model: any, M: any, profile: { any }?, poly: { any }, part: any, name: string, lift: number, deep: number): number
+-- over what it's on, `deep` deep (nil: as a line on the road is; more where that's twisted), in parts from `part`; bent where that folds. Returns the
+-- part count.
+local function paint(model: any, M: any, profile: { any }?, poly: { any }, part: any, name: string, lift: number, deep: number?): number
 	local made = 0
 	local folds = foldsOf(M, profile)
 	table.insert(folds, 1, -math.huge)
@@ -270,6 +271,7 @@ local function paint(model: any, M: any, profile: { any }?, poly: { any }, part:
 				end
 				up += math.min(over, 0.25) + (if profile then TWIST else 0)
 			end
+			local thick = if deep then deep + up - lift else Emit.deepOf(lift, up - lift)
 			local ts, ls = {}, {}
 			for _, p in pts do
 				ts[math.round(p[1] * 1000)], ls[math.round(p[2] * 1000)] = p[1], p[2]
@@ -283,11 +285,11 @@ local function paint(model: any, M: any, profile: { any }?, poly: { any }, part:
 				l0, l1, across = math.min(l0, l), math.max(l1, l), across + 1
 			end
 			if along == 2 and across == 2 and #pts == 4 then
-				made += emitSlab(model, part, at({ t0, l0 }), at({ t0, l1 }), at({ t1, l0 }), at({ t1, l1 }), deep + up - lift, name)
+				made += emitSlab(model, part, at({ t0, l0 }), at({ t0, l1 }), at({ t1, l0 }), at({ t1, l1 }), thick, name)
 			elseif t1 - t0 > 0.02 then
 				local base = part("WedgePart")
 				for i = 2, #pts - 1 do
-					made += emitTriangle(model, base, at(pts[1]), at(pts[i]), at(pts[i + 1]), deep + up - lift, name)
+					made += emitTriangle(model, base, at(pts[1]), at(pts[i]), at(pts[i + 1]), thick, name)
 				end
 			end
 		end
@@ -421,7 +423,7 @@ local function before(model: any, it: any, env: any, off: number, depth: number,
 			continue
 		elseif not teeth then
 			local t = depth / 2
-			made += paint(model, M, nil, { { -t, l0 }, { -t, l1 }, { t, l1 }, { t, l0 } }, part, "StopLine", Tuning.MARK_TOP, Tuning.MARK_H)
+			made += paint(model, M, nil, { { -t, l0 }, { -t, l1 }, { t, l1 }, { t, l0 } }, part, "StopLine", Tuning.MARK_TOP)
 			continue
 		end
 		local n = math.max(1, math.floor((l1 - l0 + 0.6) / 2.2))
@@ -430,7 +432,7 @@ local function before(model: any, it: any, env: any, off: number, depth: number,
 		for k = 1, n do
 			local m = l0 + pitch * (k - 0.5)
 			made += paint(model, M, nil, { { way * depth / 2, m - w }, { way * depth / 2, m + w }, { -way * depth / 2, m } }, part, "YieldLine",
-				Tuning.MARK_TOP, Tuning.MARK_H)
+				Tuning.MARK_TOP)
 		end
 	end
 	return made
@@ -446,7 +448,7 @@ BUILD.Crosswalk = function(model: any, it: any, env: any): number
 	end
 	local M = lie(env, it.s, half, -out(-1, 0), out(1, 0), PLAN_CURB, if raised then RISE else 0.03)
 	local profile = if raised then { { -half, 0 }, { -walk, high }, { walk, high }, { half, 0 } } else nil
-	local lift, deep = if raised then LIFT else Tuning.MARK_TOP, if raised then THICK else Tuning.MARK_H
+	local lift, deep = if raised then LIFT else Tuning.MARK_TOP, if raised then THICK else nil
 	if raised and profile then
 		local custom = S.MidblockLook == "Custom"
 		made += solid(model, M, profile, function(t: number): number
@@ -622,7 +624,7 @@ BUILD.Manhole = function(model: any, it: any, env: any): number
 	local color = S.ManholeColor
 	local ring = { color[1] * 0.62, color[2] * 0.62, color[3] * 0.62 }
 	local made = 0
-	for _, one in { { "ManholeFrame", size, top, ring }, { "ManholeCover", size * 0.82, top + 0.006, color } } do
+	for _, one in { { "ManholeFrame", size, top, ring }, { "ManholeCover", size * 0.82, top + 0.006 * Tuning.PAINT_FINE, color } } do
 		local part = maker(env, one[1], "ManholeMaterial", one[4], "Flush")
 		local r, h = one[2] / 2, one[3]
 		if S.ManholeShape == "Square" then
@@ -679,7 +681,7 @@ BUILD["Storm Drain"] = function(model: any, it: any, env: any): number
 		local pitch = (2 * half - 0.2) / n
 		for k = 1, n do
 			local t = -half + 0.1 + pitch * (k - 0.5)
-			slab(dark, "DrainSlot", t - 0.24 * pitch, t + 0.24 * pitch, out - wide + 0.16, out - 0.18, top + 0.005, 0.05)
+			slab(dark, "DrainSlot", t - 0.24 * pitch, t + 0.24 * pitch, out - wide + 0.16, out - 0.18, top + 0.005 * Tuning.PAINT_FINE, 0.05)
 		end
 	end
 	if opening then

@@ -659,6 +659,7 @@ local function profileOf(ctx: any, open: number): any
 	return prof
 end
 Tunnels.profileOf = profileOf
+Tunnels.liningOf = liningOf
 
 --------------------------------------------------------------------------------
 -- Building it
@@ -1128,7 +1129,7 @@ local function customTemplate(): (any, any)
 	local tpl: any = getTemplate("Tunnel")
 	if not tpl then
 		error("Tunnel Type is Custom, but no custom tunnel is set: select a tunnel template model, then press 'Use "
-			.. "Selected As Custom Tunnel' (Bridges > Tunnels).", 0)
+			.. "Selected As Custom Tunnel' (Tunnels page).", 0)
 	end
 	-- (as its Section runs, if its pivot doesn't look that way)
 	local swept = if tpl:IsA("BasePart") then nil else tpl:FindFirstChild("Section")

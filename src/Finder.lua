@@ -61,7 +61,8 @@ local PHRASES: { { string } } = {
 	{ "left hand", "drive side" }, { "right hand", "drive side" }, { "wrong side", "drive side" }, { "google maps", "import city" },
 	{ "google map", "import city" }, { "real city", "import city" }, { "real life", "import city" }, { "open street map", "import city" },
 	{ "how wide", "width" }, { "how high", "height" }, { "how tall", "height" }, { "how thick", "thickness" }, { "how fast", "speed" },
-	{ "how long", "time length" }, { "speed camera", "speed reminder" }, { "radar", "speed reminder" }, { "frame rate", "lag" },
+	{ "how long", "time length" }, { "speed traps?", "speed camera" }, { "radars?", "speed camera" }, { "catch speeders?", "speed camera" },
+	{ "speeders?", "speed camera" }, { "speeding", "speed camera" }, { "photo enforced", "speed camera" }, { "frame rate", "lag" },
 	-- (a country's lights, but the one with two letters: see SAME; a speed by its number)
 	{ "uk lights?", "light models united kingdom" }, { "uk traffic lights?", "light models united kingdom" }, { "british lights?", "light models united kingdom" },
 	{ "speed %d+", "speed limit" }, { "%d+ mph", "speed limit" }, { "%d+mph", "speed limit" }, { "%d+ km h", "speed limit" }, { "%d+ kmh", "speed limit" },
@@ -124,7 +125,13 @@ local ROWS: { [string]: string } = {
 	["AI Traffic/Cars At Once"] = "many number amount traffic spawn", ["AI Traffic/Add Traffic Script"] = "npc drive driving start cars spawn",
 	["AI Cars/Cars Come In"] = "spawn appear", ["AI Cars/Find Players' Sirens"] = "own emergency vehicles", ["Bike Lanes/Left Bike Lane Direction"] = "one two way", ["Bike Lanes/Right Bike Lane Direction"] = "one two way",
 	["AI Cars/People At Once"] = "many number npc walking walk", ["AI Cars/People"] = "npc walking walk",
+	["AI Trains/Turn It Round"] = "backwards backward reverse wrong way front", ["AI Trains/At The End Of The Line"] = "backwards backward reverse around engine front",
+	["AI Cars/Turn Selected Cars Round"] = "backwards backward reverse wrong way front",
 	["Terrain/Ground Under Roads"] = "grass hill land through floating",
+	-- (the pictures over the lists: see RoadStrip, JunctionStrip and so on)
+	["Road/Road"] = "picture image above", ["Intersections/Intersections"] = "junction picture image above", ["Rails/Rails"] = "track preview picture above",
+	["Bridges/Show Bridge Preview"] = "picture image look", ["Tunnels/Show Tunnel Preview"] = "picture image look",
+	["Terrain/Show Terrain Preview"] = "ground land picture image look",
 	["Import City/Link Or Coordinates"] = "map real place address hometown london paris berlin tokyo york chicago toronto sydney madrid rome vienna amsterdam "
 		.. "warsaw stockholm moscow istanbul seoul manila jakarta mexico paulo angeles miami vegas dallas boston seattle", ["Advanced/What You Use"] = "hide off turn tabs",
 	["Advanced/Detail Preset: Simple"] = "lag performance fewer parts", ["Advanced/Set All To Union"] = "lag parts", ["Advanced/Road Built From"] = "lag parts",
@@ -205,7 +212,7 @@ local WITH: { [string]: any } = {
 	} },
 	Tunnels = { "Tunnel Type", { Arch = "Arch", Gallery = "Gallery", Rock = "Rock" } },
 	["Road Signs"] = { "Sign", {
-		["Speed Limit"] = "Speed Limit Sign", ["Speed Reminder"] = "Speed Reminder Sign", ["Stop Signs"] = "Stop Sign", ["Yield Signs"] = "Yield Sign",
+		["Speed Limit"] = "Speed Limit Sign", ["Speed Reminder"] = "Speed Reminder Sign", ["Speed Camera"] = "Speed Camera", ["Stop Signs"] = "Stop Sign", ["Yield Signs"] = "Yield Sign",
 	} },
 }
 
@@ -908,10 +915,10 @@ function Finder.new(ui: any): any
 		show(name, part)
 	end
 
-	-- Unfolds what inst lies in, brings it in sight and outlines it for a moment (nil: nothing's outlined any more); with: something else on its page
+	-- Unfolds what inst lies in, brings it in sight and outlines it for a moment (nil: nothing's outlined any more); all: it and what else on its page is
 	-- outlined with it.
 	local strokes: { any } = {}
-	local function mark(inst: any, with: any?)
+	local function mark(inst: any, all: { any }?)
 		M.gen += 1
 		local gen = M.gen
 		for _, s in strokes do
@@ -922,7 +929,7 @@ function Finder.new(ui: any): any
 			return
 		end
 		tabs.folds.reveal(inst)
-		for _, one in { inst, with } do
+		for _, one in all or { inst } do
 			local s = Instance.new("UIStroke")
 			s.Name = "FoundHighlight"
 			s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -951,17 +958,30 @@ function Finder.new(ui: any): any
 		end)
 	end
 
-	-- Shows where on the page that's open the fields with these labels are: the first brought in sight, the second outlined with it (see RoadStrip).
+	-- Shows where on the page that's open the fields with these labels are: the first brought in sight, the others outlined with it (see RoadStrip,
+	-- RailStrip, BridgeStrip).
 	function M.point(labels: { string })
 		local rows: { any } = {}
-		for i, label in labels do
-			for _, d in tabs.pages[tabs.current]:GetDescendants() do
-				if d:IsA("TextLabel") and d.Text == label and d.Parent.Name ~= "Heading" and d.Parent:IsA("Frame") then
-					rows[i] = rows[i] or d.Parent
+		local page = tabs.pages[tabs.current]
+		-- (a label of several sections - Hanger Spacing, of an arch and of a suspension bridge: in the one that's there now)
+		local function there(at: any): boolean
+			while at ~= page do
+				if not at.Visible and at.Name ~= "Rows" then
+					return false
+				end
+				at = at.Parent
+			end
+			return true
+		end
+		for _, label in labels do
+			for _, d in page:GetDescendants() do
+				if d:IsA("TextLabel") and d.Text == label and d.Parent.Name ~= "Heading" and d.Parent:IsA("Frame") and there(d) then
+					table.insert(rows, d.Parent)
+					break
 				end
 			end
 		end
-		mark(rows[1], rows[2])
+		mark(rows[1], rows)
 	end
 
 	-- Goes to one of those found: a lesson starts; the tab of anything else opens, its row outlined (turned on again first, if it was off). What shows

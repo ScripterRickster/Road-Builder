@@ -15,7 +15,10 @@
 	fails changes nothing (only Check For Updates Now says why; with General Logs on, see Config.Output, each check made
 	by itself writes what it found in the Output). Nothing but the requests themselves is sent.
 
-	Download Update (download) gets the release's plugin file from GitHub (RoadBuilder.rbxmx, through GitHub's API: its
+	V 3 will be called City Builder, and its repository and plugin file may be renamed after it: this copy takes either
+	name of each, from this owner alone (see fromEither and assetIn), and still offers to save it in place of its own file.
+
+	Download Update (download) gets the release's plugin file from GitHub (ASSET or NEW_ASSET, through GitHub's API: its
 	download server, release-assets.githubusercontent.com, may need allowing too), makes the plugin it holds here (its
 	Script and ModuleScripts, read by parseModel: Studio may ask to let Road Builder write scripts, Script Injection)
 	and opens a save window for it (Plugin:PromptSaveSelectionAsync, offering this copy's own name). The window opens
@@ -28,21 +31,27 @@
 
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
+local Marks = require(script.Parent.Marks)
 
 local plugin = PluginRef.plugin
 local HttpService = game:GetService("HttpService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local Selection = Config.Selection
 
-local REPOSITORY = "ScripterRickster/Road-Builder"
-local RELEASES = "https://api.github.com/repos/" .. REPOSITORY .. "/releases/"
-local API = RELEASES .. "latest"
-local PAGE = "https://github.com/" .. REPOSITORY .. "/releases/latest"
--- the plugin file every release holds (see .github/workflows/release.yml)
-local ASSET = "RoadBuilder.rbxmx"
+-- the plugin's repository, and the name it may get with V 3 (renamed, GitHub sends what's asked of the old name on, and
+-- answers by the new one)
+local REPOSITORY, NEW_REPOSITORY = "ScripterRickster/Road-Builder", "ScripterRickster/City-Builder"
+local API = "https://api.github.com/repos/"
+-- (the page of a repository's latest release)
+local function pageOf(repository: string): string
+	return "https://github.com/" .. repository .. "/releases/latest"
+end
+local PAGE = pageOf(REPOSITORY)
+-- the plugin file every release holds (see .github/workflows/release.yml), and the name it may get with V 3
+local ASSET, NEW_ASSET = "RoadBuilder.rbxmx", "CityBuilder.rbxmx"
 -- the plugin's settings kept: Check For Updates (false: off), what the last check found ({ version, url, tag: its
--- release's, notes: what's new in it, see Updates.summary, checked: the os.time() it was tried }) and the version whose
--- notice was hidden
+-- release's, notes: what's new in it, see Updates.summary, asset: its plugin file's name, checked: the os.time() it was
+-- tried }) and the version whose notice was hidden
 local ON_KEY, FOUND_KEY, HIDDEN_KEY = "RoadBuilder_CheckUpdates", "RoadBuilder_LatestRelease", "RoadBuilder_UpdateHidden"
 -- seconds between the checks made by themselves (GitHub answers a computer 60 times an hour)
 local CHECK_EVERY = 6 * 60 * 60
@@ -166,17 +175,47 @@ function Updates.newer(): (string?, string?)
 	return nil, nil
 end
 
+-- (what get returns for the plugin's releases on GitHub's API, and the repository they're of: its new name is tried only
+-- where the old one fails with HTTP 404)
+local function fromEither(get: (string) -> string): (string, string)
+	local ok, got = pcall(get, API .. REPOSITORY .. "/releases/")
+	if ok then
+		return got, REPOSITORY
+	elseif not string.find(tostring(got), "HTTP 404", 1, true) then
+		error(got, 0)
+	end
+	return get(API .. NEW_REPOSITORY .. "/releases/"), NEW_REPOSITORY
+end
+
+-- (the plugin file of a release as GitHub's API tells of it (data): its name, the new one first, and where the API keeps
+-- it; nil if there's none. Only one kept with the plugin's own repository will do, by either name: capitals or not,
+-- it's the same one to GitHub.)
+local function assetIn(data: any): (string?, string?)
+	for _, name in { NEW_ASSET, ASSET } do
+		for _, a in if type(data) == "table" and type(data.assets) == "table" then data.assets else {} do
+			local whose = if type(a) == "table" and a.name == name and type(a.url) == "string"
+				then string.match(a.url, "^https://api%.github%.com/repos/([^/]+/[^/]+)/releases/assets/%d+$")
+				else nil
+			whose = if whose then string.lower(whose) else nil
+			if whose == string.lower(REPOSITORY) or whose == string.lower(NEW_REPOSITORY) then
+				return name, a.url
+			end
+		end
+	end
+	return nil, nil
+end
+
 -- the request under way (one at a time: a check made meanwhile waits for it and takes its answer), and the last answer
 local asking = false
 local answer: any = {}
 
 -- (the request itself, and what it found kept: see Updates.check)
 local function ask(): (string?, string?, string?)
-	local ok, body = pcall(function(): string
-		return HttpService:GetAsync(API, true)
+	local ok, body, repository = pcall(fromEither, function(releases: string): string
+		return HttpService:GetAsync(releases .. "latest", true)
 	end)
 	local version: string?, url: string?, tag: string?, why: string? = nil, nil, nil, nil
-	local notes: string? = nil
+	local notes: string?, asset: string? = nil, nil
 	if ok then
 		local decoded, data = pcall(function(): any
 			return HttpService:JSONDecode(body)
@@ -186,11 +225,12 @@ local function ask(): (string?, string?, string?)
 			version = string.format("%d.%d.%d", v[1], v[2], v[3])
 			url = if type(data.html_url) == "string" and string.find(data.html_url, "^https://github%.com/")
 				then data.html_url
-				else PAGE
+				else pageOf(repository)
 			-- (to find the release by, for Download Update)
 			tag = if string.find(data.tag_name, "^[%w%.%-_]+$") then data.tag_name else nil
-			-- (what's new in it, for the banner's Details)
+			-- (what's new in it, for the banner's Details, and the file to download by hand)
 			notes = Updates.summary(data.body)
+			asset = assetIn(data)
 		else
 			why = "GitHub's answer had no release in it"
 		end
@@ -201,7 +241,7 @@ local function ask(): (string?, string?, string?)
 	local f = found()
 	f.checked = os.time()
 	if version then
-		f.version, f.url, f.tag, f.notes = version, url, tag, notes
+		f.version, f.url, f.tag, f.notes, f.asset = version, url, tag, notes, asset
 	end
 	plugin:SetSetting(FOUND_KEY, f)
 	return version, url, why
@@ -232,6 +272,12 @@ end
 local function fileName(): string
 	local path = string.match(plugin.Name, "^user_(.+%.rbxmx?)$")
 	return if path then string.match(path, "([^/\\]+)$") or ASSET else ASSET
+end
+
+-- The newer release's file, to download by hand (ASSET if the check didn't tell). Called other than this copy's, it
+-- won't take its place in the Plugins folder, and Studio would load both: this copy's has to be deleted then.
+local function releaseFile(): string
+	return if found().asset == NEW_ASSET then NEW_ASSET else ASSET
 end
 
 -- How to save the plugin made in place of this copy's file (file), in the save window: it opens where the last one was
@@ -276,8 +322,10 @@ local function refresh()
 		notice.whatsNew.Text = "What's new in " .. Config.versionName(version) .. ":"
 		notice.notes.Text = notes or ""
 		notice.whatsNew.Visible, notice.notes.Visible = notes ~= nil, notes ~= nil
+		local theirs = releaseFile()
 		notice.body.Text = notice.download.Text .. " gets it and opens a save window: save it in your Plugins folder as "
-			.. file .. ", in place of this one, then restart Studio. Or download " .. ASSET .. " yourself from its page:"
+			.. file .. ", in place of this one, then restart Studio. Or download " .. theirs .. " yourself from its page"
+			.. (if theirs == file then ":" else " (and delete " .. file .. "):")
 		notice.link.Text = url
 	end
 	if show and not notice.card.Visible then
@@ -290,10 +338,10 @@ local function refresh()
 end
 
 -- (whenever the panel opens: the notice brought up to date, and the latest release looked for if it's time to and no
--- check is under way, what it found written in the Output's General Logs: see Config.Output)
+-- check is under way, what it found written in the Output's General Logs: see Config.Output. Not by the plugin in a running game: see Marks)
 local function look()
 	refresh()
-	if notice and notice.widget.Enabled and Updates.enabled() and not asking
+	if notice and notice.widget.Enabled and Updates.enabled() and not asking and not Marks.playing()
 		and os.time() - (tonumber(found().checked) or 0) >= CHECK_EVERY
 	then
 		task.spawn(function()
@@ -348,15 +396,14 @@ end
 
 -- (where GitHub's API keeps the plugin file of the release tagged tag)
 local function assetOf(tag: string): string
-	local data: any = HttpService:JSONDecode(fetch(RELEASES .. "tags/" .. tag))
-	for _, a in if type(data) == "table" and type(data.assets) == "table" then data.assets else {} do
-		if type(a) == "table" and a.name == ASSET and type(a.url) == "string"
-			and string.sub(a.url, 1, #RELEASES) == RELEASES and string.find(a.url, "^assets/%d+$", #RELEASES + 1)
-		then
-			return a.url
-		end
+	local body = fromEither(function(releases: string): string
+		return fetch(releases .. "tags/" .. tag)
+	end)
+	local _, url = assetIn(HttpService:JSONDecode(body))
+	if not url then
+		error("its release has no " .. NEW_ASSET .. " or " .. ASSET, 0)
 	end
-	error("its release has no " .. ASSET, 0)
+	return url
 end
 
 -- (XML's escapes in text, &lt; &gt; &amp; &quot; &apos; and characters by number, made what they stand for)
@@ -593,8 +640,9 @@ function Updates.download(say: (string) -> ())
 	local f = found()
 	local tag = if type(f.tag) == "string" and string.find(f.tag, "^[%w%.%-_]+$") then f.tag else "v" .. version
 	local name = "Road Builder " .. Config.versionName(version)
-	local byHand = " Or get it by hand: open the link under the banner's Details in your browser and download " .. ASSET
-		.. " there."
+	local file, theirs = fileName(), releaseFile()
+	local byHand = " Or get it by hand: open the link under the banner's Details in your browser and download " .. theirs
+		.. " there" .. (if theirs == file then "." else " (put it in your Plugins folder and delete " .. file .. ").")
 	say("Downloading " .. name .. " from GitHub... (Studio may ask whether Road Builder may reach GitHub's download "
 		.. "server, and write scripts: allow both.)")
 	local got, xml = pcall(function(): string
@@ -618,7 +666,6 @@ function Updates.download(say: (string) -> ())
 			.. "Injection for Road Builder (Plugins tab > Manage Plugins) and press Download Update again." .. byHand)
 		return
 	end
-	local file = fileName()
 	say(name .. " is downloaded: in the save window, " .. saveSteps(file) .. ".")
 	if offer(root, file) then
 		downloaded = version

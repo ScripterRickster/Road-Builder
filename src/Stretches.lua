@@ -234,6 +234,13 @@ local function stretchPath(ctx: any, st: any, rigid: boolean?): ({ any }?, { any
 		for j = 0, math.max(k, 0) do
 			local s = sEnd - dir * (rm + j * piece)
 			local p = eased(s, (roadPoint(ctx, s)))
+			if j == 0 and ap.swung and rm < ap.room - 1e-3 then
+				-- (one swung in, see junctionApproaches, cut back: still straight the way it was to run)
+				local far = sEnd - dir * ap.room
+				far = if ctx.hp.closed then far else math.clamp(far, 0, total)
+				local to = ap.e:Lerp((roadPoint(ctx, far)), math.min(rm / math.max(math.abs(far - sEnd), 1e-3), 1))
+				p = Vector3.new(to.X, p.Y, to.Z)
+			end
 			table.insert(out, p)
 			if j > 0 and j < k then
 				table.insert(twisting, { at = p, ap = ap, share = 1 - j / k })

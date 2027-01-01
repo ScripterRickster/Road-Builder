@@ -30,8 +30,9 @@ local BETWEEN = 4
 -- Road id's intersections with the other stored roads (recs; ctxOf(id) = context, or nil if it can't join), and with
 -- itself: { cuts = approaches where it's the minor road, mouths = where it's the major, partners = set of the other
 -- roads' ids, unjoined = how many places it meets another with no intersection laid out there (too shallow an angle,
--- or bending round inside it: they overlap) }. cache keeps each pair's approaches (and the rest worked out here) for
--- the other roads asked about.
+-- or bending round inside it: they overlap), missed = those, each { at, angle (degrees, of their middle lines there), least (Min
+-- Intersection Angle), cross (they cross, else one ends there) } }. cache keeps each pair's approaches (and the rest worked out
+-- here) for the other roads asked about.
 -- Where it crosses itself (or ends on its own side) the pass carrying on is the major road: a stretch of it standing in
 -- for that (see windowOf), whose approaches are both a cut and a mouth of it. Where three or more roads cross at one
 -- spot, the widest (ties by id) carries on and the others each stop at it alone (their own junctions with one another
@@ -250,7 +251,11 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 				-- (a meeting where no approach could be laid out - at too shallow an angle, or bending round inside the
 				-- other road: the two overlap there, for the panel to say so)
 				if #aps == n0 then
-					cache[key .. "\0unjoined"] = (cache[key .. "\0unjoined"] or 0) + 1
+					local missed = cache[key .. "\0unjoined"] or {}
+					cache[key .. "\0unjoined"] = missed
+					table.insert(missed, {
+						at = j.at, angle = math.deg(math.asin(math.min(j.sinA, 1))), least = math.deg(math.asin(j.leastSin)), cross = j.kind == "X",
+					})
 				end
 			end
 		end
@@ -722,16 +727,18 @@ local function roadJoins(id: string, recs: any, ctxOf: any, cache: any): any
 	end
 
 	local found: { any } = {}
-	joins.unjoined = 0
+	joins.missed = {}
 	for other in recs do
 		if other ~= id then
 			Config.rest()
 			for _, ap in pairAps(id, other) do
 				table.insert(found, ap)
 			end
-			joins.unjoined += cache[(if id < other then id .. "|" .. other else other .. "|" .. id) .. "\0unjoined"] or 0
+			local missed = cache[(if id < other then id .. "|" .. other else other .. "|" .. id) .. "\0unjoined"] or {}
+			table.move(missed, 1, #missed, #joins.missed + 1, joins.missed)
 		end
 	end
+	joins.unjoined = #joins.missed
 	local majors = {}
 	for _, ap in found do
 		majors[ap.major.rec.id] = true

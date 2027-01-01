@@ -372,8 +372,9 @@ return function(T)
 		end
 	end
 
-	-- Turns a train round where it stands, at the end of the track: its front is where its rear was.
-	function T.turn(train)
+	-- Turns a train back where it stands, at the end of the track: its front is where its rear was. Its last car comes first then; or (about) its first one still, as if it had gone round a
+	-- loop.
+	function T.turn(train, about)
 		local line, odo, legs, cars = train.line, train.odo, {}, {}
 		train.at = (2 * train.place.turn - train.at + train.length) % line.length
 		train.odo = odo + train.length
@@ -390,12 +391,12 @@ return function(T)
 			legs[k].index = index
 			index = (index - 2) % #line.legs + 1
 		end
-		for k = #train.cars, 1, -1 do
+		for k = if about then 0 else #train.cars, 1, -1 do
 			local car = train.cars[k]
 			car.front, car.rear, car.turned = car.length - car.rear, car.length - car.front, not car.turned
 			table.insert(cars, car)
 		end
-		train.legs, train.fore, train.clear, train.cars, train.ends = legs, #legs, train.odo, cars, nil
+		train.legs, train.fore, train.clear, train.cars, train.ends = legs, #legs, train.odo, if about then train.cars else cars, nil
 		T.tell("turned", train)
 	end
 	-- Has a train that stands at the end of a line's track stand at the beginning of the other, if there's room. Returns whether it does.

@@ -1,12 +1,13 @@
 --[[
 	TrainModels: The models trains are made of (AI Trains tab), kept in the place in a folder in ServerStorage: folder finds or makes it, example puts in one
-	of those that come with the plugin (Config.TRAINS.MODELS, TRAMS), use takes in the user's own, names lists what's there. A train is a Model with
+	of those that come with the plugin (Config.TRAINS.MODELS, TRAMS), use takes in the user's own (and finds which end is its front: see frontBy), turn turns
+	one round, names lists what's there. A train is a Model with
 	cars in it, Models too: Front, Middle (as many as asked for; more kinds, used in turn: Middle2, Middle3, ...), Rear (none: Front turned round; of a train
 	that's OneWay: one more Middle) and Link (a short part between any two of them, as trams have it; not counted); a car's front is its pivot's front
 	(-Z), and it stands on the rails where its pivot is, if that's under it, else with its lowest part. What else a car may have, by its name: Bogie (two), Floor, DoorLeft and DoorRight (they slide
 	along the car by their own length; attribute Slide: by so many studs, back is more than 0; Swing: they turn in by so many degrees), Seats, Headlight,
 	TailLight, Destination (a TextLabel), Smoke, Pantograph (see pantograph), and Coupler, Gangway, Bellows: what reaches out to the next car, which doesn't
-	count for how long it is. A train's attributes: Tram, OneWay (its engine is at one end), Stops (false: at no station), Coupling (how many studs its
+	count for how long it is. A train's attributes: Tram, OneWay (true: its front is at one end only; false: it has one at both), Stops (false: at no station), Coupling (how many studs its
 	cars are apart; without it GAP), and Fits, which is found out here: the radius of the tightest bend its cars go round without reaching into one
 	another; fits says how that suits the tracks there are. What a game makes of all that: see RunBodies and RunLook, which find it by the same rules.
 	None of them records an undo step: whoever calls them does.
@@ -916,10 +917,101 @@ local function frontOf(car: any): (any, string?)
 	local _, size = TrainModels.outline(car, pivot)
 	if size.X > 1.25 * size.Z and size.X > 8 then
 		pivot *= CFrame.Angles(0, -math.pi / 2, 0)
-		why = string.format("%s's pivot looks out of its side, so which end is its front is a guess: turn the pivot (Model tab > Edit Pivot), then take it in again",
-			car.Name)
+		why = string.format("%s's pivot looks out of its side, so which end is its front is a guess. Does it drive backwards? Press Turn It Round", car.Name)
 	end
 	return pivot, why
+end
+
+-- What can say which end of a train is its front, the surest first: how that's said, and how it is that it's at the other end.
+local SIGNS = {
+	{ "head", "Its front is where its headlights are", "Its headlights are at its back" },
+	{ "chimney", "Its front is where its chimney is", "Its chimney is at its back" },
+	{ "seat", "Its front is where its driver looks", "Its driver looks out of its back" },
+	{ "cab", "Its front is where its cab is", "Its cab is at its back" },
+	{ "engine", "Its front is where its engine is", "Its engine is at its back" },
+	{ "tail", "Its front is where its tail lights aren't", "Its tail lights are at its front" },
+}
+-- Which of those a part is, by its name or that of a Model it's in; nil: none. (RunBodies goes by the same names.)
+local function signOf(part: any, car: any): string?
+	local d = part
+	while d and d ~= car do
+		local name = plain(d.Name)
+		local function has(...: string): boolean
+			for _, word in { ... } do
+				if string.find(name, word) then
+					return true
+				end
+			end
+			return false
+		end
+		if has("light", "lamp") then
+			if has("head", "front") then
+				return "head"
+			elseif has("tail", "rear", "brake") then
+				return "tail"
+			end
+		elseif has("chimney", "smokestack", "smokebox", "funnel", "cowcatcher") then
+			return "chimney"
+		elseif has("windshield", "windscreen", "driver", "^nose", "^cab", "cab$") and not has("^cabin$", "^cabin[^t]", "^cable", "wheel") then
+			return if part:IsA("Seat") then "seat" else "cab"
+		elseif has("^rear") then
+			return "tail"
+		end
+		d = d.Parent
+	end
+	return if part:IsA("VehicleSeat") then "seat" else nil
+end
+-- Which end of a train its front is at, by what's in it. cars: as they stand, one behind the other, or one alone; ahead: the way it looks by its pivot. Returns 1 (that end), -1 (the other)
+-- or 0 (nothing says so clearly: there's as much of it at either end), and which of SIGNS says so.
+local function frontBy(cars: { any }, ahead: any): (number, any)
+	local low, high = math.huge, -math.huge
+	for _, car in cars do
+		local from, to = reach(car, ahead)
+		low, high = math.min(low, from), math.max(high, to)
+	end
+	local count: { [string]: { [number]: number } } = {}
+	local function add(what: string, at: number, least: number)
+		count[what] = count[what] or { [1] = 0, [-1] = 0 }
+		if math.abs(at) > least then
+			count[what][if at > 0 then 1 else -1] += 1
+		end
+	end
+	-- (how far on a place is: -1: at the rear end, 1: at the front)
+	local function along(p: any): number
+		return (p:Dot(ahead) * 2 - low - high) / math.max(high - low, 1e-6)
+	end
+	local boiler = false
+	for _, car in cars do
+		for _, d in car:GetDescendants() do
+			local what = if d:IsA("BasePart") then signOf(d, car) else nil
+			boiler = boiler or what == "chimney" or string.find(plain(d.Name), "boiler") ~= nil
+			local looks = if what == "seat" then d.CFrame.LookVector:Dot(ahead) else 0
+			if what then
+				add(what, if math.abs(looks) > 0.7 then looks else along(d.Position), 0.15)
+			end
+		end
+		local name = plain(car.Name)
+		if #cars > 1 and (string.find(name, "engine") or string.find(name, "loco")) then
+			local from, to = reach(car, ahead)
+			add("engine", along(ahead * ((from + to) / 2)), 0.15)
+		end
+	end
+	for _, sign in SIGNS do
+		local its = count[sign[1]]
+		-- (a steam engine's cab is at its back)
+		if its and not (sign[1] == "cab" and boiler) then
+			local on, back = its[1], its[-1]
+			if sign[1] == "tail" then
+				on, back = back, on
+			end
+			if on > 3 * back then
+				return 1, sign
+			elseif back > 3 * on then
+				return -1, sign
+			end
+		end
+	end
+	return 0, nil
 end
 
 -- The cars a model is made of: those in it, if one is named Front, or if it has no parts of its own and what's in it are Models that each could be a car and
@@ -998,6 +1090,60 @@ local function inOrder(cars: { any }): ({ any }, number?)
 		end
 	end
 	return sorted, if #spans > 1 and most < 5.5 then math.round(apart * 10) / 10 else nil
+end
+
+-- A car whose front is at its other end from now on slides and swings its doors the other way, as it's seen from that.
+local function turnDoors(car: any)
+	for _, d in car:GetDescendants() do
+		for _, name in { "Slide", "Swing" } do
+			local by = d:GetAttribute(name)
+			if type(by) == "number" then
+				d:SetAttribute(name, -by)
+			elseif typeof(by) == "Vector3" then
+				d:SetAttribute(name, v(-by.X, by.Y, -by.Z))
+			end
+		end
+	end
+end
+-- Turns a train in the folder round: what was its back is its front now. All its cars look the other way, and the last comes first (not of one without a Rear: its Front is its first car
+-- whichever way it looks). Returns what was done, to be said.
+function TrainModels.turn(model: any): string
+	local front, rear, all = model:FindFirstChild("Front"), nil :: any, {} :: { any }
+	for _, d in if front and front:IsA("Model") then model:GetChildren() else {} do
+		if d:IsA("Model") and hasParts(d) then
+			table.insert(all, d)
+			rear = if plain(d.Name) == "rear" then d else rear
+		end
+	end
+	if #all == 0 then
+		front, all = model, { model } -- (one car, put there by hand)
+	end
+	for _, car in all do
+		local main = car.PrimaryPart
+		if main then
+			main.PivotOffset *= BACK
+		else
+			car.WorldPivot *= BACK
+		end
+		turnDoors(car)
+	end
+	if rear then
+		front.Name, rear.Name = "Rear", "Front"
+		front = rear
+		-- (those between are used in the order they're in: taken out and put back the other way round)
+		for i = #all, 1, -1 do
+			all[i].Parent = nil
+		end
+		for i = #all, 1, -1 do
+			all[i].Parent = model
+		end
+	end
+	if model:GetAttribute("Fits") ~= nil then
+		model:SetAttribute("Fits", TrainModels.tightest(model))
+	end
+	local says, sign = frontBy({ front }, front:GetPivot().LookVector)
+	return string.format("Turned '%s' round: what was its back is its front now%s.%s", model.Name, if rear then ", and its last car comes first" else "",
+		if says < 0 then " " .. sign[3] .. ": if that's wrong, press it again." else "")
 end
 
 local function counted(n: number, one: string): string
@@ -1101,9 +1247,29 @@ function TrainModels.use(models: { any }, set: any): (number, string)
 			table.insert(said, string.format("'%s' is among your trains already: %s", train.name, TrainModels.described(train.of, set)))
 			continue
 		end
-		local cars, apart = train.cars, nil :: number?
-		if cars[1].Name ~= "Front" then
-			cars, apart = inOrder(cars)
+		-- (which end is its front: as its first car's pivot has it, unless what's in it clearly says the other)
+		local cars, named, ahead = train.cars, train.cars[1].Name == "Front", frontOf(train.cars[1]).LookVector
+		local row, apart = inOrder(cars)
+		local stand = row ~= cars -- (one behind the other)
+		local says, sign = frontBy(if stand and not named then row else { cars[1] }, ahead)
+		local how = if sign then sign[2] else nil
+		if says == 0 and named and stand and #row > 1 and row[#row] == cars[1] then
+			says, how = -1, "Its front is where the car named Front is"
+		end
+		if says < 0 then
+			ahead = -ahead
+			if stand then
+				local other = {}
+				for i = #row, 1, -1 do
+					table.insert(other, row[i])
+				end
+				row = other
+			end
+		end
+		if named then
+			apart = nil
+		else
+			cars = row
 		end
 		local made: any = Instance.new("Model")
 		for name, value in if train.of then train.of:GetAttributes() else {} do
@@ -1113,7 +1279,7 @@ function TrainModels.use(models: { any }, set: any): (number, string)
 		if apart and math.abs(apart - GAP) > 0.25 and made:GetAttribute("Coupling") == nil then
 			made:SetAttribute("Coupling", apart) -- (as they stand)
 		end
-		local notes: { string }, ahead = {}, nil :: any
+		local notes: { string }, guessed = {}, false
 		for i, car in cars do
 			local copy: any = car:Clone()
 			if not copy then
@@ -1121,11 +1287,14 @@ function TrainModels.use(models: { any }, set: any): (number, string)
 				error(car.Name .. " can't be copied: its Archivable is turned off.", 0)
 			end
 			local front, why = frontOf(car)
-			ahead = ahead or front.LookVector
-			if front.LookVector:Dot(ahead) < -0.5 and #cars > 1 then
-				front *= BACK -- (the last one's cab looks back: all their fronts are to be the train's)
+			if front.LookVector:Dot(ahead) < -0.5 then
+				front *= BACK -- (the last one's cab looks back, say: all their fronts are to be the train's)
 			end
-			table.insert(notes, why)
+			if car:GetPivot().LookVector:Dot(front.LookVector) < -0.5 then
+				turnDoors(copy)
+			end
+			guessed = guessed or why ~= nil
+			table.insert(notes, if says == 0 then why else nil)
 			local middle, size = TrainModels.outline(car, front)
 			if size.Z < 4 then
 				made:Destroy()
@@ -1135,6 +1304,9 @@ function TrainModels.use(models: { any }, set: any): (number, string)
 			copy.WorldPivot = front * CFrame.new(middle.X, middle.Y - size.Y / 2, middle.Z)
 			copy.Name = if i == 1 then "Front" elseif i == #cars then "Rear" elseif i == 2 then "Middle" else "Middle" .. i - 1
 			copy.Parent = made
+		end
+		if says < 0 or (guessed and says > 0) then
+			table.insert(notes, how)
 		end
 		local name, n = train.name, 1
 		local there = folder:FindFirstChild(name)

@@ -3,8 +3,8 @@
 	Kind, Share (how common it is, in percent), SpeedPercent, Style, Siren and CallShare (how often an emergency vehicle is called: see DriverCalls),
 	each only where it isn't the usual. apply gives the models selected the panel's, read has the panel take one's; lamps puts turn signals, brake
 	lights and headlights on models that have none (and a siren's lights on emergency vehicles, if Emergency Calls isn't Never), to be moved to where
-	they belong (without that the script puts them on for the game: see DriverLamps, which has the same rules for where they go); mark says of parts
-	that they're a siren's lights; examples puts in more example cars (see TrafficCars).
+	they belong (without that the script puts them on for the game: see DriverLamps, which has the same rules for where they go); turn makes their back
+	their front; mark says of parts that they're a siren's lights; examples puts in more example cars (see TrafficCars).
 ]]
 
 local Config = require(script.Parent.Config)
@@ -124,6 +124,22 @@ function CarModels.read(ui: any, list: { any })
 		end
 	end
 	ui.setStatus(string.format("The panel has the settings of %s now: %s.", model.Name, described()))
+end
+
+-- Turns the car models among `list` round: what was the back of each is its front now (that of its pivot, by which it drives). One undo step.
+function CarModels.turn(ui: any, list: { any })
+	local models = picked(list)
+	ui.record("Turn Cars Round", function()
+		for _, model in models do
+			local main, back = model.PrimaryPart, CFrame.Angles(0, math.pi, 0)
+			if main then
+				main.PivotOffset *= back
+			else
+				model.WorldPivot *= back
+			end
+		end
+	end)
+	ui.setStatus(string.format("Turned %s round: what was the back is the front now.%s", named(models), next_(models)))
 end
 
 --------------------------------------------------------------------------------

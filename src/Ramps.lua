@@ -1018,7 +1018,7 @@ local function emitRamp(plan: any)
 				end
 				local lineSrc = if line[3] then src.center else src.white
 				-- (raised a hair over the road's lines it carries on from, so their joint never lies in one plane)
-				stats.marking += emitLine(model, lineSrc, pts, false, lw, line[2], lifts, dip, Tuning.MARK_TOP + 0.01)
+				stats.marking += emitLine(model, lineSrc, pts, false, lw, line[2], lifts, dip, Tuning.MARK_TOP + 0.01 * Tuning.MARK_FINE)
 			end
 		end
 
@@ -1080,6 +1080,7 @@ local function emitRamp(plan: any)
 				stats.shoulder += emitPolyline(model, src.shoulder, pts, false, sl.width, lifts, Tuning.SHOULDER_TOP, "Shoulder")
 			end
 		end
+		Emit.settle(model)
 		stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform
 			+ stats.fill
 		return model, stats

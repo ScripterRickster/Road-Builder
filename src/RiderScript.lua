@@ -1,6 +1,6 @@
 --[[
 	RiderScript: The players' part of the script that runs trains (see TrainScript), a LocalScript in StarterPlayerScripts: whoever jumps in a moving car is
-	carried along with it; it slides the doors, and fades trams out and in where they change tracks. SOURCE is what it says; add(set) puts it in,
+	carried along with it; it slides the doors, and fades trams out and in where they change tracks, and trains where they're turned round. SOURCE is what it says; add(set) puts it in,
 	remove() takes it away, find() is the one there. None of them records an undo step: whoever calls them does.
 ]]
 
@@ -14,8 +14,8 @@ RiderScript.SOURCE = [==[
 	What each player sees and feels of the trains that the script TrainDriver runs (ServerScriptService; Road Builder put both here, Rail > AI Trains):
 	  * Whoever jumps in a moving car is carried along with it: in the air Roblox would leave them behind. (Whoever stands is carried by the floor itself;
 	    with the setting MoveBy = "Anchored" the floor doesn't do that, and this does it all the time.) Off with the setting Ride.
-	  * Doors slide open and shut, trams fade out at the end of a line and in again where they go on.
-	Nothing else depends on it: without it doors jump, and so do trams.
+	  * Doors slide open and shut; trams fade out at the end of a line and in again where they go on, and so do trains that are turned round there.
+	Nothing else depends on it: without it doors jump, and so do those.
 ]]
 
 local Players, RunService = game:GetService("Players"), game:GetService("RunService")
