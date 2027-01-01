@@ -544,14 +544,19 @@ function GroundBook.mend(was: { [string]: string }): { any }
 				end
 			end
 			if there[id] and not page.by[id] then
-				-- (only while the ground is as it left it there: where it was that road's own build that's been undone, the one that's back never had that)
-				local still = 0
+				-- (only while the ground is as it left it there: where it was that road's own build that's been undone, the one that's back never had that. By what's
+				-- under and right beside it, if there's any here: its slopes may be another's too)
+				local still, slopes = 0, 0
 				for key, left in old.left do
-					if one.columns[key % LAYER] or (one.bore and one.bore[key]) then
-						still += if GroundCells.get(box, key) == left then 1 else -1
+					local w = one.columns[key % LAYER]
+					local as = if GroundCells.get(box, key) == left then 1 else -1
+					if (w and w.zone <= 2) or (one.bore and one.bore[key]) then
+						still += as
+					elseif w then
+						slopes += as
 					end
 				end
-				if still > 0 then
+				if (if still ~= 0 then still else slopes) > 0 then
 					page.by[id], back[id] = one, true
 					out[page] = true
 				end
@@ -627,7 +632,7 @@ function GroundBook.carved(id: string, box: any, was: any, set: any)
 		if not bore[key] then
 			local slot, solid = GroundCells.parts(now)
 			local as, full = GroundCells.parts(had)
-			bore[key] = (if solid < full then solid else 256) + (if solid > 0 and slot ~= as then 512 * slot else 0)
+			bore[key] = (if solid < full then solid + GroundCells.rough(slot) else 511) + (if solid > 0 and slot ~= as then 512 * slot else 0)
 		end
 		-- (changed by hand since: that's what it was. As it was first: nothing to keep)
 		local first = if page.old[key] and page.left[key] == had then page.old[key] else had
@@ -753,6 +758,86 @@ local function without(id: string?, ix: number, iz: number, nx: number, nz: numb
 	return out
 end
 
+-- How high Studio draws the ground at u, v (0 to 1) of the way from column 1, 1 of `columns` to the next ones (nx by nz of them, from 0, as without gives them:
+-- their ny cells from lo up), looking down from `from`; nil: it isn't in those. In each cube between the middles of 2 by 2 by 2 cells that aren't all ground nor
+-- all air is a point, at the mean of where the cube's edges come out of the ground (see GroundCells.occupancy); and round each edge that does, the points of the
+-- four cubes there make two triangles.
+local function drawn(columns: any, nx: number, nz: number, ny: number, lo: number, u: number, v: number, from: number): number?
+	local function full(a: number, l: number, c: number): number
+		return columns[a + nx * c].o[l]
+	end
+	-- (in cells: across from column 0, up from the middle of an imagined one under the lowest)
+	local points: { [number]: { number } } = {}
+	local function point(a: number, l: number, c: number): { number }
+		local key = a + 4 * c + 16 * l
+		if points[key] then
+			return points[key]
+		end
+		local x, y, z, n = 0, 0, 0, 0
+		for e = 0, 11 do
+			local way, s, t = e // 4, e % 2, e // 2 % 2
+			local p, q, r = if way == 0 then 0 else s, if way == 0 then s elseif way == 1 then 0 else t, if way == 2 then 0 else t
+			local one = full(a + p, l + q, c + r)
+			local two = full(a + p + (if way == 0 then 1 else 0), l + q + (if way == 1 then 1 else 0), c + r + (if way == 2 then 1 else 0))
+			if (one > 0) ~= (two > 0) then
+				local f = if one > 0 then one / 256 else 1 - two / 256
+				x, y, z, n = x + p + (if way == 0 then f else 0), y + q + (if way == 1 then f else 0), z + r + (if way == 2 then f else 0), n + 1
+			end
+		end
+		points[key] = { a + x / n, l + y / n, c + z / n }
+		return points[key]
+	end
+	local px, pz, top = 1 + u, 1 + v, (from - 2) / 4 - lo + 1 + 1e-3
+	local best: number? = nil
+	-- (a triangle, its corners in order as seen from outside: met from above only where it faces up)
+	local function met(a: { number }, b: { number }, c: { number })
+		local d = (b[1] - a[1]) * (c[3] - a[3]) - (c[1] - a[1]) * (b[3] - a[3])
+		if d > -1e-9 then
+			return
+		end
+		local s = ((px - a[1]) * (c[3] - a[3]) - (c[1] - a[1]) * (pz - a[3])) / d
+		local t = ((b[1] - a[1]) * (pz - a[3]) - (px - a[1]) * (b[3] - a[3])) / d
+		if s > -1e-6 and t > -1e-6 and s + t < 1 + 1e-6 then
+			local y = a[2] + s * (b[2] - a[2]) + t * (c[2] - a[2])
+			if y <= top and y > (best or -huge) then
+				best = y
+			end
+		end
+	end
+	-- (always cut in two from b to d, whatever its shape)
+	local function piece(turned: boolean, a: { number }, b: { number }, c: { number }, d: { number })
+		if turned then
+			met(d, c, b)
+			met(d, b, a)
+		else
+			met(b, c, d)
+			met(b, d, a)
+		end
+	end
+	for l = ny - 1, 1, -1 do
+		for a = 1, nx - 2 do
+			for c = 1, nz - 2 do
+				if full(a, l, c) > 0 and full(a, l + 1, c) == 0 then
+					piece(false, point(a - 1, l, c - 1), point(a - 1, l, c), point(a, l, c), point(a, l, c - 1))
+				end
+				-- (the walls between columns)
+				local one = full(a, l, c) > 0
+				if l > 1 and a == 1 and nx > 3 and one ~= (full(2, l, c) > 0) then
+					piece(not one, point(1, l - 1, c - 1), point(1, l, c - 1), point(1, l, c), point(1, l - 1, c))
+				end
+				if l > 1 and c == 1 and nz > 3 and one ~= (full(a, l, 2) > 0) then
+					piece(not one, point(a - 1, l - 1, 1), point(a, l - 1, 1), point(a, l, 1), point(a - 1, l, 1))
+				end
+			end
+		end
+		-- (what's further down is lower)
+		if best and best >= l then
+			break
+		end
+	end
+	return if best then (best - 1 + lo) * 4 + 2 else nil
+end
+
 -- How high the ground lies at x, z without anything road or track `id` did to it (nil: any), looking down from `from`: what bridges, tunnels and points
 -- laid on the ground go by, or a road would take its own bank for the ground. nil: there's no ground.
 function GroundBook.heightWithout(id: string?, x: number, z: number, from: number): number?
@@ -766,10 +851,13 @@ function GroundBook.heightWithout(id: string?, x: number, z: number, from: numbe
 		return now
 	end
 	local fx, fz = x / 4 - 0.5, z / 4 - 0.5
-	local ix, iz = floor(fx), floor(fz)
+	local ix, iz = floor(fx + 1e-4), floor(fz + 1e-4)
+	local ax, az = max(fx - ix, 0), max(fz - iz, 0)
+	-- (right over the middle of a column, only it and those round it have a say)
+	local nx, nz = if ax < 1e-3 then 3 else 4, if az < 1e-3 then 3 else 4
 	local lo, hi, any = huge, -huge, false
-	for i = 0, 3 do
-		local page, c = columnOf(ix + i % 2, iz + i // 2)
+	for i = 0, nx * nz - 1 do
+		local page, c = columnOf(ix - 1 + i % nx, iz - 1 + i // nx)
 		any = any or touched(page, c, id)
 		local span = page and page.span[c]
 		if span then
@@ -787,26 +875,7 @@ function GroundBook.heightWithout(id: string?, x: number, z: number, from: numbe
 	if hi <= lo then
 		return now
 	end
-	local columns = without(id, ix, iz, 2, 2, lo, hi)
-	local ax, az = fx - ix, fz - iz
-	local function full(l: number): number
-		return (columns[0].o[l] * (1 - ax) + columns[1].o[l] * ax) * (1 - az) + (columns[2].o[l] * (1 - ax) + columns[3].o[l] * ax) * az
-	end
-	local over, inside = 0, false
-	for l = hi - lo + 1, 1, -1 do
-		local v = full(l)
-		if v >= 128 and not inside then
-			local y = (lo + l - 1) * 4 + 2 + 4 * (v - 128) / max(v - over, 1e-6)
-			if y <= from + 1e-3 then
-				return y
-			end
-			inside = true
-		elseif v < 128 then
-			inside = false
-		end
-		over = v
-	end
-	return nil
+	return drawn(without(id, ix - 1, iz - 1, nx, nz, lo, hi), nx, nz, hi - lo + 1, lo, ax, az, from)
 end
 
 -- Likewise the cell ix, iy, iz (its place on the grid of 4 studs): its material (Water where there's only that; Air: nothing), and how full it is (0 to 1).
@@ -833,6 +902,18 @@ function GroundBook.cellWithout(id: string?, ix: number, iy: number, iz: number)
 		return Enum.Material.Water, one.w[l] / 256
 	end
 	return Enum.Material.Air, 0
+end
+
+-- Whether height y is in the ground of column ix, iz, without what road or track `id` did to it (nil: any): see GroundCells.occupancy for how far that reaches.
+function GroundBook.within(id: string?, ix: number, iz: number, y: number): boolean
+	local iy = floor((y - 2) / 4)
+	local function full(at: number): number
+		local material, o = GroundBook.cellWithout(id, ix, at, iz)
+		return if material == Enum.Material.Water or material == Enum.Material.Air then 0 else o
+	end
+	local under, over = full(iy), full(iy + 1)
+	local up = y - 4 * iy - 2
+	return (under > 0 and over > 0) or up < GroundCells.surface(under) or 4 - up < GroundCells.surface(over)
 end
 
 return GroundBook

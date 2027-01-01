@@ -42,12 +42,16 @@ LessonIsland.SHAPES = {
 	end,
 } :: { [string]: (number, number) -> number }
 
--- How full of grass the cell is whose middle lies x, y, z from the island's.
-local function fullness(shape: (number, number) -> number, x: number, y: number, z: number): number
+-- How full of grass the cell is whose middle lies x, y, z from the island's (old: as V 2 and before made it).
+local function fullness(shape: (number, number) -> number, x: number, y: number, z: number, old: boolean?): number
 	if math.abs(x) > LessonIsland.LONG / 2 or math.abs(z) > LessonIsland.WIDE / 2 or y < -DEEP or y > TALL - DEEP then
 		return 0
 	end
-	return GroundCells.occupancy(shape(x, z) - y)
+	local h = shape(x, z) - y
+	if old then
+		return if h <= -2 then 0 elseif h >= 2 then 1 elseif h >= 0 then 0.5 + 0.5 * h / (4 - h) else 1 - 2 / (h + 4)
+	end
+	return GroundCells.occupancy(h)
 end
 
 -- (who's at this Studio; 0: that can't be told)
@@ -152,6 +156,7 @@ local function asLeft(at: any, shape: (number, number) -> number, ready: any, th
 		back[one.page.name] = one.box
 	end
 	local grass = GroundCells.materials().of.Grass
+	local now, before = true, true
 	local x0, y0, z0 = (at.X - ROOM.X / 2) / 4, (at.Y - ROOM.Y / 2) / 4, (at.Z - ROOM.Z / 2) / 4
 	local x1, y1, z1 = x0 + ROOM.X / 4 - 1, y0 + ROOM.Y / 4 - 1, z0 + ROOM.Z / 4 - 1
 	for i = x0 // 32, x1 // 32 do
@@ -163,8 +168,10 @@ local function asLeft(at: any, shape: (number, number) -> number, ready: any, th
 				for y = y0, if x >= x0 and x <= x1 and z >= z0 and z <= z1 then y1 else y0 - 1 do
 					local key = c + LAYER * (y + LOW)
 					local slot, solid, water = GroundCells.parts((back[name] and GroundCells.get(back[name], key)) or GroundCells.get(box, key) or 0)
-					local was = 256 * fullness(shape, 4 * x + 2 - at.X, 4 * y + 2 - at.Y, 4 * z + 2 - at.Z)
-					if water > 0 or math.abs(solid - was) > 2 or (solid > 0 and slot ~= grass) then
+					local dx, dy, dz = 4 * x + 2 - at.X, 4 * y + 2 - at.Y, 4 * z + 2 - at.Z
+					now = now and math.abs(solid - 256 * fullness(shape, dx, dy, dz)) <= 2
+					before = before and math.abs(solid - 256 * fullness(shape, dx, dy, dz, true)) <= 2
+					if water > 0 or not (now or before) or (solid > 0 and slot ~= grass) then
 						return false
 					end
 				end

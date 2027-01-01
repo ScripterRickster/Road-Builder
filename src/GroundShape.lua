@@ -30,14 +30,14 @@ local SINK: number, DIP: number = GROUND.SINK or 0.5, GROUND.DIP or 3
 
 local GroundShape = {}
 
--- a column's size; how far its look reaches (the diagonal between two columns' middles); how long a plate may be; how thick a piece has to be
+-- a column's size; how far its look reaches (what's in it shows up to 6 studs from its middle either way); how long a plate may be; how thick a piece has to be
 -- to be one (paint isn't), and how near under a thin one's top the ground may come
-local CELL, LOOK, LONG, THICK, NEAREST = 4, 5.7, 16, 0.3, 0.4
+local CELL, LOOK, LONG, THICK, NEAREST = 4, 6.5, 16, 0.3, 0.4
 -- how long the foot is of a slope that has come as far as Most To Cut Or Fill lets it, and how much lower (or higher) that gets by it at the most
 local FOOT = 15
--- how much of the foot of what runs out to nothing (a ballast bed) goes into the ground; how far past a tunnel's portal (the face of its wall, that's
--- 2 studs thick) the hill begins: so its own face, half way between two columns, lies about where the wall does
-local TOE, WALL = 0.1, 1.5
+-- how much of the foot of what runs out to nothing (a ballast bed) goes into the ground; how far past a tunnel's portal the hill begins (how far out its own
+-- face comes there is up to the tunnel: see Tunnels' clearJobs)
+local TOE, WALL = 0.07, 0.7
 local FIT = "Fit It To The Road"
 
 -- the pieces that make up a surface, by name; and the models in a road's own that aren't on the ground, whatever their parts are called
@@ -650,7 +650,7 @@ function GroundShape.wants(plates: { any }, set: any, hold: any?, height: ((numb
 		P0[i], PX[i], PZ[i], steep[i], middle[i] = my - px * mx - pz * mz, px, pz, sqrt(px * px + pz * pz), my
 		-- (a little more where it leans or climbs: what the cells make of a slope is less exact; never under its underside, but for a thin one)
 		local deep = t.thick or 1
-		SUNK[i] = math.min(SINK + 0.6 * math.min(steep[i], 0.4), math.max(deep - 0.2, math.min(deep, SINK), NEAREST))
+		SUNK[i] = math.min(SINK + 0.35 * math.min(steep[i], 0.4), math.max(deep - 0.2, math.min(deep, SINK), NEAREST))
 		past[i] = t.past or false
 		F0[i], FX[i], FZ[i] = false, 0, 0
 		if t.foot then
@@ -1032,9 +1032,10 @@ function GroundShape.wants(plates: { any }, set: any, hold: any?, height: ((numb
 	end
 	-- (sleepers with nothing under them: the ground shows between them, no dip there)
 	local bare = plates[1] ~= nil and plates[1].bare == true
-	-- (a column on a plate, and all of the twelve round it: whether a plate covers it but for a hair)
-	local ROUND = { 1, -1, 32, -32, 33, -31, 31, -33, 2, -2, 64, -64 }
-	local RX, RZ = { 1, -1, 0, 0, 1, 1, -1, -1, 2, -2, 0, 0 }, { 0, 0, 1, -1, 1, -1, 1, -1, 0, 0, 2, -2 }
+	-- (a column on a plate, and all of the twenty round it: what's in it shows up to 6 studs off either way, so none of the dip at the road's edges, however they lie)
+	local ROUND = { 1, -1, 32, -32, 33, -31, 31, -33, 2, -2, 64, -64, 34, -30, 30, -34, 65, -63, 63, -65 }
+	local RX = { 1, -1, 0, 0, 1, 1, -1, -1, 2, -2, 0, 0, 2, 2, -2, -2, 1, 1, -1, -1 }
+	local RZ = { 0, 0, 1, -1, 1, -1, 1, -1, 0, 0, 2, -2, 1, -1, 1, -1, 2, -2, 2, -2 }
 	local pages: { [string]: { [number]: any } } = {}
 	for page, i in I do
 		breathe()
@@ -1076,7 +1077,7 @@ function GroundShape.wants(plates: { any }, set: any, hold: any?, height: ((numb
 			end
 			if d < 0.05 and not bare then
 				local inner, inside = cx > 1 and cx < 30 and cz > 1 and cz < 30, true
-				for w = 1, 12 do
+				for w = 1, #ROUND do
 					local n: any = if inner then c + ROUND[w] else beyond(c, RX[w], RZ[w])
 					if not n or off[n] >= 0.05 then
 						inside = false

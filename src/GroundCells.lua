@@ -8,6 +8,8 @@
 	A cell by itself is a number (see value), and where it is in its page another: c + 1024 * (iy + 8192), iy its place on the grid upwards.
 ]]
 
+local Config = require(script.Parent.Config)
+
 local GroundCells: any = {}
 
 local floor, min, max, huge = math.floor, math.min, math.max, math.huge
@@ -21,20 +23,36 @@ local OWN = {
 }
 
 -- How full a cell is to be for the ground's surface to lie h studs over its middle (0 to 1): with Config.GROUND.SINK and DIP, all there is that goes
--- by how Studio draws terrain. (The plain way, 0.5 + h / 4, is up to 0.5 off where a slope changes.)
+-- by how Studio draws terrain. As measured there: a cell with any ground in it has that as far as its middle at least, and from there on 4 studs times how full it
+-- is, to every side where the next one has none (so a full one reaches 2 studs beyond its own faces); the surface runs from one such spot to the next.
 function GroundCells.occupancy(h: number): number
-	if h <= -2 then
-		return 0
-	elseif h >= 2 then
-		return 1
-	end
-	return if h >= 0 then 0.5 + 0.5 * h / (4 - h) else 1 - 2 / (h + 4)
+	return math.clamp(h / 4, 0, 1)
 end
 local occupancy = GroundCells.occupancy
--- (the other way round: how high over its middle the surface lies in a cell that full, full ones under it and none over it)
+-- (the other way round: how high over its middle the surface lies in a cell that full, none over it)
 local function surface(full: number): number
-	return if full >= 0.5 then 4 * (full - 0.5) / full else 2 / (1 - full) - 4
+	return 4 * full
 end
+GroundCells.surface = surface
+-- (how many studs over that it comes here and there in those that Studio draws rough, or in steps: Brick and WoodPlanks have one height a cell)
+local ROUGH = { Rock = 1.05, Basalt = 0.75, Slate = 0.4, Ice = 0.5, Concrete = 1, Pavement = 0.5, Cobblestone = 0.3, Brick = 2, WoodPlanks = 2 }
+-- How many studs lower than other ground what's made of that (a material; nil: none) has to lie to stay under a road; and how far from a tunnel's bore the
+-- middle of a cell may be for some of it to come into that.
+function GroundCells.lower(material: any): number
+	return if material then max((ROUGH[material.Name] or 0) - Config.GROUND.SINK + 0.1, 0) else 0
+end
+GroundCells.FAR = 5.6
+-- (the same of a slot, in 256ths of a cell's ground)
+local lowers: { [number]: number } = {}
+local function lower(slot: number): number
+	local by = lowers[slot]
+	if not by then
+		by = math.ceil(GroundCells.lower(GroundCells.madeOf(slot)) * 64)
+		lowers[slot] = by
+	end
+	return by
+end
+GroundCells.rough = lower
 local function level(full: number): number
 	return floor(full * 256 + 0.5)
 end
@@ -377,7 +395,8 @@ function GroundCells.together(wants: any, looks: any, ids: { string }, c: number
 end
 -- (how many of the ny layers from y0 on are under ground that stays from height roof on)
 function GroundCells.under(roof: number?, y0: number, ny: number): number
-	return if roof then math.clamp(math.ceil(roof / 4) - y0, 0, ny) else ny
+	-- (what stays reaches 2 studs down out of its lowest cells)
+	return if roof then math.clamp(math.ceil((roof + 2) / 4) - y0, 0, ny) else ny
 end
 
 -- Makes a column what's wanted of it (see together): m, o, w: the material, ground and water of its cells, from the lowest (1) up to ny, y0 where that is.
@@ -394,6 +413,12 @@ function GroundCells.shape(m: { number }, o: { number }, w: { number }, ny: numb
 	end
 	local high = if top > 0 then (y0 + top) * 4 - 2 + surface(o[top] / 256) else -huge
 	local own = if top > 0 then m[top] else materials.of.Ground
+	if zone <= 2 then
+		-- (by what it's going to be made of: what's rough lies as much lower as it takes to stay under the road)
+		local slot = (if zone == 1 then look.under else look.strip) or own
+		cut -= GroundCells.lower(materials.base[blades[slot] or slot])
+		fill = min(fill, cut)
+	end
 	local drowned = false
 	for l = ny, 1, -1 do
 		drowned = drowned or (w[l] > 0 and (y0 + l) * 4 - 4 > cut)
@@ -589,20 +614,17 @@ function GroundCells.write(box: any, was: any): number
 	return count
 end
 
--- What a tunnel's bore leaves of cell v (a number: see value), and what of that's made of: bore: how full of ground it may be at the most (0 to 256; less than
--- half: no water in it either), and 512 times what it's made of: 0: what it is; 1: that, but for what has blades (see blades); more: that slot.
+-- What a tunnel's bore leaves of cell v (a number: see value), and what of that's made of: bore: how full of ground it may be at the most (in 256ths; over 256:
+-- only what's rough there is to be less than full; under 128: no water in it either), and 512 times what it's made of: 0: what it is; 1: that, but for what has
+-- blades (see blades); more: that slot.
 function GroundCells.bored(v: number, bore: number, blades: any): number
 	local slot, solid, water = GroundCells.parts(v)
 	local most, made = bore % 512, bore // 512
-	solid = min(solid, most)
-	if solid == 0 then
-		slot = 0
-	elseif made > 1 then
-		slot = made
-	elseif made == 1 then
-		slot = blades[slot] or slot
+	if solid > 0 then
+		slot = if made > 1 then made elseif made == 1 then blades[slot] or slot else slot
+		solid = math.clamp(most - lower(slot), 0, solid)
 	end
-	return GroundCells.value(slot, solid, if most < 128 then 0 else water)
+	return GroundCells.value(if solid > 0 then slot else 0, solid, if most < 128 then 0 else water)
 end
 
 -- No blades on the ground close under what's paved on a bridge: under: { [column] = how high that is there }: none on what lies less than 3 studs under it
@@ -621,7 +643,7 @@ end
 
 -- Takes a tunnel's bore out of box, for whoever has it written then: sdf(x, y, z): how far outside the bore a place in the world is, in studs (below 0: in
 -- it). Each cell is looked at by its middle, and left as full as the ground's surface is to lie where sdf is 0; water in the bore goes too. how
--- (optional): { lo, hi: Vector3 (only cells with their middles between those are looked at: a bore is a small part of a page), shell (studs), material
+-- (optional): { lo, hi: Vector3 (only cells with their middles between those are looked at, FAR round the bore among them), shell (studs), material
 -- (a material's name): the ground up to that far outside the bore becomes that; blades ({ [slot] = slot }, see there): what lies round the bore (up to 4
 -- studs: what's in a cell shows that far) has none, they'd come up through the road in it }. Returns how many cells that changed. All of the bore, whatever
 -- there is in its cells now, is kept with the box (bore: { [key] = see bored }): for the ground to come back when that tunnel's road goes, and for the bore to
@@ -649,11 +671,11 @@ function GroundCells.carve(box: any, sdf: (number, number, number) -> number, ho
 			for a = a0, a1 do
 				local d = sdf((box.x + a) * 4 + 2, (box.y0 + b) * 4 + 2, (box.z + c) * 4 + 2)
 				local made = if new and d <= shell then new elseif blades and d < 4 then 1 else 0
-				if d >= 2 and made == 0 then
+				if d >= GroundCells.FAR and made == 0 then
 					continue
 				end
 				local key = first + a + 32 * c + LAYER * b
-				local bore, had = level(occupancy(d)) + 512 * made, kept[key]
+				local bore, had = math.clamp(floor(d * 64 + 0.5), 0, 511) + 512 * made, kept[key]
 				-- (where two of its bores meet: as little as either leaves)
 				bore = if had then min(had % 512, bore % 512) + 512 * max(had // 512, made) else bore
 				kept[key] = bore

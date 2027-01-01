@@ -66,10 +66,12 @@ local roadStretches = Stretches.roadStretches
 -- how far apart along the road what's over it is looked for (Auto Tunnels); headroom kept over a walkway; a kerb's
 -- height (where nothing walks beside the road); how far past a tunnel's outside the terrain is carved (a rock tunnel's:
 -- past its faces); tiles' thickness; how far a headwall reaches past the lining (each side and over it), and how thick
-local STEP, WALK_CLEAR, KERB, PAD, ROCK_PAD, TILE_T, MARGIN, FACADE_T = 4, 8, 0.5, 0.75, 0.25, 0.12, 3, 2
+local STEP, WALK_CLEAR, KERB, PAD, ROCK_PAD, TILE_T, MARGIN, FACADE_T = 4, 8, 0.5, 0.75, 1, 0.12, 3, 2
+-- how far under the road a rock tunnel's floor lies (ROCK_PAD: how far off its walls are: rock lies rough, here and there close to a stud out of its place)
+local ROCK_FLOOR = 3
 -- the room a ceiling light takes under the ceiling; a jet fan's body (across, and along the road) and how far under the
 -- ceiling it hangs; how far apart a railing's posts stand; how deep a rock tunnel's faces are left in Rock Material
-local LIGHT_ROOM, FAN_DIA, FAN_LEN, FAN_DROP, RAIL_SPACING, ROCK_SHELL = 0.8, 2.2, 7, 0.6, 4, 3
+local LIGHT_ROOM, FAN_DIA, FAN_LEN, FAN_DROP, RAIL_SPACING, ROCK_SHELL = 0.8, 2.2, 7, 0.6, 4, 4.7
 
 local Tunnels = {}
 
@@ -1421,8 +1423,14 @@ local function solidAt(t: any, q: any, parts: { any }, water: boolean): boolean
 		q = Mirror.point(q)
 	end
 	if t.lookTerrain then
-		local occ, mat = voxelAt(t, q)
-		if occ >= 0.5 and mat ~= Enum.Material.Air and (water or mat ~= Enum.Material.Water) then
+		-- (the cells whose middles are next under and over it: see GroundCells.occupancy for how far what's in them reaches)
+		local middle = 4 * math.floor((q.Y - 2) / 4) + 2
+		local function reach(y: number): number
+			local occ, mat = voxelAt(t, Vector3.new(q.X, y, q.Z))
+			return if mat ~= nil and mat ~= Enum.Material.Air and (water or mat ~= Enum.Material.Water) then GroundCells.surface(occ) else 0
+		end
+		local under, over = reach(middle), reach(middle + 4)
+		if (under > 0 and over > 0) or q.Y - middle < under or middle + 4 - q.Y < over then
 			return true
 		end
 	end
@@ -1820,7 +1828,7 @@ local function tunnelShape(prof: any): (any, number, number, number, number)
 			pillars = prof.pillarSpots
 		end
 	end
-	local sdf = function(x: number, y: number, s: number): number
+	local sdf = function(x: number, y: number, s: number, floor: number?): number
 		local d = math.huge
 		for _, poly in polys do
 			d = math.min(d, polyDistance(poly, x, y))
@@ -1837,7 +1845,7 @@ local function tunnelShape(prof: any): (any, number, number, number, number)
 				d = math.min(d, polyDistance(rect :: { any }, x, y))
 			end
 		end
-		return math.max(d - grow, -0.5 - prof.sunk - y)
+		return math.max(d - grow, -(floor or 0.5) - prof.sunk - y)
 	end
 	return sdf, prof.lo - grow, prof.hi + grow, prof.top + grow + 1, grow
 end
@@ -2136,6 +2144,13 @@ local function clearJobs(t: any, plan: any): { any }
 	local prof = t.prof
 	local regions = {}
 	local sdf, lo, hi, top, grow = tunnelShape(prof)
+	-- (at the road's very end, in a tunnel: what's in the cells beyond it would reach up to 4 studs in over the road, so the hill begins 2 studs behind it)
+	local function ending(s0: number, s1: number, face: number)
+		for _, run in if S.ClearTerrain and t.terrain then runsOf(t, s0, s1) else {} do
+			run.face, run.room = face, 2
+			table.insert(jobs, { kind = "carve", runs = { run }, sdf = sdf, lo = lo, hi = hi, top = top, low = -1 - prof.sunk, kept = t.kept, bare = t.slope ~= nil })
+		end
+	end
 	for _, pc in plan.pieces do
 		-- (from portal to portal: a hood or bevel's run too, and a headwall's depth past an open end, so nothing of what
 		-- was in the way is left in a portal's mouth, however the face of the hill (or part) there lies)
@@ -2144,8 +2159,32 @@ local function clearJobs(t: any, plan: any): { any }
 		local b = if pc[4] == "joined" then pc[2] else pc[2] + len + FACADE_T
 		if not t.hp.closed then
 			a, b = math.max(a, 0), math.min(b, t.hp.total)
+			if a == 0 and pc[3] ~= "joined" then
+				ending(0, 0.05, 2)
+			end
+			if b == t.hp.total and pc[4] ~= "joined" then
+				ending(b - 0.05, b, 1)
+			end
 		end
-		table.insert(regions, { s0 = a, s1 = b, sdf = sdf, lo = lo, hi = hi, top = top, grow = grow, rock = prof.kind == "Rock" })
+		-- (the ground at the foot of a wall comes up to 2 studs over its floor, as far as 2 studs out from it, or some came over the road's edges: so where the
+		-- tunnel has a floor of its own beside the road, the ground in it lies as low as that reaches down; and a rock one's bare floor lies low)
+		local soil: any = nil
+		local rock = prof.kind == "Rock"
+		if rock or (prof.kerb[1] and prof.kerb[-1] and prof.lined and not prof.circle) then
+			local from, to = if pc[3] == "joined" then -math.huge else pc[1] + 3.5, if pc[4] == "joined" then math.huge else pc[2] - 3.5
+			local low = if rock then ROCK_FLOOR else math.max(prof.foot, 0.5)
+			soil = {
+				sdf = function(x: number, y: number, s: number): number
+					local inside = s > from and s < to
+					if inside and rock then
+						-- (its walls straight down to there)
+						return math.max(sdf(x, math.max(y, 0.5), s), -low - prof.sunk - y)
+					end
+					return sdf(x, y, s, if inside then low else nil)
+				end, lo = lo, hi = hi,
+			}
+		end
+		table.insert(regions, { s0 = a, s1 = b, sdf = sdf, lo = lo, hi = hi, top = top, grow = grow, rock = rock, soil = soil, low = if rock then ROCK_FLOOR else nil })
 	end
 	if #plan.cuts > 0 then
 		local csdf, clo, chi, ctop, cmid, chalf = cutShape(prof)
@@ -2164,6 +2203,24 @@ local function clearJobs(t: any, plan: any): { any }
 			})
 		end
 	end
+	-- (the hill's face at each portal, as wide and high as a cut would be there: no further out than that, or it'd come through the portal's wall)
+	if S.ClearTerrain and t.terrain then
+		local csdf, clo, chi, ctop = cutShape(prof, t.slope)
+		for _, pc in plan.pieces do
+			for i, s in { pc[1], pc[2] } do
+				if pc[2 + i] ~= "joined" and (t.hp.closed or (s > 0.5 and s < t.hp.total - 0.5)) then
+					local runs = runsOf(t, if i == 1 then s - 0.05 else s, if i == 1 then s else s + 0.05)
+					local run = runs[if i == 1 then #runs else 1]
+					if run then
+						run.face = i
+						table.insert(jobs, {
+							kind = "carve", runs = { run }, sdf = csdf, lo = clo, hi = chi, top = ctop, low = -1 - prof.sunk, kept = t.kept, bare = t.slope ~= nil,
+						})
+					end
+				end
+			end
+		end
+	end
 	local material: any = nil
 	if prof.kind == "Rock" and S.TunnelRockMaterial ~= "As Is" then
 		local ok, m = pcall(function(): any
@@ -2180,7 +2237,7 @@ local function clearJobs(t: any, plan: any): { any }
 			for _, on in region.only or { false } do
 				table.insert(jobs, {
 					kind = "carve", runs = if on then runsOf(t, on[1], on[2]) else runs, sdf = by.sdf, lo = by.lo, hi = by.hi, top = region.top,
-					low = -1 - prof.sunk, shell = if region.rock and material then ROCK_SHELL else nil,
+					low = -math.max(region.low or 0, 1) - prof.sunk, shell = if region.rock and material then ROCK_SHELL else nil,
 					material = if region.rock then material else nil, kept = t.kept, bare = t.slope ~= nil,
 				})
 			end
@@ -2214,16 +2271,16 @@ local function clearJobs(t: any, plan: any): { any }
 end
 
 -- What the terrain jobs `jobs` (see clearJobs) take away, by their tunnels' and cuts' shapes alone, whatever ground there is: how far outside
--- the shape (sdf; below 0: in it) the middle of each cell in a run's slice (between its planes) lies, where that's under 2 studs; and a rock
+-- the shape (sdf; below 0: in it) the middle of each cell in a run's slice (between its planes) lies, where anything of it may be in that; and a rock
 -- tunnel's faces, within `shell` of it: their material. By page, as the ground's kept (see GroundShape: "<i>,<j>", 32 by 32 columns of 4
 -- studs): { x, z (its first column, in cells), far = { [column + 1024 * how many cells up] = studs }, rock = { [likewise] = material }, and
 -- the box of cells those are in: x0, y0, z0, x1, y1, z1 }.
+local FACE = 0.2 -- (how far behind a portal the hill's face lies: in the portal's wall, that reaches from half a stud before it to one and a half behind it)
 local function boresOf(jobs: { any }): { [string]: any }
 	local pages: { [string]: any } = {}
 	for _, job in jobs do
 		local sdf, shell = job.sdf, job.shell
-		-- (where there's to be no grass: what's in a cell shows up to 4 studs from its middle)
-		local reach, past = math.max(math.abs(job.lo), math.abs(job.hi)), math.max(if job.bare then 4 else 2, shell or 0)
+		local reach, past = math.max(math.abs(job.lo), math.abs(job.hi)), math.max(GroundCells.FAR, shell or 0)
 		for _, run in job.runs do
 			local a, b, f, r, n0, n1 = run.a, run.b, run.f, run.r, run.n0, run.n1
 			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
@@ -2237,16 +2294,19 @@ local function boresOf(jobs: { any }): { [string]: any }
 					end
 				end
 			end
-			local y0, y1 = math.floor((lo.Y - past) / 4), math.ceil((hi.Y + 2) / 4) - 1
-			for ix = math.floor((lo.X - 2) / 4), math.ceil((hi.X + 2) / 4) - 1 do
+			local y0, y1 = math.floor((lo.Y - past) / 4), math.ceil((hi.Y + past) / 4) - 1
+			for ix = math.floor((lo.X - past) / 4), math.ceil((hi.X + past) / 4) - 1 do
 				if ix % 4 == 0 then
 					breathe()
 				end
 				local ax, bx = ix * 4 + 2 - a.X, ix * 4 + 2 - b.X
-				for iz = math.floor((lo.Z - 2) / 4), math.ceil((hi.Z + 2) / 4) - 1 do
+				for iz = math.floor((lo.Z - past) / 4), math.ceil((hi.Z + past) / 4) - 1 do
 					local az, bz = iz * 4 + 2 - a.Z, iz * 4 + 2 - b.Z
 					local x = ax * r.X + az * r.Z
-					if x < job.lo - past or x > job.hi + past or ax * n0.X + az * n0.Z < 0 or bx * n1.X + bz * n1.Z >= 0 then
+					local early, late = -(ax * n0.X + az * n0.Z), bx * n1.X + bz * n1.Z
+					-- (face: what lies past that end of the run, 2 its start, counts too, by how far past it that is)
+					local behind = if run.face == 1 then late elseif run.face == 2 then early else -math.huge
+					if x < job.lo - past or x > job.hi + past or (early > 0 and run.face ~= 2) or (late >= 0 and run.face ~= 1) or behind > past then
 						continue
 					end
 					local along = ax * f.X + az * f.Z
@@ -2254,9 +2314,9 @@ local function boresOf(jobs: { any }): { [string]: any }
 					local on, s = a.Y + along * run.grade, run.s0 + along * run.stretch
 					local page: any, column = nil, ix % 32 + 32 * (iz % 32)
 					for iy = math.max(y0, math.floor((on + lean + job.low - past) / 4)), math.min(y1, math.ceil((on + lean + job.top + past) / 4)) do
-						local d = sdf(x, iy * 4 + 2 - on - lean, s)
+						local d = math.max(sdf(x, iy * 4 + 2 - on - lean, s), behind - (run.room or FACE))
 						local face = shell ~= nil and d >= -2 and d <= shell
-						if d >= 2 and not face and not (job.bare and d < 4) then
+						if d >= GroundCells.FAR and not face then
 							continue
 						end
 						if not page then
@@ -2274,7 +2334,7 @@ local function boresOf(jobs: { any }): { [string]: any }
 						page.x1, page.y1, page.z1 = math.max(page.x1, ix), math.max(page.y1, iy), math.max(page.z1, iz)
 						local cell = column + 1024 * iy
 						page.far[cell] = math.min(page.far[cell] or math.huge, d)
-						if job.bare then
+						if job.bare and d < 4 then
 							page.bare = page.bare or {}
 							page.bare[cell] = true
 						end
@@ -2311,9 +2371,9 @@ local function bladesOf(one: any): any
 	return if one.bare then GroundCells.blades(GroundCells.materials(), Config.GROUND.BLADES) else {}
 end
 
--- How full a cell may be whose middle lies `far` outside what's taken away.
-local function leaves(far: number): number
-	return math.clamp(0.5 + far / 4, 0, 1)
+-- How full a cell may be whose middle lies `far` outside what's taken away, made of `material` (nil: none).
+local function leaves(far: number, material: any): number
+	return GroundCells.occupancy(far - GroundCells.lower(material))
 end
 
 -- Takes page (see boresOf) out of the terrain as it is now, by its channels: ground, and water (all of a cell's, once that lies more than
@@ -2332,7 +2392,7 @@ local function carve(terrain: any, page: any): number?
 		return nil
 	end
 	local cells = 0
-	local bare, blades = page.bare or {}, bladesOf(page)
+	local bare, blades, base = page.bare or {}, bladesOf(page), GroundCells.materials().base
 	local i0, j0, k0, i1, j1, k1 = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
 	local function at(cell: number): (number, number, number)
 		local column = cell % 1024
@@ -2342,8 +2402,8 @@ local function carve(terrain: any, page: any): number?
 		i0, j0, k0, i1, j1, k1 = math.min(i0, i), math.min(j0, j), math.min(k0, k), math.max(i1, i), math.max(j1, j), math.max(k1, k)
 	end
 	for cell, far in page.far do
-		local most = leaves(far)
 		local i, j, k = at(cell)
+		local most = leaves(far, page.rock[cell] or base[kinds[i][j][k]])
 		local had, wet = ground[i][j][k], water[i][j][k]
 		local dries = most < wet and most < 0.5
 		if most < had or dries then
@@ -2394,13 +2454,14 @@ end
 local function carveCells(terrain: any, page: any): number
 	local cells = 0
 	for cell, far in page.far do
-		local most, column = leaves(far), cell % 1024
+		local column = cell % 1024
 		local lo = Vector3.new(page.x + column % 32, (cell - column) / 1024, page.z + column // 32) * 4
 		local region = Region3.new(lo, lo + Vector3.one * 4)
 		local ok, mats, occs = pcall(terrain.ReadVoxels, terrain, region, 4)
 		local had = if ok and mats and occs then occs[1][1][1] else 0
 		if had > 0 then
 			local material = mats[1][1][1]
+			local most = leaves(far, page.rock[cell] or material)
 			local wet = material == Enum.Material.Water
 			local left = if most >= had then had elseif not wet then most elseif most < 0.5 then 0 else had
 			local as = if left <= 0 then Enum.Material.Air elseif wet then material else page.rock[cell] or material
