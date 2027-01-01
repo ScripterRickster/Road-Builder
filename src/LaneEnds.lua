@@ -223,7 +223,7 @@ function LaneEnds.fill(parent: any, src: any, line: any, width: number, top: num
 				end
 				local a0, a1 = section(pts[i], dirs[i - 1])
 				local b0, b1 = section(pts[i + 1], dirs[i + 1])
-				local thick = Tuning.MARK_H + math.max(pc.lift[i], pc.lift[i + 1])
+				local thick = Emit.deepOf(top, math.max(pc.lift[i], pc.lift[i + 1]))
 				for j = 1, n do
 					local f, g = (j - 1) / n, j / n
 					local quad = { a0:Lerp(a1, f), a0:Lerp(a1, g), b0:Lerp(b1, g), b0:Lerp(b1, f) }

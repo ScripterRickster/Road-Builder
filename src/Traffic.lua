@@ -19,6 +19,7 @@
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local Marks = require(script.Parent.Marks)
 local Mirror = require(script.Parent.Mirror)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local RoadData = require(script.Parent.RoadData)
@@ -381,16 +382,16 @@ local function ownOf(rec: any): any
 end
 
 -- The road signs traffic goes by (see Signs), as TrafficGraph takes them: stop and yield signs, and speed limits; and models of one's own that are used as
--- those (see OwnSigns). recs: the roads.
+-- those (see OwnSigns). recs: the roads; every: those AI cars don't go by, too.
 local SIGNS = { ["Stop Sign"] = "Stop", ["Yield Sign"] = "Yield", ["Speed Limit Sign"] = "Speed", ["Speed Reminder Sign"] = "Speed" }
-local function signsThere(recs: any): any
+local function signsThere(recs: any, every: boolean?): any
 	local by: { [string]: { any } } = require(script.Parent.OwnSigns).along(recs)
 	local R: any = nil
 	for _, rec in AddOns.stored("sign") do
 		-- (one moved, or copied with its road, since it was built: where it is now)
 		R = R or (if rec.moved then TramRoutes.new(recs) else nil)
 		local kind, at, own = SIGNS[rec.name], Signs.now(rec, R, recs), rec.settings
-		if kind and type(at) == "table" and type(at.id) == "string" and type(at.s) == "number" and own.SignTraffic ~= false then
+		if kind and type(at) == "table" and type(at.id) == "string" and type(at.s) == "number" and (every or own.SignTraffic ~= false) then
 			local speed = (tonumber(own.SignSpeed) or 0) * (tonumber(own.SignStuds) or DEFAULTS.SignStuds)
 			by[at.id] = by[at.id] or {}
 			if kind ~= "Speed" then
@@ -406,6 +407,59 @@ local function signsThere(recs: any): any
 		end
 	end
 	return by
+end
+
+-- What says how fast one may go on the roads there are (recs; nil: looked for), for limitAt.
+function Traffic.limits(recs: any?): any
+	local all = recs or RoadData.storedRoads()
+	local folder = Traffic.found()
+	local kept = if folder then laidWith(folder) else nil
+	return { recs = all, signs = signsThere(all, true), speed = tonumber(kept and kept.TrafficSpeed) or S.TrafficSpeed }
+end
+-- The road that runs on into road `id` at its end e ("start", "finish"), as the other half of one that was split, and which of its ends does; nil: none.
+local function runsOn(recs: any, id: string, e: string): (string?, string?)
+	local link = recs[id].links and recs[id].links[e]
+	if type(link) == "table" and recs[link.id] then
+		return link.id, link.at
+	end
+	for other, rec in recs do
+		for its, back in rec.links or {} do
+			if type(back) == "table" and back.id == id and back.at == e then
+				return other, its
+			end
+		end
+	end
+	return nil, nil
+end
+-- How fast that is s along road `id`, going the way dir along it, in studs a second, as AI cars have it (see TrafficGraph): what the last speed limit sign
+-- passed there says; else what the road has of its own; else the last sign on the road it runs on from; else what's set for all roads.
+function Traffic.limitAt(limits: any, id: string, s: number, dir: number): number
+	local at: string?, seen = id, {}
+	while at and limits.recs[at] and not seen[at .. dir] do
+		seen[at .. dir] = true
+		local rec = limits.recs[at]
+		local best: number?, least = nil, math.huge
+		for _, sign in limits.signs[at] or {} do
+			local before = (s - sign.s) * dir
+			if before < 0 and rec.settings.Closed == true then
+				-- (all the way round it)
+				before += 1e6
+			end
+			if sign.speed and (sign.dir or dir) == dir and before >= 0 and before < least then
+				best, least = sign.speed, before
+			end
+		end
+		local own = if type(rec.traffic) == "table" then tonumber(rec.traffic.speed) else nil
+		if best then
+			return best
+		elseif own and own > 0 then
+			return if at == id then own else limits.speed
+		end
+		local from, e = runsOn(limits.recs, at, if dir > 0 then "start" else "finish")
+		at, dir = from, if e == "start" then -1 else 1
+		s = dir * 1e6
+	end
+	return limits.speed
 end
 
 -- Where nodes go on the roads there are, as `set` says: on every one (only: where only(id, what it has of its own) says so): { graph (see
@@ -487,6 +541,7 @@ local function lay(set: any, R: any): Instance
 	if new then
 		f.Parent = workspace
 	end
+	Signs.limits()
 	return f
 end
 
@@ -529,6 +584,7 @@ function Traffic.make(ui: any, ids: { string }?)
 	end
 	ui.record("Make Traffic Nodes", function()
 		folder = lay(set, R)
+		Marks.nodes(set.TrafficShow)
 	end)
 	-- (what's selected stays so: the roads, for the tab's other buttons)
 	ui.setStatus(string.format("Made %s on %s (%s)%s, in Workspace > %s.", counted(count.nodes, "traffic node"), counted(count.roads, "road"),
@@ -615,6 +671,7 @@ function Traffic.give(ui: any, ids: { string }, own: any): string
 			error("Select one or more roads this plugin built first (in the viewport, or in Workspace > Roads).", 0)
 		end
 		SavedPoints.traffic(told)
+		Signs.limits()
 		for id, signs in if (own.speed or 0) > 0 then signsThere(recs) else {} do
 			for _, sign in if told[id] then signs else {} do
 				if sign.speed and math.abs(sign.speed - own.speed) > 0.5 then

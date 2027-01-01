@@ -357,7 +357,7 @@ function TurnLanes.new(model: any, src: any, endLayout: any, laneLineW: number, 
 						end
 						-- (a branch a little over the stroke it leaves, clear of both heights that one's runs take)
 						made += emitPolyline(model, src.white, poly, false, 0.5 * f, table.create(#poly, 0),
-							Tuning.MARK_TOP + (if k == 2 then 0.0025 else 0), "TurnArrow")
+							Tuning.MARK_TOP + (if k == 2 then 0.0025 * Tuning.MARK_FINE else 0), "TurnArrow")
 					end
 				end
 				for _, t in shape.heads or {} do

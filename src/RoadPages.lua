@@ -311,9 +311,11 @@ function RoadPages.road(ui: any): any
 	numberField("Marking Thickness", "MarkThickness", 0.02, 2)
 	numberField("Marking Height Above Road", "MarkLift", 0.005, 1)
 	note(
-		"Marking Thickness: how "
-			.. "thick the paint itself is (how wide lines are, seen from above, is Line Width; stop lines have a width of their own: Junctions > Intersections). Lines, arrows and crosswalks are boxes that thick, whose tops sit Marking Height Above Road over the "
-			.. "road, no further than they're thick (the rest reaches into it).",
+		"Marking Height Above Road: how far the tops of lines, arrows, crosswalks and symbols sit over the road; never further than Marking Thickness, how "
+			.. "thick they are. However thin, they always reach down into the road, so none hangs over it; however thick, never out of its underside. The surfaces of bike lanes, bus and HOV lanes, "
+			.. "emergency lanes and parking go along: at most three quarters as high as the lines, so they lie flatter with lower lines, and always under them. "
+			.. "Very low ones (under about 0.02) can flicker seen from far above. How wide lines are, seen from above, is Line Width; stop lines have a width of "
+			.. "their own: Junctions > Intersections.",
 		"How much the paint stands out, seen from the side. How wide lines are is Line Width."
 	)
 	toggleField("Markings Can Collide", "MarkingsCollide")

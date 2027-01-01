@@ -431,18 +431,25 @@ concern, contact:
 	features, V 1.0.8 for minor ones), which the panel's title shows. The code is split into ModuleScripts (this
 	script's children: see README.md for what each holds).
 
-	The panel (see Places, RoadStrip, Finder): nine places in a column at its left: Build, Road, Junctions, Bridges, Rail, Lights, Traffic, Land and
+	The panel (see Places, RoadStrip, Finder): ten places in a column at its left: Build, Road, Junctions, Bridges, Tunnels, Rail, Lights, Traffic, Land and
 	More. A click on one lists its pages, each with what's set there now ("Sidewalks: Left, Right"); a click on a row opens it (a page, or just that part of
-	one), and the line over it ("Road > Markings") leads back to the list. In a panel at least 440 pixels wide the list stays beside the page. Where a thing
+	one), and the line over it ("Road > Markings") leads back to the list. In a panel at least 440 pixels wide the list stays beside the page; in a
+	low one (docked under the Explorer, say) the places are smaller and the bar stands beside them, so all ten are in sight. Where a thing
 	is, everything on the panel and in here says the same way: "Speed Unit (Lights > Road Signs)": the place, then the page.
 	  * Build, open as the panel comes, has what's to be built (its Build row: Road, Highway Ramp, Roundabout, Bridge, Tunnel, Railway, Rail Bridge, Rail
 	    Tunnel, Tram Line, Station, Tram Stop or Bus Stop) and the buttons for it. Everywhere else a bar at the bottom has the two one needs most, Place
-	    and Build, for what one is at: tracks under Rail, a bridge under Bridges, elsewhere a road (Place Road Points and Build Road; once
+	    and Build, for what one is at: tracks under Rail, a bridge under Bridges, a tunnel under Tunnels, elsewhere a road (Place Road Points and Build Road; once
 	    there are points: how many); or what the open page has to be placed (traffic lights on Lights' list, too), and its preview.
 	    The line at the very bottom says what's been done, and what went wrong.
 	  * Over Road's list lies the road as it's set now, seen from above: pointing at a piece names it, a click opens the page that sets it (on a line: with
 	    the fields for its width and color outlined), and a + adds what a side doesn't have (a sidewalk, a bike lane, parking). What's placed on a road
 	    once it's built (street furniture, speed bumps) isn't on it.
+	  * The other places' lists have a picture over them in the same way, as it's set now, its pieces named and clicked likewise (not while the page that
+	    sets it is off: see What You Use). Junctions: an intersection of two such roads (in a wide panel a roundabout too). Bridges: the bridge, from the
+	    side. Tunnels: the tunnel, from before its mouth. Lights: the traffic lights as they change. Land: a cut through the ground across the road, showing
+	    what Ground Under Roads does. Rail: the track from above, its bed, sleepers and rails, the wires with their masts and the signals, if they're on; a +
+	    adds a second track, overhead wires or signals. Bridges, tunnels and buffer stops aren't on that. (A tram's track lies as the street it runs along
+	    has it: that's in the Tram Preview.)
 	  * "Find A Setting", at the top, looks through all of it and the tutorial's lessons as you type (in everyday words too, slips of the finger
 	    forgiven), with how many it found in each place: click one (Enter: the first) and its page opens, the row outlined; the line over it leads back to
 	    what was found. Esc or its x puts it away. The ? beside it has all the lessons, "Show Me How", at the top of a page, those about that page.
@@ -460,7 +467,7 @@ concern, contact:
 	  * Preview windows (3D views, each opened by its "Show ... Preview" button or by opening one of its lists, and closed again with the list that
 	    opened it, unless its Show button was pressed since) show what the settings build, kept up to date as they change, a choice pointed at in one of
 	    their lists shown instead: the Material Preview (a material pointed at), the Banking Preview (Road > Banked Curves), the Bridge Preview (Bridges
-	    page), the Tunnel Preview (Bridges > Tunnels), the Guardrail and Barrier Previews (Road > Barriers), the Markings Preview (Road > Markings: Center
+	    page), the Tunnel Preview (Tunnels page), the Guardrail and Barrier Previews (Road > Barriers), the Markings Preview (Road > Markings: Center
 	    Line, Lane Lines), the Median Preview (Road > Median: Median Type, and Median End, a street crossing its sample), the Parking Preview (Road >
 	    Parking: Parking Style, Stall Markings) and the Transit / HOV Preview (Road > Transit / HOV: their lines, separators and words), each with a
 	    street crossing its sample, the Rail Preview (Rail > Rails: Track Bed; Rail > Wires / Signals: its masts, signals and buffer stops), the Level
@@ -532,6 +539,10 @@ concern, contact:
 	    again, if it was deleted), with the panel's settings, or its own ("Kept Points Use"); one that's somewhere else by now (or
 	    only a copy of it) stays, a new one built. Points you've changed there stay as you left them till you build from them, or
 	    save them again. Off, any selected points build a road like any other's (in place of one through the very same ones).
+	  * What's only there for building isn't seen in a game: placed and saved points, traffic nodes, walking paths, the labels on examples, and the lines
+	    that pages draw in the viewport. In a game you start from Studio the plugin sees to that. In your published game a small script does (HideRoadPoints,
+	    in ServerScriptService): it's put in with saved points, traffic nodes and walking paths, for which Studio asks, the first time, whether Road Builder
+	    may write scripts, and with placed points once that's allowed. Turn it off to see them there.
 	  * "Union Parts" (More > Part, Union Or Mesh; Model Template roads, off by default) merges a template road's plain parts
 	    into unions after it's built: those of one look (material, transparency, collision; each keeps its colors) about
 	    40 to a union, near one another, so a road is a handful of instances. Building takes longer, and a union can't be
@@ -585,14 +596,16 @@ concern, contact:
 	ServerScriptService (Studio asks whether Road Builder may write scripts), in one undo step. "Update Trains Script" has them go by what's changed on the
 	page since; "Remove AI Trains" takes paths and script away again.
 	  * Which trains: Commuter Train, Metro, Freight Train or Steam Train, and Tram on tram lines; or one of your own ("Use Selected Models As A Train": a Model
-	    for each car, or one with all of them in it, its pivot's front the front). Trains At Once (0: one a line) and Cars Per Train (0: as fit the
-	    shortest platform).
-	  * How they drive: Train Speed, Tram Speed, Stop At Stations (Seconds At Each Station, Open Doors), Players Can Ride, Brake For Things On The Track, Players
-	    It Hits (Pushed Aside, or Die), Lights, Horn, ids of sounds (none: silent), Trains Move By (Physics or Anchored).
+	    for each car, or one with all of them in it, its pivot's front the front, unless its headlights, cab or the like are at the other end). "Turn It
+	    Round" makes the back of the one picked its front. Trains At Once (0: one a line) and Cars Per Train (0: as fit the shortest platform).
+	  * How they drive: Train Speed, Tram Speed, Stop At Stations (Seconds At Each Station, Open Doors), At The End Of The Line (Turn Round: a train with its
+	    front at one end only fades out there and in again the other way round, so that it always drives front first; Drive Back: it goes back tail first),
+	    Players Can Ride, Brake For Things On The Track, Players It Hits (Pushed Aside, or Die), Lights, Horn, ids of sounds (none: silent), Trains Move By
+	    (Physics or Anchored).
 	  * Lines: with Where They Run on Whole Network trains find lines by themselves, till every station has one ("List The Lines" says which); or Lines You
 	    Made: "New Line", a click on each station in order (the first one again: it goes round), then "Finish Line". "Change Selected Line", "Close Selected
 	    Line" and "Delete Line" are for the one picked. They're Configurations in Workspace > TrainLines (Trains, Model, Cars, Speed, Dwell, Closed, Stops), and
-	    show in the viewport while the page is open.
+	    show in the viewport while the page is open (never in a game).
 	  * "Keep AI Trains Off Selected Tracks" leaves those to your own trains. Those go on as they are: with the tag Train on their cars, AI trains keep away
 	    from them.
 	  * For a game's own scripts (on the server; "Insert Example Script" puts in TrainExample, turned off): local Trains =
@@ -911,9 +924,10 @@ concern, contact:
 	close by, a stub too short for the straight run in is laid straight all the same, and one too short for a crosswalk
 	or stop line goes without; one ending so close that its end would lie inside the road it meets on one side (or short
 	of where the sidewalks round a corner meet) is built a little longer, to clear it, and the status says so; added
-	turn lanes take as much of a short road as they can, their taper ending clear of its own end. Roads meeting at too
-	shallow an angle (Min Intersection Angle, More > Path And Fine Tuning), or one bending round inside the other, make no
-	intersection there: they overlap, and the status says so. "Guide Lines" (Junctions > Intersections, None by default) dashes lines through the
+	turn lanes take as much of a short road as they can, their taper ending clear of its own end. Roads whose middle lines
+	meet at Min Intersection Angle (More > Path And Fine Tuning) or more make an intersection, however often they cross one another: a side of it
+	that a bend makes flatter than that swings in a little. At a shallower angle, or where one bends round beside the other (or ends) too close by,
+	they make none there: they overlap, and the status says so first, the place marked by a red ring in the 3D view for some seconds. "Guide Lines" (Junctions > Intersections, None by default) dashes lines through the
 	intersection from turn lanes (Turn Lanes, one or more, added or existing): from each line between two turning together, and between them and a
 	lane beside them, where the crosswalk (or stop line) ends, curving into the line as many lanes over among the lanes they turn into on the road
 	they join; "Turns And Straight" also carries the lines between lanes going straight on across it.
@@ -995,7 +1009,10 @@ concern, contact:
 	side (the status says how many changed). Texture markings take an image made for each side (Create Marking Texture).
 
 	How thick the lines are (Road > Markings): Line Width, for every line; Center Line Width, Lane Line Width and Edge Line Width
-	give one kind of line a width of its own (0, the default: as Line Width), kept with each road.
+	give one kind of line a width of its own (0, the default: as Line Width), kept with each road. How high they stand over the road
+	is Marking Height Above Road, never more than Marking Thickness; however low and thin, they reach down into the road. The
+	surfaces of bike lanes, bus and HOV lanes, emergency lanes and parking lie between the road and the lines: as high as
+	Emergency Lane Surface Lift says (Advanced), at most three quarters as high as the lines.
 
 	Markings As: Texture (Road > Markings) puts the lines on as an image: press Create Marking Texture once for the settings you
 	build with (the line under it says whether there's one for them), and it's made and uploaded to your account. Studio lets
@@ -1053,7 +1070,7 @@ concern, contact:
 	cylinder each, in the Cable look). A road's sidewalks and bike lanes carry on over its bridge: the deck spans them,
 	trusses, arches and cables stand beside them, and leaning stays and pylon legs pass high over them.
 
-	Tunnels (Generated; Bridges > Tunnels, see Tunnels): set "Build" to Tunnel and place a road's points (or select them): the
+	Tunnels (Generated; Tunnels page, see Tunnels): set "Build" to Tunnel and place a road's points (or select them): the
 	whole road is a tunnel of the Tunnel Type. With "Auto Tunnels" (off by default) every road built gets a tunnel
 	wherever something lies over it (Detect: Terrain, Parts, or Terrain And Parts) at least Min Cover deep over the
 	tunnel's roof, for Min Tunnel Length or more, with a portal at each end; where something only stands in the road's
@@ -1113,7 +1130,7 @@ concern, contact:
 	rebuild it, and those joined to it move with it.
 
 	Rail bridges and tunnels (see RailWorks): set "Build" to Rail Bridge or Rail Tunnel and place its points as a track's: the
-	track all along on a bridge as set on the Bridges page, or through a tunnel as set under Bridges > Tunnels. The bed lies on the
+	track all along on a bridge as set on the Bridges page, or through a tunnel as set on the Tunnels page. The bed lies on the
 	deck between two kerbs (Walkways On Bridges, Rail > Rails, off by default: a walkway and railing outside each); a tunnel keeps
 	its clearance over the rails. With Auto Bridges or Auto Tunnels on, plain tracks get them where a road would. A track keeps
 	the settings it was built with. (A switch inside a tunnel: its walls aren't opened for the branch; join tracks
@@ -1216,7 +1233,7 @@ concern, contact:
 	attribute bikeSignal; PSignals, DetectionParts, IntersectionRadius, CBox; and in WSignals the warning signs, whose lamp is named Flasher), so
 	that system can work them instead: turn Working Lights off.
 
-	Road signs (Lights > Road Signs, see Signs, SignScript): pick a kind in "Sign" (stop, yield, speed limit, speed reminder, do not enter, one way), press
+	Road signs (Lights > Road Signs, see Signs, SignScript): pick a kind in "Sign" (stop, yield, speed limit, speed reminder, speed camera, do not enter, one way), press
 	"Place Signs" and click the side of a road: it stands beside the road there, facing the traffic that comes along that side. "Put Signs At An
 	Intersection" (or "Put Signs At Selected Roads' Intersections") puts stop or yield signs by the stop lines there, on the side roads or on every
 	road (Signs For An Intersection). Every sign has a Sign Style (United States, United Kingdom, Europe or Japan), Sign Size, Sign Height, Distance
@@ -1227,6 +1244,21 @@ concern, contact:
 	running through without one doesn't stop. A sign is a Model named RoadSign in the Roads folder, laid again and deleted as traffic lights are;
 	its attribute RoadBuilderSign is its kind, SpeedLimit the number on it, and a speed reminder (IsSLRS) has its parts named as the SR Studios
 	speed reminder system has them (in that system's folder, SpeedLimitReminderSigns, its own script leaves it to that).
+
+	Speed cameras (Lights > Speed Cameras, or Lights > Road Signs with "Sign" on Speed Camera; see CameraParts, CameraScript) are put up as signs are, by a
+	click beside a road, and follow it as those do. While the game is played one catches whoever drives through the stretch right before it faster than
+	Speed Limit and Over The Limit By together: once each time they come by, it flashes (its light only at night) and takes the Fine from the value Fine Is
+	Taken From names, in the player's leaderstats or another folder of theirs (Folder.Value: in that one). Speed Limit (0 = the road's): what the last speed
+	limit sign before it says, or else the road's Own Speed Limit (Traffic > AI Traffic), or else that page's Speed Limit, as AI cars have it; changed
+	there, the camera goes by the new one. Watches: cars coming toward it, or both ways. AI Cars Too: those are caught as well, and pay nothing. Nobody is
+	on foot, as a passenger, or with a siren on (the attribute Siren of the car's Model, or a sound or BoolValue named so in it, says that; AI Traffic's
+	script notices more: see Emergency vehicles).
+	Warning Sign Ahead puts up a sign so many studs before it, on its own road. Camera Look: as SR Studios' system has it (a piece Roblox doesn't give out is
+	built of simple parts, and the status says so), or of Simple Parts.
+	  For a game's own scripts: its event Caught (a BindableEvent in its Model) tells of each one: player (nil: an AI car), vehicle, speed, limit, fine. Its
+	attributes may be changed while the game runs: SpeedLimit, Grace, StudsPerUnit, Fine, FineFrom, AICars, BothWays and Working; CountCaught and LastSpeed
+	say what it has done. It's named as the SR Studios speed camera system has it (IsSPC, IsBroken; in Main: Pole, Camera, Strobe > SCStrobe, DetectionPart):
+	moved into that system's folder, SpeedCameras, its own script leaves it to that.
 
 	Your own models in place of what's built at stops, along tracks, at crossings and beside roads (Your Own Models, on the Rails, Level
 	Crossings, Wires / Signals, Trams, Stations / Stops, Traffic Lights and Road Signs pages; see OwnModels, ModelFields): pick what it's for
@@ -1476,6 +1508,7 @@ concern, contact:
 require(script.PluginRef).plugin = plugin
 
 require(script.Config)
+require(script.Marks)
 require(script.Features)
 require(script.Mirror)
 require(script.CustomMaterials)
@@ -1561,7 +1594,10 @@ require(script.LightModelData)
 require(script.LightModels)
 require(script.SignalStyles)
 require(script.LightParts)
+require(script.CameraModelData)
+require(script.CameraParts)
 require(script.SignScript)
+require(script.CameraScript)
 require(script.SignParts)
 require(script.Signs)
 require(script.LightWarnings)
@@ -1686,7 +1722,14 @@ require(script.BuildKinds)
 require(script.Places)
 require(script.Finder)
 require(script.RoadStrip)
+require(script.RailStrip)
 require(script.LightStrip)
+require(script.StripPicture)
+require(script.BridgeStrip)
+require(script.TunnelStrip)
+require(script.StripSheet)
+require(script.JunctionStrip)
+require(script.LandStrip)
 require(script.TurnPrompt)
 require(script.Updates)
 require(script.PanelFields)

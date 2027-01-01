@@ -2,7 +2,8 @@
 	Places: How one gets about in the panel (Places.new): the column of places at its left (LIST: each an icon with a short name), the list of what's in
 	the one that's open (a row a page, with what it's set to), the line over a page that says where one is and leads back, and the bar at the bottom
 	(Place, Build, Preview) that saves the way back to the Build page. In a panel WIDE enough the list stays beside the page; else the one gives way to
-	the other. A page is what a tab was: tabs.pages has them by name, and tabs.show(name) opens one; tabs.show(name, part) just one section of it.
+	the other. In one that isn't TALL the places are closer together, all of them still in sight. A page is what a tab was: tabs.pages has them by name,
+	and tabs.show(name) opens one; tabs.show(name, part) just one section of it.
 	Also What You Use, a section under More that turns pages, and whole places, off and on (Places.using; see Features).
 ]]
 
@@ -30,7 +31,11 @@ local TOP, LINE, ROW, GAP, BAR, LEAST = 30, 22, 22, 2, 34, 120
 local LOW = 420
 -- how high what gives selected things the page's settings is, over the bar; and how high a panel has to be for the bar to stay with a lesson's card there
 local GIVE, ROOMY = 30, 620
-local ICON = 44
+-- how high a place is in the column; from how high on its icon is the large one, and the least (docked under the Explorer, the panel's some 370 px high: all of
+-- them are to be in sight there); how high a panel has to be for the bar to go on under the column: lower, it stands beside it; and what's kept clear under the
+-- column: a status of three lines, the bar and what gives selected things the page's settings where they're under it, a lesson's card
+local ICON, LARGE, SMALLEST, TALL = 44, 38, 30, 560
+local STATUS, UNDER, CARD = 54, 65, 140
 local OPEN, SHUT = "\u{25BC}", "\u{25B6}"
 
 --------------------------------------------------------------------------------
@@ -73,8 +78,8 @@ end
 
 -- The places, in the column's order: name; pages: each { its name, shown (what it's called here, if that's something else), value (see above), part (a
 -- section of it that has a row of its own), open (its sections listed under it from the start), own (what it's about is placed there: the bar has that),
--- parts (its sections are listed under it, though the place's others' aren't), bar (the buttons of the page the bar has instead of Place and Build: each
--- { how it begins, what the bar calls it }) };
+-- parts (its sections are listed under it, though the place's others' aren't), pick (a part's row that opens all of its page, with a setting picked there:
+-- { its key, what }), bar (the buttons of the page the bar has instead of Place and Build: each { how it begins, what the bar calls it }) };
 -- parts: each page's sections are listed under it; flat: those alone (in the order of `flat`, then the rest), and the whole page last; first: its first
 -- page opens at once, the others listed under that; often: what's changed most, { page, its label (how that begins), whether its page's row says the
 -- same }: those rows themselves stand over the list while it's there (see near). A page that's in none is under More.
@@ -104,8 +109,9 @@ Places.LIST = {
 	},
 	{
 		name = "Bridges", parts = true, often = { { "Bridges", "Bridge Type", true } },
-		pages = { { "Bridges", value = says("BridgeType"), open = true }, { "Tunnels", value = says("TunnelType") }, { "Platform", value = says("Platform") } },
+		pages = { { "Bridges", value = says("BridgeType"), open = true }, { "Platform", value = says("Platform") } },
 	},
+	{ name = "Tunnels", parts = true, often = { { "Tunnels", "Tunnel Type", true } }, pages = { { "Tunnels", value = says("TunnelType"), open = true } } },
 	{
 		name = "Rail", parts = true,
 		pages = {
@@ -118,7 +124,9 @@ Places.LIST = {
 	{
 		name = "Lights", parts = true, often = { { "Traffic Lights", "Light Models" } },
 		pages = {
-			{ "Traffic Lights", open = true, own = true }, { "Road Signs", open = true, own = true }, { "AI Cars", part = "Other Traffic Lights" }, { "AI Cars", part = "Signs Of Your Own" },
+			{ "Traffic Lights", open = true, own = true }, { "Road Signs", open = true, own = true },
+			{ "Road Signs", part = "Speed Camera", shown = "Speed Cameras", pick = { "SignKind", "Speed Camera" } },
+			{ "AI Cars", part = "Other Traffic Lights" }, { "AI Cars", part = "Signs Of Your Own" },
 		},
 	},
 	{
@@ -282,7 +290,8 @@ local BOTH = { Bridges = true, Tunnels = true, Terrain = true, Advanced = true }
 --------------------------------------------------------------------------------
 
 -- Each drawn with frames in a box 24 wide and 20 high: { x, y, width, height, how }: how: nothing: a bar; "o": round; "r": its corners rounded; "O": just its
--- outline, rounded; a number: turned that many degrees about its middle. (All but those in whole pixels: an offset has no others.)
+-- outline, rounded; a number: turned that many degrees about its middle. (All but those in whole pixels: an offset has no others.) SMALL: those for a low
+-- panel, in a box 19 wide and 16 high: here the ones that don't come out even just made smaller, as the rest are below.
 local ICONS: { [string]: { { any } } } = {
 	Build = { { 2.4, 9.2, 12, 2, -51 }, { 10.8, 7.6, 10.6, 2, 41 }, { 1, 12, 6, 6, "o" }, { 9, 2, 6, 6, "o" }, { 17, 9, 6, 6, "o" } },
 	Road = { { 4, 1, 2, 18 }, { 18, 1, 2, 18 }, { 11, 1, 2, 4 }, { 11, 8, 2, 4 }, { 11, 15, 2, 4 } },
@@ -291,6 +300,8 @@ local ICONS: { [string]: { { any } } } = {
 	},
 	-- (its arch: see below)
 	Bridges = { { 0, 13, 24, 2 }, { 2, 15, 3, 4 }, { 19, 15, 3, 4 }, { 7, 7, 1, 6 }, { 11, 5, 2, 8 }, { 16, 7, 1, 6 } },
+	-- (its mouth, a road leading in; its arch: see below)
+	Tunnels = { { 2, 10, 2, 7 }, { 20, 10, 2, 7 }, { 0, 17, 4, 2 }, { 20, 17, 4, 2 }, { 11, 9, 2, 3 }, { 11, 14, 2, 5 } },
 	Rail = { { 7, 1, 2, 18 }, { 15, 1, 2, 18 }, { 4, 3, 16, 2 }, { 4, 7, 16, 2 }, { 4, 11, 16, 2 }, { 4, 15, 16, 2 } },
 	Lights = { { 8, 2, 8, 16, "O" }, { 10, 3, 4, 4, "o" }, { 10, 8, 4, 4, "o" }, { 10, 13, 4, 4, "o" } },
 	Traffic = { { 1, 8, 22, 7, "r" }, { 6, 3, 11, 7, "r" }, { 4, 12, 6, 6, "o" }, { 14, 12, 6, 6, "o" } },
@@ -300,30 +311,61 @@ local ICONS: { [string]: { { any } } } = {
 	},
 	More = { { 3, 8, 4, 4, "o" }, { 10, 8, 4, 4, "o" }, { 17, 8, 4, 4, "o" } },
 }
+local SMALL: { [string]: { { any } } } = {
+	Road = { { 3, 1, 2, 15 }, { 15, 1, 2, 15 }, { 9, 1, 2, 3 }, { 9, 7, 2, 3 }, { 9, 13, 2, 3 } },
+	Rail = { { 5, 1, 2, 15 }, { 12, 1, 2, 15 }, { 3, 3, 13, 1 }, { 3, 6, 13, 1 }, { 3, 9, 13, 1 }, { 3, 12, 13, 1 } },
+	Lights = { { 6, 1, 7, 14, "O" }, { 8, 2, 3, 3, "o" }, { 8, 6, 3, 3, "o" }, { 8, 10, 3, 3, "o" } },
+	Land = {
+		{ 6, 2, 1, 2 }, { 5, 4, 3, 2 }, { 4, 6, 5, 2 }, { 3, 8, 7, 2 }, { 2, 10, 9, 2 }, { 1, 12, 11, 2 }, { 15, 8, 1, 2 }, { 14, 10, 3, 2 }, { 13, 12, 5, 2 },
+	},
+}
 do
-	-- (a curve from one end of the deck to the other, over its middle)
-	local function at(t: number): (number, number)
+	-- (a curve, of short bars turned along it; at(t): where it is, from 0 at one end to 1 at the other)
+	local function curve(icon: string, at: (number) -> (number, number))
+		for k = 1, 8 do
+			local x, y = at((k - 1) / 8)
+			local u, v = at(k / 8)
+			local long = math.sqrt((u - x) ^ 2 + (v - y) ^ 2) + 0.8
+			table.insert(ICONS[icon], { (x + u - long) / 2, (y + v) / 2 - 1, long, 2, math.deg(math.atan2(v - y, u - x)) })
+		end
+	end
+	-- (from one end of the deck to the other, over its middle)
+	curve("Bridges", function(t: number): (number, number)
 		local u = 1 - t
 		return 2.6 * u ^ 3 + 15 * u ^ 2 * t + 57 * u * t ^ 2 + 21.4 * t ^ 3, 12.6 * u ^ 3 + 3.6 * u ^ 2 * t + 3.6 * u * t ^ 2 + 12.6 * t ^ 3
-	end
-	for k = 1, 8 do
-		local x, y = at((k - 1) / 8)
-		local u, v = at(k / 8)
-		local long = math.sqrt((u - x) ^ 2 + (v - y) ^ 2) + 0.8
-		table.insert(ICONS.Bridges, { (x + u - long) / 2, (y + v) / 2 - 1, long, 2, math.deg(math.atan2(v - y, u - x)) })
+	end)
+	-- (from one wall to the other, over the road)
+	curve("Tunnels", function(t: number): (number, number)
+		return 12 - 9 * math.cos(math.pi * t), 10.5 - 8.5 * math.sin(math.pi * t)
+	end)
+	for name, icon in ICONS do
+		local small: { { any } } = {}
+		for i, one in icon do
+			local turned = type(one[5]) == "number"
+			local function whole(v: number): number
+				return if turned then v else math.round(v)
+			end
+			local w, h = math.max(whole(0.8 * one[3]), 1), math.max(whole(0.8 * one[4]), 1)
+			small[i] = { whole(0.8 * (one[1] + one[3] / 2) - w / 2), whole(0.8 * (one[2] + one[4] / 2) - h / 2), w, h, one[5] }
+		end
+		SMALL[name] = SMALL[name] or small
 	end
 end
--- Draws icon `name` on parent, its middle over that of a button COLUMN wide. Returns what's to be colored: { { instance, property } }.
-local function draw(name: string, parent: any): { any }
-	local out = {}
-	for _, one in ICONS[name] do
+-- Draws an icon (one of ICONS or SMALL, `wide` wide) on parent, its middle over that of a button COLUMN wide, in a frame of its own, from its top edge on.
+-- Returns that frame; what's to be colored is put in inks: { instance, property }.
+local function draw(icon: { { any } }, wide: number, parent: any, inks: { any }): any
+	local all = Instance.new("Frame")
+	all.Name, all.BackgroundTransparency, all.BorderSizePixel = "Icon", 1, 0
+	all.Size = UDim2.fromOffset(COLUMN, ICON)
+	all.Parent = parent
+	for _, one in icon do
 		local f, how = Instance.new("Frame"), one[5]
 		f.Name = "Icon"
 		f.BorderSizePixel = 0
-		local x, y = (COLUMN - 24) / 2 + one[1], 5 + one[2]
+		local x, y = math.floor((COLUMN - wide) / 2) + one[1], one[2]
 		f.Position, f.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(one[3], one[4])
 		if type(how) == "number" then
-			-- (turned about its middle, so placed by that; in parts of the button's size, which may be parts of a pixel)
+			-- (turned about its middle, so placed by that; in parts of that frame's size, which may be parts of a pixel)
 			f.AnchorPoint = Vector2.new(0.5, 0.5)
 			f.Position = UDim2.fromScale((x + one[3] / 2) / COLUMN, (y + one[4] / 2) / ICON)
 			f.Size = UDim2.fromScale(one[3] / COLUMN, one[4] / ICON)
@@ -336,15 +378,15 @@ local function draw(name: string, parent: any): { any }
 		if how == "O" then
 			f.BackgroundTransparency = 1
 			local line = Instance.new("UIStroke")
-			line.Thickness = 1.5
+			line.Thickness = if wide < 24 then 1.2 else 1.5
 			line.Parent = f
-			table.insert(out, { line, "Color" })
+			table.insert(inks, { line, "Color" })
 		else
-			table.insert(out, { f, "BackgroundColor3" })
+			table.insert(inks, { f, "BackgroundColor3" })
 		end
-		f.Parent = parent
+		f.Parent = all
 	end
-	return out
+	return all
 end
 
 --------------------------------------------------------------------------------
@@ -361,7 +403,7 @@ function Places.new(ui: any): any
 	local TextService = game:GetService("TextService")
 	local C = Enum.StudioStyleGuideColor
 	-- at: the place that's open; wide: the list stays beside the page; finding: what's found stands in their place; last: the page and part last open in
-	-- each place; rows: of every place ({ button, place, page, part, value, arrow, says }); icons: { button, inks, label, count }; from: what was searched for,
+	-- each place; rows: of every place ({ button, place, page, part, value, arrow, says }); icons: { button, inks, large, small, label, count }; from: what was searched for,
 	-- where the page was opened from that; aside: what of the open page is set aside, for one part of it alone; known: how many sections have rows
 	local P: any = {
 		at = tabs.names[1], wide = false, finding = false, last = {}, rows = {}, icons = {}, from = nil, aside = nil, order = {}, known = 0, acts = {},
@@ -423,10 +465,11 @@ function Places.new(ui: any): any
 		end
 		return nil
 	end
+	-- (a page whose sections are folded away counts for more than one: its list is where they're unfolded again)
 	local function several(place: string): boolean
 		local n = 0
 		for _, r in P.rows do
-			n += if r.place == place and there(r.page) and r.button.Visible then 1 else 0
+			n += if r.place == place and there(r.page) and r.button.Visible then (if r.arrow and not r.open then 2 else 1) else 0
 		end
 		return n > 1
 	end
@@ -571,7 +614,9 @@ function Places.new(ui: any): any
 			P.go(place.name)
 		end)
 		b.Parent = if place.name == "More" then column else icons
-		P.icons[place.name] = { button = b, inks = draw(place.name, b), label = l, count = n }
+		local inks = {}
+		local large, small = draw(ICONS[place.name], 24, b, inks), draw(SMALL[place.name], 19, b, inks)
+		P.icons[place.name] = { button = b, inks = inks, large = large, small = small, label = l, count = n }
 	end
 	-- Opened from what was found for a text: the line over the page leads back to that.
 	function P.back(text: string)
@@ -702,7 +747,13 @@ function Places.new(ui: any): any
 		local r: any = { button = b, pad = pad, place = place, page = page, part = part, how = how, value = v, go = go, says = value, open = nil, arrow = nil, section = nil }
 		b.MouseButton1Click:Connect(function()
 			P.from = nil
-			tabs.show(page, part)
+			if r.pick then
+				Config.recover()
+				S[r.pick[1]] = r.pick[2]
+				Config.save()
+				tabs.refreshField[r.pick[1]]()
+			end
+			tabs.show(page, if r.pick then nil else part)
 		end)
 		b.Parent = inside[place]
 		return r
@@ -712,6 +763,7 @@ function Places.new(ui: any): any
 			local name: string = page[1]
 			if tabs.pages[name] and not place.flat then
 				local r = rowFor(place.name, name, page.part, page.shown or page.part or name, if (place.parts or page.parts) and not page.part then 1 else 0, page.value)
+				r.pick = page.pick
 				if not page.part then
 					tabs.buttons[name] = r.button
 					r.open = page.open == true
@@ -933,7 +985,7 @@ function Places.new(ui: any): any
 			elseif r.part then
 				local shown = there(r.page)
 				for _, s in if shown then tabs.folds.list else {} do
-					shown = shown and (s.tab ~= r.page or s.title ~= r.part or s.frame.Visible)
+					shown = shown and (r.pick ~= nil or s.tab ~= r.page or s.title ~= r.part or s.frame.Visible)
 				end
 				b.Visible = shown
 			end
@@ -1099,8 +1151,9 @@ function Places.new(ui: any): any
 		why.Visible = text ~= nil
 		if text then
 			why.Text = text
-			local high = TextService:GetTextSize(text, 14, why.Font, Vector2.new(math.max(widget.AbsoluteSize.X - 28, 40), 1000)).Y + 6
-			why.Position, why.Size = bar.Position + UDim2.fromOffset(8, -high), UDim2.new(1, -16, 0, high)
+			local from = bar.Position.X.Offset
+			local high = TextService:GetTextSize(text, 14, why.Font, Vector2.new(math.max(widget.AbsoluteSize.X - from - 28, 40), 1000)).Y + 6
+			why.Position, why.Size = bar.Position + UDim2.fromOffset(8, -high), UDim2.new(1, -from - 16, 0, high)
 		end
 	end
 	local pointed: any = nil
@@ -1343,7 +1396,7 @@ function Places.new(ui: any): any
 			build = if main == "placed" then act else build
 		end
 		local n, font, all, wide = points(), Enum.Font.SourceSansSemibold, {}, 0
-		local room = widget.AbsoluteSize.X - 16
+		local room = widget.AbsoluteSize.X - bar.Position.X.Offset - 16
 		-- (short: how many of the first two are, where they don't all fit)
 		local function texts(short: number)
 			wide = 0
@@ -1436,13 +1489,16 @@ function Places.new(ui: any): any
 	end)
 	help.Parent = widget
 
-	-- The road from above over Road's list, the lights as they change over Lights' (see RoadStrip and LightStrip): made the first time it's wanted, where
-	-- there is one.
-	local STRIPS: { [string]: string } = { Road = "RoadStrip", Lights = "LightStrip" }
+	-- What's drawn over a place's list: the road from above over Road's, the lights as they change over Lights', and so on, each by a module of its own (see
+	-- RoadStrip, LightStrip): made the first time it's wanted, where there is one. ABOUT: the page that sets what's drawn: with that off, it isn't there.
+	local STRIPS: { [string]: string } = {
+		Road = "RoadStrip", Junctions = "JunctionStrip", Bridges = "BridgeStrip", Tunnels = "TunnelStrip", Rail = "RailStrip", Lights = "LightStrip", Land = "LandStrip",
+	}
+	local ABOUT: { [string]: string } = { Junctions = "Intersections", Bridges = "Bridges", Rail = "Rails", Lights = "Traffic Lights" }
 	local strips: { [string]: any } = {}
 	local function strip(): number
 		local module = if STRIPS[P.at] then script.Parent:FindFirstChild(STRIPS[P.at]) else nil
-		if not module or P.finding or not (tabs.current == nil or P.wide) then
+		if not module or P.finding or not (tabs.current == nil or P.wide) or (ABOUT[P.at] and not Features.on(ABOUT[P.at])) then
 			return 0
 		elseif P.wide and widget.AbsoluteSize.Y > 0 and widget.AbsoluteSize.Y < (if tabs.tutorial and tabs.tutorial.face then ROOMY else LOW) then
 			-- (over a page too, in a panel too low for both, or with a lesson's card there)
@@ -1467,7 +1523,9 @@ function Places.new(ui: any): any
 			one.at.Visible = place == P.at
 		end
 		P.strip = strips[P.at].made
-		return (P.strip.height or 60) + 4
+		-- (none where there'd be no room left for three rows under it: in a low panel with a card at its bottom)
+		local high, tall = (P.strip.height or 60) + 4, widget.AbsoluteSize.Y
+		return if tall > 0 and tall - math.ceil(footer.AbsoluteSize.Y) - TOP - LINE - high < 3 * ROW then 0 else high
 	end
 
 	-- Where each lies. (Whole pixels, so edges stay sharp.)
@@ -1506,28 +1564,52 @@ function Places.new(ui: any): any
 		if bar.Visible and tall > 0 and (tall - down - foot - BAR < LEAST or (taught and tall < ROOMY)) then
 			bar.Visible = false
 		end
+		-- (from: where it starts: in a low panel beside the column, which goes down to the status there)
+		local from = if tall > 0 and tall < TALL then left else 0
 		local low = foot + (if bar.Visible then BAR else 0)
 		if offer(tall <= 0 or tall - down - low - GIVE >= LEAST) then
 			low += GIVE
-			give.Position, give.Size = UDim2.new(0, 0, 1, -low), UDim2.new(1, 0, 0, GIVE)
+			give.Position, give.Size = UDim2.new(0, from, 1, -low), UDim2.new(1, -from, 0, GIVE)
 			low += 1
 		end
-		bar.Position, bar.Size = UDim2.new(0, 0, 1, -foot - BAR), UDim2.new(1, 0, 0, BAR - 1)
-		column.Size = UDim2.new(0, COLUMN, 1, -low - 1)
-		-- (the places in it; where they don't all fit, the last one is seen in half, so it's plain there are more)
-		local y, more = 0, P.icons.More.button
+		bar.Position, bar.Size = UDim2.new(0, from, 1, -foot - BAR), UDim2.new(1, -from, 0, BAR - 1)
+		local free = tall - (if from > 0 then foot else low) - 1
+		column.Size = UDim2.new(0, COLUMN, 1, free - tall)
+		-- (the places in it: each as high as ICON, or less where the panel's too low for all of them so. That goes by its height and by whether a lesson is on,
+		-- not by what the status says or what's selected: none of them moves as one is about to click it. But for a status of more than three lines)
+		local y, n, more = 0, 0, P.icons.More.button
+		for _, icon in P.icons do
+			n += if icon.button.Visible then 1 else 0
+		end
+		local kept = STATUS + (if from > 0 then 0 else UNDER) + (if taught then CARD else 0)
+		local each = if tall > 0 then math.clamp(math.floor(math.min(tall - kept, free) / n), SMALLEST, ICON) else ICON
 		for _, place in Places.LIST do
-			local b = P.icons[place.name].button
-			if b.Visible and place.name ~= "More" then
-				b.Position = UDim2.fromOffset(0, y)
-				y += ICON
+			local icon = P.icons[place.name]
+			if icon.high ~= each then
+				-- (how high icon and name are; the less there is to spare, the closer those two, so a name never seems the next icon's)
+				local large = each >= LARGE
+				local high, name = if large then 20 else 16, if large then 14 else 13
+				local spare = each - high - name
+				local between = math.clamp(math.round((spare - 4) / 3), 0, 2)
+				local at = math.floor((spare - between) / 2) + 1
+				icon.high = each
+				icon.button.Size = UDim2.new(1, 0, 0, each)
+				icon.large.Visible, icon.small.Visible = large, not large
+				icon.large.Position, icon.small.Position = UDim2.fromOffset(0, at), UDim2.fromOffset(0, at)
+				icon.label.TextSize = name - 1
+				icon.label.Position, icon.label.Size = UDim2.fromOffset(0, at + high + between), UDim2.new(1, 0, 0, name)
+			end
+			if icon.button.Visible and place.name ~= "More" then
+				icon.button.Position = UDim2.fromOffset(0, y)
+				y += each
 			end
 		end
-		more.Position = UDim2.new(0, 0, 1, -ICON)
-		local room = tall - low - 1 - ICON
+		more.Position = UDim2.new(0, 0, 1, -each)
+		-- (where they don't all fit, the last one is seen in half, so it's plain there are more)
+		local room = free - each
 		if tall > 0 and y > room then
 			-- (or, with next to none, what there is)
-			room = if room < 1.5 * ICON then math.max(room, 0) else (math.floor(room / ICON - 0.5) + 0.5) * ICON
+			room = if room < 1.5 * each then math.max(room, 0) else (math.floor(room / each - 0.5) + 0.5) * each
 		end
 		icons.CanvasSize = UDim2.fromOffset(0, y)
 		icons.Size = UDim2.new(1, 0, 0, math.min(y, room))

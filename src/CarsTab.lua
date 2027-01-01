@@ -151,6 +151,9 @@ function CarsTab.tab(ui: any)
 		CarModels.read(ui, list)
 		refresh(CAR)
 	end)
+	button("Turn Selected Cars Round", function(list: { any })
+		CarModels.turn(ui, list)
+	end)
 	button("Add Lamps To Selected Cars", function(list: { any })
 		CarModels.lamps(ui, list)
 	end)
@@ -164,7 +167,8 @@ function CarsTab.tab(ui: any)
 			.. "the others; 80 is a fifth slower. Driving Style: Calm drives slower and keeps further back, Aggressive drives faster and closer. "
 			.. "Siren On, for emergency vehicles: it drives with its siren on all the time, and the other cars make way. How Often Called: with 200 "
 			.. "it's sent to emergencies twice as often as one with 100, and with 0 never (see Emergency Vehicles, below). Use Selected Car's "
-			.. "Settings: the fields here show what that model has. Add Lamps To Selected Cars: turn signals, brake lights and headlights for models "
+			.. "Settings: the fields here show what that model has. Does one drive backwards? Select it in ServerStorage and press Turn Selected Cars Round. "
+			.. "Add Lamps To Selected Cars: turn signals, brake lights and headlights for models "
 			.. "that have none, small ones at their corners; move them to where they belong. Insert More Example Cars: a truck, a van, a taxi, a "
 			.. "police car, an ambulance and a fire engine, besides the cars Insert Example Cars gives you.",
 		"Select car models in ServerStorage, then set what each is like: how common, how fast, how it drives."

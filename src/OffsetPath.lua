@@ -804,7 +804,7 @@ local function offsetPath(path, segs, closed, roundAt, off, halfW, width): (any,
 			for k = 1, if closed then m else m - 1 do
 				local k2 = k % m + 1
 				local v, v2 = spanOf(k, k2)
-				local under = worstDip(final[k], final[k2], v, v2, true, ownEdges(k)) - (Tuning.MARK_H - Tuning.MARK_TOP)
+				local under = worstDip(final[k], final[k2], v, v2, true, ownEdges(k)) - Tuning.PAINT_REACH
 				if under > 0 then
 					finalLift[k], finalLift[k2] = math.max(finalLift[k], under), math.max(finalLift[k2], under)
 				end

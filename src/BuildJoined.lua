@@ -568,7 +568,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 		if #pts < 2 then
 			return 0
 		end
-		return (emitDashed(model, src.white, pts, false, laneLineW, 3, 3, table.create(#pts, 0), nil, Tuning.MARK_TOP + 0.003 * level,
+		return (emitDashed(model, src.white, pts, false, laneLineW, 3, 3, table.create(#pts, 0), nil, Tuning.MARK_TOP + 0.003 * level * Tuning.MARK_FINE,
 			"GuideLine"))
 	end
 	-- (across this road, the boundary between two of its turn lanes, sp: see turnSpans: the k-th from their side by the
@@ -2442,7 +2442,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 					return a0
 				end
 				local tA, tB = reach(-1), reach(1)
-				local top = Tuning.MARK_TOP + 0.02 + 0.004 * i
+				local top = Tuning.MARK_TOP + (0.02 + 0.004 * i) * Tuning.MARK_FINE
 				local function strip(p0: any, p1: any, width: number): number
 					local pr = ctx.hp.project((p0 + p1) / 2)
 					return emitStrip(model, src.white, Vector3.new(p0.X, surfaceHeight(ctx, p0), p0.Z),
@@ -2639,7 +2639,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			end
 			local up = math.max(bow, 0)
 			return emitStrip(model, lineSrc, Vector3.new(a.X, ha + up, a.Z), Vector3.new(b.X, hb + up, b.Z), wide,
-				Tuning.MARK_H + math.abs(bow), lineTop or Tuning.MARK_TOP, "Dash")
+				Emit.deepOf(lineTop or Tuning.MARK_TOP, math.abs(bow)), lineTop or Tuning.MARK_TOP, "Dash")
 		end
 		local lines: { any } = { { lo - inner / 2, src.white, inner }, { hi - lw / 2 - Tuning.LEVEL_STEP, src.white, lw } }
 		if twoWay and src.center then
@@ -2702,7 +2702,8 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 								return Plan2.crossingPath(J, onSurface(a.geo, fromA, lA), dA, a.en.ap.e,
 									a.en.ap.along, onSurface(b.geo, fromB, lB), dB, b.en.ap.e, b.en.ap.along,
 									(hi - lo) / 2 + math.max(bikeInner(side), S.LineWidth), straight)
-							end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0075, Tuning.MARK_TOP + 0.021, endLayout.spans[side].twoWay,
+							end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0075 * Tuning.PAINT_FINE,
+								Tuning.MARK_TOP + 0.021 * Tuning.MARK_FINE, endLayout.spans[side].twoWay,
 								avoid)
 						end
 					end
@@ -2734,7 +2735,7 @@ local function buildJoined(ctx: any, src: any, openings: any, joins: any): (any,
 			bikeCrossing(ctx, function(off: number): { any }
 				return Plan2.guideCurve(ctx, onSurface(ctx, sm.s0, side * off + sh0), d0, onSurface(ctx, sm.s1, side * off + sh1),
 					d1)
-			end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0025, nil, endLayout.spans[side].twoWay)
+			end, lo, hi, bikeInner(side), Tuning.SHOULDER_TOP + 0.0025 * Tuning.PAINT_FINE, nil, endLayout.spans[side].twoWay)
 		end
 	end
 	stats.total = stats.surface + stats.corner + stats.marking + stats.barrier + stats.shoulder + stats.sidewalk + stats.platform

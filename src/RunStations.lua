@@ -7,12 +7,14 @@ return {
 	NAME = "Stations",
 	SOURCE = [==[
 -- Stations and the ends of lines: where a train stops (see T.markOf), how long it stands, its doors on the platform's side (none at a place that's only a
--- place on the track), and turning back; or, where a tram line's two tracks aren't joined, going over from the end of one to the other.
+-- place on the track), and turning back; or, where a tram line's two tracks aren't joined, going over from the end of one to the other. A train with its front at one end only is turned
+-- round at the end of the track, so that it always drives with that ahead (with the setting EndOfLine on Drive Back: it isn't).
 -- A part of the script it's in, which starts it: T is what they all share.
 return function(T)
 	local set = T.set
-	-- (seconds: till the doors open, to shut them, to turn where there's no station, to fade out; and how long a tram waits for the last to get out)
-	local OPENS, SHUTS, TURNS, FADES, LEAVES = 0.5, 2, 6, 0.5, 60
+	-- (seconds: till the doors open, to shut them, to turn where there's no station, to fade out; how long a tram waits for the last to get out, and a train that's to be turned round)
+	local OPENS, SHUTS, TURNS, FADES, LEAVES, STAYS = 0.5, 2, 6, 0.5, 60, 15
+	local OTHER = { Left = "Right", Right = "Left" }
 
 	-- The stops of a line, in the order a train comes to them: { stop, at (the platform's middle, how far round), side (for who looks on), mark (where the front
 	-- of its trains is to stand) }.
@@ -89,6 +91,70 @@ return function(T)
 			T.tell("left", train, one.stop)
 		end
 	end
+	-- (the platform it stands at is its first one on the way back, too: it has been there)
+	local function turned(train)
+		for _, one in stopsOf(train.line) do
+			if math.abs(one.mark - train.at) < 2 then
+				train.served = one
+			end
+		end
+	end
+	-- Whether a train at the end of the track is to be turned round: its front is at one end only, and came first. (If its rear did, turning back is enough.)
+	function T.turnsRound(train)
+		return train.ends == "Turn" and set.EndOfLine ~= "Drive Back" and not train.cars[1].turned and T.oneEnded(train)
+	end
+	-- Turns it round there as soon as nobody's in it, its doors shut for that: it's gone and there again, as a tram that goes over; at once, if no player's near. It stands there for its time
+	-- after that, so whoever waits on the platform gets in then. Returns whether it's at that still; if not, it goes on as others do: with somebody in it who stays it drives back tail
+	-- first, this once.
+	local function turnRound(train, stand)
+		if stand.ends ~= "Turn" or stand.shuts or not (stand.fades or T.turnsRound(train)) then
+			return false
+		elseif not stand.fades then
+			if #T.riders(train, true) > 0 then
+				stand.empty = nil -- (its doors open again)
+				return stand.opened == true and T.now - stand.since < STAYS
+			elseif train.hold then
+				return false
+			elseif not stand.empty then
+				stand.empty = T.now + (if stand.opened then SHUTS else OPENS)
+				if stand.opened then
+					stand.opened = nil
+					doors(train, false)
+				end
+			end
+			if T.now < stand.empty then
+				return true
+			elseif train.model then
+				stand.fades = T.now
+				T.tell("fade", train, true)
+				return true
+			end
+		elseif T.now - stand.fades <= FADES then
+			return true
+		end
+		local shown, was = train.model ~= nil, stand.one
+		if shown then
+			T.show(train, false)
+		end
+		T.turn(train, true)
+		train.served, train.next, train.doors = nil, nil, nil
+		turned(train)
+		if was then
+			-- (it has stopped there, looking the other way: so its doors open on its other side)
+			stand.one = train.served or { stop = was.stop, side = OTHER[was.side] or was.side }
+			train.next, train.stop = { one = stand.one, odo = train.odo }, was.stop
+		end
+		if shown then
+			T.show(train, true, true)
+		end
+		if stand.fades then
+			T.tell("fade", train, false)
+		end
+		stand.ends, stand.fades, stand.empty, stand.opened, stand.turned, stand.since = nil, nil, nil, nil, true, T.now
+		stand.till = T.now + (if was then train.line.dwell or set.Dwell else TURNS)
+		train.leaves = stand.till + SHUTS
+		return true
+	end
 	-- (a tram, everybody out of it, is gone from the end of its track, and there again at the beginning of the other as soon as there's room)
 	local function goOver(train, stand)
 		if not stand.fades then
@@ -119,6 +185,9 @@ return function(T)
 				end
 				continue
 			end
+			if turnRound(train, stand) then
+				continue
+			end
 			if stand.one and stand.one.side and set.Doors and not stand.opened and T.now - stand.since > OPENS then
 				stand.opened = true
 				doors(train, true)
@@ -128,7 +197,7 @@ return function(T)
 			end
 			if not stand.shuts then
 				-- (its doors stay open till it may go on; where it turns, it shuts them for that)
-				local may = stand.ends or train.clear - train.odo > 1
+				local may = stand.ends or stand.turned or train.clear - train.odo > 1
 				train.asks = not may or nil
 				if may then
 					stand.shuts = T.now
@@ -142,12 +211,7 @@ return function(T)
 				elseif stand.ends then
 					T.turn(train)
 					leave(train)
-					-- (the platform it stands at is its first one on the way back, too: it has been there)
-					for _, one in stopsOf(train.line) do
-						if math.abs(one.mark - train.at) < 2 then
-							train.served = one
-						end
-					end
+					turned(train)
 				else
 					leave(train)
 				end

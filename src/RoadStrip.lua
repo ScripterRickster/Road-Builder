@@ -371,6 +371,8 @@ local function measured(): any
 	end
 	return r
 end
+-- (what JunctionStrip and LandStrip draw the road by)
+RoadStrip.measured = measured
 
 --------------------------------------------------------------------------------
 -- The strip

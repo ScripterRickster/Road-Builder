@@ -417,6 +417,18 @@ local function stripTop(a: any, b: any, width: number, top: number): any?
 	return { a - half + up, a + half + up, b + half + up, b - half + up, split = true }
 end
 
+-- How thick what has its top `top` over the road is - a lane's own surface (under the lines), or a line: see Config.layers - where the lowest road
+-- under it lies `reach` lower than its line: into that, but never out of the road's underside (a thick one, or one reaching far, no deeper than that
+-- leaves room for).
+local function deepOf(top: number, reach: number): number
+	local thick, least = Tuning.MARK_H, Tuning.MARK_LEAST
+	if top < Tuning.MARK_TOP then
+		thick, least = Tuning.PAINT_H, Tuning.PAINT_LEAST
+	end
+	least = math.min(least, math.max(Tuning.UNDERSIDE - reach, 0.01))
+	return math.min(thick + reach, top + math.max(Tuning.ROOM, reach + least))
+end
+
 -- lift (from offsetPath) = how far each point sits above the lower road piece there; strips reach down by it.
 -- top (default MARK_TOP) = how far their tops sit above the line, name the parts' name (default "Line"). A strip wide
 -- enough to step where the road climbs round a bend is laid as triangles there (see twistedJoints). tops (optional):
@@ -436,8 +448,11 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 	local twist: { [number]: boolean } = if width >= 1 and src.tile == 0 and not src.faceUp and plainBlock(src.base)
 		then twistedJoints(dirs, closed, width / 2, poly)
 		else {}
+	local over = top or Tuning.MARK_TOP
+	-- (how much it takes of the little steps between its runs: see Config.layers)
+	local fine = if over < Tuning.MARK_TOP then Tuning.PAINT_FINE else Tuning.MARK_FINE
 	local function levelAt(i: number): number
-		return levelOf(i, runs, closed) * 0.005
+		return levelOf(i, runs, closed) * 0.005 * fine
 	end
 	-- (a run is laid as triangles where either of its joints steps, and, on a banked road, they fit; two such runs share the
 	-- cross-section between them, at the higher of their levels; one meeting a box ends on the bisector at its own, the box
@@ -494,14 +509,14 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 				if tops then
 					table.insert(tops, { p0, p1, q1, q0, split = twistedSplit(p0, p1, q1, q0, ridge) })
 				end
-				made += emitTwisted(parent, wedgeOf(src.base), p0, p1, q1, q0, Tuning.MARK_H + reach, name or "Line", ridge)
+				made += emitTwisted(parent, wedgeOf(src.base), p0, p1, q1, q0, deepOf(over, reach), name or "Line", ridge)
 			end
 		else
 			local q = tops and stripTop(a, b, width, runTop)
 			if q then
 				table.insert(tops :: { any }, q)
 			end
-			made += emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, runTop, name or "Line")
+			made += emitStrip(parent, src, a, b, width, deepOf(over, reach), runTop, name or "Line")
 		end
 	end, bevel)
 	for i2 = if closed then 1 else 2, runs do
@@ -518,7 +533,7 @@ local function emitPolyline(parent: any, src: any, poly: any, closed: boolean, w
 				if tops then
 					table.insert(tops, { V, P1, P2, P2, split = true })
 				end
-				made += emitTriangle(parent, wedgeOf(src.base), V, P1, P2, Tuning.MARK_H + lift[i2], name or "Line")
+				made += emitTriangle(parent, wedgeOf(src.base), V, P1, P2, deepOf(over, lift[i2]), name or "Line")
 			end
 		end
 	end
@@ -690,7 +705,7 @@ local function emitDashed(parent: any, src: any, poly: any, closed: boolean, wid
 		if q then
 			table.insert(tops :: { any }, q)
 		end
-		return emitStrip(parent, src, a, b, width, Tuning.MARK_H + reach, top or Tuning.MARK_TOP, name or "Dash")
+		return emitStrip(parent, src, a, b, width, deepOf(top or Tuning.MARK_TOP, reach), top or Tuning.MARK_TOP, name or "Dash")
 	end
 	local made, sections = 0, {}
 	-- (a line beside them may be an edge line: a bike lane's dashes)
@@ -754,7 +769,7 @@ local function topOver(tops: any, x: number, z: number, near: number): number?
 			end
 			for cx = math.floor(x0 / TOP_CELL), math.floor(x1 / TOP_CELL) do
 				for cz = math.floor(z0 / TOP_CELL), math.floor(z1 / TOP_CELL) do
-					local key = cx .. ":" .. cz
+					local key = cx * 1e6 + cz
 					grid[key] = grid[key] or {}
 					table.insert(grid[key], n)
 				end
@@ -763,7 +778,7 @@ local function topOver(tops: any, x: number, z: number, near: number): number?
 		tops.grid, tops.indexed = grid, count
 	end
 	local best: number? = nil
-	for _, n in tops.grid[math.floor(x / TOP_CELL) .. ":" .. math.floor(z / TOP_CELL)] or {} do
+	for _, n in tops.grid[math.floor(x / TOP_CELL) * 1e6 + math.floor(z / TOP_CELL)] or {} do
 		local q = tops[n]
 		local a0, a1, b1, b0 = q[1], q[2], q[3], q[4]
 		for half = 1, 2 do
@@ -780,10 +795,7 @@ end
 
 -- How far the tops in `tops` (see emitPolyline) stand over a straight piece of a line from a to b, `half` studs to
 -- either side of it, lying on them, as a chordDip reckons the road's (see walker: a piece is raised by it less
--- MARK_SINK): so its top (MARK_TOP over it) clears theirs by TOP_CLEAR everywhere; -inf where it lies over none.
--- (TOP_CLEAR: under the gap between a marking's top and paint's on flat road, MARK_TOP - SHOULDER_TOP, less the most a
--- run of paint is stepped up, 0.01: so there it's raised by nothing, whatever the rounding.)
-local TOP_CLEAR = 0.0075
+-- MARK_SINK): so its top (MARK_TOP over it) clears theirs by TOP_CLEAR everywhere (see Config.layers); -inf where it lies over none.
 local function topDip(tops: any, a: any, b: any, half: number): number
 	local d = b - a
 	local flat = Vector3.new(d.X, 0, d.Z)
@@ -796,11 +808,142 @@ local function topDip(tops: any, a: any, b: any, half: number): number
 			local q = p + across * s
 			local y = topOver(tops, q.X, q.Z, p.Y)
 			if y then
-				worst = math.max(worst, y + TOP_CLEAR - (p.Y + Tuning.MARK_TOP) + Tuning.MARK_SINK)
+				worst = math.max(worst, y + Tuning.TOP_CLEAR - (p.Y + Tuning.MARK_TOP) + Tuning.MARK_SINK)
 			end
 		end
 	end
 	return worst
+end
+
+-- A road's own pieces, and what's laid on them by its place from below (see Config.layers): the lanes' surfaces, covers in the road, then lines
+-- and symbols (a bike symbol sees to itself: see bikeSymbols).
+local PAVED = { Road = true, RoadTaper = true, Part = true }
+local COVER = { ManholeFrame = true, ManholeCover = true, DrainGrate = true, DrainSlot = true }
+local PLACE = { Shoulder = 1, BikeLane = 1, Parking = 1, TransitLane = 1, HOVLane = 1, ManholeFrame = 2, DrainGrate = 2 }
+for _, name in { "Line", "Dash", "StopLine", "Crosswalk", "TurnArrow", "YieldLine", "GuideLine", "ParkingLine", "LaneText", "LaneSymbol" } do
+	PLACE[name] = 3
+end
+-- The most a part is raised: what stands higher over it than this is no fold in the road it lies on.
+local MOST_RAISED = 0.3
+
+-- Part p's top, as one of emitPolyline's tops (a wedge's three corners, its last twice), and the way up from it; nil for a wedge lying on another side
+-- (a bump's slope).
+local function topFace(p: any): (any, any)
+	local cf, size = p.CFrame, p.Size
+	local x, y, z = cf.XVector * (size.X / 2), cf.YVector * (size.Y / 2), cf.ZVector * (size.Z / 2)
+	local flatX, flatY, flatZ = math.abs(cf.XVector.Y), math.abs(cf.YVector.Y), math.abs(cf.ZVector.Y)
+	local up, u, v = x, y, z
+	if flatY > flatX and flatY >= flatZ then
+		up, u = y, x
+	elseif flatZ > flatX then
+		up, v = z, x
+	end
+	up = if up.Y < 0 then -up else up
+	local c = cf.Position + up
+	if p:IsA("WedgePart") then
+		if flatX < 0.7 then
+			return nil, nil
+		end
+		return { c - y + z, c + y + z, c - y - z, c - y - z, split = true }, up.Unit
+	end
+	return { c - u - v, c + u - v, c + u + v, c - u + v, split = true }, up.Unit
+end
+
+-- On a road whose lines or surfaces are lower than as they come, what runs straight over a fold or a twist of it, or along another lane's surface
+-- standing higher there, can lie under that in places (stock ones stand clear of it): each part of `model` that would is raised until it's clear,
+-- reaching down as far as before; a manhole or a drain with all its parts.
+local function settle(model: any)
+	if not Tuning.LOW then
+		return
+	end
+	local roads: { any }, under: { any } = {}, {}
+	local parts: { { any } } = { {}, {}, {} }
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			if PAVED[p.Name] then
+				table.insert(roads, (topFace(p)))
+			elseif PLACE[p.Name] then
+				table.insert(parts[PLACE[p.Name]], p)
+			end
+		end
+	end
+	-- (a level road has no folds)
+	local low, high = math.huge, -math.huge
+	for _, q in roads do
+		for k = 1, 4 do
+			low, high = math.min(low, q[k].Y), math.max(high, q[k].Y)
+		end
+	end
+	if high - low < 1e-3 then
+		return
+	end
+	for place, list in parts do
+		local least = if place == 1 then Tuning.SHOULDER_TOP / 2 else Tuning.MARK_TOP / 2
+		local tops: { any } = {}
+		for _, p in list do
+			Config.rest()
+			local q, up = topFace(p)
+			if not q then
+				continue
+			end
+			-- (most of it lies over this where two of what's under it meet: at a corner of that, or on a side of this)
+			local need = 0
+			local function clear(y: number?, over: number, own: number?)
+				if y and own and y + over - own > need and y + over - own < MOST_RAISED then
+					need = y + over - own
+				end
+			end
+			local wedge = q[3] == q[4]
+			local middle = if wedge then (q[1] + q[2] + q[3]) / 3 else (q[1] + q[3]) / 2
+			for k = 1, if wedge then 3 else 4 do
+				local c, e = q[k], q[if k == (if wedge then 3 else 4) then 1 else k + 1]
+				local n = math.clamp(math.ceil((e - c).Magnitude / 0.25), 1, 800)
+				for i = 0, n - 1 do
+					local o = c:Lerp(e, i / n)
+					o += (middle - o) * math.min(0.02 / math.max((middle - o).Magnitude, 0.05), 0.4)
+					clear(topOver(roads, o.X, o.Z, o.Y), least, o.Y)
+					clear(topOver(under, o.X, o.Z, o.Y), Tuning.TOP_CLEAR, o.Y)
+				end
+			end
+			local x0, x1 = math.min(q[1].X, q[2].X, q[3].X, q[4].X), math.max(q[1].X, q[2].X, q[3].X, q[4].X)
+			local z0, z1 = math.min(q[1].Z, q[2].Z, q[3].Z, q[4].Z), math.max(q[1].Z, q[2].Z, q[3].Z, q[4].Z)
+			for _, list in { roads, under } do
+				for cx = math.floor(x0 / TOP_CELL), math.floor(x1 / TOP_CELL) do
+					for cz = math.floor(z0 / TOP_CELL), math.floor(z1 / TOP_CELL) do
+						for _, n in list.grid and list.grid[cx * 1e6 + cz] or {} do
+							for k = 1, 4 do
+								local v = list[n][k]
+								if v.X > x0 and v.X < x1 and v.Z > z0 and v.Z < z1 then
+									clear(v.Y, if list == roads then least else Tuning.TOP_CLEAR,
+										triangleAt(q[1], q[2], q[3], v.X, v.Z) or triangleAt(q[1], q[3], q[4], v.X, v.Z))
+								end
+							end
+						end
+					end
+				end
+			end
+			if need > 1e-4 then
+				local by = up * (need * up.Y)
+				for _, one in if place == 2 then p.Parent:GetChildren() else { p } do
+					if place ~= 2 then
+						local cf, more = one.CFrame, by.Magnitude
+						local size = one.Size
+						one.Size = Vector3.new(size.X + (if math.abs(cf.XVector:Dot(up)) > 0.9 then more else 0),
+							size.Y + (if math.abs(cf.YVector:Dot(up)) > 0.9 then more else 0),
+							size.Z + (if math.abs(cf.ZVector:Dot(up)) > 0.9 then more else 0))
+						one.CFrame = cf + by / 2
+					elseif COVER[one.Name] then
+						one.CFrame += by
+					end
+				end
+				for k = 1, 4 do
+					q[k] += by
+				end
+			end
+			table.insert(tops, q)
+		end
+		table.move(tops, 1, #tops, #under + 1, under)
+	end
 end
 
 -- Splits a line from offsetPath (points poly, lifts lift, centerline distances along, with along.runs when it has
@@ -1017,12 +1160,13 @@ return {
 	emitPrism = emitPrism,
 	capReach = capReach,
 	eachRun = eachRun,
+	deepOf = deepOf,
 	emitPolyline = emitPolyline,
 	walker = walker,
 	emitDashed = emitDashed,
 	topOver = topOver,
 	topDip = topDip,
-	TOP_CLEAR = TOP_CLEAR,
+	settle = settle,
 	splitLine = splitLine,
 	gapJoins = gapJoins,
 	emitLine = emitLine,

@@ -160,7 +160,7 @@ local function within(one: any, set: any, height: (number, number) -> number?): 
 	end
 	local said = {}
 	local wide = max(2 * (tonumber(one.hold and one.hold.reach) or 0), tonumber(one.rec.settings.Width) or 0, 4)
-	for _, far in { { deep, "under", "a tunnel is meant for that (Bridges > Tunnels)" }, { high, "over", "a bridge is meant for that (Bridges page)" } } do
+	for _, far in { { deep, "under", "a tunnel is meant for that (Tunnels page)" }, { high, "over", "a bridge is meant for that (Bridges page)" } } do
 		local studs = math.round((far[1] :: number) / wide / 10) * 10
 		if studs >= 10 then
 			table.insert(said, string.format("For about %d studs it runs more than %g studs %s the ground, which is left as it is there: %s.", studs, most, far[2], far[3]))

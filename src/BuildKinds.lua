@@ -30,9 +30,9 @@ local BRIDGE_HELP = "Place a bridge's points like a road's (or select waypoint p
 	.. "end to end. With Auto Bridges on (Bridges page), roads you build get bridges wherever they run high over the "
 	.. "ground too. Ctrl+Z undoes."
 local TUNNEL_HELP = "Place a tunnel's points like a road's (or select waypoint parts): its whole length is a tunnel "
-	.. "of the Tunnel Type under Bridges > Tunnels, with a portal at each end. With Clear Terrain on, the terrain inside "
+	.. "of the Tunnel Type on the Tunnels page, with a portal at each end. With Clear Terrain on, the terrain inside "
 	.. "it is carved out; parts in its way are cut, removed or kept (Parts In The Way). With Auto Tunnels on "
-	.. "(Bridges > Tunnels), roads you build get tunnels wherever terrain or parts lie over them too. Ctrl+Z undoes, "
+	.. "(Tunnels page), roads you build get tunnels wherever terrain or parts lie over them too. Ctrl+Z undoes, "
 	.. "putting the terrain and parts back."
 local RAIL_HELP = "Place a railway track's points in order, straight on over any road it crosses (or select waypoint "
 	.. "parts), then build. What it's made of is under Rail > Rails: one track or several side by side, their bed, rails and "
@@ -77,8 +77,8 @@ local BUS_STOP_HELP = "Press Place Bus Stops, then click on the side of a road w
 	.. "stand on the sidewalk there, or on a pad of their own beside a road without one, facing the road. Bus Stop Marking "
 	.. "(Rail > Stations / Stops) paints a box on the road by it, None until you pick one. It follows its road. Ctrl+Z undoes."
 local RAIL_TUNNEL_HELP = "Place a railway tunnel's points like a track's (or select waypoint parts): the track as set under Rail > Rails"
-	.. ", through a tunnel of the Tunnel Type under Bridges > Tunnels all along, with a portal at each end. Terrain and parts "
-	.. "in its way are cleared as for a road's tunnel (Clear Terrain, Parts In The Way). With Auto Tunnels on (Bridges > Tunnels), "
+	.. ", through a tunnel of the Tunnel Type on the Tunnels page all along, with a portal at each end. Terrain and parts "
+	.. "in its way are cleared as for a road's tunnel (Clear Terrain, Parts In The Way). With Auto Tunnels on (Tunnels page), "
 	.. "plain tracks get tunnels too wherever terrain or parts lie over them. Ctrl+Z undoes, putting them back."
 
 -- In the order the list has them, each { kind (how the panel keeps it), shown (its name in the list), place (the button that
@@ -118,8 +118,8 @@ BuildKinds.LIST = {
 	{
 		kind = "Tunnel", place = "Place Tunnel Points (click in viewport)", select = "Build Tunnel From Selection",
 		placed = "Build Tunnel From Placed Points", mode = "road", tunnel = true,
-		says = "Building a tunnel: place its points like a road's (its settings: Bridges > Tunnels).", help = TUNNEL_HELP,
-		brief = "Place its points like a road's, then build: it's a tunnel all along. Its settings are under Bridges > Tunnels.",
+		says = "Building a tunnel: place its points like a road's (its settings: Tunnels page).", help = TUNNEL_HELP,
+		brief = "Place its points like a road's, then build: it's a tunnel all along. Its settings: Tunnels page.",
 		record = "Build Tunnel", noun = "tunnel",
 	},
 	{
@@ -140,9 +140,9 @@ BuildKinds.LIST = {
 	{
 		kind = "Rail Tunnel", place = "Place Rail Tunnel Points (click in viewport)", select = "Build Rail Tunnel From Selection",
 		placed = "Build Rail Tunnel From Placed Points", mode = "track", track = true, tunnel = true,
-		says = "Building a railway tunnel: place its points like a road's (its settings: Rail > Rails and Bridges > Tunnels).",
+		says = "Building a railway tunnel: place its points like a road's (its settings: Rail > Rails and the Tunnels page).",
 		help = RAIL_TUNNEL_HELP,
-		brief = "Place its points like a track's, then build: a railway tunnel all along (Rail > Rails and Bridges > Tunnels).",
+		brief = "Place its points like a track's, then build: a railway tunnel all along (Rail > Rails and the Tunnels page).",
 		record = "Build Rail Tunnel", noun = "rail tunnel",
 	},
 	{

@@ -7,6 +7,7 @@
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local CameraScript = require(script.Parent.CameraScript)
 local CustomMaterials = require(script.Parent.CustomMaterials)
 local Furniture = require(script.Parent.Furniture)
 local GeneratedMeshes = require(script.Parent.GeneratedMeshes)
@@ -43,7 +44,7 @@ local shared: any = nil
 local function worldNow(): any
 	if shared then
 		-- (what's been built since counts all the same: see Signs.beside, LightWarnings.plan)
-		shared.laid, shared.warned = nil, nil
+		shared.laid, shared.warned, shared.limits = nil, nil, nil
 		return shared
 	end
 	local W = StopSites.world()
@@ -102,18 +103,30 @@ local BY_HAND: any = {
 		RedYellowTime = "LightsRedYellow", GreenFlashTime = "LightsGreenFlash", WalkEnd = "LightsWalkEnd",
 	},
 	sign = { SpeedLimit = "SignSpeed", StudsPerUnit = "SignStuds" },
+	["Speed Camera"] = { Grace = "CameraGrace", StudsPerUnit = "SignStuds", Fine = "CameraFine", FineFrom = "CameraFineFrom", AICars = "CameraAI" },
 }
 -- (those with a choice: which there are)
 local CHOICES: any = { Cycle = Config.LIGHTS.CYCLES, WalkEnd = Config.LIGHTS.WALK_ENDS }
 -- Rec's own settings, with what's been changed there by hand since it was built.
 local function byHand(rec: any): any
 	local set = table.clone(rec.settings)
-	for name, key in BY_HAND[rec.kind] or {} do
+	for name, key in BY_HAND[rec.name] or BY_HAND[rec.kind] or {} do
 		local was = if set[key] == nil then Config.DEFAULTS[key] else set[key]
 		local now = if rec.model then rec.model:GetAttribute(name) else nil
 		if type(now) == type(was) and now == now and now ~= was and (CHOICES[name] == nil or table.find(CHOICES[name], now)) then
 			set[key] = now
 		end
+	end
+	-- (a camera's limit may be the one it found on its road: see Signs.limits)
+	local at = if rec.name == "Speed Camera" and type(rec.at) == "table" then rec.at[1] else nil
+	local limit = if type(at) == "table" and rec.model then rec.model:GetAttribute("SpeedLimit") else nil
+	if type(limit) == "number" and limit ~= at.limit then
+		set.CameraLimit = limit
+	end
+	-- (which way it watches: yes or no there, a choice here)
+	local both = if rec.name == "Speed Camera" and rec.model then rec.model:GetAttribute("BothWays") else nil
+	if type(both) == "boolean" and both ~= (set.CameraWays == "Both Ways") then
+		set.CameraWays = Config.SIGNS.WATCHES[if both then 2 else 1]
 	end
 	return set
 end
@@ -163,7 +176,7 @@ local function carry(model: any, old: any, rec: any, stats: any, own: boolean): 
 		return nil
 	end
 	for _, d in if old then old:GetChildren() else {} do
-		if d:IsA("Script") and (d.Name == LightScript.NAME or d.Name == SignScript.NAME) then
+		if d:IsA("Script") and (d.Name == LightScript.NAME or d.Name == SignScript.NAME or d.Name == CameraScript.NAME) then
 			local ok, copy = pcall(function(): any
 				return d:Clone()
 			end)
@@ -541,6 +554,12 @@ function AddOnBuild.follow(ids: any, split: any?): (number, string?, { any }, st
 			end
 		end
 	end
+	for _, rec in laid do
+		if rec.kind == "sign" then
+			Signs.limits()
+			break
+		end
+	end
 	return count, failed, laid, scripts
 end
 
@@ -863,6 +882,9 @@ local function stand(ui: any, name: string, list: { any }): string
 			put(one.model, one.rec.model, one.rec)
 			AddOnBuild.made(ui, { one.rec })
 			signs = signs or one.rec.kind == "sign"
+		end
+		if signs then
+			Signs.limits()
 		end
 		if signs and ui.nodes then
 			ui.nodes()

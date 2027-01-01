@@ -172,7 +172,7 @@ return function(T: any, ui: any): { any }
 			{
 				title = "A Place",
 				tab = "Build",
-				text = "Everything you can build and set is in nine places, at the left of the panel. You're in the first one, Build. Now click {Road}.",
+				text = "Everything you can build and set is in ten places, at the left of the panel. You're in the first one, Build. Now click {Road}.",
 				start = function()
 					-- (beside its list, in a wide panel, its first page opens then: not the one the next step has one click)
 					Places.P.last.Road = nil

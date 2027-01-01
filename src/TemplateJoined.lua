@@ -418,7 +418,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			stats.describe = string.format("%d stretched, %d repeated from '%s'", stats.strip, stats.rep, tpl.name)
 				.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 			-- (where it meets another road with no intersection laid out: see roadJoins)
-			stats.unjoined = if joins then joins.unjoined or 0 else 0
+			stats.unjoined, stats.missed = if joins then joins.unjoined or 0 else 0, if joins then joins.missed else nil
 			return model, stats
 		end
 		local src: any = prepareSources(ctx ~= nil and ctx.pd ~= nil and ctx.pd.humped == true)
@@ -436,6 +436,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 		else
 			model, stats = buildGenerated(pd, src, openings)
 		end
+		Emit.settle(model)
 		if rec.roundabout and ctx and ctx.roundabout then
 			stats.island = Ring.island(model, ctx.roundabout)
 			stats.total += stats.island
@@ -455,7 +456,7 @@ local function buildRoadModel(rec: any, ctx: any, openings: any, joins: any?): (
 			.. (if (stats.street or 0) > 0 then string.format(", %d street feature", stats.street) else "")
 			.. (if (stats.junction or 0) > 0 then string.format(", %d intersection", stats.junction) else "")
 			.. (if (stats.island or 0) > 0 then string.format(", %d island", stats.island) else "")
-		stats.unjoined = if joins then joins.unjoined or 0 else 0
+		stats.unjoined, stats.missed = if joins then joins.unjoined or 0 else 0, if joins then joins.missed else nil
 		return model, stats
 	end)
 end

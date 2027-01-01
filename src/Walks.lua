@@ -11,6 +11,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local Marks = require(script.Parent.Marks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local RoadData = require(script.Parent.RoadData)
 local WalkGraph = require(script.Parent.WalkGraph)
@@ -297,6 +298,7 @@ function Walks.make(ui: any, ids: { string }?)
 		end
 		SavedPoints.traffic(told)
 		folder = lay(set, G, recs, only == nil)
+		Marks.nodes(set.TrafficShow)
 	end)
 	local along = 0
 	for _, f in folder:GetChildren() do

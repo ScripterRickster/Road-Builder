@@ -11,6 +11,7 @@ local Connections = require(script.Parent.Connections)
 local CulDeSac = require(script.Parent.CulDeSac)
 local DrivewayPreview = require(script.Parent.DrivewayPreview)
 local Driveways = require(script.Parent.Driveways)
+local Marks = require(script.Parent.Marks)
 local RoadData = require(script.Parent.RoadData)
 local SettingTemplates = require(script.Parent.SettingTemplates)
 
@@ -24,8 +25,8 @@ local PIECE, MARK_COLOR = 6, Color3.fromRGB(0, 170, 255)
 
 local DrivewayTab: any = {}
 
--- The mark over the sidewalk of road ctx on `side` from s0 to s1, seen through everything, in no place's undo steps or files (it's
--- in CoreGui): a ball at s0 where there's no more to it yet. out0, out1: how far out from the road's middle the mouse was at each
+-- The mark over the sidewalk of road ctx on `side` from s0 to s1 (see Marks): a ball at s0 where there's no more to it yet. out0,
+-- out1: how far out from the road's middle the mouse was at each
 -- (where turn lanes widen the road, its sidewalk lies further out). Takes the place of the last (`old`); nil: none.
 local function mark(old: any, ctx: any?, side: number?, s0: number?, s1: number?, out0: number?, out1: number?): any
 	if old then
@@ -34,8 +35,7 @@ local function mark(old: any, ctx: any?, side: number?, s0: number?, s1: number?
 	if not (ctx and side and s0 and s1) then
 		return nil
 	end
-	local folder = Instance.new("Folder")
-	folder.Name = "RoadBuilderDrivewayMark"
+	local folder = Marks.folder("Driveway")
 	local wide = math.max(tonumber(ctx.sidewalkW) or 0, 0.5)
 	local high = (tonumber(ctx.rec.settings.CurbHeight) or Config.DEFAULTS.CurbHeight) + 0.15
 	local hp = ctx.hp
@@ -73,7 +73,7 @@ local function mark(old: any, ctx: any?, side: number?, s0: number?, s1: number?
 			show("BoxHandleAdornment", CFrame.lookAt((a + b) / 2, b)).Size = Vector3.new(wide, 0.2, (b - a).Magnitude)
 		end
 	end
-	folder.Parent = game:GetService("CoreGui")
+	Marks.show(folder, true)
 	return folder
 end
 

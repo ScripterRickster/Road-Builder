@@ -19,7 +19,7 @@ local SETTINGS_KEY = "RoadBuilder_Settings_v1"
 -- The plugin's version, MAJOR.MINOR.PATCH: every change to it raises one (and its release on GitHub is named after it,
 -- see .github/workflows/release.yml): MAJOR for significant changes (V 1.4 -> V 2), MINOR for major features (V 1.4 ->
 -- V 1.5), PATCH for minor changes and fixes (V 1.0 -> V 1.0.1).
-local VERSION = "2.0.1"
+local VERSION = "2.1.0"
 -- A version as it's shown: "V 1", "V 1.5", "V 1.0.8", the trailing zeros left off.
 local function versionName(version: string): string
 	local major, minor, patch = string.match(version, "^(%d+)%.(%d+)%.(%d+)$")
@@ -45,8 +45,7 @@ local MAX_PART = 2040 -- Roblox caps part sizes at 2048 studs
 -- force (and withSettings a road's own while it builds), so they live in one table that every module shares.
 local Tuning = {}
 Tuning.LEVEL_STEP = 0.02 -- overlapping road pieces alternate height by this much so they never z-fight
-Tuning.MARK_H, Tuning.MARK_TOP = 0.12, 0.08 -- marking thickness, and how far its top sits above the road surface
-Tuning.MARK_SINK = Tuning.MARK_TOP / 8 -- the most a marking may dip toward the road where climbing pieces overlap
+-- (how high and how deep what lies on a road goes: MARK_TOP, MARK_H and the like, see layers)
 Tuning.LEVEL_GAP = 4 -- road surfaces further apart than this vertically are separate levels (spiral turns, bridges)
 -- With Smooth Climbing Bends, joints where flat pieces would meet with a step over this are filled with wedges instead
 Tuning.SMOOTH_STEP = 0.02
@@ -58,8 +57,6 @@ Tuning.MAX_STRIPS = 8
 Tuning.FLAT_GRADE = 0.01
 -- a line crossing the fold of a piece laid as two triangles bends with it where it would sit further off it than this
 Tuning.FOLD_GAP = 0.03
--- emergency lane surfaces sit just above the highest road piece (3 levels) and below the markings
-Tuning.SHOULDER_TOP = 0.06
 -- barrier joints on a slope: the widest hole allowed where boxes meet; and how far a barrier's line may be
 -- straightened (dropping points it passes within this of) to save parts (see emitBarrier)
 Tuning.JOINT_HOLE, Tuning.STRAIGHTEN = 0.002, 0.05
@@ -272,7 +269,8 @@ local TRAFFIC = {
 	},
 }
 -- AI trains and trams (AI Trains tab, see TrainScript): where they run, what comes with the plugin (MODELS; TRAMS: for tram lines), how their cars
--- are moved, what becomes of a player one hits, when their lights are on and when they sound the horn; how low and high each number may be; what
+-- are moved, what one with its front at one end only does at the end of its line (ENDS), what becomes of a player one hits, when their lights are on and when
+-- they sound the horn; how low and high each number may be; what
 -- the script in a game goes by, each an attribute of it, and the setting it comes from (DRIVER); what everything of them in a place is found by,
 -- whatever it's called, each an attribute (MARKS: the paths' folder, the lines', the models', the script, the running trains' folder in a game);
 -- and every setting of it (KEYS): the panel's alone, no road or track keeps them
@@ -281,6 +279,7 @@ local TRAINS = {
 	MODELS = { "Commuter Train", "Metro", "Freight Train", "Steam Train" },
 	TRAMS = { "Tram" },
 	MOVE_BY = { "Physics", "Anchored" },
+	ENDS = { "Turn Round", "Drive Back" },
 	HITS = { "Pushed Aside", "Die" },
 	LIGHTS = { "Off", "At Night", "Always" },
 	HORN = { "Never", "At Crossings", "At Crossings And Stations" },
@@ -290,7 +289,8 @@ local TRAINS = {
 	},
 	DRIVER = {
 		Run = "TrainRun", Model = "TrainModel", TramModel = "TramModel", Trains = "TrainCount", Cars = "TrainCars", Speed = "TrainSpeed", TramSpeed = "TramSpeed",
-		StopAtStations = "TrainStops", Dwell = "TrainDwell", Doors = "TrainDoors", Ride = "TrainRide", StopForThings = "TrainStopFor", Hits = "TrainHits",
+		StopAtStations = "TrainStops", Dwell = "TrainDwell", Doors = "TrainDoors", EndOfLine = "TrainEnd", Ride = "TrainRide", StopForThings = "TrainStopFor",
+		Hits = "TrainHits",
 		Lights = "TrainLights", Horn = "TrainHorn", HornSound = "TrainHornId", RunningSound = "TrainSoundId", DoorSound = "TrainDoorId", MoveBy = "TrainMove",
 		TrainsFolder = "TrainsFolder", ModelsFolder = "TrainModelsFolder",
 	},
@@ -299,7 +299,7 @@ local TRAINS = {
 		RUNNING = "RoadBuilderTrainCars",
 	},
 	KEYS = {
-		"TrainRun", "TrainModel", "TramModel", "TrainCount", "TrainCars", "TrainSpeed", "TramSpeed", "TrainStops", "TrainDwell", "TrainDoors", "TrainRide",
+		"TrainRun", "TrainModel", "TramModel", "TrainCount", "TrainCars", "TrainSpeed", "TramSpeed", "TrainStops", "TrainDwell", "TrainDoors", "TrainEnd", "TrainRide",
 		"TrainStopFor", "TrainHits", "TrainLights", "TrainHorn", "TrainHornId", "TrainSoundId", "TrainDoorId", "TrainMove", "TrainsFolder",
 		"TrainModelsFolder", "TrainScriptName", "TrainLineName", "TrainLineTrains", "TrainLineModel", "TrainLineCars", "TrainLineSpeed", "TrainLineDwell",
 	},
@@ -343,11 +343,13 @@ local LIGHTS = {
 -- road signs (Road Signs tab, see Signs, SignScript): the kinds, whose look they have, what they stand on, what a speed is in, which signs an
 -- intersection gets at once; the names of their parts; the settings every sign keeps, and each kind's own
 local SIGNS = {
-	KINDS = { "Stop Sign", "Yield Sign", "Speed Limit Sign", "Speed Reminder Sign", "Do Not Enter Sign", "One Way Sign" },
+	KINDS = { "Stop Sign", "Yield Sign", "Speed Limit Sign", "Speed Reminder Sign", "Speed Camera", "Do Not Enter Sign", "One Way Sign" },
 	STYLES = { "United States", "United Kingdom", "Europe", "Japan" },
 	POSTS = { "Round", "Square", "Wood" },
 	UNITS = { "mph", "km/h" },
 	AT = { "Stop Signs On Side Roads", "Stop Signs On Every Road", "Yield Signs On Side Roads", "Yield Signs On Every Road" },
+	CAMERAS = { "SR Studios", "Simple Parts" },
+	WATCHES = { "Cars Coming Toward It", "Both Ways" },
 	PIECES = {
 		"SignPost", "SignBase", "SignFace", "SignEdge", "SignBack", "SignPlate", "SignBracket", "ReminderBox", "SolarPanel", "SolarFrame",
 	},
@@ -359,6 +361,10 @@ local SIGNS = {
 		["Speed Reminder Sign"] = {
 			"SignSpeed", "SignUnit", "SignStuds", "ReminderText", "ReminderLights", "ReminderSolar", "ReminderRange", "ReminderWorking",
 			"RoadReminderSignModel",
+		},
+		["Speed Camera"] = {
+			"SignUnit", "SignStuds", "CameraModels", "CameraLimit", "CameraGrace", "CameraWays", "CameraFlash", "CameraSign", "CameraAhead", "CameraAI",
+			"CameraFine", "CameraFineFrom", "ReminderWorking", "RoadSpeedCameraModel",
 		},
 		["Do Not Enter Sign"] = { "RoadNoEntrySignModel" },
 		["One Way Sign"] = { "RoadOneWaySignModel" },
@@ -588,6 +594,7 @@ RAIL.MODELS = {
 	{ kind = "RoadYieldSign", key = "RoadYieldSignModel", label = "Yield Sign", folder = "Yield Signs", tab = "Signs" },
 	{ kind = "RoadSpeedSign", key = "RoadSpeedSignModel", label = "Speed Limit Sign", folder = "Speed Limit Signs", tab = "Signs" },
 	{ kind = "RoadReminderSign", key = "RoadReminderSignModel", label = "Speed Reminder Sign", folder = "Speed Reminder Signs", tab = "Signs" },
+	{ kind = "RoadSpeedCamera", key = "RoadSpeedCameraModel", label = "Speed Camera", folder = "Speed Cameras", tab = "Signs" },
 	{ kind = "RoadNoEntrySign", key = "RoadNoEntrySignModel", label = "Do Not Enter Sign", folder = "Do Not Enter Signs", tab = "Signs" },
 	{ kind = "RoadOneWaySign", key = "RoadOneWaySignModel", label = "One Way Sign", folder = "One Way Signs", tab = "Signs" },
 	{ kind = "StreetLamp", key = "StreetLampModel", label = "Street Lamp", folder = "Street Lamps", tab = "Street" },
@@ -1574,7 +1581,8 @@ local DEFAULTS = {
 	RouteDwell = 8,
 	-- AI trains and trams (AI Trains tab, see TRAINS, TrainScript): nothing of them is in a place until Run Trains is pressed. Where they run, which
 	-- train and which tram; how many at once (0: one for every line), how many cars each (0: as fit the platforms), how fast at the most (studs a
-	-- second); whether they stop at stations, for how many seconds, with their doors open; whether players can ride, whether they stop for what's on
+	-- second); whether they stop at stations, for how many seconds, with their doors open; what one with its front at one end only does at the end of its
+	-- line; whether players can ride, whether they stop for what's on
 	-- the track, what becomes of a player one hits; their lights, horn and sounds (ids; "": silent); how their cars are moved; what it's all called
 	TrainRun = "Whole Network",
 	TrainModel = "Commuter Train",
@@ -1586,6 +1594,7 @@ local DEFAULTS = {
 	TrainStops = true,
 	TrainDwell = 12,
 	TrainDoors = true,
+	TrainEnd = "Turn Round",
 	TrainRide = true,
 	TrainStopFor = true,
 	TrainHits = "Pushed Aside",
@@ -1692,10 +1701,24 @@ local DEFAULTS = {
 	ReminderSolar = true,
 	ReminderRange = 130,
 	ReminderWorking = true,
+	-- (a speed camera: its look; how fast one may go there, in what the signs are in (0: as its road has it), and how much faster than that nobody's caught
+	-- for yet; whose cars it watches; its flash, the sign on its pole and the one on the way to it (studs before it, 0: none); whether AI cars are caught
+	-- too; what it costs, and the value that's paid from. Its script: ReminderWorking)
+	CameraModels = "SR Studios",
+	CameraLimit = 0,
+	CameraGrace = 10,
+	CameraWays = "Cars Coming Toward It",
+	CameraFlash = true,
+	CameraSign = true,
+	CameraAhead = 0,
+	CameraAI = false,
+	CameraFine = 0,
+	CameraFineFrom = "Cash",
 	RoadStopSignModel = "",
 	RoadYieldSignModel = "",
 	RoadSpeedSignModel = "",
 	RoadReminderSignModel = "",
+	RoadSpeedCameraModel = "",
 	RoadNoEntrySignModel = "",
 	RoadOneWaySignModel = "",
 	SignsAs = "Part",
@@ -1874,8 +1897,8 @@ for _, list in {
 	STREET.KEYS["Cul-De-Sac"], { "BumpSpacing" }, STREET.FURNITURE_PANEL, STREET.KEYS["Street Lamp"], STREET.KEYS.Tree, STREET.KEYS.Bench,
 	STREET.KEYS["Trash Can"], STREET.KEYS["Fire Hydrant"], STREET.KEYS.Bollard,
 	TRAFFIC.KEYS, TRAINS.KEYS, LIGHTS.KEYS, SIGNS.KEYS, SIGNS.PANEL, SIGNS.OWN["Stop Sign"],
-	SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"], SIGNS.OWN["Do Not Enter Sign"],
-	SIGNS.OWN["One Way Sign"], CITY.KEYS, GROUND.PANEL,
+	SIGNS.OWN["Yield Sign"], SIGNS.OWN["Speed Limit Sign"], SIGNS.OWN["Speed Reminder Sign"], SIGNS.OWN["Speed Camera"],
+	SIGNS.OWN["Do Not Enter Sign"], SIGNS.OWN["One Way Sign"], CITY.KEYS, GROUND.PANEL,
 } do
 	for _, k in list do
 		RAIL.OWN[k] = true
@@ -2339,12 +2362,54 @@ do
 	end
 end
 
+-- How high and how deep what lies on a road goes, by the settings `set` it's built with: this says it for all of it. From below, whatever
+-- is set: the road; the lanes' own surfaces (bike, emergency, parking, bus and HOV lanes), their top SHOULDER_TOP over it; the lines and
+-- symbols on them, MARK_TOP over it. All of it reaches down into the road, a low, thin line too, never out of its underside.
+local function layers(set: any): any
+	local L: any = {}
+	local function of(key: string): number
+		return tonumber(set[key]) or DEFAULTS[key]
+	end
+	local thick, step = math.max(of("MarkThickness"), 0.01), of("LevelStep")
+	local top = math.clamp(of("MarkLift"), 0.002, thick - 0.005)
+	-- (a surface at most three quarters as high as the lines, and a hundredth of a stud lower than they are, or half as high)
+	local surface = math.max(math.min(of("ShoulderLift"), 0.75 * top, top - math.min(0.01, top / 2)), 0.001)
+	L.MARK_TOP, L.SHOULDER_TOP = top, surface
+	-- how far down into the road anything may go (never out of its underside), and how far lines and surfaces go at the least (less in a road
+	-- thinner than that): see Emit.deepOf
+	local road = math.max(of("Thickness"), 0.01)
+	L.ROOM = road - math.min(0.05, road / 5)
+	L.MARK_LEAST, L.PAINT_LEAST = math.clamp(road / 2 - 0.005, 0, 0.04), math.clamp(road / 2 - 0.005, 0, 0.06)
+	-- (in a thin road, what has to reach far stays over its underside before it goes that far)
+	L.UNDERSIDE = if road < 0.5 then L.ROOM else math.huge
+	-- the most either may dip toward the road where climbing pieces overlap (and so no further out at its underside)
+	L.MARK_SINK = math.min(top / 8, surface / 4, 0.8 * (road - L.ROOM))
+	-- how thick they are: as set, and as much more as takes them at least 0.1 under the road (0.04 as they come; half as far as they stand over
+	-- it, or two Level Steps, if that's more: its pieces may lie that much lower beside them); but no deeper than the road is thick
+	local stock = math.abs(top - 0.08) < 1e-6 and math.abs(thick - 0.12) < 1e-6 and math.abs(surface - 0.06) < 1e-6
+	local deep = math.max(thick, 0.12, top + math.max(if stock then 0.04 else 0.1, top / 2, 2 * step))
+	local most = math.max(L.ROOM - step, math.min(L.ROOM, step + 0.02))
+	L.MARK_H = math.min(deep, top + math.max(most, L.MARK_LEAST))
+	L.PAINT_H = math.min(deep, surface + math.max(most, L.PAINT_LEAST))
+	-- how far under its line a surface reaches before it has to reach further down for a road falling away beside it
+	L.PAINT_REACH = math.max(math.min(L.PAINT_H - top, L.PAINT_H - surface - 0.02), 0)
+	-- how much is taken of the little steps that keep what crosses out of one plane (given as they are at the stock heights): among surfaces as
+	-- much as keeps the highest under the lines, among lines and symbols half at the least
+	L.PAINT_FINE = math.min((top - surface) / 0.02, 1)
+	L.MARK_FINE = math.max(L.PAINT_FINE, 0.5)
+	-- how far what lies on a surface clears it where that stands higher than the road under it (see Emit.topDip): less than the gap between their
+	-- tops on flat road, less the most a run of a surface is stepped up (0.01 of PAINT_FINE), so that there it's raised by nothing
+	L.TOP_CLEAR = 0.0075 * L.PAINT_FINE
+	-- whether any of it is lower than as it comes, so a fold in the road can hide it (see Emit.settle)
+	L.LOW = top < 0.08 - 1e-6 or surface < 0.06 - 1e-6
+	return L
+end
+
 -- Puts the Advanced Settings in force: the constants above take them (a road builds with its own, see withSettings).
 local function applyTuning()
-	Tuning.MARK_H = math.max(S.MarkThickness, 0.01)
-	Tuning.MARK_TOP = math.clamp(S.MarkLift, 0.001, Tuning.MARK_H - 0.005)
-	Tuning.MARK_SINK = Tuning.MARK_TOP / 8
-	Tuning.SHOULDER_TOP = math.max(S.ShoulderLift, 0.001)
+	for name, value in layers(S) do
+		Tuning[name] = value
+	end
 	Tuning.LEVEL_STEP = math.max(S.LevelStep, 0.0005)
 	Tuning.LEVEL_GAP = math.max(S.LevelGap, 0.1)
 	Tuning.SMOOTH_STEP = math.max(S.SmoothStep, 0.0005)
@@ -2688,6 +2753,7 @@ return {
 	TUNNEL_PRESETS = TUNNEL_PRESETS,
 	S = S,
 	applyTuning = applyTuning,
+	layers = layers,
 	save = save,
 	fits = fits,
 	medianLook = medianLook,

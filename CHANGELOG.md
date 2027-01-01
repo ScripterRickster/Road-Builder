@@ -6,6 +6,17 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 2.1
+
+- Fixed: bike lanes floated when markings were set thin. Build those roads again.
+- Fixed: roads crossing at a flat angle got no intersection. Build them again.
+- Fixed: trains drove backwards. Press Update Trains Script (Rail > AI Trains).
+- Fixed: train lines were seen while playing.
+- New: speed cameras (Lights > Speed Cameras). They flash, and can take a fine.
+- New: pictures of what you're building over more lists. Click a piece to change it.
+- Tunnels have their own place in the panel.
+- V 3 will be called City Builder: Download Update finds it.
+
 ## V 2.0.1
 
 - Fixed: with Ground Under Roads on, the ground still came up to 2 studs over roads and tracks. Now it stays under them.

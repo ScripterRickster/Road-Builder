@@ -86,8 +86,14 @@ end
 
 -- Whether a train is on the crossing or coming to it: each one's distance from it as last seen, and whether it's coming
 -- (one that stands still stays as it was).
-local seen = setmetatable({}, { __mode = "k" })
+-- (no weak keys: those forget trains that are still there)
+local seen = {}
 local function trainNear()
+	for train in seen do
+		if not train:IsDescendantOf(workspace) then
+			seen[train] = nil
+		end
+	end
 	local warning, clear = setting("WarningDistance", 300), setting("ClearDistance", 60)
 	local center = crossing:GetPivot().Position
 	local near = false

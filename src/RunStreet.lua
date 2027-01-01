@@ -315,8 +315,8 @@ return function(T)
 		end
 	end)
 	local show = T.show
-	function T.show(train, yes)
-		if yes and not train.model then
+	function T.show(train, yes, again) -- (again: it was there just now, and is turned round)
+		if yes and not train.model and not again then
 			local _, behind, along = nextThing(train, -train.length - BEHIND, -train.length - 12)
 			if (behind and along > train.speed + 3) or nextThing(train, -train.length - 12, 6) then
 				return

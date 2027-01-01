@@ -22,6 +22,7 @@
 
 local Config = require(script.Parent.Config)
 local AddOns = require(script.Parent.AddOns)
+local Marks = require(script.Parent.Marks)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local PluginRef = require(script.Parent.PluginRef)
 local RoadData = require(script.Parent.RoadData)
@@ -1210,7 +1211,7 @@ local STROKES: { [string]: any } = {
 	t = { 0, -2, true }, c = { 0, 0, true }, b = { 0, 2, true }, l = { -1, -1 }, m = { -1, 1 }, r = { 1, -1 }, n = { 1, 1 },
 }
 
--- The marks there now, in CoreGui: in no place's files or undo steps, and seen through everything. isOpen: the tab is, and shows the lines there are.
+-- The marks there now (see Marks). isOpen: the tab is, and shows the lines there are.
 local marks: any, isOpen, hiddenNow = nil, false, false
 local function unmark()
 	if marks then
@@ -1222,7 +1223,7 @@ end
 function TrainLines.hide(hidden: boolean)
 	hiddenNow = hidden
 	if marks then
-		marks.Parent = if hidden then nil else game:GetService("CoreGui")
+		Marks.show(marks, not hidden)
 	end
 end
 
@@ -1230,8 +1231,7 @@ end
 -- the way that's the way back: that and any after it are in another color) }.
 local function mark(list: { any })
 	unmark()
-	local folder = Instance.new("Folder")
-	folder.Name = "RoadBuilderTrainMarks"
+	local folder = Marks.folder("Trains")
 	local function show(class: string, color: any, cf: any, over: number): any
 		local shape: any = Instance.new(class)
 		shape.Adornee = workspace.Terrain
@@ -1273,7 +1273,7 @@ local function mark(list: { any })
 			end
 		end
 	end
-	folder.Parent = if hiddenNow then nil else game:GetService("CoreGui")
+	Marks.show(folder, not hiddenNow)
 	marks = folder
 end
 -- (one line alone, its stops numbered: see plan)
@@ -1664,7 +1664,7 @@ function TrainLines.open(yes: boolean)
 		pcall(function()
 			markOne(plan(stops, tracksThere()))
 		end)
-	elseif yes and (TrainPaths.found() or TrainLines.folder()) then
+	elseif yes and not Marks.playing() and (TrainPaths.found() or TrainLines.folder()) then
 		local ok, lines = pcall(TrainLines.now)
 		if ok and #lines > 0 then
 			for i, line in lines do

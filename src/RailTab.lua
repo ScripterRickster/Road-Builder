@@ -142,11 +142,11 @@ function RailTab.railsTab(ui: any)
 	ui.toggleField("Walkways On Bridges", "TrackDeckWalks")
 	ui.note(
 		"For a railway bridge or tunnel, set Build (Build page) to Rail Bridge or Rail Tunnel and place its points as a track's: "
-			.. "its kind and look are set on the Bridges page or under Bridges > Tunnels (every type a road can have), fitted to the tracks. Auto "
+			.. "its kind and look are set on the Bridges page or the Tunnels page (every type a road can have), fitted to the tracks. Auto "
 			.. "Bridges and Auto Tunnels there cover plain tracks too. On a bridge the bed lies between two kerbs, on the deck; "
 			.. "Walkways On Bridges: a walkway and railing outside each. A tunnel keeps Tunnel Clearance over the rails; its "
 			.. "Middle Support stands between the two middle tracks, where there's room.",
-		"Bridges and tunnels for tracks: set Build to Rail Bridge or Rail Tunnel. Their type is set under Bridges."
+		"Bridges and tunnels for tracks: set Build to Rail Bridge or Rail Tunnel. Their type: Bridges or Tunnels page."
 	)
 
 	ModelFields.section(ui, "Rails")

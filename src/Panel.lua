@@ -20,6 +20,7 @@ local PlanGeometry = require(script.Parent.PlanGeometry)
 local Connections = require(script.Parent.Connections)
 local Network = require(script.Parent.Network)
 local RampChecks = require(script.Parent.RampChecks)
+local NoJoins = require(script.Parent.NoJoins)
 local PlacedPoints = require(script.Parent.PlacedPoints)
 local Examples = require(script.Parent.Examples)
 local BridgeTab = require(script.Parent.BridgeTab)
@@ -259,6 +260,9 @@ local function buildPanel()
 			end
 			if name == "Traffic Lights" then
 				LightsTab.shown()
+			end
+			if name == "Road Signs" then
+				SignsTab.shown()
 			end
 			if name == "Templates" and tabs.templates then
 				tabs.templates.show()
@@ -1103,6 +1107,10 @@ local function buildPanel()
 			if split and kept then
 				SavedPoints.split(kept, id, split.right.id, split.follow.past)
 			end
+			-- (the points that stay in the place aren't seen in a game: see Marks)
+			if kept or workspace:FindFirstChild(POINTS_FOLDER) then
+				require(script.Parent.Marks).hider(kept ~= nil and panel.KeepRoadPoints == true)
+			end
 			layNodes()
 		end)
 		table.clear(Banking.leaning)
@@ -1265,23 +1273,15 @@ local function buildPanel()
 			joined ..= " A road's end lies so close to the road it meets that its corner there would fold back into that "
 				.. "road, so it's built a little longer, to clear it: move its end further out for it to end where you put it."
 		end
-		-- (roads meeting with no intersection laid out there, Auto Intersections on for both: see roadJoins)
-		local unjoined = 0
-		for _, b in built do
-			unjoined += tonumber(b.stats.unjoined) or 0
-		end
-		if unjoined > 0 then
-			joined ..= " Roads here meet at too shallow an angle for an intersection (under Min Intersection Angle, More > Path And Fine Tuning"
-				.. "), or one bends too sharply right there, so they overlap: have them meet more squarely, any bend further "
-				.. "from where they do."
-		end
+		-- (roads meeting with no intersection laid out there, Auto Intersections on for both: said first, see roadJoins)
+		local unjoined = NoJoins.tell(built)
 		if (overlaps or 0) > 0 then
 			joined ..= string.format(" It crosses (or ends on) %d road(s) with no intersection there, so they overlap and show "
 				.. "through one another: turn Auto Intersections (Junctions > Intersections) on for both (a Generated road needs part "
 				.. "markings), or move them apart.", overlaps)
 		end
 		-- (right on top of another road for a good way: that one shows through it)
-		if not track and not rampParams and not ring and afresh and not instead and unjoined == 0 then
+		if not track and not rampParams and not ring and afresh and not instead and unjoined == "" then
 			-- (it's built by now: whatever's the matter with one of those by it - one whose model of yours is gone, say)
 			local ok, on = pcall(Connect.over, target, recs, contextsFor(recs, true))
 			if ok and on >= 24 then
@@ -1373,7 +1373,7 @@ local function buildPanel()
 		if relaidMeshes ~= "" then
 			joined ..= " What's laid along it:" .. relaidMeshes
 		end
-		setStatus(string.format("Built %s%d parts: %s.%s%s", if rampParams
+		setStatus(unjoined .. string.format("Built %s%d parts: %s.%s%s", if rampParams
 				then "ramp, "
 				elseif track then BuildKinds.track(target.settings.BridgeWhole, target.settings.TunnelWhole).noun .. ", "
 				elseif ring then "roundabout, "
@@ -1549,7 +1549,8 @@ local function buildPanel()
 		end
 
 		function updatePoints()
-			if not workspace:FindFirstChild(POINTS_FOLDER) then
+			-- (in a running game they stay as they are: hidden, see Marks)
+			if not workspace:FindFirstChild(POINTS_FOLDER) or require(script.Parent.Marks).playing() then
 				return
 			end
 			local function line()
@@ -1606,6 +1607,7 @@ local function buildPanel()
 		SavedPoints.label(p, index)
 
 		p.Parent = folder
+		require(script.Parent.Marks).hider(false)
 		return index
 	end
 
@@ -2285,7 +2287,7 @@ local function buildPanel()
 					if own and ((now.bridge and was.BridgeWhole ~= true) or (now.tunnel and was.TunnelWhole ~= true)) then
 						set = table.clone(was)
 						RoadData.give(set, if now.bridge then Config.BRIDGE_KEYS else Config.TUNNEL_KEYS)
-						made = if now.bridge then "the bridge as set on the Bridges page" else "the tunnel as set under Bridges > Tunnels"
+						made = if now.bridge then "the bridge as set on the Bridges page" else "the tunnel as set on the Tunnels page"
 					end
 					build(info.points, {
 						id = if rec then rec.id elseif elsewhere then nil else info.id, model = rec and rec.model,
@@ -2445,6 +2447,7 @@ local function buildPanel()
 						parent.Parent = workspace
 					end
 					saved, skipped = SavedPoints.save(models, parent)
+					require(script.Parent.Marks).hider(true)
 				end)
 				for _, f in saved do
 					count += #f:GetChildren()

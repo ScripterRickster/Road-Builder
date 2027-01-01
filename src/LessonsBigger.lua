@@ -544,7 +544,7 @@ return function(T: any, ui: any): { any }
 			makeStep("Tunnel", "Build It",
 				"Press " .. make("Tunnel") .. ". The tunnel is cut out of the hill, with your road in it. (Ctrl+Z puts the hill back as it was.)",
 				tunnelMade),
-			back(". To change this tunnel, change what's set under Bridges > {Tunnels} and press [Rebuild Last Road]. With Auto Tunnels on there, every road gets a "
+			back(". To change this tunnel, change what's set on the {Tunnels} page and press [Rebuild Last Road]. With Auto Tunnels on there, every road gets a "
 				.. "tunnel where a hill lies over it."),
 		},
 	}

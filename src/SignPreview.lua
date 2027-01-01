@@ -5,6 +5,7 @@
 	changed(): see SamplePreview.
 ]]
 
+local CameraParts = require(script.Parent.CameraParts)
 local Mirror = require(script.Parent.Mirror)
 local RoadsideSamples = require(script.Parent.RoadsideSamples)
 local SamplePreview = require(script.Parent.SamplePreview)
@@ -21,8 +22,9 @@ local SignPreview = SamplePreview.new({
 	models = {},
 	adjust = function(set: any)
 		StopSamples.plain(set)
-		-- (nothing works in a window: no script for it)
+		-- (nothing works in a window: no script for it; and what stands far before a camera stands right by it, to be seen)
 		set.ReminderWorking = false
+		set.CameraAhead = if (tonumber(set.CameraAhead) or 0) > 0 then 9 else 0
 	end,
 	extra = function(set: any, target: any, built: { any }): { any }
 		-- (on the side the traffic going along +x keeps to)
@@ -30,6 +32,14 @@ local SignPreview = SamplePreview.new({
 		return { (RoadsideSamples.sign(RoadsideSamples.world({ [target.id] = target }, built), set.SignKind, target.id, at, set)) }
 	end,
 	caption = function(set: any): string
+		if set.SignKind == "Speed Camera" then
+			local lacking = if set.CameraModels ~= "Simple Parts" then CameraParts.why() else nil
+			if lacking then
+				return lacking
+			end
+			return string.format("Speed Camera, %s: %.4g from the road.%s Drag to turn it, scroll to zoom.", tostring(set.CameraModels), tonumber(set.SignGap) or 0,
+				if (tonumber(set.CameraAhead) or 0) > 0 then string.format(" Its warning sign stands %.4g before it.", set.CameraAhead) else "")
+		end
 		return string.format("%s, %s style: %.4g studs across, its lower edge %.4g up, %.4g from the road. Drag to turn it, scroll to zoom.",
 			tostring(set.SignKind), tostring(set.SignStyle), tonumber(set.SignSize) or 0, tonumber(set.SignHeight) or 0, tonumber(set.SignGap) or 0)
 	end,
@@ -48,6 +58,6 @@ local SignPreview = SamplePreview.new({
 	zoom = 1.35,
 })
 -- (the settings whose lists show each choice pointed at, see the panel's choiceField)
-SignPreview.KEYS = { "SignKind", "SignStyle", "SignPost" }
+SignPreview.KEYS = { "SignKind", "SignStyle", "SignPost", "CameraModels", "CameraWays" }
 
 return SignPreview

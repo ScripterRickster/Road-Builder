@@ -530,8 +530,9 @@ end
 
 -- Paint on road ctx: strip(a, b, width, name, level) from a to b (each { s, l }: along the road, across it), its top a
 -- marking's (level: so many hairs higher, for strokes crossing one another; and clear of the paint of lanes it lies over, where
--- the road has any), its color `color`. height (optional): how high the road lies at a plan point, as found on what's built.
-local function painter(parent: any, ctx: any, color: any, height: ((any) -> number)?): any
+-- the road has any), its color `color`. height (optional): how high the road lies at a plan point, as found on what's built. least (optional): how high
+-- its top is at the least.
+local function painter(parent: any, ctx: any, color: any, height: ((any) -> number)?, least: number?): any
 	local mat, variant = Materials.forKey("MarkingMaterial")
 	local src = { base = partBase(toColor(color), mat, true, nil, variant, S.LinesAs == "MeshPart"), tile = 0 }
 	local P = { made = 0 }
@@ -542,7 +543,7 @@ local function painter(parent: any, ctx: any, color: any, height: ((any) -> numb
 	end
 	local painted = (S.BikeLanePaint and ctx.bike and (ctx.bike[1] or ctx.bike[-1])) or (S.TransitPaint and (S.LeftTransitLane or S.RightTransitLane))
 		or (S.HOVPaint and (S.LeftHOVLane or S.RightHOVLane))
-	local over = Tuning.MARK_TOP + (if painted then 0.02 else 0)
+	local over = math.max(Tuning.MARK_TOP + (if painted then 0.02 * Tuning.MARK_FINE else 0), least or 0)
 	P.on = on
 	local function normal(s: number, l: number): any
 		local n = (on(s, l + 0.5) - on(s, l - 0.5)):Cross(on(s + 0.5, l) - on(s - 0.5, l))
@@ -558,7 +559,7 @@ local function painter(parent: any, ctx: any, color: any, height: ((any) -> numb
 		for i = 0, n - 1 do
 			local s0, l0 = a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n
 			local s1, l1 = a[1] + (b[1] - a[1]) * (i + 1) / n, a[2] + (b[2] - a[2]) * (i + 1) / n
-			P.made += emitStrip(parent, src, on(s0, l0), on(s1, l1), width, Tuning.MARK_H, over + 0.0035 * (level or 0), name,
+			P.made += emitStrip(parent, src, on(s0, l0), on(s1, l1), width, Tuning.MARK_H, over + 0.0035 * (level or 0) * Tuning.MARK_FINE, name,
 				normal((s0 + s1) / 2, (l0 + l1) / 2))
 		end
 	end
@@ -791,8 +792,9 @@ local function build(parent: any, ctx: any, list: { any }): (number, string?)
 			end
 		end
 		if set.CrossingBox == true then
-			-- (from edge line to edge line: one each side of a median nobody drives on)
-			local yellow = painter(parent, ctx, S.CenterColor)
+			-- (from edge line to edge line: one each side of a median nobody drives on; over the crossing's paving too, which stands 0.06 over the
+			-- road: see Crossings' DROP and PAVED)
+			local yellow = painter(parent, ctx, S.CenterColor, nil, 0.06 + 0.02 * Tuning.MARK_FINE)
 			local layout, clear, middle = ctx.layout, ctx.lineW.Edge / 2 + 0.3, ctx.lineW.Center / 2 + 0.3
 			local l0, l1 = -edgeLineAt(layout, -1) + clear, edgeLineAt(layout, 1) - clear
 			if ctx.twoWay and layout.median > 0.5 and S.MedianType ~= "Turn Lane" then

@@ -32,7 +32,6 @@ local emitPolyline = Emit.emitPolyline
 local emitDashed = Emit.emitDashed
 local topOver = Emit.topOver
 local topDip = Emit.topDip
-local TOP_CLEAR = Emit.TOP_CLEAR
 local splitLine = Emit.splitLine
 local gapJoins = Emit.gapJoins
 local emitLineRanges = Emit.emitLineRanges
@@ -1861,7 +1860,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local fl = flares[line.split]
 				ranges = if line.split == "start" then { { fl.len, 1e9, "Gap" } } else { { -1e9, total - fl.len, "Gap" } }
 				for k, q in poly do
-					poly[k] = q + Vector3.new(0, 0.01, 0)
+					poly[k] = q + Vector3.new(0, 0.01 * Tuning.MARK_FINE, 0)
 				end
 			end
 			-- (a range ending on a junction's edge crossing at a slant moves along with it: skew studs per stud right, and
@@ -2070,7 +2069,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					function(poly, lift, isClosed)
 						-- (run on over the other road's where it widens to meet it: a hair over that, see taper)
 						local over = cutHeads ~= nil and (cutHeads.start ~= nil or cutHeads.finish ~= nil)
-						return emitPolyline(model, src.shoulder, poly, isClosed, width, lift, Tuning.SHOULDER_TOP + (if over then 0.005 else 0),
+						return emitPolyline(model, src.shoulder, poly, isClosed, width, lift, Tuning.SHOULDER_TOP + (if over then 0.005 * Tuning.PAINT_FINE else 0),
 							"Shoulder")
 					end, nil, 2 * Tuning.LEVEL_STEP, function(fl: any): (number, boolean)
 						if fl.bay then
@@ -2153,19 +2152,19 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 		if tops and #tops > 0 then
 			local t = topOver(tops, q.X, q.Z, q.Y)
 			if t then
-				y = math.max(y, t + TOP_CLEAR - Tuning.MARK_TOP)
+				y = math.max(y, t + Tuning.TOP_CLEAR - Tuning.MARK_TOP)
 			end
 		end
 		return y
 	end
 	-- One stroke of something lying across the lanes, from plan point a to b (their heights about the road's there), w
-	-- wide and `height` deep, its top `top` over where it rests (see emitStrip; up: the road's up about there): its ends
+	-- wide and `height` deep (nil: as a line is), its top `top` over where it rests (see emitStrip; up: the road's up about there): its ends
 	-- resting where restAt has them (tops: the paint under it). Where what's under it bends away from the line between
 	-- them by more than FOLD_GAP (a fold of pieces laid as triangles, a step between pieces), it's laid in two, parted
 	-- where that's most (a stroke under a stud long, or already in eight, no more); each piece raised where what's under
 	-- it stands higher than its own line and reaching down as far as that lies lower, so none cuts into the road or stands
 	-- off it. Returns the part count.
-	local function laid(from: any, a: any, b: any, w: number, height: number, top: number, name: string, up: any, tops: { any }?, split: number?): number
+	local function laid(from: any, a: any, b: any, w: number, height: number?, top: number, name: string, up: any, tops: { any }?, split: number?): number
 		local flat = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 		if flat.Magnitude < 1e-3 then
 			return 0
@@ -2207,7 +2206,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				+ laid(from, worstAt, B, w, height, top, name, up, tops, depth)
 		end
 		local raise = Vector3.new(0, over, 0)
-		return emitStrip(model, from, A + raise, B + raise, w, height + over + under, top, name, up)
+		return emitStrip(model, from, A + raise, B + raise, w, if height then height + over + under else Emit.deepOf(top, over + under), top, name, up)
 	end
 
 	-- Leaves out of a line's points pts (ats: how far along each lies) those it runs straight on through on a banked road,
@@ -2360,10 +2359,10 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 			end
 			return A + v * t - v.Unit * gapFor(sn, cs)
 		end
-		local top1, top2 = Tuning.MARK_TOP + 0.0035, Tuning.MARK_TOP + 0.007
+		local top1, top2 = Tuning.MARK_TOP + 0.0035 * Tuning.MARK_FINE, Tuning.MARK_TOP + 0.007 * Tuning.MARK_FINE
 		local function line(a: any, b: any, top: number, up: any)
 			if Vector3.new(b.X - a.X, 0, b.Z - a.Z).Magnitude >= 0.05 then
-				stats.marking += laid(park.mark, a, b, lw2, Tuning.MARK_H, top, "ParkingLine", up, tops)
+				stats.marking += laid(park.mark, a, b, lw2, nil, top, "ParkingLine", up, tops)
 			end
 		end
 		-- each line: { its end by the traffic, its other end, up, how far along the lane that lies, where it was meant to
@@ -2548,7 +2547,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					-- (run on over the other road's where it widens to meet it: a hair over that, see taper)
 					local over = cutHeads ~= nil and (cutHeads.start ~= nil or cutHeads.finish ~= nil)
 					return emitPolyline(model, park.surface, poly, isClosed, width, lift,
-						Tuning.SHOULDER_TOP + (if over then 0.005 else 0), "Parking", tops)
+						Tuning.SHOULDER_TOP + (if over then 0.005 * Tuning.PAINT_FINE else 0), "Parking", tops)
 				end, nil, 2 * Tuning.LEVEL_STEP, shift, width / 2, { park.surface, Tuning.SHOULDER_TOP, "Parking" })
 			end
 			if not opts.noMarkings then
@@ -2685,13 +2684,13 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 						local q = c + r * ((-1.75 + 3.5 * i / 8) * sc) + fw * ((-0.95 + 4.05 * j / 8) * sc)
 						local y = topOver(tops, q.X, q.Z, q.Y)
 						if y then
-							raised = math.max(raised, y + TOP_CLEAR - (q.Y + up.Y * Tuning.MARK_TOP))
+							raised = math.max(raised, y + Tuning.TOP_CLEAR - (q.Y + up.Y * Tuning.MARK_TOP))
 						end
 					end
 				end
 				c += Vector3.new(0, raised, 0)
 			end
-			local deep = Tuning.MARK_H + raised + under
+			local deep = Emit.deepOf(Tuning.MARK_TOP, raised + under)
 			local function P(x: number, y: number): any
 				return c + r * (x * sc) + fw * ((y - 0.2) * sc)
 			end
@@ -2701,7 +2700,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				roadHub.MaterialVariant = src.road.base.MaterialVariant
 			end
 			for _, x in { -1, 1 } do
-				for k, disc in { { src.bike.wheel, 0.72, 0 }, { if shared then roadHub else src.bike.hub, 0.52, 0.0035 } } do
+				for k, disc in { { src.bike.wheel, 0.72, 0 }, { if shared then roadHub else src.bike.hub, 0.52, 0.0035 * Tuning.MARK_FINE } } do
 					local p = disc[1]:Clone()
 					p.Name = "BikeSymbol"
 					local h = deep - 0.006 * k
@@ -2716,21 +2715,21 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local d = b - a
 				if d.Magnitude > 1e-3 then
 					local ext = d.Unit * (stroke / 2)
-					made += emitStrip(model, src.bike.mark, a - ext, b + ext, stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
+					made += emitStrip(model, src.bike.mark, a - ext, b + ext, stroke, deep, Tuning.MARK_TOP + (0.004 + 0.0035 * st[5]) * Tuning.MARK_FINE,
 						"BikeSymbol", up)
 				end
 			end
 			for _, st in (if shared then chevrons else {}) do
 				local a, b = P(st[1], st[2]), P(st[3], st[4])
 				local ext = (b - a).Unit * (stroke / 2)
-				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * st[5],
+				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + (0.004 + 0.0035 * st[5]) * Tuning.MARK_FINE,
 					"BikeSymbol", up)
 			end
 			-- (a two-way bike lane's arrow: its shaft and its head's two strokes each at a height of its own, as they touch)
 			for level, st in (if arrow and not shared then ARROW_STROKES else {}) do
 				local a, b = P(st[1], st[2]), P(st[3], st[4])
 				local ext = (b - a).Unit * (stroke * 0.75)
-				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
+				made += emitStrip(model, src.bike.mark, a - ext, b + ext, 1.5 * stroke, deep, Tuning.MARK_TOP + (0.004 + 0.0035 * level) * Tuning.MARK_FINE,
 					"BikeSymbol", up)
 			end
 		end
@@ -3007,9 +3006,9 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 					-- first: in dashes a little longer than the lines', so their ends never lie in one plane (the lines beside
 					-- it dash beside these, see bikePlan); or, Bike Conflict Paint Solid, all along, its lines dotted alone)
 					if S.BikeConflictPaint == "Solid" then
-						return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP + 0.0025, "BikeLane", tops)
+						return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP + 0.0025 * Tuning.PAINT_FINE, "BikeLane", tops)
 					end
-					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, Tuning.SHOULDER_TOP + 0.0025, "BikeLane",
+					return (emitDashed(model, paint, pts, isClosed, width, 3.4, 2.6, lifts, dip, Tuning.SHOULDER_TOP + 0.0025 * Tuning.PAINT_FINE, "BikeLane",
 						nil, tops))
 				end
 				return emitPolyline(model, paint, pts, isClosed, width, lifts, Tuning.SHOULDER_TOP, "BikeLane", tops)
@@ -3325,7 +3324,7 @@ local function buildGenerated(pd: any, src: any, opts: any): (any, any, any)
 				local d = b - a
 				if d.Magnitude > 1e-3 then
 					local ext = d.Unit * (w / 2)
-					made += laid(src.lanes.mark, a - ext, b + ext, w, Tuning.MARK_H, Tuning.MARK_TOP + 0.004 + 0.0035 * level,
+					made += laid(src.lanes.mark, a - ext, b + ext, w, nil, Tuning.MARK_TOP + (0.004 + 0.0035 * level) * Tuning.MARK_FINE,
 						name, up, tops)
 				end
 			end
