@@ -560,16 +560,16 @@ concern, contact:
 	    Use, below) aren't listed.
 	  * Updates (a copy installed from a file only: one from the Creator Store is kept up to date by Studio, and has none
 	    of this): a copy installed from a file never updates itself, so when the panel opens (at most every 6 hours) it
-	    asks GitHub (api.github.com) for the latest release, and while that's newer than this copy a banner slides up at
-	    the bottom of the panel to say so: the version out and the one you have, "Download Update", "Details" (what's
+	    asks SR Studios' website (sr-studios.onrender.com) for the latest release, or GitHub (api.github.com) if the website
+	    doesn't answer, and while that's newer than this copy a banner slides up at the bottom of the panel to say so: the version out and the one you have, "Download Update", "Details" (what's
 	    new in it, from the release's notes, how to install it in short, and the release's page to copy) and × (hides
 	    it until a newer version). "Download Update" gets
-	    the release's RoadBuilder.rbxmx and opens a save window for it: there, go to your Plugins folder (on Windows,
+	    the release's RoadBuilder.rbxmx from GitHub and opens a save window for it: there, go to your Plugins folder (on Windows,
 	    type %LOCALAPPDATA%\Roblox\Plugins as the file name and press Enter), set Save as type to Roblox XML Model Files
 	    (*.rbxmx) and save it as this copy's file (RoadBuilder.rbxmx), in place of it; then restart Studio, which loads
-	    plugins only as it starts. Studio may ask whether Road Builder may reach GitHub
-	    (api.github.com, and its download server release-assets.githubusercontent.com) and write scripts (Script
-	    Injection, to make the new version's scripts): allow it (Plugins tab > Manage Plugins changes it later).
+	    plugins only as it starts. Studio may ask whether Road Builder may reach these
+	    (sr-studios.onrender.com, api.github.com, and GitHub's download server release-assets.githubusercontent.com) and write
+	    scripts (Script Injection, to make the new version's scripts): allow it (Plugins tab > Manage Plugins changes it later).
 	    "Check For Updates" (More > Updates) turns the checks off; "Check For Updates Now" looks at once and says what it
 	    found.
 
