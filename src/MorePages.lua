@@ -102,16 +102,16 @@ function MorePages.lay(ui: any)
 		end)
 		note(
 			"Check For Updates (on by default): a copy of Road Builder installed from a file never updates itself, so "
-				.. "when the panel opens (at most every 6 hours) it asks GitHub (api.github.com) for the latest release, "
-				.. "and while that's newer than this copy (" .. Config.VERSION_NAME .. ") a banner slides up at the bottom "
-				.. "of the panel to say so. Its Download Update gets it and opens a save window: save it in your Plugins "
+				.. "when the panel opens (at most every 6 hours) it asks SR Studios' website (sr-studios.onrender.com) for the "
+				.. "latest release, or GitHub (api.github.com) if the website doesn't answer, and while that's newer than this "
+				.. "copy (" .. Config.VERSION_NAME .. ") a banner slides up at the bottom of the panel to say so. Its Download Update gets it from GitHub and opens a save window: save it in your Plugins "
 				.. "folder (on Windows, type %LOCALAPPDATA%\\Roblox\\Plugins as the file name and press Enter) as Roblox "
 				.. "XML Model Files (*.rbxmx), in place of this copy's file, then restart Studio; its Details show how to "
 				.. "get it by hand, and × hides it until a newer version. Nothing but the requests is sent. "
-				.. "Studio may ask whether Road Builder may reach GitHub (and, downloading, write scripts): allow it "
-				.. "(Plugins tab > Manage Plugins changes it later). Check For Updates Now looks at once. Kept for this "
+				.. "Studio may ask whether Road Builder may reach those two (downloading: release-assets.githubusercontent.com "
+				.. "too, and whether it may write scripts): allow it (Plugins tab > Manage Plugins changes it later). Check For Updates Now looks at once. Kept for this "
 				.. "computer, like Preview Windows.",
-			"Tells you when a newer Road Builder is out, and gets it (it asks GitHub: allow api.github.com)."
+			"Tells you when a newer Road Builder is out, and gets it. Allow sr-studios.onrender.com and api.github.com if Studio asks."
 		)
 	end
 	section("Output Window")

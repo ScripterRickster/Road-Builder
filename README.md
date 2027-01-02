@@ -31,17 +31,17 @@ release's file. If you have another copy of Road Builder installed, turn it off 
 don't get two Road Builder buttons.
 
 The plugin tells you when a newer version is out, and gets it for you: when its panel opens (at most every 6 hours) it
-asks GitHub for the latest release and, if that's newer than your copy, a banner slides up at the bottom of the panel.
-Its **Download Update** button downloads the new version and opens a save window: there, go to your Plugins folder (on
-Windows, type `%LOCALAPPDATA%\Roblox\Plugins` as the file name and press Enter), set Save as type to Roblox XML Model
-Files (`*.rbxmx`) and save it as `RoadBuilder.rbxmx`, in place of your copy's file, then restart Studio (it loads plugins
-only as it starts). Studio may ask whether Road Builder may reach GitHub (`api.github.com`, and for the download
-`release-assets.githubusercontent.com`) and write scripts (to make the new version's scripts): allow it (Plugins tab >
-Manage Plugins changes it later). The banner's Details say what's new in the release (its section of
+asks SR Studios' website for the latest release (or GitHub, if the website doesn't answer) and, if that's newer than
+your copy, a banner slides up at the bottom of the panel. Its **Download Update** button downloads the new version from
+GitHub and opens a save window: there, go to your Plugins folder (on Windows, type `%LOCALAPPDATA%\Roblox\Plugins` as
+the file name and press Enter), set Save as type to Roblox XML Model Files (`*.rbxmx`) and save it as
+`RoadBuilder.rbxmx`, in place of your copy's file, then restart Studio (it loads plugins only as it starts). Studio may
+ask whether Road Builder may reach the website (`sr-studios.onrender.com`), GitHub (`api.github.com`) and, for the
+download, `release-assets.githubusercontent.com`, and write scripts (to make the new version's scripts): allow it
+(Plugins tab > Manage Plugins changes it later). The banner's Details say what's new in the release (its section of
 [CHANGELOG.md](CHANGELOG.md)) and hold its link, to update by hand, and its × hides it until a newer version. Nothing
-but those
-requests is sent. Check For Updates (More > Updates) turns the checks off, and Check For Updates Now looks at once. A copy
-installed from the Creator Store is kept up to date by Studio instead, and has none of this.
+but those requests is sent. Check For Updates (More > Updates) turns the checks off, and Check For Updates Now looks at
+once. A copy installed from the Creator Store is kept up to date by Studio instead, and has none of this.
 
 ## Reporting issues
 
@@ -459,7 +459,7 @@ every other file a ModuleScript child of it, named after the file. How to use th
 | `Tutorial` | The tutorial: the list of lessons with its search, a lesson step by step (what each step names outlined, and when it's done), what's kept of them, and what's left out or asked for while pages are turned off. How a lesson is written is said there (`T.lessons`). |
 | `LessonsStart`, `LessonsStreets`, `LessonsBigger`, `LessonsTraffic`, `LessonsTrains`, `LessonsCity` | The lessons themselves. |
 | `LessonIsland` | The island in the air that the lessons about terrain are done on: put up where there's nothing (`raise`), taken away with all that's on it (`lower`), also one left in the place (`sweep`). |
-| `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up on GitHub when the panel opens (at most every 6 hours, or at once), and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded, made into the plugin and offered in a save window). |
+| `Updates` | Telling when a newer version is out (a copy installed from a file only): the latest release looked up when the panel opens (at most every 6 hours, or at once), on SR Studios' website or, should that not answer, on GitHub by the repository's number, and the banner sliding up at the bottom of the panel with its link and Download Update (the release's plugin file downloaded from GitHub, from the owner's own repositories alone, made into the plugin and offered in a save window). |
 | `RoadStrip` | The strip at the top of Road's list (`lay`): the road the panel's settings build, seen from above, as wide as `Lanes` lays it out and in its own colors, and the road in words; each piece named, lit up and leading to its page (a line to the fields for its width and color, see `Finder`'s `point`), and a "+" for a sidewalk, a bike lane or parking a side doesn't have. |
 | `RailStrip` | The strip at the top of Rail's list (`lay`), as `RoadStrip` is Road's: the track the panel's settings build, seen from above, as `Rails` lays it out and in its own colors, with the masts and signals where `Wires` (`across`) and `Trackside` (`standing`) put them, and the track in words; each piece named, lit up and leading to the fields that set it, and a "+" for a second track, overhead wires or signals. |
 | `LightStrip` | The strip at the top of Lights' list (`lay`): the traffic lights the panel's settings build, one head for each moment as they change, in the colors, the shape and the housing of the country picked in Light Models (`SignalStyles`); a click opens their page. |

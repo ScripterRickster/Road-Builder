@@ -3,22 +3,27 @@
 	Install) has any of this: one from the Creator Store (Config.CLOUD_PLUGIN) is kept up to date by Studio, so it makes
 	no checks and shows no banner, and its Advanced tab has no Updates section.
 
-	A copy installed from a file never updates itself (a plugin can't write files), so the panel asks GitHub for the
-	repository's latest release (check: GitHub's API, its version, tag and page) whenever it's opened, at most every
+	A copy installed from a file never updates itself (a plugin can't write files), so the panel asks for the latest
+	release (check: its version, tag and page) whenever it's opened, at most every
 	CHECK_EVERY seconds (Check For Updates, Advanced tab: on by default, this computer's own choice, kept in the plugin's
 	settings like Preview Windows), or at once (checkNow: Check For Updates Now). While the latest release is newer than
 	this copy, a banner slides up at the bottom of the panel, below the status (notice): the version out and the one you
 	have, Download Update, Details (what's new in it, from its notes: see Updates.summary; how to install it, in short;
 	and the release's page to copy), and × (hidden until a newer
 	one still). What was found is kept in the plugin's settings, so the banner shows at once the next time. The first
-	request may make Studio ask to let the plugin reach api.github.com (Manage Plugins changes that later); one that
+	request may make Studio ask to let the plugin reach that address (Manage Plugins changes that later); one that
 	fails changes nothing (only Check For Updates Now says why; with General Logs on, see Config.Output, each check made
 	by itself writes what it found in the Output). Nothing but the requests themselves is sent.
 
-	V 3 will be called City Builder, and its repository and plugin file may be renamed after it: this copy takes either
-	name of each, from this owner alone (see fromEither and assetIn), and still offers to save it in place of its own file.
+	Who's asked (see latest): SR Studios' website first (WEBSITE), whose answer is what GitHub's API says of the release;
+	should that fail in any way, GitHub itself, by the number it gave the plugin's repository (REPOSITORY), which stays
+	whatever the repository is called. The plugin file comes from GitHub alone, and only from a repository of the owner's
+	(see read): whoever got at the website could say there's a newer version, but not hand out a plugin of their own.
 
-	Download Update (download) gets the release's plugin file from GitHub (ASSET or NEW_ASSET, through GitHub's API: its
+	From V 3 on the plugin is called City Builder, and its file after that; each release has it by both names then (ASSET,
+	NEW_ASSET). This copy offers to save what it got in place of its own file, whatever that's called.
+
+	Download Update (download) gets the release's plugin file from GitHub (through its API: its
 	download server, release-assets.githubusercontent.com, may need allowing too), makes the plugin it holds here (its
 	Script and ModuleScripts, read by parseModel: Studio may ask to let Road Builder write scripts, Script Injection)
 	and opens a save window for it (Plugin:PromptSaveSelectionAsync, offering this copy's own name). The window opens
@@ -38,25 +43,27 @@ local HttpService = game:GetService("HttpService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local Selection = Config.Selection
 
--- the plugin's repository, and the name it may get with V 3 (renamed, GitHub sends what's asked of the old name on, and
--- answers by the new one)
-local REPOSITORY, NEW_REPOSITORY = "ScripterRickster/Road-Builder", "ScripterRickster/City-Builder"
-local API = "https://api.github.com/repos/"
--- (the page of a repository's latest release)
-local function pageOf(repository: string): string
-	return "https://github.com/" .. repository .. "/releases/latest"
-end
-local PAGE = pageOf(REPOSITORY)
--- the plugin file every release holds (see .github/workflows/release.yml), and the name it may get with V 3
+-- who's asked for the latest release: SR Studios' website; then GitHub, by the number of the plugin's repository, which stays
+-- whatever it's called (CitySource asks for a file there, too); and the release's page, for where neither says
+local WEBSITE = "https://sr-studios.onrender.com/api/city-builder/release"
+local REPOSITORY = "https://api.github.com/repositories/1473676666"
+local PAGE = "https://github.com/ScripterRickster/Road-Builder/releases/latest"
+-- what's the owner's own on GitHub, and alone will do, whoever tells of it: where GitHub's API keeps a release's file, in any
+-- repository of his; and a page of his
+local OWN_FILE = "^https://api%.github%.com/repos/ScripterRickster/[%w%-_%.]+/releases/assets/%d+$"
+local OWN_PAGE = "^https://github%.com/ScripterRickster/[%w%-_%./]+$"
+local FOREIGN = "it told of a file or a page that isn't SR Studios' own"
+-- the plugin file every release holds (see .github/workflows/release.yml): by its name now, and by its name from V 3 on
 local ASSET, NEW_ASSET = "RoadBuilder.rbxmx", "CityBuilder.rbxmx"
 -- the plugin's settings kept: Check For Updates (false: off), what the last check found ({ version, url, tag: its
 -- release's, notes: what's new in it, see Updates.summary, asset: its plugin file's name, checked: the os.time() it was
 -- tried }) and the version whose notice was hidden
 local ON_KEY, FOUND_KEY, HIDDEN_KEY = "RoadBuilder_CheckUpdates", "RoadBuilder_LatestRelease", "RoadBuilder_UpdateHidden"
--- seconds between the checks made by themselves (GitHub answers a computer 60 times an hour)
-local CHECK_EVERY = 6 * 60 * 60
+-- seconds between the checks made by themselves (GitHub answers a computer 60 times an hour); and how long somebody who waits
+-- for an answer waits for the website, which may be asleep and take a minute to wake up, before GitHub is asked
+local CHECK_EVERY, PATIENCE = 6 * 60 * 60, 12
 
-local Updates: any = {}
+local Updates: any = { REPOSITORY = REPOSITORY }
 
 -- A version's numbers { major, minor, patch } ("v1.5", "1.5.0", ...; any missing 0), or nil.
 function Updates.parse(text: any): { number }?
@@ -175,34 +182,100 @@ function Updates.newer(): (string?, string?)
 	return nil, nil
 end
 
--- (what get returns for the plugin's releases on GitHub's API, and the repository they're of: its new name is tried only
--- where the old one fails with HTTP 404)
-local function fromEither(get: (string) -> string): (string, string)
-	local ok, got = pcall(get, API .. REPOSITORY .. "/releases/")
-	if ok then
-		return got, REPOSITORY
-	elseif not string.find(tostring(got), "HTTP 404", 1, true) then
-		error(got, 0)
-	end
-	return get(API .. NEW_REPOSITORY .. "/releases/"), NEW_REPOSITORY
+-- (whether url is of the owner's own: see OWN_FILE, OWN_PAGE)
+local function own(url: any, pattern: string): boolean
+	return type(url) == "string" and string.find(url, pattern) ~= nil and not string.find(url, "..", 1, true)
 end
 
--- (the plugin file of a release as GitHub's API tells of it (data): its name, the new one first, and where the API keeps
--- it; nil if there's none. Only one kept with the plugin's own repository will do, by either name: capitals or not,
--- it's the same one to GitHub.)
-local function assetIn(data: any): (string?, string?)
-	for _, name in { NEW_ASSET, ASSET } do
-		for _, a in if type(data) == "table" and type(data.assets) == "table" then data.assets else {} do
-			local whose = if type(a) == "table" and a.name == name and type(a.url) == "string"
-				then string.match(a.url, "^https://api%.github%.com/repos/([^/]+/[^/]+)/releases/assets/%d+$")
-				else nil
-			whose = if whose then string.lower(whose) else nil
-			if whose == string.lower(REPOSITORY) or whose == string.lower(NEW_REPOSITORY) then
-				return name, a.url
+-- What an answer says of a release, as GitHub's API has it (the website's is the same): { version ("1.6.0"), tag (nil: one no
+-- address can be made of), url (its page), notes (what's new in it: see summary), asset and file (its plugin file, the new name
+-- first: what it's called, and where GitHub's API keeps it; nil: it has none) }. An error where there's no release in it, or
+-- where it tells of a plugin file or a page that isn't the owner's: then nothing of it is believed.
+local function read(body: any): any
+	local ok, data = pcall(function(): any
+		return HttpService:JSONDecode(body)
+	end)
+	local v = if ok and type(data) == "table" then Updates.parse(data.tag_name) else nil
+	if not v then
+		error("there was no release in its answer", 0)
+	end
+	local release: any = {
+		version = string.format("%d.%d.%d", v[1], v[2], v[3]),
+		tag = if string.find(data.tag_name, "^[%w%.%-_]+$") then data.tag_name else nil,
+		url = if data.html_url == nil then PAGE else data.html_url,
+		notes = Updates.summary(data.body),
+	}
+	if not own(release.url, OWN_PAGE) then
+		error(FOREIGN, 0)
+	end
+	for _, name in { ASSET, NEW_ASSET } do
+		for _, a in if type(data.assets) == "table" then data.assets else {} do
+			if type(a) == "table" and a.name == name and a.url ~= nil then
+				if not own(a.url, OWN_FILE) then
+					error(FOREIGN, 0)
+				end
+				release.asset, release.file = name, a.url
 			end
 		end
 	end
-	return nil, nil
+	return release
+end
+
+-- how many wait for an answer now, having pressed a button (see hurried)
+local waiting = 0
+
+-- The website's answer. Asleep, it takes a minute: nobody notices as the panel opens, but whoever waits gets GitHub's after
+-- PATIENCE seconds.
+local function website(): string
+	local since, done, ok, got = os.clock(), false, false, nil :: any
+	task.spawn(function()
+		ok, got = pcall(function(): string
+			return HttpService:GetAsync(WEBSITE, true)
+		end)
+		done = true
+	end)
+	while not done do
+		if waiting > 0 and os.clock() - since >= PATIENCE then
+			error("no answer in " .. PATIENCE .. " seconds", 0)
+		end
+		task.wait(0.1)
+	end
+	if not ok then
+		error(got, 0)
+	end
+	return got
+end
+-- (fn run while somebody waits for what it returns)
+local function hurried(fn: (...any) -> ...any, ...: any): ...any
+	waiting += 1
+	local out = table.pack(pcall(fn, ...))
+	waiting -= 1
+	if not out[1] then
+		error(out[2], 0)
+	end
+	return table.unpack(out, 2, out.n)
+end
+
+-- The latest release (want: the one of that version, tagged tag), as read has it: what the website says, or if that won't do,
+-- for whatever reason, what GitHub says. nil, and why neither did.
+local function latest(want: string?, tag: string?): (any, string?)
+	local ok, theirs = pcall(function(): any
+		return read(website())
+	end)
+	if ok and (want == nil or theirs.version == want) then
+		return theirs, nil
+	elseif theirs == FOREIGN then
+		Config.Output.warn("SR Studios' website told of a plugin file or a page that isn't SR Studios' own, so nothing it said was "
+			.. "taken. GitHub is asked instead.")
+	end
+	local sure, ours = pcall(function(): any
+		return read(HttpService:GetAsync(REPOSITORY .. "/releases/" .. (if tag then "tags/" .. tag else "latest"), true))
+	end)
+	if sure then
+		return ours, nil
+	end
+	return nil, "SR Studios' website: " .. (if ok then "it has another version" else string.sub(tostring(theirs), 1, 160)) .. "; GitHub: "
+		.. string.sub(tostring(ours), 1, 160)
 end
 
 -- the request under way (one at a time: a check made meanwhile waits for it and takes its answer), and the last answer
@@ -211,43 +284,22 @@ local answer: any = {}
 
 -- (the request itself, and what it found kept: see Updates.check)
 local function ask(): (string?, string?, string?)
-	local ok, body, repository = pcall(fromEither, function(releases: string): string
-		return HttpService:GetAsync(releases .. "latest", true)
-	end)
-	local version: string?, url: string?, tag: string?, why: string? = nil, nil, nil, nil
-	local notes: string?, asset: string? = nil, nil
-	if ok then
-		local decoded, data = pcall(function(): any
-			return HttpService:JSONDecode(body)
-		end)
-		local v = if decoded and type(data) == "table" then Updates.parse(data.tag_name) else nil
-		if v then
-			version = string.format("%d.%d.%d", v[1], v[2], v[3])
-			url = if type(data.html_url) == "string" and string.find(data.html_url, "^https://github%.com/")
-				then data.html_url
-				else pageOf(repository)
-			-- (to find the release by, for Download Update)
-			tag = if string.find(data.tag_name, "^[%w%.%-_]+$") then data.tag_name else nil
-			-- (what's new in it, for the banner's Details, and the file to download by hand)
-			notes = Updates.summary(data.body)
-			asset = assetIn(data)
-		else
-			why = "GitHub's answer had no release in it"
-		end
-	else
-		why = string.sub(tostring(body), 1, 200)
-	end
+	local release, why = latest()
 	-- (read only now the answer's in, so nothing kept while it was awaited is undone)
 	local f = found()
 	f.checked = os.time()
-	if version then
-		f.version, f.url, f.tag, f.notes, f.asset = version, url, tag, notes, asset
+	if release then
+		-- (the tag to find it by, for Download Update; what's new in it, for the banner's Details; the file to download by hand)
+		f.version, f.url, f.tag, f.notes, f.asset = release.version, release.url, release.tag, release.notes, release.asset
 	end
 	plugin:SetSetting(FOUND_KEY, f)
-	return version, url, why
+	if not release then
+		return nil, nil, why
+	end
+	return release.version, release.url, nil
 end
 
--- Asks GitHub for the latest release (waiting for the answer; while another check is under way, for that one's).
+-- Looks for the latest release (waiting for the answer; while another check is under way, for that one's).
 -- Returns its version ("1.6.0") and page, or nil, nil and why not; kept either way, with when it was tried (what was
 -- found before stays when it fails).
 function Updates.check(): (string?, string?, string?)
@@ -392,18 +444,6 @@ local function fetch(url: string, accept: string?): string
 		end
 	end
 	error("GitHub sent it on too many times", 0)
-end
-
--- (where GitHub's API keeps the plugin file of the release tagged tag)
-local function assetOf(tag: string): string
-	local body = fromEither(function(releases: string): string
-		return fetch(releases .. "tags/" .. tag)
-	end)
-	local _, url = assetIn(HttpService:JSONDecode(body))
-	if not url then
-		error("its release has no " .. NEW_ASSET .. " or " .. ASSET, 0)
-	end
-	return url
 end
 
 -- (XML's escapes in text, &lt; &gt; &amp; &quot; &apos; and characters by number, made what they stand for)
@@ -643,15 +683,21 @@ function Updates.download(say: (string) -> ())
 	local file, theirs = fileName(), releaseFile()
 	local byHand = " Or get it by hand: open the link under the banner's Details in your browser and download " .. theirs
 		.. " there" .. (if theirs == file then "." else " (put it in your Plugins folder and delete " .. file .. ").")
-	say("Downloading " .. name .. " from GitHub... (Studio may ask whether Road Builder may reach GitHub's download "
-		.. "server, and write scripts: allow both.)")
+	say("Downloading " .. name .. " from GitHub... (Studio may ask whether Road Builder may reach GitHub and its download "
+		.. "server, and write scripts: allow all of it.)")
 	local got, xml = pcall(function(): string
-		return fetch(assetOf(tag), "application/octet-stream")
+		local release, why = hurried(latest, version, tag)
+		if not release then
+			error(why, 0)
+		elseif not release.file then
+			error("its release has no " .. NEW_ASSET .. " or " .. ASSET, 0)
+		end
+		return fetch(release.file, "application/octet-stream")
 	end)
 	if not got then
 		say("Couldn't download " .. name .. " (" .. tostring(xml) .. "). If Studio asked whether Road Builder may reach "
-			.. "GitHub (api.github.com, release-assets.githubusercontent.com), allow it (Plugins tab > Manage Plugins "
-			.. "changes it later) and press Download Update again." .. byHand)
+			.. "SR Studios' website or GitHub (sr-studios.onrender.com, api.github.com, release-assets.githubusercontent.com), "
+			.. "allow it (Plugins tab > Manage Plugins changes it later) and press Download Update again." .. byHand)
 		return
 	end
 	local read, roots = pcall(parseModel, xml)
@@ -879,12 +925,13 @@ end
 -- Looks at once (Check For Updates Now; it waits for the answer), saying what it found with say: a newer release shows
 -- its banner (with checks off too, or hidden before).
 function Updates.checkNow(say: (string) -> ())
-	say("Looking on GitHub for the latest Road Builder...")
-	local version, _, why = Updates.check()
+	say("Looking for the latest Road Builder...")
+	local version, _, why = hurried(Updates.check)
 	local latest, mine = Updates.parse(version), Updates.parse(Config.VERSION)
 	if not (version and latest and mine) then
 		say("Couldn't check for updates (" .. tostring(why) .. "). If Studio asked whether Road Builder may reach "
-			.. "api.github.com, allow it (Plugins tab > Manage Plugins changes it later). The releases are at " .. PAGE .. ".")
+			.. "them (sr-studios.onrender.com, api.github.com), allow it (Plugins tab > Manage Plugins changes it later). The releases "
+			.. "are at " .. PAGE .. ".")
 		refresh()
 		return
 	end

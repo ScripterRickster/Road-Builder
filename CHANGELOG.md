@@ -6,6 +6,12 @@ at the top of the release's notes as "What's new", and the plugin's update banne
 few short items, one line each (the banner shows the first eight, up to 600 characters); earlier versions' notes are on
 the [releases page](https://github.com/ScripterRickster/Road-Builder/releases).
 
+## V 2.1.1
+
+- Updates come through our website now (sr-studios.onrender.com). Allow it if Studio asks.
+- Get this one before V 3: the plugin and its page on GitHub will be called City Builder then, and this version finds it whatever it's called.
+- Nothing else has changed.
+
 ## V 2.1
 
 - Fixed: bike lanes floated when markings were set thin. Build those roads again.

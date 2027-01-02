@@ -17,6 +17,7 @@
 local PluginRef = require(script.Parent.PluginRef)
 local Config = require(script.Parent.Config)
 local CityPlace = require(script.Parent.CityPlace)
+local Updates = require(script.Parent.Updates)
 
 local plugin = PluginRef.plugin
 local HttpService = game:GetService("HttpService")
@@ -30,11 +31,11 @@ local CitySource: any = {}
 -- that only use OpenStreetMap data is strongly discouraged"), and wants to be told who asks by User-Agent, which Roblox lets no script say; so is
 -- France's; VK's (maps.vk.com) lets any project, but would have children's computers call a company in Russia; the rest want a key of one's own, and what's
 -- in a plugin everybody can read.
--- A file in Road Builder's repository can name both, or say that none is to be asked ({ "server": "https://...", "second": "https://...", "off": false }), so
--- they can be changed for every copy at once: looked at every CHECK_EVERY seconds at most, and when a server doesn't do, if that's AGAIN seconds ago; what
--- it said is kept in the plugin's settings.
+-- A file in the plugin's repository (ADDRESS: by its number, whatever it's called) can name both, or say that none is to be asked ({ "server": "https://...",
+-- "second": "https://...", "off": false }), so they can be changed for every copy at once: looked at every CHECK_EVERY seconds at most, and when a server doesn't
+-- do, if that's AGAIN seconds ago; what it said is kept in the plugin's settings.
 local SERVER, SECOND = "https://overpass.private.coffee/api/interpreter", nil :: string?
-local ADDRESS = "https://api.github.com/repos/ScripterRickster/Road-Builder/contents/city_server.json"
+local ADDRESS = Updates.REPOSITORY .. "/contents/city_server.json"
 local SERVER_KEY, CHECK_EVERY, AGAIN = "RoadBuilder_CityServer", 24 * 60 * 60, 10 * 60
 -- (what Studio says, in small letters, where nobody answers at an address: other than when it's not let there)
 local SILENT = { "connectfail", "dnsresolve", "netfail", "connectionclosed", "aborted", "serverprotocolerror", "sslverificationfail" }
